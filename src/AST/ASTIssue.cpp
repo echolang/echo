@@ -412,6 +412,36 @@ ISSUE_MESSAGE_FNC(ParameterNeedsType)
     return _message;
 }
 
+ISSUE_MESSAGE_FNC(PromotedParameterNotOnConstructor)
+{
+    return _message;
+}
+
+ISSUE_MESSAGE_FNC(DuplicatePromotedProperty)
+{
+    return _message;
+}
+
+std::vector<AST::IssueLabel> AST::Issue::DuplicatePromotedProperty::labels() const
+{
+    return { IssueLabel { first_declaration.make_slice(), "first declared here" } };
+}
+
+ISSUE_MESSAGE_FNC(CopyConstructorCannotPromote)
+{
+    return _message;
+}
+
+ISSUE_MESSAGE_FNC(PromotedParameterCannotBeStatic)
+{
+    return _message;
+}
+
+ISSUE_MESSAGE_FNC(PromotedParameterCannotCarryAccess)
+{
+    return _message;
+}
+
 ISSUE_MESSAGE_FNC(DuplicateFunctionSignature)
 {
     return _message;

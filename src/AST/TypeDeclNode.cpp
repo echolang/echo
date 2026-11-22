@@ -77,6 +77,21 @@ const std::string AST::TypeDeclNode::node_description()
 
 void AST::TypeDeclNode::add_property(VarDeclNode *property)
 {
+    if (property_named(property->name()) != nullptr) {
+        return;
+    }
+
     _properties.push_back(property);
     _complex_type.add_property(property->name(), property->type_node()->type, property->visibility);
+}
+
+AST::VarDeclNode *AST::TypeDeclNode::property_named(const std::string &name) const
+{
+    for (AST::VarDeclNode *prop : _properties) {
+        if (prop != nullptr && prop->name() == name) {
+            return prop;
+        }
+    }
+
+    return nullptr;
 }

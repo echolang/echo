@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] PromotedParameterCannotCarryAccess  promoted_parameter_access.eco:3:17
+
+  'inout' on a promoted parameter is a call-site access, not something a field can store. Drop the access word, or drop the visibility so this stays a parameter.
+
+  2 | {
+  3 |     constructor(public inout int32& $x) {}
+    :                 ^^^^^^
+  4 | }
+
+1 error, nothing was compiled.

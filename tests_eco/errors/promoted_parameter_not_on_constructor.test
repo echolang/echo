@@ -1,0 +1,39 @@
+expect: fail
+
+--- OUT --->
+[error] PromotedParameterNotOnConstructor  promoted_parameter_not_on_constructor.eco:1:12
+
+  'public' on a parameter declares a property, so it can only sit on a constructor parameter.
+
+  1 | function f(public int32 $x) : void {}
+    :            ^^^^^^
+  2 | 
+
+[error] PromotedParameterNotOnConstructor  promoted_parameter_not_on_constructor.eco:5:16
+
+  'public' on a parameter declares a property, so it can only sit on a constructor parameter.
+
+  4 | {
+  5 |     destructor(public int32 $x) {}
+    :                ^^^^^^
+  6 | }
+
+[error] DestructorHasParameters  promoted_parameter_not_on_constructor.eco:5:5
+
+  A destructor takes no parameters - 'Box' declares 1.
+
+  4 | {
+  5 |     destructor(public int32 $x) {}
+    :     ^^^^^^^^^^
+  6 | }
+
+[error] PromotedParameterNotOnConstructor  promoted_parameter_not_on_constructor.eco:10:18
+
+  'public' on a parameter declares a property, so it can only sit on a constructor parameter.
+
+   9 | {
+  10 |     case timeout(public int32 $after);
+     :                  ^^^^^^
+  11 | }
+
+4 errors, nothing was compiled.

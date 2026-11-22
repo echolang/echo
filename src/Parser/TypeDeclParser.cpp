@@ -642,7 +642,12 @@ static void parse_constructor(
     auto &ctor_scope = payload.context.emplace_node<AST::ScopeNode>();
 
     std::vector<AST::VarDeclNode *> rebuilt;
-    if (!parse_parameter_list(payload, rebuilt, ctor_scope, name_token)) {
+    if (!parse_parameter_list(
+            payload,
+            rebuilt,
+            ctor_scope,
+            name_token,
+            Parser::ParameterListOptions { .kind = Parser::ParameterListKind::t_constructor })) {
         ctor_decl->replace_args(std::move(rebuilt));
         return;
     }
@@ -665,6 +670,9 @@ static void parse_constructor(
     // which one it is. both passes reach this and both compute the same answer, since the parameter
     // list above was rebuilt identically
     publish_copy_constructor(payload, struct_node, self_value_type, ctor_decl, ctor_token);
+
+    AST::publish_constructor_promotions(
+        payload.context.module, *struct_node, *ctor_decl, payload.collector);
 
     const auto ctor_brace = enter_member_body(payload, ctor_decl);
     if (!ctor_brace.has_value()) {
@@ -1787,9 +1795,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             else if (var && var->is_static() && collect_members) {
                 struct_node->complex_type().add_static_property(var);
             }
-            // append the var as a property of the struct
             else if (var && collect_members) {
-                struct_node->add_property(var);
+                AST::admit_instance_property(
+                    payload.context.module, *struct_node, *var, payload.collector);
             }
             else if (var != nullptr && !var->is_static() && var->init_expr != nullptr) {
                 forget_discarded_closure_decls(payload.context.module, *var->init_expr);

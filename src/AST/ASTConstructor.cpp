@@ -130,6 +130,192 @@ AST::AssignNode &AST::seat_property_from_parameter(
     return write;
 }
 
+namespace
+{
+    bool same_promoted_shape(const AST::VarDeclNode &existing, const AST::VarDeclNode &incoming)
+    {
+        return incoming.from_constructor_promotion
+            && existing.from_constructor_promotion
+            && existing.visibility == incoming.visibility
+            && existing.has_type()
+            && incoming.has_type()
+            && existing.type() == incoming.type();
+    }
+}
+
+void AST::report_duplicate_promoted_property(
+    AST::Module &module,
+    const AST::TypeDeclNode &type,
+    const AST::VarDeclNode &incoming,
+    const AST::VarDeclNode &first,
+    AST::Collector &collector
+)
+{
+    const TokenReference &at = incoming.visibility_token.has_value()
+        ? incoming.visibility_token.value()
+        : incoming.token_varname;
+
+    const char *remedy;
+    if (incoming.promotes_property()) {
+        remedy = "A promoted constructor parameter declares the field; drop the other declaration, or drop "
+                 "the visibility on this parameter so it stays a parameter.";
+    } else if (first.from_constructor_promotion) {
+        remedy = "Drop this field, or drop the visibility on the constructor parameter that already "
+                 "declared it.";
+    } else {
+        remedy = "A type cannot declare the same property twice.";
+    }
+
+    collector.collect_issue<AST::Issue::DuplicatePromotedProperty>(
+        AST::CodeRef { &module, at.make_slice() },
+        fmt::format(
+            "'{}' is already a property of '{}'. {}",
+            incoming.name_full(),
+            type.type_name(),
+            remedy),
+        first.token_varname);
+}
+
+void AST::admit_instance_property(
+    AST::Module &module,
+    AST::TypeDeclNode &type,
+    AST::VarDeclNode &incoming,
+    AST::Collector &collector
+)
+{
+    AST::VarDeclNode *existing = type.property_named(incoming.name());
+    if (existing == nullptr) {
+        type.add_property(&incoming);
+        return;
+    }
+
+    if (same_promoted_shape(*existing, incoming)) {
+        return;
+    }
+
+    AST::report_duplicate_promoted_property(module, type, incoming, *existing, collector);
+}
+
+void AST::publish_promoted_property(
+    AST::Module &module,
+    AST::TypeDeclNode &type,
+    AST::VarDeclNode &param,
+    AST::Collector &collector
+)
+{
+    if (!param.promotes_property()) {
+        return;
+    }
+
+    // a TypeNode of its own: PointerAdjuster and the type checker rewrite edges in place,
+    // so one node under the parameter and the field is one rewrite per parent
+    auto &property_type = module.nodes.emplace_back<AST::TypeNode>(
+        param.has_type() ? param.type() : AST::ValueType::make_unknown());
+    auto &property = module.nodes.emplace_back<AST::VarDeclNode>(
+        param.token_varname, &property_type);
+    property.visibility = param.visibility;
+    property.from_constructor_promotion = true;
+
+    AST::VarDeclNode *existing = type.property_named(param.name());
+    if (existing != nullptr) {
+        if (same_promoted_shape(*existing, property)) {
+            return;
+        }
+
+        AST::report_duplicate_promoted_property(module, type, param, *existing, collector);
+        return;
+    }
+
+    AST::admit_instance_property(module, type, property, collector);
+}
+
+void AST::publish_constructor_promotions(
+    AST::Module &module,
+    AST::TypeDeclNode &type,
+    AST::FunctionDeclNode &ctor,
+    AST::Collector &collector
+)
+{
+    if (AST::is_copy_constructor(&ctor, ctor.get_return_type())) {
+        for (AST::VarDeclNode *param : ctor.args) {
+            if (param == nullptr || !param->promotes_property()) {
+                continue;
+            }
+
+            collector.collect_issue<AST::Issue::CopyConstructorCannotPromote>(
+                AST::CodeRef { &module, param->visibility_token.value().make_slice() },
+                fmt::format(
+                    "A copy constructor's parameter is the value being copied, so '{}' cannot be "
+                    "promoted to a property.",
+                    param->name_full()));
+            param->visibility_token.reset();
+            param->visibility = AST::Visibility::t_public;
+        }
+
+        return;
+    }
+
+    if (type.members_collected()) {
+        return;
+    }
+
+    for (AST::VarDeclNode *param : ctor.args) {
+        if (param != nullptr) {
+            AST::publish_promoted_property(module, type, *param, collector);
+        }
+    }
+}
+
+void AST::seat_promoted_parameters(
+    AST::Module &module,
+    AST::TypeDeclNode &type,
+    AST::FunctionDeclNode &ctor
+)
+{
+    if (AST::is_copy_constructor(&ctor, ctor.get_return_type())) {
+        return;
+    }
+
+    AST::VarDeclNode *this_decl = AST::constructor_this(ctor);
+    if (this_decl == nullptr || ctor.body == nullptr) {
+        return;
+    }
+
+    const std::unordered_set<std::string> seated_by_body =
+        AST::fields_assigned_on_all_paths(ctor.body, this_decl);
+
+    std::vector<AST::NodeReference> seats;
+
+    for (AST::VarDeclNode *param : ctor.args) {
+        if (param == nullptr || !param->promotes_property()) {
+            continue;
+        }
+
+        if (seated_by_body.count(param->name()) != 0) {
+            continue;
+        }
+
+        AST::VarDeclNode *property = type.property_named(param->name());
+        if (property == nullptr) {
+            continue;
+        }
+
+        if (property->has_type() && param->has_type() && property->type() != param->type()) {
+            continue;
+        }
+
+        seats.push_back(AST::make_ref(AST::seat_property_from_parameter(
+            module, *this_decl, *property, param, param->token_varname)));
+    }
+
+    if (seats.empty()) {
+        return;
+    }
+
+    auto &children = ctor.body->children;
+    children.insert(children.begin() + 1, seats.begin(), seats.end());
+}
+
 void AST::prepend_property_defaults(
     AST::Module &module,
     AST::TypeDeclNode &type,
@@ -519,6 +705,7 @@ void AST::finalize_type_construction(
 
     for (AST::FunctionDeclNode *ctor : type.constructors()) {
         if (ctor != nullptr) {
+            AST::seat_promoted_parameters(module, type, *ctor);
             AST::prepend_property_defaults(
                 module, type, *ctor, collector.type_registry, declaration_scope);
         }

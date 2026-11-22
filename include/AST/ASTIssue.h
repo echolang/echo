@@ -280,6 +280,14 @@ namespace AST
         MAKE_ISSUE_DEF1(DuplicateParameterLabel, IssueSeverity::Error, const std::string, _message);
         MAKE_ISSUE_DEF1(ParameterNeedsType, IssueSeverity::Error, const std::string, _message);
 
+        // a visibility word on a constructor parameter declares a property of the type.
+        // each refusal is its own kind because the remedy is a different drop
+        MAKE_ISSUE_DEF1(PromotedParameterNotOnConstructor, IssueSeverity::Error, const std::string, _message);
+        MAKE_ISSUE_DEF2(DuplicatePromotedProperty, IssueSeverity::Error, const std::string, _message, const TokenReference, first_declaration, std::vector<IssueLabel> labels() const override;);
+        MAKE_ISSUE_DEF1(CopyConstructorCannotPromote, IssueSeverity::Error, const std::string, _message);
+        MAKE_ISSUE_DEF1(PromotedParameterCannotBeStatic, IssueSeverity::Error, const std::string, _message);
+        MAKE_ISSUE_DEF1(PromotedParameterCannotCarryAccess, IssueSeverity::Error, const std::string, _message);
+
         // two `test` blocks of one name in one file. its own kind rather than DuplicateFunctionSignature's
         // second reading, because a test is in no overload set: that message talks about a signature and a
         // candidate, and here there is neither - only a name that has to be unique somewhere, and the

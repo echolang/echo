@@ -113,7 +113,11 @@ namespace AST
 
         Node *clone(CloneContext &cc) const override;
 
+        // one slot per name. a second append overwrites ComplexType's map and leaves this list
+        // holding both, so seating (linear) and codegen (map) would name different fields
         void add_property(VarDeclNode *property);
+
+        VarDeclNode *property_named(const std::string &name) const;
 
         const std::vector<VarDeclNode *> &properties() const {
             return _properties;

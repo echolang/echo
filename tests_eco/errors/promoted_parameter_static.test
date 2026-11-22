@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] PromotedParameterCannotBeStatic  promoted_parameter_static.eco:3:24
+
+  'static' on a promoted parameter would declare storage the type owns, not a field. Drop 'static', or declare the static property in the type body.
+
+  2 | {
+  3 |     constructor(public static int32 $x) {}
+    :                        ^^^^^^
+  4 | }
+
+1 error, nothing was compiled.

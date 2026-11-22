@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] CopyConstructorCannotPromote  promoted_copy_constructor.eco:5:17
+
+  A copy constructor's parameter is the value being copied, so '$other' cannot be promoted to a property.
+
+  4 | 
+  5 |     constructor(public Point& $other) {}
+    :                 ^^^^^^
+  6 | }
+
+1 error, nothing was compiled.

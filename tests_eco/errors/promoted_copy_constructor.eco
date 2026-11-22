@@ -1,0 +1,8 @@
+struct Point
+{
+    constructor() {}
+
+    constructor(public Point& $other) {}
+}
+
+Point $a = Point();

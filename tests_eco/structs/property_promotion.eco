@@ -1,0 +1,91 @@
+// a visibility word on a constructor parameter declares the field and seats it
+
+struct Coordinate
+{
+    constructor(public const float64 $x, public const float64 $y) {}
+}
+
+Coordinate $p = Coordinate(1.0, 2.0);
+echo $p->x;
+echo $p->y;
+
+class Handle
+{
+    constructor(public int32 $id) {}
+}
+
+Handle $h = Handle(7);
+echo $h->id;
+
+struct Chevron
+{
+    constructor(public int32 $symbol, int32 $n)
+    {
+        $this->symbol = $symbol % $n;
+    }
+}
+
+echo Chevron(45, 39)->symbol;
+
+struct ZPM
+{
+    constructor(private int32 $used = 0, public int32 $capacity = 4096) {}
+
+    const function remaining() : int32
+    {
+        return $this->capacity - $this->used;
+    }
+}
+
+ZPM $m = ZPM();
+echo $m->capacity;
+echo $m->remaining();
+
+struct Angle
+{
+    constructor(public float64 $radians) {}
+
+    constructor(public degrees: float64 $radians)
+    {
+        $this->radians = $radians * 0.017453292519943295;
+    }
+}
+
+echo Angle(1.0)->radians;
+echo Angle(degrees: 0.0)->radians;
+
+struct Box<T>
+{
+    constructor(public T $value) {}
+}
+
+echo Box<int32>(5)->value;
+
+struct Person
+{
+    constructor(public int32 $age) {}
+
+    int32 $hash;
+
+    init
+    {
+        $this->hash = $this->age * 2;
+    }
+}
+
+Person $n = Person(7);
+echo $n->age;
+echo $n->hash;
+
+struct Point
+{
+    constructor(public int32 $x, public int32 $y) {}
+
+    constructor(public int32 $x)
+    {
+        $this->y = 0;
+    }
+}
+
+echo Point(3, 4)->y;
+echo Point(8)->y;

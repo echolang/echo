@@ -560,7 +560,12 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
         cursor.restore(*header.index_params);
         cursor.skip(); // `[`
 
-        if (!parse_parameter_list(payload, rebuilt, funcscope, operator_token, Token::Type::t_close_bracket)) {
+        if (!parse_parameter_list(
+                payload,
+                rebuilt,
+                funcscope,
+                operator_token,
+                ParameterListOptions { .closing = Token::Type::t_close_bracket })) {
             funcdecl->replace_args(std::move(rebuilt));
             return nullptr;
         }

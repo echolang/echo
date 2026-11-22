@@ -39,6 +39,7 @@ TEST_CASE("an arrow closure is recognised by (params) =>", "[arrow_closure]")
     REQUIRE(starts_arrow("(int32 $a = ['k' => 1]) => $a"));
     REQUIRE(starts_arrow("(Box<Box<int32>> $b) => $b"));
     REQUIRE(starts_arrow("(from: int32 $a) => $a"));
+    REQUIRE(starts_arrow("(public int32 $x) => $x"));
     REQUIRE(starts_arrow("(int32 $a,) => $a"));
     REQUIRE(starts_arrow("(int32 $a = (int32 $x) : int32 => $x) => $a"));
 }
