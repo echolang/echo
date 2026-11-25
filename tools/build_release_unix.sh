@@ -88,6 +88,9 @@ if [ "$(uname -s)" = "Linux" ]; then
     ./tools/linux/bundle_musl.sh stage/sysroot
 fi
 cp build-release/echoc stage/
+# the law checker, with the solver its builder runs linked in; echoc finds it beside itself
+cp build-release/echo-checker stage/
+cp -R build-release/licenses stage/licenses
 cp "${RUNNER_TEMP}/epm" stage/
 cp "${RUNNER_TEMP}/epm" epm-stage/
 cp README.md LICENSE stage/

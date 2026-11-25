@@ -101,6 +101,9 @@ if (Test-Path -LiteralPath $stage) {
 }
 New-Item -ItemType Directory -Path (Join-Path $stage "bin") -Force | Out-Null
 Copy-Item (Join-Path $root "build-release\echoc.exe") (Join-Path $stage "bin\echoc.exe")
+# the law checker, with the solver its builder runs linked in; echoc finds it beside itself
+Copy-Item (Join-Path $root "build-release\echo-checker.exe") (Join-Path $stage "bin\echo-checker.exe")
+Copy-Item (Join-Path $root "build-release\licenses") (Join-Path $stage "licenses") -Recurse
 
 Write-Host "bundle clang, lld-link and the Windows sysroot"
 $bundle = Join-Path $root "tools\windows\bundle_toolchain.ps1"

@@ -69,6 +69,11 @@ jobs:
           libc++abi-dev \
           zlib1g-dev
 
+    - name: Install elan
+      run: |
+        curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
     - name: Compiler cache
       uses: hendrikmuhs/ccache-action@v1.2
       with:
@@ -96,6 +101,7 @@ jobs:
         path: |
           build/tests
           build/echoc
+          build/echo-checker
         if-no-files-found: error
         retention-days: 1
 
@@ -205,6 +211,13 @@ jobs:
     - name: Install Ninja
       run: choco install ninja --yes --no-progress
 
+    - name: Install elan
+      shell: pwsh
+      run: |
+        curl.exe -sSfL -o elan-init.ps1 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.ps1
+        .\elan-init.ps1 -NoPrompt 1 -DefaultToolchain none
+        echo "$env:USERPROFILE\.elan\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
     - name: Compiler cache
       uses: hendrikmuhs/ccache-action@v1.2
       with:
@@ -233,6 +246,7 @@ jobs:
         path: |
           build/tests.exe
           build/echoc.exe
+          build/echo-checker.exe
         if-no-files-found: error
         retention-days: 1
 
@@ -413,6 +427,11 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install cmake ninja zstd
 
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
       - name: Install WASI SDK
         if: matrix.wasi
         run: |
@@ -474,6 +493,13 @@ jobs:
 
       - name: Install Ninja and Inno Setup
         run: choco install ninja innosetup --yes --no-progress
+
+      - name: Install elan
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o elan-init.ps1 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.ps1
+          .\elan-init.ps1 -NoPrompt 1 -DefaultToolchain none
+          echo "$env:USERPROFILE\.elan\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2

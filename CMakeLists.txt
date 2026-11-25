@@ -207,6 +207,57 @@ if(ECO_STATIC_ZSTD)
     endif()
 endif()
 
+# echo-checker, the program that decides whether a law is proven: a checker proven sound in kernel/,
+# built by lake into a binary of its own and placed beside echoc. the SAT solver its builder asks is
+# linked into it. without it echoc compiles laws but proves none
+option(ECO_LAW_CHECKER "Build echo-checker from kernel/ beside echoc (needs elan)" ON)
+
+if(ECO_LAW_CHECKER)
+    find_program(ECO_LAKE lake HINTS "$ENV{HOME}/.elan/bin")
+
+    if(NOT ECO_LAKE)
+        message(FATAL_ERROR
+            "ECO_LAW_CHECKER needs lake (https://github.com/leanprover/elan). Install elan, or configure "
+            "with -DECO_LAW_CHECKER=OFF to build an echoc that proves no law")
+    endif()
+
+    set(ECO_KERNEL_DIR "${CMAKE_SOURCE_DIR}/kernel")
+
+    # the toolchain kernel/lean-toolchain pins, whose licenses ship with the checker
+    execute_process(
+        COMMAND "${ECO_LAKE}" env lean --print-prefix
+        WORKING_DIRECTORY "${ECO_KERNEL_DIR}"
+        OUTPUT_VARIABLE ECO_LEAN_PREFIX
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+
+    # lakefile.lean included
+    file(GLOB_RECURSE ECO_KERNEL_SOURCES CONFIGURE_DEPENDS "${ECO_KERNEL_DIR}/*.lean" "${ECO_KERNEL_DIR}/native/*.c")
+    list(FILTER ECO_KERNEL_SOURCES EXCLUDE REGEX "[\\/]\\.lake[\\/]")
+
+    set(ECO_CHECKER_BIN "${CMAKE_BINARY_DIR}/echo-checker${CMAKE_EXECUTABLE_SUFFIX}")
+
+    # what a release ships beside it: echo-checker carries Lean's runtime and CaDiCaL
+    set(ECO_KERNEL_LICENSES "${CMAKE_BINARY_DIR}/licenses")
+
+    add_custom_command(
+        OUTPUT "${ECO_CHECKER_BIN}"
+        COMMAND "${ECO_LAKE}" build echo-checker
+        # removed first: macOS kills a signed binary that was overwritten in place
+        COMMAND "${CMAKE_COMMAND}" -E rm -f "${ECO_CHECKER_BIN}"
+        COMMAND "${CMAKE_COMMAND}" -E copy
+            "${ECO_KERNEL_DIR}/.lake/build/bin/echo-checker${CMAKE_EXECUTABLE_SUFFIX}" "${ECO_CHECKER_BIN}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${ECO_KERNEL_LICENSES}"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${ECO_LEAN_PREFIX}/LICENSE" "${ECO_KERNEL_LICENSES}/lean.LICENSE"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${ECO_LEAN_PREFIX}/LICENSES" "${ECO_KERNEL_LICENSES}/lean-bundled.LICENSES"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${ECO_KERNEL_DIR}/licenses/cadical.LICENSE" "${ECO_KERNEL_LICENSES}/cadical.LICENSE"
+        WORKING_DIRECTORY "${ECO_KERNEL_DIR}"
+        DEPENDS ${ECO_KERNEL_SOURCES} "${ECO_KERNEL_DIR}/lean-toolchain" "${ECO_KERNEL_DIR}/licenses/cadical.LICENSE"
+        COMMENT "Checking the law kernel's proofs and building echo-checker")
+    add_custom_target(echo_checker ALL DEPENDS "${ECO_CHECKER_BIN}")
+    add_dependencies(${APPNAME} echo_checker)
+endif()
+
 # the patch number and the version suffix are CI's to supply, because the patch is a fact about the
 # release history rather than about this tree. Both are added only when non-empty, so a plain configure
 # leaves include/eco.h's own values alone rather than overriding them with a blank
@@ -423,6 +474,11 @@ target_include_directories(tests PRIVATE ${CMAKE_BINARY_DIR}/generated)
 # note this is target_link_libraries and *not* link_directories - see the loud comment at the top of this
 # file for why the latter must never be added
 target_link_libraries(tests PRIVATE ${LLVM_LIBS})
+
+# the laws corpus and the differential run echo-checker beside the tests binary
+if(ECO_LAW_CHECKER)
+    add_dependencies(tests echo_checker)
+endif()
 
 # the e2e corpus spawns its ~1000 echoc subprocesses from a worker pool - the assertions that judge
 # them stay on the main thread, but the spawns do not. ECO_E2E_JOBS overrides the width; --dev on the
