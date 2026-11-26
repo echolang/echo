@@ -190,9 +190,10 @@ namespace AST
         return inst.type_arguments;
     }
 
-    FunctionDeclNode *Monomorphizer::get_or_create_function_instance(
+    FunctionDeclNode *Monomorphizer::instantiate_into(
         FunctionDeclNode *tmpl,
         const std::vector<ValueType> &args,
+        Module *home,
         const TokenReference *call_at
     )
     {
@@ -208,7 +209,7 @@ namespace AST
         if (module_it == _decl_module.end()) {
             return nullptr;
         }
-        Module *home = module_it->second;
+        home = home != nullptr ? home : module_it->second;
 
         const auto report_at = [&]() -> std::optional<CodeRef> {
             if (call_at != nullptr) {
@@ -327,8 +328,8 @@ namespace AST
                           << "' with <" << arg_desc << ">" << std::endl;
             }
 
-            FunctionDeclNode *instance = get_or_create_function_instance(
-                call->decl, *args, &call->token_function_name);
+            FunctionDeclNode *instance = instantiate_into(
+                call->decl, *args, call->decl->is_law() ? mod : nullptr, &call->token_function_name);
             if (instance) {
                 call->decl = instance;
                 progressed = true;
@@ -726,6 +727,7 @@ namespace AST
     {
         bool progressed = instantiate_generic_calls(round);
         progressed |= instantiate_interface_methods();
+        progressed |= instantiate_law_obligations();
         return progressed;
     }
 

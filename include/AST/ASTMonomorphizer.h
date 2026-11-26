@@ -130,6 +130,10 @@ namespace AST
         bool _instance_cap_reported = false;
         bool _depth_cap_reported = false;
 
+        // set by the round that found every law obligation minted. a conformer and its conformances
+        // are declarations, so no round after it can owe a new one
+        bool _law_obligations_minted = false;
+
         // when true (env ECO_TRACE_MONO set) the pass prints its per-round resolution decisions to
         // stdout, replacing the add/remove-fprintf loop the retrospective flagged as its own cost
         bool _trace = false;
@@ -143,11 +147,21 @@ namespace AST
         // candidate-scoring caller must not do
         std::optional<std::vector<ValueType>> determine_type_args(FunctionCallExprNode *call, Module &mod, bool &is_error);
 
+        // `home` is the module the clone is planted in. null uses the template's
+        FunctionDeclNode *instantiate_into(
+            FunctionDeclNode *tmpl,
+            const std::vector<ValueType> &args,
+            Module *home,
+            const TokenReference *call_at = nullptr
+        );
+
         FunctionDeclNode *get_or_create_function_instance(
             FunctionDeclNode *tmpl,
             const std::vector<ValueType> &args,
             const TokenReference *call_at = nullptr
-        );
+        ) {
+            return instantiate_into(tmpl, args, nullptr, call_at);
+        }
 
         // AST::live_calls, so a new transient node is one arm in ASTRegion.cpp rather than a second
         // skip list here
@@ -171,6 +185,9 @@ namespace AST
         // pairs; this mints them so OwnershipPass walks the body and interface_implementations can
         // name the instance
         bool instantiate_interface_methods();
+
+        // AST::law_obligations names the (law, arguments) pairs a conformer owes; this mints them
+        bool instantiate_law_obligations();
         bool rederive_stale_variable_types();
         bool rederive_stale_capture_types();
         bool settle_calls();

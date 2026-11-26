@@ -23,6 +23,12 @@ namespace AST
 
         // a stdlib slow path kept *out of* the caller: `cold` and `noinline`, so the hot function stays inlinable
         inline constexpr std::string_view cold = "echoc::cold";
+
+        // a law accepted without proof: what a bodyless intrinsic computes, stated by whoever bound it
+        inline constexpr std::string_view axiom = "echoc::axiom";
+
+        // what a law reads a container, or one of its operations, as: AST::container_model_of
+        inline constexpr std::string_view model = "echoc::model";
     };
 
     enum class AttributeMedium
@@ -68,7 +74,9 @@ namespace AST
         t_function,
         t_type,
         t_property,
-        t_test
+        t_test,
+        // only `#[echoc::axiom]` applies to a law
+        t_law
     };
 
     // empty when this name may sit here, otherwise the sentence

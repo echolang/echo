@@ -79,7 +79,7 @@ bool skip_function(const AST::FunctionDeclNode *fn)
     return fn->is_closure
         || fn->is_implicitly_generated
         || fn->is_instantiated()
-        || fn->is_test()
+        || fn->has_unspellable_name()
         || fn->is_init()
         || fn->defaulted_requirement != nullptr;
 }

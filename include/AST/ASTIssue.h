@@ -294,6 +294,109 @@ namespace AST
         // *somewhere* is the file rather than the module, which is the half worth saying
         MAKE_ISSUE_DEF1(DuplicateTestName, IssueSeverity::Error, const std::string, test_name, std::vector<IssueNote> notes() const override;);
 
+        // `#[echoc::axiom]` where nothing may be assumed. AST::axiom_refusal is the sentence
+        MAKE_ISSUE_DEF2(InvalidAxiom, IssueSeverity::Error, const std::string, law_name, const std::string, reason);
+
+        // a law's name is its identity, so parameter types do not make an overload of it
+        MAKE_ISSUE_DEF2(DuplicateLawName, IssueSeverity::Error, const std::string, law_name, const TokenReference, first_declaration, std::vector<IssueLabel> labels() const override;);
+
+        // `law name<T>(...)`: a template body is unresolved, so there is nothing to check a proof against
+        MAKE_ISSUE_DEF1(LawTypeParameters, IssueSeverity::Error, const std::string, law_name, std::vector<IssueNote> notes() const override;);
+
+        // an integer is accepted where a `bool` is returned, and a claim is a planted return
+        MAKE_ISSUE_DEF2(LawClaimNotBool, IssueSeverity::Error, const std::string, part, const std::string, written_type);
+
+        // the law reaches code outside the provable fragment. `at` is what it reached
+        MAKE_ISSUE_DEF3(LawReachesUnprovable, IssueSeverity::Error, const std::string, law_name, const std::string, reached, const TokenReference, at, std::vector<IssueLabel> labels() const override;);
+
+        // an operation defined only for some operands - `/`, `%`, a shift, a call that stops the
+        // program - that the law's premises do not keep defined. `at` is the operation
+        MAKE_ISSUE_DEF3(LawOperationNotShownDefined, IssueSeverity::Error, const std::string, law_name, const std::string, what, const TokenReference, at, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
+        // a value of every variable for which the claim is false
+        MAKE_ISSUE_DEF2(LawRefuted, IssueSeverity::Error, const std::string, law_name, const std::string, counterexample, std::vector<IssueNote> notes() const override;);
+
+        // a counterexample the search found and the kernel's evaluator did not confirm
+        MAKE_ISSUE_DEF2(LawRefutationUnconfirmed, IssueSeverity::Error, const std::string, law_name, const std::string, counterexample, std::vector<IssueNote> notes() const override;);
+
+        // neither shown nor refuted. `goal` is where the search stopped, `advice` what to try
+        MAKE_ISSUE_DEF3(LawNotProven, IssueSeverity::Error, const std::string, law_name, const std::string, goal, const std::string, advice, std::vector<IssueNote> notes() const override;);
+
+        // the search found a proof the kernel did not accept, or none it could write down: `proven`
+        // comes from the kernel alone
+        MAKE_ISSUE_DEF1(LawNotCertified, IssueSeverity::Error, const std::string, law_name, std::vector<IssueNote> notes() const override;);
+
+        // an inherited law the fragment cannot read, which the conformer did not waive
+        MAKE_ISSUE_DEF3(LawObligationUnchecked, IssueSeverity::Error, const std::string, type_name, const std::string, law_name, const std::string, reason, std::vector<IssueNote> notes() const override;);
+
+        // a law the module's lock has no line for. `lock` is the file, `laws.lock` or a width's own
+        MAKE_ISSUE_DEF2(LawSpecificationNotApproved, IssueSeverity::Error, const std::string, law_name, const std::string, lock, std::vector<IssueNote> notes() const override;);
+
+        // a law whose specification is not the one the lock approves. `part` is what moved
+        MAKE_ISSUE_DEF3(LawSpecificationChanged, IssueSeverity::Error, const std::string, law_name, const std::string, part, const std::string, lock, std::vector<IssueNote> notes() const override;);
+
+        // the lock exists and does not read
+        MAKE_ISSUE_DEF2(LawLockUnreadable, IssueSeverity::Error, const std::string, lock, const std::string, reason);
+
+        // two laws of one module whose names agree, so the lock cannot keep a line for each
+        MAKE_ISSUE_DEF3(LawLockNameShared, IssueSeverity::Error, const std::string, law_name, const std::string, lock, const TokenReference, first_declaration, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
+        // a law filed under a name that denotes no function
+        MAKE_ISSUE_DEF2(UnknownLawTarget, IssueSeverity::Error, const std::string, law_name, const std::string, target);
+
+        // a `verifies` target the law's statement never calls, so the law says nothing about its body
+        MAKE_ISSUE_DEF2(LawTargetNotReached, IssueSeverity::Error, const std::string, law_name, const std::string, target, std::vector<IssueNote> notes() const override;);
+
+        // a certificate offered from proofs/ that the kernel refused. `stale` when it was written for
+        // what the law checked before a body changed, `reason` the first step the kernel refused
+        MAKE_ISSUE_DEF3(LawCertificateRejected, IssueSeverity::Error, const std::string, law_name, bool, stale, const std::string, reason, std::vector<IssueNote> notes() const override;);
+
+        // there is no kernel to ask, so no law can be proven
+        MAKE_ISSUE_DEF1(LawCheckerUnavailable, IssueSeverity::Error, const std::string, reason, std::vector<IssueNote> notes() const override;);
+
+        // a law whose premises contradict each other holds for no reason worth stating
+        MAKE_ISSUE_DEF1(LawPremisesUnsatisfiable, IssueSeverity::Warning, const std::string, law_name);
+
+        // a proof body holds case splits, applied laws, `assert` and locals, and nothing else
+        MAKE_ISSUE_DEF1(NotAProofStep, IssueSeverity::Error, const std::string, law_name, std::vector<IssueNote> notes() const override;);
+
+        // an application of a law to itself, in a proof by `law::decreases`, where the measure is not
+        // shown smaller. `shown` is what was owed
+        MAKE_ISSUE_DEF2(LawMeasureNotSmaller, IssueSeverity::Error, const std::string, law_name, const std::string, shown, std::vector<IssueNote> notes() const override;);
+
+        // a law applied to itself has to be applied to a part of one of its own parameters
+        MAKE_ISSUE_DEF1(LawApplicationNotSmaller, IssueSeverity::Error, const std::string, law_name, std::vector<IssueNote> notes() const override;);
+
+        // two laws whose proofs each rest on the other prove nothing
+        MAKE_ISSUE_DEF2(CircularLawApplication, IssueSeverity::Error, const std::string, law_name, const std::string, applied);
+
+        // the applied law is not proven itself, so nothing may rest on it
+        MAKE_ISSUE_DEF2(LawBlockedBy, IssueSeverity::Error, const std::string, law_name, const std::string, applied);
+
+        // a law is applied where one of its premises is not known to hold
+        MAKE_ISSUE_DEF2(LawPremiseNotShown, IssueSeverity::Error, const std::string, applied, const std::string, premise);
+
+        // an `assert` in a proof that does not follow from what is known at that point
+        MAKE_ISSUE_DEF1(ProofStepNotShown, IssueSeverity::Error, const std::string, goal);
+
+        // a `proof` in a type body that names no law of an interface the type declares
+        MAKE_ISSUE_DEF2(ProofMatchesNoLaw, IssueSeverity::Error, const std::string, law_name, const std::string, type_name);
+
+        // a conformer's proof has to take what the law it proves takes
+        MAKE_ISSUE_DEF2(ProofParametersDiffer, IssueSeverity::Error, const std::string, law_name, const std::string, wanted);
+
+        // a law written inside a body or a block
+        MAKE_ISSUE_DEF1(LawOutsideDeclarationScope, IssueSeverity::Error, const std::string, law_name);
+
+        // `law::same` outside a law or a proof. AST::law_same_refusal is the sentence
+        MAKE_ISSUE_DEF1(LawSameOutsideALaw, IssueSeverity::Error, const std::string, reason);
+
+        // `law::decreases` outside a proof or a loop's leading steps. AST::law_decreases_refusal is the sentence
+        MAKE_ISSUE_DEF1(LawDecreasesOutsideAProof, IssueSeverity::Error, const std::string, reason);
+
+        // `law::invariant` anywhere but a loop's leading steps. AST::law_invariant_refusal is the sentence
+        MAKE_ISSUE_DEF1(LawInvariantOutsideALoop, IssueSeverity::Error, const std::string, reason);
+
         // a `.f(...)` that nothing gave an owner to. its own kind because the remedy is not "fix the
         // name" but "say where this value goes" - a reader shown UnknownFunction here goes looking for
         // a declaration that exists, under a type they were not told to name

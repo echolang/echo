@@ -525,6 +525,317 @@ std::vector<AST::IssueNote> AST::Issue::BindUncheckedRequiresUnsafe::notes() con
     return { IssueNote { NoteKind::t_help, "write it inside an 'unsafe' block" } };
 }
 
+ISSUE_MESSAGE_FNC(DuplicateLawName)
+{
+    return fmt::format("A law called '{}' is already declared here.", law_name);
+}
+
+std::vector<AST::IssueLabel> AST::Issue::DuplicateLawName::labels() const
+{
+    return label_outside_primary(code_ref, first_declaration, "first declaration");
+}
+
+ISSUE_MESSAGE_FNC(LawTypeParameters)
+{
+    return fmt::format("The law '{}' cannot have type parameters of its own.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawTypeParameters::notes() const
+{
+    return { IssueNote { NoteKind::t_note,
+        "a law is proven against resolved code, and a generic body is resolved only once something "
+        "instantiates it" } };
+}
+
+ISSUE_MESSAGE_FNC(InvalidAxiom)
+{
+    return fmt::format("'{}' cannot be an axiom. {}", law_name, reason);
+}
+
+ISSUE_MESSAGE_FNC(LawSameOutsideALaw)
+{
+    return reason;
+}
+
+ISSUE_MESSAGE_FNC(LawDecreasesOutsideAProof)
+{
+    return reason;
+}
+
+ISSUE_MESSAGE_FNC(LawInvariantOutsideALoop)
+{
+    return reason;
+}
+
+ISSUE_MESSAGE_FNC(LawClaimNotBool)
+{
+    return fmt::format("A law's {} has to be a 'bool', and this one is a '{}'.", part, written_type);
+}
+
+ISSUE_MESSAGE_FNC(LawReachesUnprovable)
+{
+    return fmt::format("The law '{}' cannot be checked: it reaches {}.", law_name, reached);
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawReachesUnprovable::labels() const
+{
+    return label_outside_primary(code_ref, at, "reached here");
+}
+
+ISSUE_MESSAGE_FNC(LawOperationNotShownDefined)
+{
+    return fmt::format("The law '{}' reaches {}, and nothing shows that it cannot happen.", law_name, what);
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawOperationNotShownDefined::labels() const
+{
+    return label_outside_primary(code_ref, at, "reached here");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawOperationNotShownDefined::notes() const
+{
+    return { IssueNote { NoteKind::t_help, "a `where` that rules it out shows it, or a proof that splits on it" } };
+}
+
+ISSUE_MESSAGE_FNC(LawRefuted)
+{
+    return fmt::format("The law '{}' is false.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawRefuted::notes() const
+{
+    if (counterexample.empty()) {
+        return {};
+    }
+
+    return { IssueNote { NoteKind::t_note, fmt::format("it fails for {}", counterexample) } };
+}
+
+ISSUE_MESSAGE_FNC(LawRefutationUnconfirmed)
+{
+    return fmt::format("The law '{}' could not be proven.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawRefutationUnconfirmed::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note, fmt::format("the search found it false for {}, which the checker could not confirm", counterexample) },
+        IssueNote { NoteKind::t_help, "the checker confirms a counterexample whose claim evaluates to false without an opaque call" },
+    };
+}
+
+ISSUE_MESSAGE_FNC(LawNotProven)
+{
+    return fmt::format("The law '{}' could not be proven.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawNotProven::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note, fmt::format("stuck on: {}", goal) },
+        IssueNote { NoteKind::t_help, advice },
+    };
+}
+
+ISSUE_MESSAGE_FNC(LawNotCertified)
+{
+    return fmt::format("The law '{}' could not be certified.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawNotCertified::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note, "the checker accepted no certificate for it, and only the checker decides that a law is proven" },
+        IssueNote { NoteKind::t_help, "a proof body can make the case splits and apply the laws a certificate needs" },
+    };
+}
+
+ISSUE_MESSAGE_FNC(LawObligationUnchecked)
+{
+    return fmt::format("'{}' cannot be checked against the law '{}' it inherits: {}.", type_name, law_name, reason);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawObligationUnchecked::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        fmt::format("write `unsafe law {} '<why>';` in the type's body to accept that it is not checked", law_name) } };
+}
+
+ISSUE_MESSAGE_FNC(LawSpecificationNotApproved)
+{
+    return fmt::format("The specification of the law '{}' is not approved: {} has no line for it.", law_name, lock);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawSpecificationNotApproved::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        fmt::format("a person approves a specification with `echoc prove --approve-spec`, and review sees {} change", lock) } };
+}
+
+ISSUE_MESSAGE_FNC(LawSpecificationChanged)
+{
+    return fmt::format("The specification of the law '{}' changed since it was approved: its {} moved.", law_name, part);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawSpecificationChanged::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        fmt::format("a person approves a specification with `echoc prove --approve-spec`, and review sees {} change", lock) } };
+}
+
+ISSUE_MESSAGE_FNC(LawLockUnreadable)
+{
+    return fmt::format("{} does not read: {}.", lock, reason);
+}
+
+ISSUE_MESSAGE_FNC(LawLockNameShared)
+{
+    return fmt::format("Another law of this module is also called '{}', and {} keeps one line per name.", law_name, lock);
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawLockNameShared::labels() const
+{
+    return label_outside_primary(code_ref, first_declaration, "the other one");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawLockNameShared::notes() const
+{
+    return { IssueNote { NoteKind::t_note,
+        "a law is named by its namespace, the type that owes it when it is inherited, and its own name" } };
+}
+
+ISSUE_MESSAGE_FNC(UnknownLawTarget)
+{
+    return fmt::format("The law '{}' verifies '{}', which names no function.", law_name, target);
+}
+
+ISSUE_MESSAGE_FNC(LawTargetNotReached)
+{
+    return fmt::format("The law '{}' verifies '{}', which its statement never calls.", law_name, target);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawTargetNotReached::notes() const
+{
+    return { IssueNote { NoteKind::t_note,
+        "a law verifies the body of a function its premises or claim call; everything else they reach is its specification" } };
+}
+
+ISSUE_MESSAGE_FNC(LawCertificateRejected)
+{
+    return stale
+        ? fmt::format("The certificate for the law '{}' is stale: it was written before what the law checks changed.", law_name)
+        : fmt::format("The checker rejected the certificate offered for the law '{}'.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawCertificateRejected::notes() const
+{
+    if (!reason.empty()) {
+        return {
+            IssueNote { NoteKind::t_note, fmt::format("the checker refused it at {}", reason) },
+            IssueNote { NoteKind::t_help,
+                "remove it from proofs/ to let echoc build one, or write `echoc prove --emit-obligations <dir>` to see what is checked" },
+        };
+    }
+
+    return { IssueNote { NoteKind::t_help,
+        "remove it from proofs/ to let echoc build one, or write `echoc prove --emit-obligations <dir>` to see what is checked" } };
+}
+
+ISSUE_MESSAGE_FNC(LawCheckerUnavailable)
+{
+    return fmt::format("No law can be proven: {}.", reason);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawCheckerUnavailable::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        "echoc looks for 'echo-checker' beside itself, or where ECHO_CHECKER names it" } };
+}
+
+ISSUE_MESSAGE_FNC(LawPremisesUnsatisfiable)
+{
+    return fmt::format("The premises of the law '{}' can never all hold, so it says nothing.", law_name);
+}
+
+ISSUE_MESSAGE_FNC(NotAProofStep)
+{
+    return fmt::format("This is not a step the proof of '{}' can take.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::NotAProofStep::notes() const
+{
+    return { IssueNote { NoteKind::t_note,
+        "a proof body holds 'match' and 'if' to split cases, calls to laws, 'assert' and local declarations" } };
+}
+
+ISSUE_MESSAGE_FNC(LawApplicationNotSmaller)
+{
+    return fmt::format("The proof of '{}' applies the law to itself without stepping to a smaller value.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawApplicationNotSmaller::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note,
+            "every application of a law inside its own proof has to pass a part of the same parameter, "
+            "a binding of a 'match' over it" },
+        IssueNote { NoteKind::t_help, "or begin the proof with `law::decreases(<measure>);` and make that smaller" },
+    };
+}
+
+ISSUE_MESSAGE_FNC(LawMeasureNotSmaller)
+{
+    return fmt::format("The proof of '{}' applies the law to itself where its measure is not shown smaller.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawMeasureNotSmaller::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note, fmt::format("not shown: {}", shown) },
+        IssueNote { NoteKind::t_help, "a branch whose condition makes the measure smaller, or an `assert` that it is" },
+    };
+}
+
+ISSUE_MESSAGE_FNC(CircularLawApplication)
+{
+    return fmt::format("The proof of '{}' applies '{}', whose own proof rests on '{}'.", law_name, applied, law_name);
+}
+
+ISSUE_MESSAGE_FNC(LawBlockedBy)
+{
+    return fmt::format("The proof of '{}' applies '{}', which is not proven.", law_name, applied);
+}
+
+ISSUE_MESSAGE_FNC(LawPremiseNotShown)
+{
+    return fmt::format("'{}' is applied here, and its premise {} is not known to hold.", applied, premise);
+}
+
+ISSUE_MESSAGE_FNC(ProofStepNotShown)
+{
+    return fmt::format("This does not follow from what is known here: {}", goal);
+}
+
+ISSUE_MESSAGE_FNC(ProofMatchesNoLaw)
+{
+    return fmt::format(
+        "'{}' declares no interface that states a law called '{}', so there is nothing for this proof to prove.",
+        type_name, law_name);
+}
+
+ISSUE_MESSAGE_FNC(ProofParametersDiffer)
+{
+    return fmt::format("The proof of '{}' has to take the law's own parameters: ({}).", law_name, wanted);
+}
+
+ISSUE_MESSAGE_FNC(LawOutsideDeclarationScope)
+{
+    return fmt::format(
+        "The law '{}' cannot be declared inside a body or a block - it states a fact about the program, "
+        "so it belongs at file or namespace scope.",
+        law_name);
+}
+
 ISSUE_MESSAGE_FNC(DuplicateTestName)
 {
     return fmt::format("This file already declares a test called '{}'.", test_name);

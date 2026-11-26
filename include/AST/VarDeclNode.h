@@ -121,6 +121,9 @@ namespace AST
         // the temp dies with the statement, so a by-value argument takes it rather than a copy
         bool statement_temp = false;
 
+        // a law's `given` premise, planted as a local ahead of the claim. AST::law_statement_of reads it
+        bool law_premise = false;
+
         // the function whose body declared this local. null at file scope, and on a property.
         // parameters point at the function too; `is_function_local` still excludes them via args.
         // rebound on clone, same as FunctionDeclNode::enclosing_function
