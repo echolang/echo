@@ -1,10 +1,13 @@
 #include "Parser/ConditionalFilter.h"
 
+#include "Parser/LawDeclParser.h"
 #include "Parser/ParserCursor.h"
+#include "Parser/TypeDeclParser.h"
 
 #include <fmt/core.h>
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -156,42 +159,312 @@ namespace
             tokens, index + 1, Token::Type::t_open_bracket, Token::Type::t_close_bracket);
     }
 
-    // could a `#[...]* test <name> { ... }` begin at this token at all - the two token types locate_test_block
-    // below can answer anything but `t_absent` for. Its own predicate so the walk asks the cheap question
-    // before the scan, and so the two cannot disagree about which they are
-    bool starts_a_test_block(const Token &token)
+    // could a declaration this build drops begin at this token at all - the token types
+    // locate_dropped_declaration below can answer anything but `t_absent` for. Its own predicate so the walk
+    // asks the cheap question before the scan, and so the two cannot disagree about which they are
+    bool may_start_a_dropped_declaration(
+        const TokenCollection &tokens, size_t index, const TargetFacts &facts)
     {
-        return token.is_one_of({ Token::Type::t_hash, Token::Type::t_test });
+        const auto dropped_head = [&](size_t at) {
+            const Token &token = tokens.tokens[at];
+
+            if (!facts.tests && token.is_a(Token::Type::t_test)) {
+                return true;
+            }
+
+            if (facts.laws) {
+                return false;
+            }
+
+            // `unsafe law`, a waiver's head
+            if (token.is_a(Token::Type::t_unsafe)) {
+                at++;
+
+                if (at >= tokens.size()) {
+                    return false;
+                }
+            }
+
+            return tokens.tokens[at].is_a(Token::Type::t_identifier) && tokens.token_values[at] == "law";
+        };
+
+        const Token &token = tokens.tokens[index];
+
+        if (token.is_a(Token::Type::t_hash)) {
+            return true;
+        }
+
+        // a visibility word follows the attributes, so the head it qualifies is the next token
+        if (token.is_one_of({ Token::Type::t_public, Token::Type::t_private, Token::Type::t_internal })) {
+            return index + 1 < tokens.size() && dropped_head(index + 1);
+        }
+
+        return dropped_head(index);
     }
 
-    // three answers, so "there is no test here" and "there is one and it is malformed" are not one value
-    enum class TestBlockScan
+    // the brace a declaration sits directly inside, as far as dropping one needs to know. a type body
+    // by its kind, because the parser takes a law, a proof and a waiver in different ones
+    enum class Enclosure
+    {
+        t_file,
+        t_interface_body,
+        t_extern_interface_body,
+        t_type_body,
+        t_other
+    };
+
+    // what each brace of the kept tokens opened. a type keyword at the head of a statement names the
+    // next brace, unless a `;` ends the statement first (`extern struct Handle;`). read where the walk
+    // compacted the kept tokens, and only once a test, a law, a proof or a waiver has turned up, so a
+    // file with none pays nothing for it
+    class EnclosureTracker
+    {
+    public:
+        explicit EnclosureTracker(size_t from)
+            : _next(from)
+        {
+        }
+
+        // the brace the token about to be written at `write` sits directly inside
+        Enclosure at(const TokenCollection &tokens, size_t write)
+        {
+            while (_next < write) {
+                // an attribute's interior is data rather than structure, and a kept one is kept whole
+                if (!attribute_name_at(tokens, _next).empty()) {
+                    const size_t after = attribute_end(tokens, _next);
+
+                    if (after != std::string::npos && after <= write) {
+                        _next = after;
+                        continue;
+                    }
+                }
+
+                // `extern interface` is named by its first token, so it waits for its second
+                if (tokens.tokens[_next].is_a(Token::Type::t_extern) && _next + 1 >= write) {
+                    break;
+                }
+
+                step(tokens, _next++);
+            }
+
+            return _open.empty() ? Enclosure::t_file : _open.back();
+        }
+
+    private:
+        void step(const TokenCollection &tokens, size_t index)
+        {
+            const Token &token = tokens.tokens[index];
+
+            switch (token.type) {
+            case Token::Type::t_open_brace:
+                _open.push_back(_pending.value_or(Enclosure::t_other));
+                _pending.reset();
+                _at_head = true;
+                return;
+
+            case Token::Type::t_close_brace:
+                if (!_open.empty()) {
+                    _open.pop_back();
+                }
+                _pending.reset();
+                _at_head = true;
+                return;
+
+            case Token::Type::t_semicolon:
+                _pending.reset();
+                _at_head = true;
+                return;
+
+            case Token::Type::t_public:
+            case Token::Type::t_private:
+            case Token::Type::t_internal:
+                return;
+
+            default:
+                break;
+            }
+
+            if (_at_head && !_pending.has_value() && Parser::starts_typedecl(Parser::Cursor(tokens, index))) {
+                switch (Parser::typedecl_kind(Parser::Cursor(tokens, index))) {
+                case AST::ComplexTypeKind::t_interface:
+                    _pending = Enclosure::t_interface_body;
+                    break;
+
+                case AST::ComplexTypeKind::t_extern_interface:
+                    _pending = Enclosure::t_extern_interface_body;
+                    break;
+
+                default:
+                    _pending = Enclosure::t_type_body;
+                    break;
+                }
+            }
+
+            _at_head = token.is_a(Token::Type::t_extern);
+        }
+
+        size_t _next;
+        std::vector<Enclosure> _open;
+        std::optional<Enclosure> _pending;
+        bool _at_head = true;
+    };
+
+    // what a build may drop, by the head that starts it and, for a law, by what follows its name
+    enum class DroppedKind
+    {
+        t_test,
+        t_law,
+        t_proof,
+        t_waiver,
+        t_law_block
+    };
+
+    // which law declaration starts at `head`, the parser's `law` or `unsafe law` having matched
+    DroppedKind dropped_law_kind(const Parser::Cursor &head)
+    {
+        switch (Parser::law_declaration_kind(head)) {
+        case Parser::LawDeclarationKind::t_statement:
+            return DroppedKind::t_law;
+
+        case Parser::LawDeclarationKind::t_proof:
+            return DroppedKind::t_proof;
+
+        case Parser::LawDeclarationKind::t_waiver:
+            return DroppedKind::t_waiver;
+
+        case Parser::LawDeclarationKind::t_block:
+            return DroppedKind::t_law_block;
+        }
+
+        return DroppedKind::t_law;
+    }
+
+    // is this a place the parser accepts one, mirroring its arms: a test or a law at file scope, a law
+    // in an interface, a proof in a type that holds no requirements, a waiver in any type, and a block
+    // of laws wherever one of those may stand
+    bool belongs_in(DroppedKind kind, Enclosure enclosure)
+    {
+        switch (kind) {
+        case DroppedKind::t_test:
+            return enclosure == Enclosure::t_file;
+
+        case DroppedKind::t_law:
+            return enclosure == Enclosure::t_file || enclosure == Enclosure::t_interface_body;
+
+        case DroppedKind::t_proof:
+            return enclosure == Enclosure::t_type_body;
+
+        case DroppedKind::t_waiver:
+            return enclosure == Enclosure::t_type_body || enclosure == Enclosure::t_interface_body
+                || enclosure == Enclosure::t_extern_interface_body;
+
+        case DroppedKind::t_law_block:
+            return enclosure != Enclosure::t_other;
+        }
+
+        return false;
+    }
+
+    // four answers, so "there is nothing to drop here" and "there is and it is malformed" are not one value
+    enum class DroppedScan
     {
         t_absent,
         t_located,
-        t_malformed
+        t_malformed,
+
+        // one the parser refuses where it stands: kept through its head, `out_after`, for it to
+        t_kept
     };
 
-    // is `#[...]* test <name> { ... }` what starts at `index`, and where does it end?
+    // `test <name> { ... }` from the `test` at `test_at`
+    DroppedScan test_block_end(
+        const TokenCollection &tokens,
+        size_t test_at,
+        size_t &out_after,
+        AST::TokenFilterRefusal &out)
+    {
+        size_t cursor = test_at + 1;
+
+        // `$m->test` and `function test()` are a member / a method, not a test block. only a
+        // missing name in front of `{` is a malformed header
+        if (cursor >= tokens.size() || !tokens.tokens[cursor].is_a(Token::Type::t_identifier)) {
+            if (cursor < tokens.size() && tokens.tokens[cursor].is_a(Token::Type::t_open_brace)) {
+                locate(tokens, test_at, "'test' must be followed by the test's name", out);
+                return DroppedScan::t_malformed;
+            }
+
+            return DroppedScan::t_absent;
+        }
+
+        cursor++;
+
+        if (cursor >= tokens.size() || !tokens.tokens[cursor].is_a(Token::Type::t_open_brace)) {
+            locate(tokens, test_at, "a test's name must be followed by its body, '{'", out);
+            return DroppedScan::t_malformed;
+        }
+
+        // counting braces is sound at token level: an interpolated string's holes never produce one, the
+        // lexer having consumed them itself while lexing the literal
+        const size_t after = balanced_group_end(
+            tokens, cursor, Token::Type::t_open_brace, Token::Type::t_close_brace);
+
+        if (after == std::string::npos) {
+            locate(tokens, test_at, "this test's body is never closed - add '}'", out);
+            return DroppedScan::t_malformed;
+        }
+
+        out_after = after;
+        return DroppedScan::t_located;
+    }
+
+    // a whole law declaration from the `law` or `unsafe law` at `law_at`, ended by the scan the parser's
+    // declaration pass walks one with
+    DroppedScan law_declaration_end(
+        const TokenCollection &tokens,
+        size_t law_at,
+        size_t &out_after,
+        AST::TokenFilterRefusal &out)
+    {
+        Parser::Cursor cursor(tokens, law_at);
+
+        if (const char *refusal = Parser::skip_law_declaration(cursor)) {
+            locate(tokens, law_at, refusal, out);
+            return DroppedScan::t_malformed;
+        }
+
+        out_after = cursor.snapshot().index;
+        return DroppedScan::t_located;
+    }
+
+    // is a declaration this build does not compile what starts at `index`, and where does it end? a
+    // `test` block when `facts.tests` is false, a law declaration when `facts.laws` is.
     //
-    // **the attributes are found by scanning forward from the `#`**, never by rewinding the write cursor
-    // back over ones already kept. That is not only cheaper - a `#[group: "..."]` left behind by a dropped
-    // test does not go missing, it attaches to whatever declaration follows and does so in silence, which
-    // is the failure this lookahead exists to prevent.
+    // **the attributes and a visibility word are found by scanning forward from the first of them**, never
+    // by rewinding the write cursor back over ones already kept. That is not only cheaper - a
+    // `#[group: "..."]` or a `public` left behind by a dropped declaration does not go missing, it attaches
+    // to whatever declaration follows and does so in silence, which is the failure this lookahead exists to
+    // prevent.
     //
-    // a malformed *header* is a located error even in a build that drops the block, because the header is
-    // the only thing that says where the block ends. A malformed *body* is invisible, which is the same
-    // price every excluded region pays
-    TestBlockScan locate_test_block(
+    // a malformed *header* is a located error even in a build that drops the declaration, because the
+    // header is the only thing that says where it ends. A malformed *body* is invisible, which is the same
+    // price every excluded region pays.
+    //
+    // **one outside the place the parser takes it is never dropped**: dropped, it was an error under
+    // `test` and silence under `run`. `enclosure` is asked only once a head has matched, so a file with
+    // none of the four never walks its braces
+    DroppedScan locate_dropped_declaration(
         const TokenCollection &tokens,
         size_t index,
+        const TargetFacts &facts,
+        EnclosureTracker &enclosure,
+        size_t write,
         size_t &out_after,
         AST::TokenFilterRefusal &out)
     {
         size_t cursor = index;
 
         // the attribute run. a directive stops it - `#[if: ...]` belongs to the frame stack and is the
-        // outer loop's business, not this block's
+        // outer loop's business, not this declaration's
         while (true) {
             const std::string name = attribute_name_at(tokens, cursor);
 
@@ -202,49 +475,57 @@ namespace
             const size_t after = attribute_end(tokens, cursor);
 
             if (after == std::string::npos) {
-                return TestBlockScan::t_absent;
+                return DroppedScan::t_absent;
             }
 
             cursor = after;
         }
 
-        if (cursor >= tokens.size() || !tokens.tokens[cursor].is_a(Token::Type::t_test)) {
-            return TestBlockScan::t_absent;
+        if (cursor < tokens.size()
+            && tokens.tokens[cursor].is_one_of({ Token::Type::t_public, Token::Type::t_private, Token::Type::t_internal })) {
+            cursor++;
         }
 
-        const size_t test_at = cursor;
-        cursor++;
+        if (cursor >= tokens.size()) {
+            return DroppedScan::t_absent;
+        }
 
-        // `$m->test` and `function test()` are a member / a method, not a test block. only a
-        // missing name in front of `{` is a malformed header
-        if (cursor >= tokens.size() || !tokens.tokens[cursor].is_a(Token::Type::t_identifier)) {
-            if (cursor < tokens.size() && tokens.tokens[cursor].is_a(Token::Type::t_open_brace)) {
-                locate(tokens, test_at, "'test' must be followed by the test's name", out);
-                return TestBlockScan::t_malformed;
+        // the parser's own predicates, so "does a law start here" keeps one owner. a `test` that is
+        // neither followed by a name nor by a `{` is `$m->test` or `function test()`
+        const Parser::Cursor head(tokens, cursor);
+        std::optional<DroppedKind> kind;
+
+        if (!facts.tests && tokens.tokens[cursor].is_a(Token::Type::t_test)) {
+            if (cursor + 1 < tokens.size()
+                && tokens.tokens[cursor + 1].is_one_of({ Token::Type::t_identifier, Token::Type::t_open_brace })) {
+                kind = DroppedKind::t_test;
             }
-
-            return TestBlockScan::t_absent;
+        }
+        else if (!facts.laws && Parser::starts_lawdecl(head)) {
+            kind = dropped_law_kind(head);
         }
 
-        cursor++;
-
-        if (cursor >= tokens.size() || !tokens.tokens[cursor].is_a(Token::Type::t_open_brace)) {
-            locate(tokens, test_at, "a test's name must be followed by its body, '{'", out);
-            return TestBlockScan::t_malformed;
+        if (!kind.has_value()) {
+            return DroppedScan::t_absent;
         }
 
-        // counting braces is sound at token level: an interpolated string's holes never produce one, the
-        // lexer having consumed them itself while lexing the literal
-        const size_t after = balanced_group_end(
-            tokens, cursor, Token::Type::t_open_brace, Token::Type::t_close_brace);
-
-        if (after == std::string::npos) {
-            locate(tokens, test_at, "this test's body is never closed - add '}'", out);
-            return TestBlockScan::t_malformed;
+        if (!belongs_in(*kind, enclosure.at(tokens, write))) {
+            out_after = cursor + 1;
+            return DroppedScan::t_kept;
         }
 
-        out_after = after;
-        return TestBlockScan::t_located;
+        switch (*kind) {
+        case DroppedKind::t_test:
+            return test_block_end(tokens, cursor, out_after, out);
+
+        case DroppedKind::t_law:
+        case DroppedKind::t_proof:
+        case DroppedKind::t_waiver:
+        case DroppedKind::t_law_block:
+            return law_declaration_end(tokens, cursor, out_after, out);
+        }
+
+        return DroppedScan::t_absent;
     }
 
     // reads the directive at `index`, which the caller has already established is one.
@@ -546,6 +827,7 @@ bool Parser::filter_conditional_tokens(
     // vectors still advance at one site, which is what kept a rebuild honest
     size_t write = from;
     DocCursor docs(tokens.doc_comments, from);
+    EnclosureTracker enclosure(from);
 
     // emitting when every open frame is. one predicate rather than a running flag, because an `#[elif]`
     // deep in a nest changes only its own frame and the answer has to be recomputed from all of them
@@ -564,26 +846,32 @@ bool Parser::filter_conditional_tokens(
         const std::string name = attribute_name_at(tokens, index);
 
         if (!ConditionalDirective::is_directive(name)) {
-            // **a test block this build does not compile never reaches pass 1.** Asked only while emitting,
-            // so a test inside a region another platform owns is dropped by that region and the conditions
-            // inside it are still evaluated - which is what keeps a typo in one reportable.
+            // **a test block or a law this build does not compile never reaches pass 1.** Asked only while
+            // emitting, so one inside a region another platform owns is dropped by that region and the
+            // conditions inside it are still evaluated - which is what keeps a typo in one reportable.
             //
-            // the two cheap questions first, and the token one is why: this branch is every token of every
-            // file, and a test block starts with one of exactly two token types. `emitting()` walks the
-            // frame stack, so asking it per token for a scan that could not have matched is the one cost
-            // this loop cannot afford
-            if (!facts.tests && starts_a_test_block(tokens.tokens[index]) && emitting()) {
+            // the cheap questions first, and the token one is why: this branch is every token of every file,
+            // and a dropped declaration starts with one of a handful of tokens. `emitting()` walks the frame
+            // stack, so asking it per token for a scan that could not have matched is the one cost this loop
+            // cannot afford
+            size_t kept_through = 0;
+
+            if ((!facts.tests || !facts.laws) && may_start_a_dropped_declaration(tokens, index, facts) && emitting()) {
                 size_t after = 0;
 
-                switch (locate_test_block(tokens, index, after, out)) {
-                case TestBlockScan::t_malformed:
+                switch (locate_dropped_declaration(tokens, index, facts, enclosure, write, after, out)) {
+                case DroppedScan::t_malformed:
                     return false;
 
-                case TestBlockScan::t_located:
+                case DroppedScan::t_located:
                     index = after;
                     continue;
 
-                case TestBlockScan::t_absent:
+                case DroppedScan::t_kept:
+                    kept_through = after;
+                    break;
+
+                case DroppedScan::t_absent:
                     break;
                 }
             }
@@ -594,10 +882,15 @@ bool Parser::filter_conditional_tokens(
             // filter refuse every manifest declaring one.
             //
             // an attribute whose `]` is missing falls back to a single token, so a malformed one is still
-            // reported by the parser rather than swallowing the rest of the file here
+            // reported by the parser rather than swallowing the rest of the file here. a declaration kept
+            // for the parser to refuse is one step through its head, so its attributes and visibility word
+            // stay with it rather than with the declaration after it
             size_t next = index + 1;
 
-            if (!name.empty()) {
+            if (kept_through != 0) {
+                next = kept_through;
+            }
+            else if (!name.empty()) {
                 const size_t after = attribute_end(tokens, index);
 
                 if (after != std::string::npos) {

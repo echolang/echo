@@ -1,4 +1,5 @@
 #include "Parser/TypeDeclParser.h"
+#include "Parser/LawDeclParser.h"
 #include "Parser/TypeAliasParser.h"
 #include "Parser/ConstDeclParser.h"
 #include "Parser/EnumDeclParser.h"
@@ -8,6 +9,7 @@
 #include "Parser/OperatorDeclParser.h"
 
 #include "AST/ASTAttributes.h"
+#include "AST/ASTLawModel.h"
 #include "AST/ASTConformance.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTConstructor.h"
@@ -1149,8 +1151,32 @@ bool Parser::refuse_type_in_generic_body(Payload &payload, const TokenReference 
     return true;
 }
 
+// `#[echoc::model: sequence]` - what a law reads this container as. read by AST::container_model_of;
+// checked here so a misspelled model is refused at the declaration rather than read as none
+static void check_model_attribute(Parser::Payload &payload, AST::TypeDeclNode *struct_node)
+{
+    const std::string model_name(AST::compiler_attribute::model);
+    auto *model_attr = struct_node->attributes.get_first(model_name);
+
+    if (model_attr == nullptr) {
+        return;
+    }
+
+    Parser::read_attribute_value(payload, model_attr, model_name, [&](AST::AttributeReader &reader, const AST::AttributeValue &written) {
+        std::optional<std::string> value = reader.name(written);
+
+        if (value.has_value() && !AST::container_model_named(value.value()).has_value()) {
+            reader.refuse(written.span, fmt::format("Unknown container model '{}'.", value.value()));
+            value.reset();
+        }
+
+        return value;
+    });
+}
+
 void Parser::bind_type_decl_attributes(Payload &payload, AST::TypeDeclNode &node)
 {
+    check_model_attribute(payload, &node);
     bind_core_type_attribute(payload, &node);
     bind_unique_attribute(payload, &node);
     bind_atomic_attribute(payload, &node);
@@ -1463,7 +1489,7 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
     auto refuse_member_shape = [&](const TokenReference &at, const std::string &shape) {
         const char *keyword = AST::type_kind_keyword(struct_node->complex_type().kind);
         const std::string holds = holds_echo_requirements
-            ? "An interface holds requirements only - a `function` or `operator` signature ending in ';'."
+            ? "An interface holds requirements - a `function` or `operator` signature ending in ';' - and laws."
             : holds_extern_requirements
                 ? "An extern interface holds requirements only - a `function` signature ending in ';'."
                 : "An enum holds `case` declarations, and the functions, operators and statics it answers with.";
@@ -1482,8 +1508,7 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
     // skip_balanced_group walks that body from its `{`; skip_till_end_of_scope starts *inside* a scope,
     // so sitting on the member's `{` it treats the type body's `}` as that close and the closed flag
     // below never sees it
-    auto refuse_braced_member = [&](const std::string &shape) {
-        refuse_member_shape(cursor.current(), shape);
+    auto skip_braced_member = [&]() {
         cursor.skip_until({
             Token::Type::t_open_brace,
             Token::Type::t_semicolon,
@@ -1494,6 +1519,11 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
         } else if (cursor.is_type(Token::Type::t_semicolon)) {
             cursor.skip();
         }
+    };
+
+    auto refuse_braced_member = [&](const std::string &shape) {
+        refuse_member_shape(cursor.current(), shape);
+        skip_braced_member();
     };
 
     // running out is not a close: the `}` arm is the only one that sets this. a file that ends
@@ -1619,6 +1649,32 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             if (cursor.is_type(Token::Type::t_open_brace)) {
                 cursor.skip_balanced_group(Token::Type::t_open_brace, Token::Type::t_close_brace);
             }
+        }
+        // contextual, and ahead of starts_vardecl like every other keyword-shaped member
+        else if (starts_lawdecl(cursor)) {
+            // a type with requirements proves nothing, and an extern interface states nothing either: it
+            // holds requirements only, and may waive what it inherits
+            const LawDeclarationKind kind = law_declaration_kind(cursor);
+
+            if (holds_any_requirements && kind == LawDeclarationKind::t_proof) {
+                refuse_braced_member("a proof");
+                continue;
+            }
+
+            if (holds_any_requirements && !holds_echo_requirements && kind != LawDeclarationKind::t_waiver) {
+                refuse_braced_member("a law");
+                continue;
+            }
+
+            LawSite site;
+            site.owner = struct_node;
+            site.owner_states_laws = holds_echo_requirements;
+            site.owner_proves_laws = !holds_any_requirements;
+
+            parse_law_declaration(payload, site, visibility);
+        }
+        else if (starts_retired_law_member(cursor)) {
+            refuse_retired_law_member(payload);
         }
         // `type Iter : contract::iterator<V>;` - an interface's associated type.
         //

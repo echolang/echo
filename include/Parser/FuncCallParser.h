@@ -50,7 +50,16 @@ namespace Parser
         // spelling. candidates come from the registry under the type's name, and an undetermined
         // owner is a not-yet rather than an unknown name
         AST::ValueType constructed_type = AST::ValueType::make_unknown();
+
+        // `halve::below(...)` in a proof: the decorated name of the law filed under `halve`, and the
+        // namespace it was found from. empty for every other call
+        std::string law_name;
+        const AST::Namespace *law_namespace = nullptr;
     };
+
+    // inside a proof, `halve::below($x)` applies the law filed under `halve`. null with the cursor
+    // untouched when the tokens there spell no such law
+    AST::FunctionCallExprNode *try_parse_filed_law_call(Payload &payload);
 
     // **an unresolved name is kept in the declaration pass.** property defaults, parameter
     // defaults and constant initializers are parsed then, before later files register
@@ -89,6 +98,16 @@ namespace Parser
         AST::OpFixity fixity,
         const TokenReference &at,
         std::vector<AST::ExprNode *> operands
+    );
+
+    // a call to `name` in `ns` that nobody spelled, at `at`: what a law operator lowers to. kept
+    // unresolved like an operator call, and null only when an argument is
+    AST::FunctionCallExprNode *build_named_call(
+        Parser::Payload &payload,
+        const AST::Namespace &ns,
+        const std::string &name,
+        const TokenReference &at,
+        std::vector<AST::ExprNode *> args
     );
 
     // the argument list of a call through a *value*: `$f(1, 2)`. the cursor sits on the `(`.

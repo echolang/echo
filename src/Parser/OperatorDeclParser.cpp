@@ -753,6 +753,22 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
             "'operator (C& $c)[K $k] = (V $v) : void'.");
     }
 
+    // the law operators are lowered by the parser before any overload set is asked, so a declaration
+    // of one would register and never be chosen
+    if (header.symbol_token.has_value()) {
+        const AST::Operator *symbol = payload.collector.operators.get_operator(header.spelling);
+
+        if (symbol != nullptr && symbol->is_law_operator()) {
+            return refuse(
+                *header.symbol_token, fmt::format(
+                    "'{}' cannot be declared as an operator - it is spelled by the language for a law's "
+                    "claim, and means the same thing for every type.",
+                    header.spelling
+                )
+            );
+        }
+    }
+
     // **a suffix `++` / `--` cannot be reached.** `$i++;` is a statement, dispatched straight to
     // Parser::parse_varexpr and desugared there into `$i = $i + 1` so that every arithmetic rule
     // keeps one implementation. so a declaration of it would be silently ignored at the only

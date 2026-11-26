@@ -268,6 +268,10 @@ namespace Parser
         // same one `link` makes: where an object is put changes nothing about the object. The manifest's
         // own bytes are already folded into the key, so editing this line rebuilds the module anyway
         std::filesystem::path build_dir;
+
+        // where certificates offered to the kernel are read from, absolute and inside the module's own
+        // tree. empty when the manifest declares none, which is `proofs/` beside it
+        std::filesystem::path proofs_dir;
     };
 
     // **what this module compiles, depends on and links, for one program.**
