@@ -120,6 +120,15 @@ namespace Compiler
         // `echoc test`
         bool tests = false;
 
+        // does this invocation parse `law`, `proof` and `waive` at all? when false the token filter drops
+        // them before pass 1. **per invocation**: `test` and `prove` keep every module's, since a dependency's
+        // interface laws are what a checked conformer owes, and AST::retire_laws splits per module after.
+        //
+        // **true by default**, because dropping is the saving: a caller that never sets it pays time, never
+        // correctness. **not a condition flag and not in cache_entries** - a law is never emitted, so a
+        // module's object is the same whichever way this is set
+        bool laws = true;
+
         // does this platform have OS threads / loadable libraries? **derived from
         // operating_system, like family()**, so assigning `operating_system = "wasi"`
         // cannot leave a stale true. wasi is false for both. `#[if: threads]` /

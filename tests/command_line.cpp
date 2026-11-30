@@ -152,7 +152,7 @@ TEST_CASE("the option table is indexed by its own ids", "[cli]")
 {
     const std::vector<CommandLineOption> &table = Compiler::command_line_options();
 
-    REQUIRE(table.size() == static_cast<size_t>(Opt::t_folded) + 1);
+    REQUIRE(table.size() == static_cast<size_t>(Opt::t_emit_obligations) + 1);
 
     for (size_t i = 0; i < table.size(); i++) {
         REQUIRE(static_cast<size_t>(table[i].id) == i);
@@ -200,7 +200,7 @@ TEST_CASE("a flag carries no value machinery and a valued one carries exactly on
     // valued option with no acceptance rule fails here rather than accepting anything forever
     const std::set<Opt> free_text = {
         Opt::t_output, Opt::t_module, Opt::t_target, Opt::t_build_dir, Opt::t_package_dir, Opt::t_link, Opt::t_define,
-        Opt::t_target_cpu, Opt::t_target_features, Opt::t_dir, Opt::t_report
+        Opt::t_target_cpu, Opt::t_target_features, Opt::t_dir, Opt::t_report, Opt::t_emit_obligations
     };
 
     for (const CommandLineOption &option : Compiler::command_line_options()) {
@@ -462,7 +462,7 @@ TEST_CASE("a refusal says which mistake was made", "[cli]")
     REQUIRE(refusal({}) == "No command given.");
 
     REQUIRE(refusal({ "compile", "a.eco" })
-        == "'compile' is not an echoc command. Write 'run', 'build', 'install', 'test', 'clean', 'lsp' or 'profile'.");
+        == "'compile' is not an echoc command. Write 'run', 'build', 'install', 'test', 'prove', 'clean', 'lsp' or 'profile'.");
 
     REQUIRE(refusal({ "run", "--nonsense", "a.eco" }) == "Unknown option '--nonsense'.");
 
@@ -1083,6 +1083,7 @@ TEST_CASE("the usage line is built from the table", "[cli]")
         "  echoc build [options] <sources...>\n"
         "  echoc install [options]\n"
         "  echoc test [options] <sources...>\n"
+        "  echoc prove [options] <sources...>\n"
         "  echoc clean [options]\n"
         "  echoc lsp [options]\n"
         "  echoc profile [options] <file>\n");

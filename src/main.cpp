@@ -1,5 +1,6 @@
 #include "eco.h"
 #include "Lexer.h"
+#include "AST/ASTLaw.h"
 #include "AST/ASTBundle.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTCollector.h"
@@ -14,6 +15,7 @@
 #include "AST/FunctionDeclNode.h"
 #include "Parser/ManifestParser.h"
 #include "Parser/ModuleParser.h"
+#include "Compiler/LawProver.h"
 #include "Compiler/BuildHooks.h"
 #include "Compiler/BuildLayout.h"
 #include "Compiler/CBuild.h"
@@ -50,6 +52,7 @@
 #include "Compiler/LLVM/Codegen/TypeLayout.h"
 
 #include <fmt/core.h>
+#include <fmt/ranges.h>
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -141,6 +144,9 @@ static bool resolve_target_facts(
         diagnostics.render_untyped("Invalid Target", error);
         return false;
     }
+
+    // only a subcommand that checks laws parses them; everything else has the filter drop them
+    out.laws = Compiler::checks_laws(driver.subcommand);
 
     return true;
 }
@@ -241,6 +247,10 @@ struct Invocation
     // settled here beside `roots` because it is derived from them and from nothing else: an invocation
     // compiles the tests of the modules it pointed at, which is the same separation `roots` exists for
     std::set<std::string> test_modules;
+
+    // the modules this invocation checks: their laws are proven and their `#[target: test]` scopes open.
+    // the roots under `test` and `prove` alike, where `test_modules` is empty for `prove`, which runs no test
+    std::set<std::string> checked_modules;
 
     // the `#[target: test]`s this invocation selected, empty when the entry manifest declares none or when
     // this is not a test invocation.
@@ -418,6 +428,24 @@ static bool answered_by_the_front_end(const Compiler::DriverOptions &driver)
     return driver.prints(Compiler::PrintKind::t_decls);
 }
 
+// where the kernel's certificates for this invocation's laws are kept: the first checked module's build
+// directory, so `clean` reaches them. none for loose sources, whose directory is thrown away
+static std::filesystem::path certificate_cache_of(const Invocation &invocation)
+{
+    if (!invocation.sources.empty()) {
+        return {};
+    }
+
+    for (const Parser::ModuleManifest &manifest : invocation.manifests) {
+        if (invocation.checked_modules.contains(manifest.name)
+            && invocation.layout.prepare_module_dir(manifest) == Compiler::BuildDirState::t_ready) {
+            return invocation.layout.module_dir(manifest) / "law-certificates";
+        }
+    }
+
+    return {};
+}
+
 // the analysis pipeline between parsing and codegen. shared for the same reason build_bundle is:
 // a pass added to one entry point and forgotten in the other is a silent behaviour difference.
 // Compiler::run_semantic_pipeline is the sequence; this is the driver's ProgressStep, dump, flush
@@ -427,7 +455,8 @@ static int run_semantic_passes(
     const AST::DiagnosticRenderer &diagnostics,
     AST::Bundle &bundle,
     const Compiler::CompilerOptions &options,
-    const Invocation &invocation
+    const Invocation &invocation,
+    std::vector<Compiler::LawResult> &laws
 )
 {
     Compiler::ProgressStep step(
@@ -442,6 +471,17 @@ static int run_semantic_passes(
             std::cout << monomorphizer.debug_dump_instances() << std::endl;
         }
     });
+
+    // a law is about the resolved tree, so it is checked once that tree has no errors of its own
+    if (Compiler::checks_laws(driver.subcommand) && !bundle.collector.has_critical_issues()) {
+        Compiler::ScopedPhase phase("laws");
+        Compiler::LawRun run;
+        run.approve_specifications = driver.approve_specifications;
+        run.emit_obligations = driver.emit_obligations;
+        run.certificate_cache = certificate_cache_of(invocation);
+        run.witnesses = driver.audit || driver.format == Compiler::DiagnosticFormat::t_json;
+        laws = Compiler::prove_laws(bundle, run);
+    }
 
     // **closed before anything is printed**, so the row is above the diagnostics that explain it rather
     // than under them. The driver learns the outcome here, from the collector, which is the moment the
@@ -461,6 +501,11 @@ static int run_semantic_passes(
 
     diagnostics.render_summary(
         bundle.collector.error_count(), bundle.collector.warning_count(), compiled);
+
+    // checked and reported, and no part of what codegen walks. an unchecked run retired them at parse
+    if (compiled && Compiler::checks_laws(driver.subcommand)) {
+        AST::retire_laws(bundle, {});
+    }
 
     return compiled ? 0 : 1;
 }
@@ -835,10 +880,14 @@ struct FrontEnd
     // wrong one by writing the name it half-remembered
     std::vector<const Parser::ModuleManifest *> compiled;
 
+    // every law this front end checked, for the command that reports them
+    std::vector<Compiler::LawResult> laws;
+
     // spellings over the two above, so a reader says what it wants rather than which carrier holds it
     const std::vector<const Parser::ModuleManifest *> &manifests() const { return compiled; }
     const Compiler::TargetFacts &target_facts() const { return invocation->target_facts; }
     const std::set<std::string> &test_modules() const { return invocation->test_modules; }
+    const std::set<std::string> &checked_modules() const { return invocation->checked_modules; }
     const Compiler::BuildLayout &layout() const { return invocation->layout; }
     const std::string &entry_module() const { return program->entry_module; }
     const std::filesystem::path &entry_file() const { return program->entry_file; }
@@ -928,7 +977,7 @@ static bool select_targets(
     // starts building the test targets a manifest declares: they are in the same list, and a target with no
     // entry file would then be handed to codegen as a program whose body is every file root
     const auto accepts = [&](Parser::TargetKind kind) {
-        if (driver.subcommand == Compiler::Subcommand::t_test) {
+        if (Compiler::checks_laws(driver.subcommand)) {
             return kind == Parser::TargetKind::t_test;
         }
 
@@ -1051,7 +1100,21 @@ static std::set<std::string> resolve_test_modules(
     const Invocation &invocation
 )
 {
+    // `prove` reads the same modules and runs no test, so a test body is not its to type-check
     if (driver.subcommand != Compiler::Subcommand::t_test) {
+        return {};
+    }
+
+    return invocation_root_modules(invocation);
+}
+
+// the modules whose laws this invocation proves, and whose test scopes it opens for the laws written there
+static std::set<std::string> resolve_checked_modules(
+    const Compiler::DriverOptions &driver,
+    const Invocation &invocation
+)
+{
+    if (!Compiler::checks_laws(driver.subcommand)) {
         return {};
     }
 
@@ -1080,7 +1143,7 @@ static bool resolve_programs(
 
     // **a test run has no "which of these is the program" to answer.** every root it was pointed at
     // contributes its tests to one runner, so several of them are a request and not an ambiguity
-    out.several_test_roots = driver.subcommand == Compiler::Subcommand::t_test
+    out.several_test_roots = Compiler::checks_laws(driver.subcommand)
         && out.sources.empty() && out.roots.size() > 1;
 
     // the first root, in the order they were named: it lends the runner its build directory
@@ -1175,7 +1238,7 @@ static bool resolve_programs(
     // declared one it selected narrows which tests run instead. That is why this arm is ahead of all of the
     // executable reasoning below rather than a case inside it: none of "which of these is the program",
     // "run runs one" or "-o is one path" is a question a test invocation has
-    if (driver.subcommand == Compiler::Subcommand::t_test) {
+    if (Compiler::checks_laws(driver.subcommand)) {
         // **a declared test target narrows only when it is asked for by name.** `echoc test` runs every test
         // the module has, which is what a person means by it - so an unnamed target is a *saved* selection
         // rather than one in force. Selecting all of them instead would make two targets mean the union of
@@ -1203,13 +1266,16 @@ static bool resolve_programs(
         Program test_program;
         test_program.entry_module = entry == nullptr ? ECO_MAIN_MODULE_NAME : entry->name;
 
+        // the row is what gives `usize` its width, so `prove --target-os wasi` reads laws at 32 bits
+        test_program.codegen = out.codegen;
+
         // **which scopes a test run opens is not which targets it selected.** `out.test_targets` is a
         // *selection* and stays empty on a bare `echoc test` on purpose, one line above; the sources a
         // test target declares are a different question and every test target of every module this
-        // invocation pointed at answers it. A module compiles its tests or it does not - `test_modules`
-        // is already that per-module answer, and the two must not drift apart into two readings
+        // invocation pointed at answers it. A module is checked or it is not - `checked_modules` is
+        // already that per-module answer, and the two must not drift apart into two readings
         for (const Parser::ModuleManifest &manifest : out.manifests) {
-            if (out.test_modules.find(manifest.name) == out.test_modules.end()) {
+            if (out.checked_modules.find(manifest.name) == out.checked_modules.end()) {
                 continue;
             }
 
@@ -1492,6 +1558,7 @@ static bool resolve_invocation(
 
     // after the graph and the sources, both of which it reads, and before anything parses
     out.test_modules = resolve_test_modules(driver, out);
+    out.checked_modules = resolve_checked_modules(driver, out);
 
     if (!resolve_programs(driver, diagnostics, out)) {
         return false;
@@ -1625,9 +1692,18 @@ static bool run_front_end(
         }
     }
 
+    // a module that is not checking its laws never sees them, like its `test` blocks. outside `test` and
+    // `prove` the token filter already dropped them; this retires a dependency's under those two
+    AST::retire_laws(
+        bundle,
+        out.checked_modules(),
+        Compiler::checks_every_inherited_law(driver.subcommand)
+            ? AST::InheritedLaws::t_every_kept_module
+            : AST::InheritedLaws::t_modules_stating_laws);
+
     {
         Compiler::ScopedPhase phase("semantic passes");
-        if (run_semantic_passes(driver, diagnostics, bundle, out.options, invocation) != 0) {
+        if (run_semantic_passes(driver, diagnostics, bundle, out.options, invocation, out.laws) != 0) {
             return false;
         }
     }
@@ -2448,8 +2524,208 @@ static bool resolve_test_selection(
     return true;
 }
 
+// what a law is, as a status a tool reads. a proof that rests on an axiom says so
+static const char *law_status(const Compiler::LawResult &law)
+{
+    switch (law.verdict) {
+        case Compiler::LawVerdict::t_proven:
+            return law.axioms.empty() ? "proven" : "proven-under-axioms";
+        case Compiler::LawVerdict::t_assumed:
+            return "assumed";
+        case Compiler::LawVerdict::t_refuted:
+            return "refuted";
+        case Compiler::LawVerdict::t_waived:
+            return "waived";
+        case Compiler::LawVerdict::t_unapproved:
+            return "unapproved";
+        case Compiler::LawVerdict::t_rejected:
+            return "rejected";
+        case Compiler::LawVerdict::t_stale:
+            return "stale";
+        case Compiler::LawVerdict::t_no_kernel:
+            return "unchecked";
+        case Compiler::LawVerdict::t_unchecked:
+        case Compiler::LawVerdict::t_unprovable:
+            return "unprovable";
+        case Compiler::LawVerdict::t_not_proven:
+            break;
+    }
+
+    return "unproven";
+}
+
+static std::string law_record(const Compiler::LawResult &law)
+{
+    return fmt::format(
+        "{{\"module\":{},\"file\":{},\"law\":{},\"status\":{},\"detail\":{},\"statement\":{},"
+        "\"counterexample\":{},\"vacuity\":{},\"specification\":{},\"verification\":{},\"axioms\":{},"
+        "\"verifies\":{}}}",
+        Parser::json_quoted(law.module), Parser::json_quoted(law.file), Parser::json_quoted(law.name),
+        Parser::json_quoted(law_status(law)), Parser::json_quoted(law.detail), Parser::json_quoted(law.statement),
+        Parser::json_quoted(law.counterexample), Parser::json_quoted(law.vacuity),
+        Parser::json_quoted(law.specification), Parser::json_quoted(law.verification),
+        Parser::json_quoted_list(law.axioms), Parser::json_quoted_list(law.targets));
+}
+
+// `module/file::law`, how a report names one
+static std::string law_label(const Compiler::LawResult &law)
+{
+    return fmt::format("{}/{}::{}", law.module, law.file, law.name);
+}
+
+// what the proven laws rest on: the axioms, which laws hold only under them, and what was waived
+static void print_law_audit(const std::vector<Compiler::LawResult> &laws)
+{
+    std::cout << "\naxioms\n";
+
+    for (const Compiler::LawResult &law : laws) {
+        if (law.verdict == Compiler::LawVerdict::t_assumed) {
+            std::cout << "  " << law_label(law) << "\n";
+        }
+    }
+
+    std::cout << "proven under axioms\n";
+
+    for (const Compiler::LawResult &law : laws) {
+        if (law.verdict == Compiler::LawVerdict::t_proven && !law.axioms.empty()) {
+            std::cout << "  " << law_label(law) << "  (" << fmt::format("{}", fmt::join(law.axioms, ", ")) << ")\n";
+        }
+    }
+
+    std::cout << "vacuous\n";
+
+    for (const Compiler::LawResult &law : laws) {
+        if (law.vacuity == "vacuous") {
+            std::cout << "  " << law_label(law) << "\n";
+        }
+    }
+
+    // a law with premises that no value was found to satisfy may be vacuous or may not
+    std::cout << "premises not shown satisfiable\n";
+
+    for (const Compiler::LawResult &law : laws) {
+        if (law.vacuity == "unknown") {
+            std::cout << "  " << law_label(law) << "\n";
+        }
+    }
+
+    std::cout << "waived\n";
+
+    for (const Compiler::LawResult &law : laws) {
+        if (law.verdict == Compiler::LawVerdict::t_waived) {
+            std::cout << "  " << law_label(law) << "  (" << law.detail << ")\n";
+        }
+    }
+
+    std::cout << "specifications\n";
+
+    for (const Compiler::LawResult &law : laws) {
+        if (!law.specification.empty()) {
+            std::cout << "  " << law.specification.substr(0, 16) << "  " << law_label(law);
+
+            if (!law.targets.empty()) {
+                std::cout << "  verifies " << fmt::format("{}", fmt::join(law.targets, ", "));
+            }
+
+            std::cout << "\n";
+        }
+    }
+}
+
 // **compiles the module and runs its tests, each in a process of its own.**
 //
+// the front end and nothing after it: the laws were checked with the semantic passes, and a failure is
+// a diagnostic like any other. what is left is to say what was proven
+int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRenderer &diagnostics)
+{
+    auto owned_bundle = std::make_unique<AST::Bundle>();
+    AST::Bundle &bundle = *owned_bundle;
+
+    Invocation invocation;
+    if (!resolve_invocation(driver, diagnostics, invocation)) {
+        return 1;
+    }
+
+    const Program &program = invocation.programs.front();
+
+    FrontEnd front;
+    const bool checked = run_front_end(driver, diagnostics, invocation, program, bundle, front);
+
+    invocation.layout.discard_temporary_scratch();
+
+    if (checked && answered_by_the_front_end(driver)) {
+        return 0;
+    }
+
+    // one record per law for a tool, a failed one included: what it states, what became of it and what
+    // checking it read, by hash
+    if (driver.format == Compiler::DiagnosticFormat::t_json && (checked || !front.laws.empty())) {
+        for (const Compiler::LawResult &law : front.laws) {
+            std::cout << law_record(law) << "\n";
+        }
+
+        abandon_bundle_at_exit(owned_bundle);
+        return checked ? 0 : 1;
+    }
+
+    if (!checked) {
+        if (driver.audit && !front.laws.empty()) {
+            print_law_audit(front.laws);
+        }
+
+        return 1;
+    }
+
+    size_t proven = 0;
+    size_t assumed = 0;
+
+    // a failed law stopped the front end, so what is left is proven, assumed or waived
+    for (const Compiler::LawResult &law : front.laws) {
+        const bool unchecked = law.verdict == Compiler::LawVerdict::t_waived;
+        const bool axiom = law.verdict == Compiler::LawVerdict::t_assumed;
+
+        std::cout << (unchecked ? "waived  " : axiom ? "assumed  " : "proven  ")
+                  << law_label(law);
+
+        if (unchecked) {
+            std::cout << "  (" << law.detail << ")";
+        }
+        else if (axiom) {
+            assumed++;
+        }
+        else {
+            proven++;
+        }
+
+        std::cout << "\n";
+    }
+
+    if (front.laws.empty()) {
+        std::cout << "no laws to prove\n";
+    }
+    else {
+        std::cout << proven << (proven == 1 ? " law proven" : " laws proven");
+
+        if (assumed != 0) {
+            std::cout << ", " << assumed << " assumed";
+        }
+
+        if (proven + assumed != front.laws.size()) {
+            std::cout << ", " << front.laws.size() - proven - assumed << " waived";
+        }
+
+        std::cout << "\n";
+    }
+
+    if (driver.audit) {
+        print_law_audit(front.laws);
+    }
+
+    abandon_bundle_at_exit(owned_bundle);
+
+    return 0;
+}
+
 // links a runner through compile_and_link_program - the same function `build` uses, including the
 // per-module object cache - and spawns it once per test. Isolation is one process per test; the
 // runner's `main` dispatches on ECO_INTERNAL_RUN_TEST. a runtime that cannot survive
@@ -3299,6 +3575,9 @@ int main(int argc, char *argv[], char *envp[])
 
     case Compiler::Subcommand::t_test:
         return main_test(driver, diagnostics, capabilities, envp);
+
+    case Compiler::Subcommand::t_prove:
+        return main_prove(driver, diagnostics);
 
     case Compiler::Subcommand::t_lsp:
         return main_lsp(driver);

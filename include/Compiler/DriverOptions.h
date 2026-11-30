@@ -116,6 +116,11 @@ namespace Compiler
         // `test` only. empty means no JSONL report. not on `options`: the file is a rendering
         std::filesystem::path report;
 
+        // `prove` only: write laws.lock, list what each law rests on, write the kernel's statement
+        bool approve_specifications = false;
+        bool audit = false;
+        std::filesystem::path emit_obligations;
+
         // `install` only, and stated only: empty means no `--dir`
         // Compiler::resolve_install_dir is the arm order
         // not on `options`, because where a binary is copied changes no emitted byte
