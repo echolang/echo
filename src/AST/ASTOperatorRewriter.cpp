@@ -987,7 +987,7 @@ void OperatorRewriter::bind_call_arguments(
 void OperatorRewriter::visitFunctionCallExpr(FunctionCallExprNode &node)
 {
     type_edges(node.explicit_type_args);
-    bind_call_arguments(node.arguments, node.token_function_name, is_assert_call(node));
+    bind_call_arguments(node.arguments, node.token_function_name, arguments_may_not_run(node));
 }
 
 void OperatorRewriter::visit_indirect_call_expr(IndirectCallExprNode &node)

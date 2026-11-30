@@ -144,6 +144,9 @@ namespace AST
         // which variables are the caller's. null at file scope
         FunctionDeclNode *_current_function = nullptr;
 
+        // the `law::` steps a loop body leads with, where they may stand
+        std::unordered_set<const FunctionCallExprNode *> _loop_steps;
+
         // true while visitFunctionDecl is walking the parameter list. a parameter default is an
         // argument expression, ranked by argument_fit; visitVarDecl's declaration destination
         // does not admit borrow-of-temporary
@@ -230,6 +233,15 @@ namespace AST
         // where `construct` may sit, asked of the declaration as a whole -
         // see AST::construct_refusal
         void check_construct_position(FunctionDeclNode &node);
+
+        // a law's premises and claim are `bool`, exactly
+        void check_law_statement(FunctionDeclNode &node);
+
+        // `law::same` in a law or proof, `law::invariant` / `law::decreases` where they may stand
+        void check_law_builtin_position(FunctionCallExprNode &node);
+
+        // the `law::` steps a loop body leads with, into `_loop_steps`
+        void note_loop_steps(const ScopeNode &body);
 
         // every `extern function<R(P...)>` that appears on a declaration, through the one
         // walk in AST::c_function_type_refusal

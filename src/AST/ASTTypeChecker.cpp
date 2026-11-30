@@ -1,3 +1,4 @@
+#include "AST/ASTLaw.h"
 #include "AST/ASTTypeChecker.h"
 
 #include "AST/ASTArrayLiteral.h"
@@ -307,6 +308,7 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
     check_has_implementation(node);
     check_variadic_args_position(node);
     check_construct_position(node);
+    check_law_statement(node);
 
     if (node.name_token.has_value()) {
         check_c_function_type(node.get_return_type(), node.name_token.value());
@@ -895,6 +897,67 @@ void TypeChecker::visitReturn(ReturnNode &node)
     RecursiveVisitor::visitReturn(node);
 }
 
+void TypeChecker::check_law_statement(FunctionDeclNode &node)
+{
+    if (!node.is_law_or_proof() || !node.name_token.has_value()) {
+        return;
+    }
+
+    if (const std::optional<std::string> refusal = axiom_refusal(node)) {
+        _collector.collect_issue<Issue::InvalidAxiom>(
+            code_ref_for(law_name_token(node)), law_display_name(node), *refusal);
+    }
+
+    if (!node.is_law()) {
+        return;
+    }
+
+    const LawStatement statement = law_statement_of(node);
+
+    const auto check = [&](ExprNode *part, const char *name) {
+        if (part == nullptr) {
+            return;
+        }
+
+        const ValueType type = part->result_type();
+
+        if (is_undetermined_type(type) || type.is_boolean_type()) {
+            return;
+        }
+
+        const TokenReference *at = source_token_of(*part);
+
+        _collector.collect_issue<Issue::LawClaimNotBool>(
+            code_ref_for(at != nullptr ? *at : law_name_token(node)), name, type.get_type_desciption());
+    };
+
+    for (ExprNode *premise : statement.premises) {
+        check(premise, "premise");
+    }
+
+    check(statement.claim, "claim");
+}
+
+void TypeChecker::check_law_builtin_position(FunctionCallExprNode &node)
+{
+    if (const std::optional<std::string> refusal = law_same_refusal(node, _current_function)) {
+        _collector.collect_issue<Issue::LawSameOutsideALaw>(
+            code_ref_for(node.token_function_name), *refusal);
+    }
+
+    const bool leads_a_loop = _loop_steps.contains(&node);
+
+    if (const std::optional<std::string> refusal = law_decreases_refusal(node, _current_function, leads_a_loop)) {
+        _collector.collect_issue<Issue::LawDecreasesOutsideAProof>(
+            code_ref_for(node.token_function_name), *refusal);
+    }
+
+    if (const std::optional<std::string> refusal = law_invariant_refusal(node, leads_a_loop)) {
+        _collector.collect_issue<Issue::LawInvariantOutsideALoop>(
+            code_ref_for(node.token_function_name), *refusal);
+    }
+}
+
 void TypeChecker::check_bool_condition(ExprNode *condition, const char *kind, const TokenReference &at)
 {
     if (condition == nullptr) {
@@ -942,6 +1005,13 @@ void TypeChecker::visitIfStatement(IfStatementNode &node)
     RecursiveVisitor::visitIfStatement(node);
 }
 
+void TypeChecker::note_loop_steps(const ScopeNode &body)
+{
+    for (const FunctionCallExprNode *step : leading_loop_steps(body)) {
+        _loop_steps.insert(step);
+    }
+}
+
 void TypeChecker::visitWhileStatement(WhileStatementNode &node)
 {
     if (node.condition != nullptr) {
@@ -951,6 +1021,11 @@ void TypeChecker::visitWhileStatement(WhileStatementNode &node)
         check_bool_condition(node.condition, "a 'while'", at);
     }
 
+    // a `while` a `foreach` became has no keyword, and its body is not the one the author wrote
+    if (node.token_while.has_value() && node.loop_scope != nullptr) {
+        note_loop_steps(*node.loop_scope);
+    }
+
     RecursiveVisitor::visitWhileStatement(node);
 }
 
@@ -958,6 +1033,10 @@ void TypeChecker::visit_for_statement(ForStatementNode &node)
 {
     if (node.condition != nullptr) {
         check_bool_condition(node.condition, "a 'for'", node.token_for);
+    }
+
+    if (node.loop_scope != nullptr) {
+        note_loop_steps(*node.loop_scope);
     }
 
     RecursiveVisitor::visit_for_statement(node);
@@ -1993,6 +2072,10 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
     // perfectly good declaration that the address rule would otherwise reject at every use
     const bool prev_operands_refused = _context_operands_refused;
     _context_operands_refused = false;
+
+    if (node.decl != nullptr && node.decl->is_builtin()) {
+        check_law_builtin_position(node);
+    }
 
     if (node.decl != nullptr && node.decl->is_operator() && node.arguments.size() == 2
         && node.arguments[0] != nullptr && node.arguments[1] != nullptr) {

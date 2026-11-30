@@ -124,6 +124,15 @@ namespace AST
                 || type == Token::Type::t_tilde;
         }
 
+        // `===`, `!==`, `==>`, `<==>`: spelled by the language for a law's claim, lowered by the parser
+        // to the ordinary operators, and never declarable
+        inline bool is_law_operator() const {
+            return type == Token::Type::t_identical
+                || type == Token::Type::t_not_identical
+                || type == Token::Type::t_implies
+                || type == Token::Type::t_iff;
+        }
+
         // the operators that ask a question about two operands rather than combining them
         // the distinction matters for pointers: comparing an address against a non-address is
         // a type error, while `$p:$ + 1` mixing an address and an int is ordinary offsetting.

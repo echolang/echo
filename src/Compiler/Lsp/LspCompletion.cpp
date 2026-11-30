@@ -121,7 +121,7 @@ namespace
     // a name the user can type. synthesized, unspellable, and syntax-only callees stay out
     bool is_completable(const AST::FunctionDeclNode &fn)
     {
-        if (fn.is_instantiated() || fn.is_closure || fn.is_test() || fn.is_operator() || fn.is_constructor()
+        if (fn.is_instantiated() || fn.is_closure || fn.has_unspellable_name() || fn.is_operator() || fn.is_constructor()
             || fn.is_destructor() || fn.is_init()) {
             return false;
         }

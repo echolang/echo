@@ -79,7 +79,7 @@ namespace
         return decl.is_instantiated()
             || decl.is_implicitly_generated
             || decl.is_closure
-            || decl.member_kind == AST::MemberKind::t_test;
+            || decl.has_unspellable_name();
     }
 
     bool skip_from_file_outline(const AST::FunctionDeclNode &decl)

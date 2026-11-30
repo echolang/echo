@@ -270,6 +270,15 @@ namespace AST
         // `attr::of<T>`. the matching declarations are collected at compile time; codegen
         // returns a slice over a constant table. AST::attr_plan_for is the owner
         t_attr_of,
+
+        // `law::same`: two values are one value. a claim's equality, read by the prover and never run
+        t_law_same,
+
+        // `law::decreases`: a proof's induction is on this measure, or a loop's. never run
+        t_law_decreases,
+
+        // `law::invariant`: what holds each time a loop's condition is tested. run as an `assert`
+        t_law_invariant,
     };
 
     // **can this builtin be answered before codegen, and if not, why not?**
@@ -306,12 +315,20 @@ namespace AST
     bool is_known_builtin(const std::string &name);
     BuiltinKind builtin_kind_for(const std::string &name);
 
+    // the kind of the builtin `decl` binds, or nullopt when it binds none - or is null
+    std::optional<BuiltinKind> builtin_kind_of(const FunctionDeclNode *decl);
+
     // **is this the `assert` builtin?** one owner, two spellings: a bound declaration,
     // and a call that may still be unresolved (`lookup_name() == "assert"`). OperatorRewriter
     // hoists into the call so the condition vanishes in release; OwnershipPass refuses a
     // move inside it. a second predicate is how those two drift
     bool is_assert_builtin(const FunctionDeclNode *decl);
     bool is_assert_call(const FunctionCallExprNode &node);
+
+    // **are this call's arguments evaluated only in a debug build, or never?** `assert`,
+    // `law::invariant` and `law::decreases`. what OperatorRewriter hoists into the call and
+    // OwnershipPass refuses a move inside, for `assert`'s reason
+    bool arguments_may_not_run(const FunctionCallExprNode &node);
 
     // **which argument is the message, if any?** the position `die`/`assert` fold into the abort
     // text along with the source location when that argument is a literal.

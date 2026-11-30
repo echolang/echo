@@ -14,6 +14,11 @@ AST::FunctionEmission AST::function_emission_kind(const AST::FunctionDeclNode *d
         return FunctionEmission::t_no_symbol;
     }
 
+    // checked and never run, so ahead of every arm that could hand one a symbol
+    if (decl->is_law_or_proof()) {
+        return FunctionEmission::t_no_symbol;
+    }
+
     if (decl->is_builtin() || decl->is_interface_requirement()) {
         return FunctionEmission::t_no_symbol;
     }
@@ -66,6 +71,11 @@ bool AST::declaration_owes_a_body(const AST::FunctionDeclNode *decl)
     }
 
     if (decl->is_extern() || decl->intrinsic.has_value()) {
+        return false;
+    }
+
+    // its parser plants the body, and has already reported one it could not read
+    if (decl->is_law_or_proof()) {
         return false;
     }
 
