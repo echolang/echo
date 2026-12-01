@@ -1,3 +1,6 @@
+law digit_in_range(uint8 $b) => str::digit($b) >= -1 && str::digit($b) <= 9;
+law digit_is_a_digit(uint8 $b) where $b >= 48, $b <= 57 => str::digit($b) == ($b as int32) - 48;
+
 #[group: "core"]
 test from_a_c_string
 {

@@ -1,3 +1,32 @@
+law count_ones_of_one() => bits::count_ones(1 as uint64) == 1
+{
+    bits::ones_u64_step(1 as uint64);
+    bits::ones_u64_of_zero(0 as uint64);
+}
+
+law trailing_zeros_of_eight() => bits::trailing_zeros(8 as uint64) == 3
+{
+    bits::cttz_u64_step(8 as uint64);
+    bits::cttz_u64_step(4 as uint64);
+    bits::cttz_u64_step(2 as uint64);
+    bits::cttz_u64_of_odd(1 as uint64);
+}
+
+law trailing_zeros_of_odd(uint64 $x) where ($x & 1) == 1 => bits::trailing_zeros($x) == 0
+{
+    bits::cttz_u64_of_odd($x);
+}
+
+law leading_zeros_of_zero() => bits::leading_zeros(0 as uint32) == 32
+{
+    bits::ctlz_u32_of_zero(0 as uint32);
+}
+
+law leading_zeros_of_top(uint64 $x) where ($x >> 63) == 1 => bits::leading_zeros($x) == 0
+{
+    bits::ctlz_u64_of_top($x);
+}
+
 #[group: "core"]
 test trailing_zeros
 {

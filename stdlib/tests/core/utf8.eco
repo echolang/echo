@@ -1,3 +1,8 @@
+law utf8_width_bounded(uint8 $lead) => str::utf8_width($lead) <= 4;
+law continuation_starts_nothing(uint8 $b) where $b >= 128, $b < 192 => str::utf8_width($b) == 0;
+law ascii_is_one_byte(uint32 $cp) where $cp < 128 => str::utf8_encoded_width($cp) == 1;
+law encoded_width_bounded(uint32 $cp) => str::utf8_encoded_width($cp) >= 1 && str::utf8_encoded_width($cp) <= 4;
+
 #[group: "core"]
 test ascii_is_utf8
 {
@@ -17,6 +22,15 @@ test multi_byte_scalars_are_utf8
 test a_stray_continuation_is_not_utf8
 {
     string $raw = '';
+    $raw->push(128);
+    assert(!str::is_utf8($raw));
+}
+
+#[group: "core"]
+test a_continuation_byte_does_not_lead
+{
+    string $raw = '';
+    $raw->push(130);
     $raw->push(128);
     assert(!str::is_utf8($raw));
 }

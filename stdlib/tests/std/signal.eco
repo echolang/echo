@@ -1,5 +1,10 @@
 #[if: os != wasi]
 
+// every case comes back from its own backing value, and no value past the table names one
+law signal_found(std::env::signal $s) => std::env::signal::from($s->value()) != null;
+law signal_round_trip(std::env::signal $s) => (std::env::signal::from($s->value()) ?? std::env::signal::interrupt) == $s;
+law signal_beyond_the_table(int32 $code) where $code > 4 => std::env::signal::from($code) == null;
+
 #[group: "signal"]
 test nothing_is_caught_at_start
 {

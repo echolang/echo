@@ -1,3 +1,16 @@
+// a law reads a fixed array as exactly its length's elements
+function written(fixed_array<int32, 4> $f, usize $i, int32 $x) : fixed_array<int32, 4>
+{
+    $f[$i] = $x;
+    return $f;
+}
+
+law fixed_length(fixed_array<int32, 4> $f) => $f->count() == 4 && !$f->empty();
+law write_reads_back(fixed_array<int32, 4> $f, usize $i, int32 $x) where $i < 4 => written($f, $i, $x)[$i] == $x;
+law write_leaves_others(fixed_array<int32, 4> $f, usize $i, usize $j, int32 $x) where $i < 4, $j < 4, $i != $j
+    => written($f, $i, $x)[$j] == $f[$j];
+law starts_zeroed(usize $i) where $i < 4 => fixed_array<int32, 4>()[$i] == 0;
+
 #[group: "core"]
 test a_fixed_array_knows_its_length
 {

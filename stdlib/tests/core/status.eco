@@ -1,3 +1,5 @@
+law status_one_of(status<int32> $s) => $s->has_value() != $s->failed();
+
 #[group: "core"]
 test ok_succeeded
 {
