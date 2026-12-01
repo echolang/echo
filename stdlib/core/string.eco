@@ -47,6 +47,9 @@
 #[echoc::core: string]
 public struct string : contract::comparable<string>
 {
+    unsafe law irreflexive 'a string is bytes on the heap, which a law cannot read';
+    unsafe law transitive 'a string is bytes on the heap, which a law cannot read';
+
     /**
      * A window over bytes someone else owns.
      *
@@ -66,6 +69,9 @@ public struct string : contract::comparable<string>
     {
         ptr<const uint8> $bytes;
         usize $size;
+
+        unsafe law irreflexive 'its bytes sit behind a pointer, which a law cannot read';
+        unsafe law transitive 'its bytes sit behind a pointer, which a law cannot read';
 
         /**
          * True when the window covers no bytes.

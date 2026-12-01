@@ -1,0 +1,48 @@
+/**
+ * What a law can say that ordinary code cannot.
+ *
+ * A `law` states a fact about the program for every value of its parameters, and `echoc prove`
+ * shows it from what the functions it mentions do.
+ */
+
+namespace law;
+
+/**
+ * `$a` and `$b` are one value, written `$a === $b`.
+ *
+ * `==` is an operator a type declares, so it means whatever its author wrote. This is the
+ * equality a proof works with: two values built the same way from the same parts. A type with
+ * no `==` at all, an enum with payloads among them, can still be compared with it.
+ *
+ * `===` and `!==` are what spell it, and only in a `law` or its proof. This declaration is what
+ * they stand for. Nothing runs when one is used.
+ */
+#[echoc::builtin: law_same]
+public function same<T>(const T& $a, const T& $b) : bool;
+
+/**
+ * The rest of this proof is an induction on `$measure`.
+ *
+ * Where the proof applies its own law, the measure there has to be smaller than it is here, which is
+ * what lets a proof follow a function that counts down or divides rather than taking a value apart.
+ * A signed measure is read as unsigned, so below zero is past every positive value.
+ *
+ * A `while` or `for` loop may start with one too, and then it is what each round makes smaller: where
+ * a law asks why the loop ends, this is the answer it is shown. Without one, the prover tries the
+ * distance between the two sides of each comparison in the condition.
+ *
+ * Only a proof or the top of a loop body may call it. Nothing runs when one does.
+ */
+#[echoc::builtin: law_decreases]
+public function decreases<T>(T $measure) : void;
+
+/**
+ * What holds each time this loop's condition is tested.
+ *
+ * Written first in the body of a `while` or a `for`, before anything the loop does. A debug build
+ * checks it at the top of every round, as an `assert`. A law gets it as a fact: shown where the loop
+ * starts and kept by every round, it holds where the loop ends, together with the condition being
+ * false there. That is how a law about a function with a loop in it is proven.
+ */
+#[echoc::builtin: law_invariant]
+public function invariant(bool $holds) : void;

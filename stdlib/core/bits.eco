@@ -50,3 +50,27 @@ public function count_ones(uint64 $x) : uint64;
 
 #[echoc::intrinsic: "llvm.ctpop"]
 public function count_ones(uint32 $x) : uint32;
+
+// what the scans compute, for a law: each is its value at zero and one step down the word. everything
+// else about them is proven from that
+
+#[echoc::axiom]
+law
+{
+    ones_u64_of_zero(uint64 $x) where $x == 0 => count_ones($x) == 0;
+    ones_u64_step(uint64 $x) => count_ones($x) == ($x & 1) + count_ones($x >> 1);
+    cttz_u64_of_zero(uint64 $x) where $x == 0 => cttz_u64($x, false) == 64;
+    cttz_u64_of_odd(uint64 $x) where ($x & 1) == 1 => cttz_u64($x, false) == 0;
+    cttz_u64_step(uint64 $x) where $x != 0, ($x & 1) == 0 => cttz_u64($x, false) == 1 + cttz_u64($x >> 1, false);
+    ctlz_u64_of_zero(uint64 $x) where $x == 0 => ctlz_u64($x, false) == 64;
+    ctlz_u64_of_top(uint64 $x) where ($x >> 63) == 1 => ctlz_u64($x, false) == 0;
+    ctlz_u64_step(uint64 $x) where $x != 0, ($x >> 63) == 0 => ctlz_u64($x, false) == 1 + ctlz_u64($x << 1, false);
+    ones_u32_of_zero(uint32 $x) where $x == 0 => count_ones($x) == 0;
+    ones_u32_step(uint32 $x) => count_ones($x) == ($x & 1) + count_ones($x >> 1);
+    cttz_u32_of_zero(uint32 $x) where $x == 0 => cttz_u32($x, false) == 32;
+    cttz_u32_of_odd(uint32 $x) where ($x & 1) == 1 => cttz_u32($x, false) == 0;
+    cttz_u32_step(uint32 $x) where $x != 0, ($x & 1) == 0 => cttz_u32($x, false) == 1 + cttz_u32($x >> 1, false);
+    ctlz_u32_of_zero(uint32 $x) where $x == 0 => ctlz_u32($x, false) == 32;
+    ctlz_u32_of_top(uint32 $x) where ($x >> 31) == 1 => ctlz_u32($x, false) == 0;
+    ctlz_u32_step(uint32 $x) where $x != 0, ($x >> 31) == 0 => ctlz_u32($x, false) == 1 + ctlz_u32($x << 1, false);
+}

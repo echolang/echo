@@ -25,7 +25,7 @@ internal const int64 MICROS_PER_SEC = 1000000;
 internal const int64 SECS_PER_MINUTE = 60;
 internal const int64 SECS_PER_HOUR = 3600;
 
-public struct duration
+public struct duration : contract::comparable<duration>
 {
     internal const int64 $secs;
     internal const int64 $nanos;
@@ -171,12 +171,12 @@ operator -(duration $a) : duration
     return duration(-$a->secs, -$a->nanos);
 }
 
-operator (duration $a) == (duration $b) : bool
+operator (const duration& $a) == (const duration& $b) : bool
 {
     return $a->secs == $b->secs && $a->nanos == $b->nanos;
 }
 
-operator (duration $a) != (duration $b) : bool
+operator (const duration& $a) != (const duration& $b) : bool
 {
     if ($a == $b) {
         return false;
@@ -185,7 +185,7 @@ operator (duration $a) != (duration $b) : bool
     return true;
 }
 
-operator (duration $a) < (duration $b) : bool
+operator (const duration& $a) < (const duration& $b) : bool
 {
     if ($a->secs != $b->secs) {
         return $a->secs < $b->secs;
@@ -194,12 +194,12 @@ operator (duration $a) < (duration $b) : bool
     return $a->nanos < $b->nanos;
 }
 
-operator (duration $a) > (duration $b) : bool
+operator (const duration& $a) > (const duration& $b) : bool
 {
     return $b < $a;
 }
 
-operator (duration $a) <= (duration $b) : bool
+operator (const duration& $a) <= (const duration& $b) : bool
 {
     if ($a < $b) {
         return true;
@@ -208,7 +208,7 @@ operator (duration $a) <= (duration $b) : bool
     return $a == $b;
 }
 
-operator (duration $a) >= (duration $b) : bool
+operator (const duration& $a) >= (const duration& $b) : bool
 {
     if ($b < $a) {
         return true;

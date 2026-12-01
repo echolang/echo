@@ -16,6 +16,7 @@
  *
  * Counts and indices are `usize` throughout, matching `mem::`.
  */
+#[echoc::model: window]
 public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T>
 {
     ptr<T> $data;
@@ -24,6 +25,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
     /**
      * How many elements the window covers.
      */
+    #[echoc::model: count]
     const function count() : usize
     {
         return $this->len;
@@ -34,6 +36,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      *
      * A branch and two `return`s rather than `return $this->len == 0;` - `string.eco` explains why.
      */
+    #[echoc::model: empty]
     const function empty() : bool
     {
         if ($this->len > 0) {
@@ -49,6 +52,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      * Checked with `assert`, so `echoc build` drops the check - the bargain C's `assert` makes.
      * `$s[$index]` is the same element without the copy.
      */
+    #[echoc::model: get]
     const function get(usize $index) : T
     {
         return $this[$index];
@@ -63,6 +67,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      * Written *through* the element operator, so the bounds rule and its message have one
      * implementation and `$s->at($i)` cannot drift from `$s[$i]`.
      */
+    #[echoc::model: get]
     function at(usize $index) : T&
     {
         return &$this[$index];
@@ -74,6 +79,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      * One overload set told apart by the receiver, exactly as `array<T>::at` is: a mutable window
      * matches the borrow above exactly, a `const` one reaches only this.
      */
+    #[echoc::model: get]
     const function at(usize $index) : const T&
     {
         return &$this[$index];
@@ -83,6 +89,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      * A cursor over this window. `Iter` is inferred to be `slice_iterator<T>` from this return type -
      * a conformance never spells its associated types, it only constrains them.
      */
+    #[echoc::model: iterate]
     function iterate() : slice_iterator<T>
     {
         return slice_iterator<T>($this);
@@ -101,6 +108,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      * mutable ones. That is a deliberate exception to the per-level rule, matching the read-only
      * element operator below. See docs/memory/pointers.md.
      */
+    #[echoc::model: iterate]
     const function iterate() : slice_iterator<const T>
     {
         return slice_iterator<const T>($this->sub(0, $this->len));
@@ -115,6 +123,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      * **Two separate checks rather than one on the sum**, so the sum cannot wrap on the way to
      * being checked. `string::view::sub` is written the same way and for the same reason.
      */
+    #[echoc::model: sub]
     function sub(usize $from, usize $count) : slice<T>
     {
         assert($from <= $this->len, "slice start out of range");
@@ -126,6 +135,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
     /**
      * The same sub-window, read-only, for when the window itself is `const` - `at`'s pairing exactly.
      */
+    #[echoc::model: sub]
     const function sub(usize $from, usize $count) : slice<const T>
     {
         assert($from <= $this->len, "slice start out of range");
@@ -215,6 +225,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
  * storage, so it has nothing to grow. `$s[] = $v` is then an ordinary "no overload accepts these
  * arguments", with no rule anywhere saying which types may append.
  */
+#[echoc::model: get]
 operator<T> (slice<T>& $s)[usize $index] : T&
 {
     assert($index < $s->len, "slice index out of range");
@@ -233,6 +244,7 @@ operator<T> (slice<T>& $s)[usize $index] : T&
  * means for a type that borrows its storage: the two are used interchangeably at call sites, so a
  * `const` one of either yields `const T&`.
  */
+#[echoc::model: get]
 operator<T> (const slice<T>& $s)[usize $index] : const T&
 {
     assert($index < $s->len, "slice index out of range");
@@ -260,6 +272,7 @@ operator<T> (const slice<T>& $s)[usize $index] : const T&
  * The usual borrow rule applies, unchanged: growing the array ends this window, exactly as it ends
  * every other borrow into it.
  */
+#[echoc::model: cursor]
 public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>
 {
     // both fields `private`, which the window above could not be: `slice<T>`'s own two are read by the
@@ -277,6 +290,7 @@ public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>
         $this->pos = 0;
     }
 
+    #[echoc::model: advance]
     function advance() : bool
     {
         if ($this->pos >= $this->window->count()) {
@@ -292,6 +306,7 @@ public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>
      * and that is the entire content of "valid after a true advance". Routing this through `->at()`
      * would re-test the bound every step in a debug build, checking something the protocol guarantees.
      */
+    #[echoc::model: current]
     function current() : T&
     {
         // unchecked on purpose, and the promotion says so out loud: `advance()` already established
@@ -301,6 +316,7 @@ public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>
         }
     }
 
+    #[echoc::model: key]
     function key() : usize
     {
         return $this->pos - 1;
