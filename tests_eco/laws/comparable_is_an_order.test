@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/comparable_is_an_order.eco::Gate::irreflexive
+proven  main/comparable_is_an_order.eco::Gate::transitive
+proven  main/comparable_is_an_order.eco::Wide::irreflexive
+proven  main/comparable_is_an_order.eco::Wide::transitive
+4 laws proven

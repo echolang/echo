@@ -1,0 +1,14 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] UnknownLawTarget  verifies_unknown_target.eco:7:5
+
+  The law 'thrice::doubled' verifies 'thrice', which names no function.
+
+  6 | 
+  7 | law thrice::doubled(int32 $x) => twice($x) == $x * 2;
+    :     ^^^^^^
+  8 | 
+
+1 error, nothing was compiled.

@@ -1,0 +1,35 @@
+// a build that is not checking its laws never sees them: `Nat` is only ever torn down by the
+// claim's temporaries, so its teardown existing at all would be the law showing in the object
+enum Nat
+{
+    case zero;
+    indirect case succ(Nat $pred);
+}
+
+function add(const Nat& $a, const Nat& $b) : Nat
+{
+    return match ($a) {
+        Nat::zero => $b,
+        Nat::succ($p) => Nat::succ(add($p, $b)),
+    };
+}
+
+function depth(const Nat& $n) : int32
+{
+    return match ($n) {
+        Nat::zero => 0,
+        Nat::succ($p) => 1 + depth($p),
+    };
+}
+
+law add_comm(int32 $a, int32 $b) => $a + $b == $b + $a;
+
+law add_zero_keeps_depth(const Nat& $x) => depth(add($x, Nat::zero)) == depth($x)
+{
+    match ($x) {
+        Nat::zero => {},
+        Nat::succ($p) => { add_zero_keeps_depth($p); },
+    };
+}
+
+echo 7;

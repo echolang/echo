@@ -1,0 +1,8 @@
+// `usize` is as wide as the target says, so a law about one is proven at that width: true where it is
+// 64 bits, false on wasm32
+function next(uint32 $x) : usize
+{
+    return ($x as usize) + 1;
+}
+
+law next_nonzero(uint32 $x) => next($x) != 0;

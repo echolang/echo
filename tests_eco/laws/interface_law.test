@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/interface_law.eco::Version::irreflexive
+proven  main/interface_law.eco::Version::transitive
+2 laws proven

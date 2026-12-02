@@ -1,0 +1,9 @@
+mode: prove
+
+--- OUT --->
+proven  main/struct_order.eco::irreflexive
+proven  main/struct_order.eco::transitive
+proven  main/struct_order.eco::asymmetric
+proven  main/struct_order.eco::bump_keeps_major
+proven  main/struct_order.eco::rebuilt
+5 laws proven

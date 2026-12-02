@@ -1,0 +1,62 @@
+// an array, a fixed array and a slice are read through the model their types declare: a sequence
+// built by appending, a fixed number of fields, and a window into a sequence. a law reasons about
+// what the program computes without reading the pointer code behind it
+
+function pushed(array<int32> $a, int32 $x) : array<int32>
+{
+    $a->push($x);
+    return $a;
+}
+
+function popped(array<int32> $a) : int32
+{
+    return $a->pop();
+}
+
+function written(fixed_array<int32, 4> $f, usize $i, int32 $x) : fixed_array<int32, 4>
+{
+    $f[$i] = $x;
+    return $f;
+}
+
+function sum_ends(array<int32> $a) : int32
+{
+    return $a[0] + $a[$a->count() - 1];
+}
+
+function built() : array<int32>
+{
+    array<int32> $a = [3, 1, 4];
+    $a[1] = 5;
+    $a[] = 9;
+    $a->pop();
+    $a->push(2);
+    return $a;
+}
+
+law push_grows(array<int32> $a, int32 $x) => pushed($a, $x)->count() == $a->count() + 1;
+law push_appends(array<int32> $a, int32 $x) where $a->count() < ~(0 as usize) => pushed($a, $x)[$a->count()] == $x;
+law pop_undoes_push(array<int32> $a, int32 $x) => popped(pushed($a, $x)) == $x;
+
+law fixed_length(fixed_array<int32, 4> $f) => $f->count() == 4;
+law write_reads_back(fixed_array<int32, 4> $f, usize $i, int32 $x) where $i < 4 => written($f, $i, $x)[$i] == $x;
+
+law window_counts(slice<int32> $s, usize $from, usize $n) where $from <= $s->count(), $n <= $s->count() - $from
+    => $s->sub($from, $n)->count() == $n;
+law window_reads_through(slice<int32> $s, usize $from, usize $n, usize $i)
+    where $from <= $s->count(), $n <= $s->count() - $from, $i < $n
+    => $s->sub($from, $n)[$i] == $s[$from + $i];
+
+// the same values the program computes, pinned twice: by the kernel's evaluator here, by the
+// compiled program in the test below
+law values_agree() => built()->count() == 4 && built()[1] == 5 && built()[3] == 2 && sum_ends(built()) == 5
+    && written(fixed_array<int32, 4>(), 2, 7)[2] == 7 && written(fixed_array<int32, 4>(), 2, 7)[1] == 0;
+
+test values_agree_at_run_time {
+    assert(built()->count() == 4);
+    assert(built()[1] == 5);
+    assert(built()[3] == 2);
+    assert(sum_ends(built()) == 5);
+    assert(written(fixed_array<int32, 4>(), 2, 7)[2] == 7);
+    assert(written(fixed_array<int32, 4>(), 2, 7)[1] == 0);
+}

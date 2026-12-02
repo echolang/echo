@@ -1,0 +1,10 @@
+mode: prove
+
+--- OUT --->
+proven  main/partial_operators.eco::quotient
+proven  main/partial_operators.eco::one_division
+proven  main/partial_operators.eco::below_the_divisor
+proven  main/partial_operators.eco::high_bits
+proven  main/partial_operators.eco::small_is_itself
+proven  main/partial_operators.eco::shifted_by_a_premise
+6 laws proven

@@ -1,0 +1,6 @@
+// `echoc test` checks the laws first, and a law that fails is an error like any other
+law wrong(int32 $a) => $a + 1 == $a;
+
+test never_runs {
+    assert(false);
+}

@@ -1,0 +1,16 @@
+mode: test
+expect: fail
+
+--- OUT --->
+[error] LawRefuted  a_false_law_stops_the_tests.eco:2:5
+
+  The law 'wrong' is false.
+
+  1 | // `echoc test` checks the laws first, and a law that fails is an error like any other
+  2 | law wrong(int32 $a) => $a + 1 == $a;
+    :     ^^^^^
+  3 | 
+
+  note: it fails for $a = 0
+
+1 error, nothing was compiled.

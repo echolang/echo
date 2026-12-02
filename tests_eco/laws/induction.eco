@@ -1,0 +1,49 @@
+// addition on a recursive enum commutes: a case split, the law at a smaller value, two lemmas
+enum Nat
+{
+    case zero;
+    indirect case succ(Nat $pred);
+}
+
+function add(const Nat& $a, const Nat& $b) : Nat
+{
+    return match ($a) {
+        Nat::zero => $b,
+        Nat::succ($p) => Nat::succ(add($p, $b)),
+    };
+}
+
+law add_zero(const Nat& $x) => add($x, Nat::zero) === $x
+{
+    match ($x) {
+        Nat::zero => {},
+        Nat::succ($p) => { add_zero($p); },
+    };
+}
+
+law add_succ(const Nat& $a, const Nat& $b) => add($a, Nat::succ($b)) === Nat::succ(add($a, $b))
+{
+    match ($a) {
+        Nat::zero => {},
+        Nat::succ($p) => { add_succ($p, $b); },
+    };
+}
+
+law add_comm(const Nat& $a, const Nat& $b) => add($a, $b) === add($b, $a)
+{
+    match ($a) {
+        Nat::zero => { add_zero($b); },
+        Nat::succ($p) => {
+            add_succ($b, $p);
+            add_comm($p, $b);
+        },
+    };
+}
+
+law add_assoc(const Nat& $a, const Nat& $b, const Nat& $c) => add(add($a, $b), $c) === add($a, add($b, $c))
+{
+    match ($a) {
+        Nat::zero => {},
+        Nat::succ($p) => { add_assoc($p, $b, $c); },
+    };
+}

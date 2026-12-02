@@ -1,0 +1,17 @@
+mode: prove
+flags: --target-os wasi
+expect: fail
+
+--- OUT --->
+[error] LawRefuted  usize_at_the_target_width.eco:8:5
+
+  The law 'next_nonzero' is false.
+
+  7 | 
+  8 | law next_nonzero(uint32 $x) => next($x) != 0;
+    :     ^^^^^^^^^^^^
+  9 | 
+
+  note: it fails for $x = 4294967295
+
+1 error, nothing was compiled.

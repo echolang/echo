@@ -1,0 +1,16 @@
+mode: prove
+
+--- OUT --->
+proven  main/integer_order.eco::lt_trans
+proven  main/integer_order.eco::le_trans
+proven  main/integer_order.eco::irreflexive
+proven  main/integer_order.eco::antisymmetric
+proven  main/integer_order.eco::total
+proven  main/integer_order.eco::bounded
+proven  main/integer_order.eco::half_at_most
+proven  main/integer_order.eco::unsigned_half
+proven  main/integer_order.eco::rem_below
+proven  main/integer_order.eco::negative_plus
+proven  main/integer_order.eco::unsigned_and_below
+proven  main/integer_order.eco::unsigned_or_above
+12 laws proven

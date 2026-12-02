@@ -1,0 +1,14 @@
+mode: test
+
+--- OUT --->
+ok   1/1  main/checked_under_test.eco::runs_beside_the_laws
+1 test passed
+--- RAST --->
+CHECK: Module: [main]
+CHECK: function law$lt_trans -> type<bool>
+CHECK: vardecl<type<const bool>>($given$0) = binexp<bool>(varref<int32>(var($a)) < varref<int32>(var($b)))
+CHECK: vardecl<type<const bool>>($given$1) = binexp<bool>(varref<int32>(var($b)) < varref<int32>(var($c)))
+CHECK: return(binexp<bool>(varref<int32>(var($a)) < varref<int32>(var($c))))
+CHECK: function law$depth_is_stable -> type<bool>
+CHECK: function proof$depth_is_stable -> type<void>
+CHECK: call law$depth_is_stable(varref<const Nat&>(var($p))): bool

@@ -1,0 +1,16 @@
+mode: test
+expect: fail
+
+--- OUT --->
+[error] LawRefuted  a_law_of_its_own_owes_the_inherited_ones.eco:5:8
+
+  The law 'Rank::irreflexive' is false.
+
+  4 | 
+  5 | struct Rank : contract::comparable<Rank>
+    :        ^^^^
+  6 | {
+
+  note: it fails for $a = Rank(0)
+
+1 error, nothing was compiled.

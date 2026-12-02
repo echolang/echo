@@ -1,0 +1,7 @@
+// a block of laws, the attribute written before it reaching every member
+#[docs::note]
+law
+{
+    first(int32 $a) => $a == $a;
+    second(int32 $a) => $a + 0 == $a;
+}

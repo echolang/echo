@@ -1,0 +1,8 @@
+law twice(int32 $a) => $a + $a == 2 * $a;
+
+// prove runs no test, so a test body is never type-checked
+test never_compiled
+{
+    int32 $x = 'not a number';
+    assert($x == 0);
+}

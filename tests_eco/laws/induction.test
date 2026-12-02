@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/induction.eco::add_zero
+proven  main/induction.eco::add_succ
+proven  main/induction.eco::add_comm
+proven  main/induction.eco::add_assoc
+4 laws proven

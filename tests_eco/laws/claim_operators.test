@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/claim_operators.eco::larger::picks_b
+proven  main/claim_operators.eco::even::plus_two
+proven  main/claim_operators.eco::remainder_below
+proven  main/claim_operators.eco::rebuilt
+4 laws proven

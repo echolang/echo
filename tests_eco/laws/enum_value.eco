@@ -1,0 +1,11 @@
+// the synthesized integer `value()` is the discriminant, recognised rather than read
+enum Status : int32
+{
+    case ok = 200;
+    case not_found = 404;
+}
+
+law ok_is_200() => Status::ok->value() == 200;
+law not_found_is_404() => Status::not_found->value() == 404;
+law value_is_the_case(Status $s) => $s->value() == 200 || $s->value() == 404;
+law ok_from_the_tag(Status $s) where $s->value() == 200 => $s == Status::ok;

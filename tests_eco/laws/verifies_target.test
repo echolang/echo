@@ -1,0 +1,16 @@
+mode: prove
+flags: --audit
+
+--- OUT --->
+proven  main/verifies_target.eco::per::quotient
+proven  main/verifies_target.eco::halve::halved
+2 laws proven
+
+axioms
+proven under axioms
+vacuous
+premises not shown satisfiable
+waived
+specifications
+  89f4e7ba9eaed0ea  main/verifies_target.eco::per::quotient  verifies per
+  0189b901f7cf4884  main/verifies_target.eco::halve::halved  verifies halve

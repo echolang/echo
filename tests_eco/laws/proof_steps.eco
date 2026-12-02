@@ -1,0 +1,19 @@
+// what a proof body may hold: `if` splits a case, `assert` states a step, a law is applied where its
+// premises hold, and a local names a value
+law weaker(int32 $a, int32 $b) where $a < $b => $a <= $b;
+
+law either_way(int32 $a, int32 $b) => $a <= $b || $b <= $a
+{
+    if ($a < $b) {
+        weaker($a, $b);
+    }
+    else {
+        assert($b <= $a);
+    }
+}
+
+law doubled(uint32 $a) => $a + $a == $a * 2
+{
+    uint32 $twice = $a * 2;
+    assert($twice == $a * (1 + 1));
+}

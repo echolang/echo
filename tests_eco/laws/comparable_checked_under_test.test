@@ -1,0 +1,5 @@
+mode: test
+
+--- OUT --->
+ok   1/1  main/comparable_checked_under_test.eco::sorts
+1 test passed

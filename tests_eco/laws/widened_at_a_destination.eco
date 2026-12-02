@@ -1,0 +1,22 @@
+const uint8 ZERO = 48;
+
+function digit(uint8 $b) : int32
+{
+    int32 $wide = $b;
+    int32 $digit = $wide - ZERO;
+
+    if ($digit < 0 || $digit > 9) {
+        return -1;
+    }
+
+    return $digit;
+}
+
+function widen(uint8 $b) : int64
+{
+    return $b;
+}
+
+law digit_in_range(uint8 $b) => digit($b) >= -1 && digit($b) <= 9;
+law digit_of_a_digit(uint8 $b) where $b >= 48, $b <= 57 => digit($b) == ($b as int32) - 48;
+law widened_is_non_negative(uint8 $b) => widen($b) >= 0;

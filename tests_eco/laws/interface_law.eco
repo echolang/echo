@@ -1,0 +1,24 @@
+interface ordered<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    law irreflexive(const T& $a) => !($a < $a);
+    law transitive(const T& $a, const T& $b, const T& $c) where $a < $b, $b < $c => $a < $c;
+}
+
+struct Version : ordered<Version>
+{
+    public int32 $major;
+    public int32 $minor;
+}
+
+operator (const Version& $a) < (const Version& $b) : bool
+{
+    if ($a->major != $b->major) {
+        return $a->major < $b->major;
+    }
+
+    return $a->minor < $b->minor;
+}
+
+echo "ok\n";

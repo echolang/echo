@@ -1,0 +1,14 @@
+// integer `+ - *` wrap in every build, so the ring identities hold at every width with no proof
+law add_comm(int32 $a, int32 $b) => $a + $b == $b + $a;
+law add_assoc(int64 $a, int64 $b, int64 $c) => ($a + $b) + $c == $a + ($b + $c);
+law mul_distributes(uint64 $a, uint64 $b, uint64 $c) => $a * ($b + $c) == $a * $b + $a * $c;
+law neg_is_sub(int32 $a) => -$a == 0 - $a;
+law double_is_twice(uint32 $a) => $a + $a == $a * 2;
+law square_of_sum(int16 $a, int16 $b) => ($a + $b) * ($a + $b) == $a * $a + 2 * $a * $b + $b * $b;
+law next_after_sum(int32 $a, int32 $b) where $a + $b == 5 => $a + ($b + 1) == 6;
+law next_after_wrap(int32 $a, int32 $b) where $a + $b == -1 => $a + $b + 1 == 0;
+law not_not(int32 $x) => ~~$x == $x;
+law and_zero(int32 $x) => ($x & 0) == 0;
+law or_zero(int32 $x) => ($x | 0) == $x;
+law xor_self(int32 $x) => ($x ^ $x) == 0;
+law not_and(bool $a, bool $b) => !($a && $b) == (!$a || !$b);

@@ -1,0 +1,10 @@
+mode: prove
+
+--- OUT --->
+proven  main/general_recursion.eco::gcd_returns
+proven  main/general_recursion.eco::gcd_of_zero
+proven  main/general_recursion.eco::gcd_of_twelve
+proven  main/general_recursion.eco::counts_down
+proven  main/general_recursion.eco::four_is_even
+proven  main/general_recursion.eco::three_is_not_even
+6 laws proven

@@ -1,0 +1,13 @@
+// a law names the function whose body it verifies; what else it reaches is its specification
+function per(int32 $a, int32 $b) : int32
+{
+    return $a / $b;
+}
+
+function halve(int32 $x) : int32
+{
+    return per($x, 2);
+}
+
+law per::quotient(int32 $a, int32 $b) where $b != 0, $b != -1 => per($a, $b) == $a / $b;
+law halve::halved(int32 $x) => halve($x) == $x / 2;

@@ -1,0 +1,20 @@
+mode: prove
+flags: --audit
+
+--- OUT --->
+proven  main/filed_laws.eco::larger::bound
+proven  main/filed_laws.eco::smaller::bound
+proven  main/filed_laws.eco::larger::not_below
+proven  main/filed_laws.eco::Counter::next::grows
+4 laws proven
+
+axioms
+proven under axioms
+vacuous
+premises not shown satisfiable
+waived
+specifications
+  82e08ea84a6e80e3  main/filed_laws.eco::larger::bound  verifies larger
+  411b4c5a999aecb5  main/filed_laws.eco::smaller::bound  verifies smaller
+  7f68a94b25858a15  main/filed_laws.eco::larger::not_below  verifies larger
+  bd745d382ce4074c  main/filed_laws.eco::Counter::next::grows  verifies next

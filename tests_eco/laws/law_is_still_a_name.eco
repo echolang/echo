@@ -1,0 +1,10 @@
+// `law` is contextual: only `law <name>(` starts a declaration
+function law(int32 $a) : int32
+{
+    return $a + 1;
+}
+
+law holds(int32 $a) => law($a) == $a + 1;
+
+int32 $law = law(2);
+echo $law;

@@ -1,0 +1,5 @@
+mode: test
+
+--- OUT --->
+ok   1/1  main/sequences.eco::values_agree_at_run_time
+1 test passed

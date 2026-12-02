@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/prove_compiles_no_test.eco::twice
+1 law proven

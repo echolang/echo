@@ -1,0 +1,25 @@
+// an intrinsic has no body to read, so an axiom states what it computes and a law is proven from that
+#[echoc::intrinsic: "llvm.smin"]
+function smallest(int32 $a, int32 $b) : int32;
+
+#[echoc::axiom]
+law smallest_picks_b(int32 $a, int32 $b) where $b < $a => smallest($a, $b) == $b;
+
+#[echoc::axiom]
+law smallest_picks_a(int32 $a, int32 $b) where !($b < $a) => smallest($a, $b) == $a;
+
+law smallest_commutes(int32 $a, int32 $b) => smallest($a, $b) == smallest($b, $a)
+{
+    if ($b < $a) {
+        smallest_picks_b($a, $b);
+        smallest_picks_a($b, $a);
+    }
+    else if ($a < $b) {
+        smallest_picks_a($a, $b);
+        smallest_picks_b($b, $a);
+    }
+    else {
+        smallest_picks_a($a, $b);
+        smallest_picks_a($b, $a);
+    }
+}

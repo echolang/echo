@@ -1,0 +1,14 @@
+// the order of integers: transitive, total, bounded. wrap-sound bridges from
+// arithmetic; a step `a + 1 <= b` from `a < b` still wraps
+law lt_trans(int32 $a, int32 $b, int32 $c) where $a < $b, $b < $c => $a < $c;
+law le_trans(uint8 $a, uint8 $b, uint8 $c) where $a <= $b, $b <= $c => $a <= $c;
+law irreflexive(int64 $a) => !($a < $a);
+law antisymmetric(int32 $a, int32 $b) where $a <= $b, $b <= $a => $a == $b;
+law total(int32 $a, int32 $b) => $a < $b || $a == $b || $b < $a;
+law bounded(int32 $a) => $a <= 2147483647;
+law half_at_most(int32 $x) where $x >= 0 => $x / 2 <= $x;
+law unsigned_half(uint32 $x) => $x / 2 <= $x;
+law rem_below(int32 $x, int32 $b) where $b > 0 => $x % $b < $b;
+law negative_plus(int32 $x, int32 $c) where $x < 0, $c >= 0 => $x + $c < $c;
+law unsigned_and_below(uint32 $x, uint32 $y) => ($x & $y) <= $x;
+law unsigned_or_above(uint32 $x, uint32 $y) => $x <= ($x | $y);

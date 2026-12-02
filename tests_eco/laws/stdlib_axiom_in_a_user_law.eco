@@ -1,0 +1,16 @@
+// the standard library's axioms stay for a checked law to rest on, though the library is not checked
+law min_commutes(int32 $a, int32 $b) => std::math::min($a, $b) == std::math::min($b, $a)
+{
+    if ($b < $a) {
+        std::math::min_int32_picks_b($a, $b);
+        std::math::min_int32_picks_a($b, $a);
+    }
+    else if ($a < $b) {
+        std::math::min_int32_picks_a($a, $b);
+        std::math::min_int32_picks_b($b, $a);
+    }
+    else {
+        std::math::min_int32_picks_a($a, $b);
+        std::math::min_int32_picks_a($b, $a);
+    }
+}

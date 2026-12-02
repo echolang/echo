@@ -1,0 +1,23 @@
+// a recursive function divides at every depth, so what keeps it defined is shown by induction:
+// applying the law to a smaller value says its claim is defined there
+enum nat
+{
+    case zero;
+    indirect case succ(nat $pred);
+}
+
+function shares(nat $n, int32 $d) : int32
+{
+    return match ($n) {
+        .zero => 0,
+        .succ($p) => 100 / $d + shares($p, $d),
+    };
+}
+
+law shares_defined(nat $n, int32 $d) where $d > 0 => shares($n, $d) == shares($n, $d)
+{
+    match ($n) {
+        nat::zero => {},
+        nat::succ($p) => { shares_defined($p, $d); },
+    };
+}

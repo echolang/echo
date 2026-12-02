@@ -1,0 +1,17 @@
+// a module that states a law of its own owes `test` the laws its types inherit too, so an order that is
+// not strict stops the tests
+law stated_here(int32 $a) => $a == $a;
+
+struct Rank : contract::comparable<Rank>
+{
+    public int32 $n;
+}
+
+operator (const Rank& $a) < (const Rank& $b) : bool
+{
+    return $a->n <= $b->n;
+}
+
+test never_runs {
+    assert(false);
+}

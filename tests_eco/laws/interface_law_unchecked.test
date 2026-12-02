@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+waived  main/interface_law_unchecked.eco::Named::irreflexive  (string fields are outside what a law can read)
+waived  main/interface_law_unchecked.eco::Named::transitive  (string fields are outside what a law can read)
+waived  main/interface_law_unchecked.eco::Box::irreflexive  (a generic conformer is not checked)
+waived  main/interface_law_unchecked.eco::Box::transitive  (a generic conformer is not checked)
+0 laws proven, 4 waived
