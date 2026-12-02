@@ -1,0 +1,16 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawRefuted  law_inherited_refuted.eco:9:8
+
+  The law 'Bad::irreflexive' is false.
+
+   8 | 
+   9 | struct Bad : ordered<Bad>
+     :        ^^^
+  10 | {
+
+  note: it fails for $a = Bad(0)
+
+1 error, nothing was compiled.

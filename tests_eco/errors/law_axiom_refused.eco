@@ -1,0 +1,31 @@
+// an axiom states what an intrinsic computes, and nothing else
+#[echoc::intrinsic: "llvm.smin"]
+function smallest(int32 $a, int32 $b) : int32;
+
+function twice(int32 $a) : int32
+{
+    return $a + $a;
+}
+
+#[echoc::axiom]
+law about_a_body(int32 $a) => twice($a) == $a * 2;
+
+#[echoc::axiom]
+law about_nothing(int32 $a) => $a + 1 > $a;
+
+#[echoc::axiom]
+law with_a_proof(int32 $a) => smallest($a, $a) == $a
+{
+    int32 $b = $a;
+}
+
+interface ordered
+{
+    #[echoc::axiom]
+    law reflexive(int32 $a) => $a <= $a;
+}
+
+#[echoc::axiom]
+function not_a_law() : void
+{
+}

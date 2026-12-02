@@ -1,0 +1,48 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawOperationNotShownDefined  law_division_not_defined.eco:6:5
+
+  The law 'no_premise' reaches a division by zero in 'per', and nothing shows that it cannot happen.
+
+  5 | 
+  6 | law no_premise(int32 $a, int32 $b) => per($a, $b) == per($a, $b);
+    :     ^^^^^^^^^^
+  7 | 
+
+  2 | {
+  3 |     return $a / $b;
+    :               - reached here
+  4 | }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  law_division_not_defined.eco:9:5
+
+  The law 'not_minus_one' reaches the lowest value divided by -1 in 'per', and nothing shows that it cannot happen.
+
+   8 | // not zero is not enough: the lowest value over -1 does not fit
+   9 | law not_minus_one(int32 $a, int32 $b) where $b != 0 => per($a, $b) == per($a, $b);
+     :     ^^^^^^^^^^^^^
+  10 | 
+
+  2 | {
+  3 |     return $a / $b;
+    :               - reached here
+  4 | }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  law_division_not_defined.eco:12:5
+
+  The law 'short_circuit' reaches the lowest value divided by -1, and nothing shows that it cannot happen.
+
+  11 | // the right operand of `||` is read where the left one is false, so this one is short of -1 as well
+  12 | law short_circuit(int32 $a, int32 $b) => $b == 0 || $a / $b == $a / $b;
+     :     ^^^^^^^^^^^^^
+  13 | 
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+3 errors, nothing was compiled.

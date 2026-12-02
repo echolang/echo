@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] UnknownFunction  law_is_not_callable.eco:5:12
+
+  The function 'fact' could not be found
+
+  4 | {
+  5 |     return fact(1);
+    :            ^^^^
+  6 | }
+
+1 error, nothing was compiled.

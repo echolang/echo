@@ -1,0 +1,41 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] law_proof_misplaced.eco:43:5
+
+  'other' is an interface, so it cannot declare a proof. An interface holds requirements - a `function` or `operator` signature ending in ';' - and laws.
+
+  42 |     law l(const T& $a) => true {}
+  43 |     law l {}
+     :     ^^^
+  44 | }
+
+[error] ProofMatchesNoLaw  law_proof_misplaced.eco:24:9
+
+  'Version' declares no interface that states a law called 'nothing', so there is nothing for this proof to prove.
+
+  23 | 
+  24 |     law nothing {}
+     :         ^^^^^^^
+  25 | 
+
+[error] law_proof_misplaced.eco:28:9
+
+  'Version' is declared `struct`, so it cannot state a law - a law belongs at file scope or in an interface. A type proves a law it inherits with `law name { }`.
+
+  27 | 
+  28 |     law mine(int32 $a) => $a == $a;
+     :         ^^^^
+  29 | }
+
+[error] law_proof_misplaced.eco:42:32
+
+  The law 'l' is stated by an interface, so it has no proof here - a type that conforms writes `law l { }` in its own body.
+
+  41 | {
+  42 |     law l(const T& $a) => true {}
+     :                                ^
+  43 |     law l {}
+
+4 errors, nothing was compiled.

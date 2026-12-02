@@ -1,0 +1,10 @@
+function checked(int32 $a, int32 $b) : int32
+{
+    if ($b == 0) {
+        die('no divisor');
+    }
+
+    return $a % $b;
+}
+
+law reaches_the_stop(int32 $a, int32 $b) where $b != -1 => checked($a, $b) == checked($a, $b);

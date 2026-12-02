@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] lexer_non_ascii_character.eco:2:8
+
+  unexpected '≤' at line 2 column 8
+
+  1 | // a character the lexer has no token for is quoted whole, not as its first byte
+  2 | echo 1 ≤ 2;
+    :        ^
+  3 | 
+
+1 error, nothing was compiled.

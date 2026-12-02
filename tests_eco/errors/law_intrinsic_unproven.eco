@@ -1,0 +1,13 @@
+// an intrinsic no axiom names has no body to read. one an axiom names is known by that axiom alone,
+// so a claim it does not settle is not proven, and never refuted by a value nobody computed
+#[echoc::intrinsic: "llvm.smin"]
+function smallest(int32 $a, int32 $b) : int32;
+
+#[echoc::intrinsic: "llvm.smax"]
+function largest(int32 $a, int32 $b) : int32;
+
+#[echoc::axiom]
+law smallest_picks_b(int32 $a, int32 $b) where $b < $a => smallest($a, $b) == $b;
+
+law smallest_commutes(int32 $a, int32 $b) => smallest($a, $b) == smallest($b, $a);
+law largest_commutes(int32 $a, int32 $b) => largest($a, $b) == largest($b, $a);

@@ -1,0 +1,2 @@
+law twice(int32 $a) => $a == $a;
+law twice(int64 $a) => $a == $a;

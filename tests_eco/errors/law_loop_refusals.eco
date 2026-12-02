@@ -1,0 +1,48 @@
+function bumped(uint32& $x) : bool
+{
+    $x = $x + 1;
+    return $x > 1;
+}
+
+// it writes through `$x` only where `$x > 0`, which has no one place in what the function does
+function sometimes(uint32 $x) : uint32
+{
+    if ($x > 0 && bumped($x)) {
+        return $x;
+    }
+
+    return 0;
+}
+
+function swap(uint32& $a, uint32& $b) : void
+{
+    uint32 $t = $a;
+    $a = $b;
+    $b = $t;
+}
+
+// one local lent twice, so the callee sees one storage under two names
+function swapped_with_itself(uint32 $x) : uint32
+{
+    swap($x, $x);
+    return $x;
+}
+
+// an invariant that the first round already breaks
+function count_up(uint8 $n) : uint8
+{
+    uint8 $i = 0;
+    uint8 $c = 0;
+
+    while ($i < $n) {
+        law::invariant($c == $i + 1);
+        $i = $i + 1;
+        $c = $c + 1;
+    }
+
+    return $c;
+}
+
+law conditional(uint32 $x) => sometimes($x) >= 0;
+law aliased(uint32 $x) => swapped_with_itself($x) == $x;
+law count_up::counts(uint8 $n) => count_up($n) == $n;

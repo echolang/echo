@@ -1,0 +1,9 @@
+// an extern interface holds requirements only, so a proof in one is refused by `run` as by `test`
+extern interface Plugin
+{
+    function make() : int32;
+
+    law irreflexive { }
+}
+
+echo 1;

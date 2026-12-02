@@ -1,0 +1,6 @@
+function f(int32 $a) : bool
+{
+    return $a === $a;
+}
+
+echo f(1);

@@ -1,0 +1,3 @@
+// a dropped law still needs an end the filter can find, so a missing ';' is refused under `run`
+echo 1;
+law open(int32 $a) => $a == $a

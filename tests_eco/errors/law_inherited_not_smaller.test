@@ -1,0 +1,17 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawApplicationNotSmaller  law_inherited_not_smaller.eco:26:32
+
+  The proof of 'Nat::plus_assoc' applies the law to itself without stepping to a smaller value.
+
+  25 |             Nat::zero => {},
+  26 |             Nat::succ($p) => { plus_assoc($a, $b, $c); },
+     :                                ^^^^^^^^^^
+  27 |         };
+
+  note: every application of a law inside its own proof has to pass a part of the same parameter, a binding of a 'match' over it
+  help: or begin the proof with `law::decreases(<measure>);` and make that smaller
+
+1 error, nothing was compiled.

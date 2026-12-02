@@ -1,0 +1,21 @@
+function positive(uint8 $n) : uint8
+{
+    law::invariant($n > 0);
+    return $n;
+}
+
+function halves(uint8 $n) : uint8
+{
+    uint8 $c = 0;
+
+    while ($n > 0) {
+        $n = $n / 2;
+        law::decreases($n);
+        $c = $c + 1;
+    }
+
+    return $c;
+}
+
+echo positive(1);
+echo halves(8);

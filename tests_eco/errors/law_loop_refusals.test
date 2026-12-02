@@ -1,0 +1,49 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawReachesUnprovable  law_loop_refusals.eco:46:5
+
+  The law 'conditional' cannot be checked: it reaches a call to 'bumped', which writes through an argument, where it may not run in 'sometimes'.
+
+  45 | 
+  46 | law conditional(uint32 $x) => sometimes($x) >= 0;
+     :     ^^^^^^^^^^^
+  47 | law aliased(uint32 $x) => swapped_with_itself($x) == $x;
+
+   9 | {
+  10 |     if ($x > 0 && bumped($x)) {
+     :                   ------ reached here
+  11 |         return $x;
+
+[error] LawReachesUnprovable  law_loop_refusals.eco:47:5
+
+  The law 'aliased' cannot be checked: it reaches a call to 'swap', which writes through '$x' and is lent it again in 'swapped_with_itself'.
+
+  46 | law conditional(uint32 $x) => sometimes($x) >= 0;
+  47 | law aliased(uint32 $x) => swapped_with_itself($x) == $x;
+     :     ^^^^^^^
+  48 | law count_up::counts(uint8 $n) => count_up($n) == $n;
+
+  26 | {
+  27 |     swap($x, $x);
+     :     ---- reached here
+  28 |     return $x;
+
+[error] LawOperationNotShownDefined  law_loop_refusals.eco:48:5
+
+  The law 'count_up::counts' reaches a loop invariant that may not hold in 'count_up', and nothing shows that it cannot happen.
+
+  47 | law aliased(uint32 $x) => swapped_with_itself($x) == $x;
+  48 | law count_up::counts(uint8 $n) => count_up($n) == $n;
+     :     ^^^^^^^^
+  49 | 
+
+  37 |     while ($i < $n) {
+  38 |         law::invariant($c == $i + 1);
+     :              --------- reached here
+  39 |         $i = $i + 1;
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+3 errors, nothing was compiled.

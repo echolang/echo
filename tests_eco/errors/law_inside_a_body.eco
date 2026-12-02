@@ -1,0 +1,5 @@
+function f() : void
+{
+    law inner(int32 $a) => $a == $a;
+}
+echo 2;

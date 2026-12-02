@@ -1,0 +1,6 @@
+law fact(int32 $a) => $a == $a;
+
+function f() : bool
+{
+    return fact(1);
+}

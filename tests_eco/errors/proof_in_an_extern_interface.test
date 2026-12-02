@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] proof_in_an_extern_interface.eco:6:5
+
+  'Plugin' is an extern interface, so it cannot declare a proof. An extern interface holds requirements only - a `function` signature ending in ';'.
+
+  5 | 
+  6 |     law irreflexive { }
+    :     ^^^
+  7 | }
+
+1 error, nothing was compiled.

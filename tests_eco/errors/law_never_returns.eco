@@ -1,0 +1,24 @@
+function spin(uint32 $n) : uint32
+{
+    return spin($n);
+}
+
+function countdown(int32 $n) : int32
+{
+    if ($n <= 0) {
+        return 0;
+    }
+
+    return countdown($n - 1);
+}
+
+// a call that never returns has no value, so neither law holds
+law spins(uint32 $n) => spin($n) == spin($n);
+law spin_is_zero() => spin(1) == 0;
+
+// applying the law to itself at the same value is circular
+law stays(int32 $n) => countdown($n) == 0
+{
+    law::decreases($n);
+    stays($n);
+}

@@ -1,0 +1,56 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawReachesUnprovable  law_container_unmodelled.eco:27:5
+
+  The law 'reserving' cannot be checked: it reaches 'reserve' of 'array<int32>', which a law does not read in 'reserved'.
+
+  26 | 
+  27 | law reserving(array<int32> $a) => reserved($a) == $a->count();
+     :     ^^^^^^^^^
+  28 | law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
+
+  4 | {
+  5 |     $a->reserve(8);
+    :         ------- reached here
+  6 |     return $a->count();
+
+[error] LawReachesUnprovable  law_container_unmodelled.eco:28:5
+
+  The law 'writing' cannot be checked: it reaches a write through 'slice<int32>', into elements another value owns in 'through'.
+
+  27 | law reserving(array<int32> $a) => reserved($a) == $a->count();
+  28 | law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
+     :     ^^^^^^^
+  29 | law lending(array<int32> $a) => window($a) == $a->count();
+
+  11 | {
+  12 |     $s[0] = 1;
+     :           - reached here
+  13 |     return $s[0];
+
+[error] LawReachesUnprovable  law_container_unmodelled.eco:29:5
+
+  The law 'lending' cannot be checked: it reaches 'sub' of 'array<int32>', which a law does not read in 'window'.
+
+  28 | law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
+  29 | law lending(array<int32> $a) => window($a) == $a->count();
+     :     ^^^^^^^
+  30 | law large(fixed_array<int32, 100> $f) => first($f) == $f[0];
+
+  18 | {
+  19 |     return $a->sub()->count();
+     :                --- reached here
+  20 | }
+
+[error] LawReachesUnprovable  law_container_unmodelled.eco:30:5
+
+  The law 'large' cannot be checked: it reaches a fixed array of more than 64 elements.
+
+  29 | law lending(array<int32> $a) => window($a) == $a->count();
+  30 | law large(fixed_array<int32, 100> $f) => first($f) == $f[0];
+     :     ^^^^^
+  31 | 
+
+4 errors, nothing was compiled.

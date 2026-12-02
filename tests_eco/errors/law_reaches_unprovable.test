@@ -1,0 +1,51 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawReachesUnprovable  law_reaches_unprovable.eco:16:5
+
+  The law 'count_is_kept' cannot be checked: it reaches a static property, which is shared state in 'count'.
+
+  15 | 
+  16 | law count_is_kept() => count() == count();
+     :     ^^^^^^^^^^^^^
+  17 | law squares(int32 $n) => squared($n) >= 0;
+
+  7 | {
+  8 |     return tally::$count;
+    :                   ------ reached here
+  9 | }
+
+[error] LawReachesUnprovable  law_reaches_unprovable.eco:17:5
+
+  The law 'squares' cannot be checked: it reaches the operator '**' in 'squared'.
+
+  16 | law count_is_kept() => count() == count();
+  17 | law squares(int32 $n) => squared($n) >= 0;
+     :     ^^^^^^^
+  18 | law real(float64 $x) => true;
+
+  12 | {
+  13 |     return $n ** 2;
+     :               -- reached here
+  14 | }
+
+[error] LawReachesUnprovable  law_reaches_unprovable.eco:18:5
+
+  The law 'real' cannot be checked: it reaches the type 'float64'.
+
+  17 | law squares(int32 $n) => squared($n) >= 0;
+  18 | law real(float64 $x) => true;
+     :     ^^^^
+  19 | law text(string $s) => true;
+
+[error] LawReachesUnprovable  law_reaches_unprovable.eco:19:5
+
+  The law 'text' cannot be checked: it reaches the type 'string'.
+
+  18 | law real(float64 $x) => true;
+  19 | law text(string $s) => true;
+     :     ^^^^
+  20 | 
+
+4 errors, nothing was compiled.

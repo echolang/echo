@@ -1,0 +1,14 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] law_proof_restates_parameters.eco:14:9
+
+  'Version' proves the law 'irreflexive' it inherits with `law irreflexive { }` - the proof takes the law's own parameters, so it does not repeat them.
+
+  13 | 
+  14 |     law irreflexive(int32 $a) {}
+     :         ^^^^^^^^^^^
+  15 | }
+
+1 error, nothing was compiled.

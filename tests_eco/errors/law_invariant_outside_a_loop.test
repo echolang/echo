@@ -1,0 +1,22 @@
+expect: fail
+
+--- OUT --->
+[error] LawInvariantOutsideALoop  law_invariant_outside_a_loop.eco:3:10
+
+  'law::invariant' states what holds each time a loop's condition is tested, so it is the first thing in the body of a 'while' or a 'for'.
+
+  2 | {
+  3 |     law::invariant($n > 0);
+    :          ^^^^^^^^^
+  4 |     return $n;
+
+[error] LawDecreasesOutsideAProof  law_invariant_outside_a_loop.eco:13:14
+
+  'law::decreases' names what an induction is on: a proof's, or a 'while' or 'for' loop's as the first thing in its body.
+
+  12 |         $n = $n / 2;
+  13 |         law::decreases($n);
+     :              ^^^^^^^^^
+  14 |         $c = $c + 1;
+
+2 errors, nothing was compiled.

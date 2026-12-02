@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawOperationNotShownDefined  law_stops_the_program.eco:10:5
+
+  The law 'reaches_the_stop' reaches a call that stops the program in 'checked', and nothing shows that it cannot happen.
+
+   9 | 
+  10 | law reaches_the_stop(int32 $a, int32 $b) where $b != -1 => checked($a, $b) == checked($a, $b);
+     :     ^^^^^^^^^^^^^^^^
+  11 | 
+
+  3 |     if ($b == 0) {
+  4 |         die('no divisor');
+    :         --- reached here
+  5 |     }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+1 error, nothing was compiled.

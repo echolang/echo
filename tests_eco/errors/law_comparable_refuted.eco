@@ -1,0 +1,9 @@
+struct Loose : contract::comparable<Loose>
+{
+    public int32 $x;
+}
+
+operator (const Loose& $a) < (const Loose& $b) : bool
+{
+    return $a->x <= $b->x;
+}

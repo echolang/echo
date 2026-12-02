@@ -1,0 +1,2 @@
+// a character the lexer has no token for is quoted whole, not as its first byte
+echo 1 ≤ 2;

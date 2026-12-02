@@ -1,0 +1,2 @@
+#[echoc::axiom]
+law assumed(int32 $a) => $a == $a;

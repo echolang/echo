@@ -1,0 +1,2 @@
+#[inline]
+law marked(int32 $a) => $a == $a;

@@ -1,0 +1,12 @@
+// a normal run drops a test block, but not one it would only hide: one nested in a body is refused by
+// `run` exactly as by `test`
+function outer() : int32
+{
+    test inner {
+        assert(true);
+    }
+
+    return 1;
+}
+
+echo outer();

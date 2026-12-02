@@ -1,0 +1,15 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawRefuted  law_comparable_refuted.eco:1:8
+
+  The law 'Loose::irreflexive' is false.
+
+  1 | struct Loose : contract::comparable<Loose>
+    :        ^^^^^
+  2 | {
+
+  note: it fails for $a = Loose(0)
+
+1 error, nothing was compiled.

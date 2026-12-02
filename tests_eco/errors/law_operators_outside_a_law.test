@@ -1,0 +1,31 @@
+expect: fail
+
+--- OUT --->
+[error] law_operators_outside_a_law.eco:7:24
+
+  '===' cannot be declared as an operator - it is spelled by the language for a law's claim, and means the same thing for every type.
+
+  6 | 
+  7 | operator (const P& $a) === (const P& $b) : bool
+    :                        ^^^
+  8 | {
+
+[error] LawSameOutsideALaw  law_operators_outside_a_law.eco:14:15
+
+  '==>' belongs to a law's claim, and only a law or a proof can state one - write '!p || q' here.
+
+  13 | {
+  14 |     return $a ==> $b;
+     :               ^^^
+  15 | }
+
+[error] LawSameOutsideALaw  law_operators_outside_a_law.eco:19:15
+
+  '<==>' belongs to a law's claim, and only a law or a proof can state one - compare the two with '==' here.
+
+  18 | {
+  19 |     return $a <==> $b;
+     :               ^^^^
+  20 | }
+
+3 errors, nothing was compiled.
