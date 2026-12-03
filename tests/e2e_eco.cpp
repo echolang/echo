@@ -124,6 +124,9 @@ namespace
         else if (test.mode == EchoTests::RunMode::t_test) {
             argv.push_back("test");
         }
+        else if (test.mode == EchoTests::RunMode::t_prove) {
+            argv.push_back("prove");
+        }
         else {
             argv.push_back("run");
         }
@@ -143,7 +146,7 @@ namespace
 
         argv.push_back(eco.string());
 
-        if (!is_build && test.mode != EchoTests::RunMode::t_test && !test.arguments.empty()) {
+        if (test.mode == EchoTests::RunMode::t_run && !test.arguments.empty()) {
             argv.push_back("--");
             argv.insert(argv.end(), test.arguments.begin(), test.arguments.end());
         }
@@ -615,6 +618,7 @@ namespace
 
             _slots[index].seed_signature = std::string(binary != nullptr ? "build" : "run")
                 + (entry.test.mode == EchoTests::RunMode::t_test ? " test" : "")
+                + (entry.test.mode == EchoTests::RunMode::t_prove ? " prove" : "")
                 + "\n" + entry.test.environment_prefix() + entry.test.compiler_flags(_root);
 
             if (EchoTests::is_dev_lane()) {
