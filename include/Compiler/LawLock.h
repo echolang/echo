@@ -3,10 +3,17 @@
 
 #pragma once
 
+#include "AST/ASTBundle.h"
+#include "AST/ASTCodeRef.h"
+#include "Compiler/KernelStatement.h"
+#include "Compiler/LawProver.h"
+
 #include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace Compiler
 {
@@ -42,6 +49,16 @@ namespace Compiler
     std::optional<LawLock> read_law_lock(const std::filesystem::path &path, std::string &error);
 
     bool write_law_lock(const std::filesystem::path &path, const LawLock &lock);
+
+    // each checked module's lock, at the width this run reads `usize` at: written under --approve-spec,
+    // compared otherwise
+    void check_law_locks(
+        AST::Bundle &bundle,
+        std::vector<LawResult> &results,
+        const std::vector<const AST::Module *> &modules,
+        const std::vector<std::optional<AST::CodeRef>> &sites,
+        const std::unordered_map<size_t, KernelStatement::SpecificationParts> &parts,
+        bool approve);
 };
 
 #endif

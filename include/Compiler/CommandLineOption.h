@@ -66,6 +66,13 @@ namespace Compiler
         return id == Subcommand::t_test || id == Subcommand::t_prove;
     }
 
+    // one compile, no artifact, no entry file: `test` and `prove`. which laws they check is
+    // `checks_laws`; which scopes they open so those laws are visible is this
+    inline bool checks_as_one_program(Subcommand id)
+    {
+        return id == Subcommand::t_test || id == Subcommand::t_prove;
+    }
+
     // `prove` holds every checked type to the laws its interfaces state. `test` only the types of a
     // module that states a law, a proof or a waiver itself, so a project writing none runs its tests
     inline bool checks_every_inherited_law(Subcommand id)

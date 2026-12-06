@@ -9,10 +9,10 @@
 
 namespace
 {
-    using Proof::Op;
-    using Proof::Sort;
-    using Proof::TermKind;
-    using Proof::term_id_t;
+    typedef Proof::Op Op;
+    typedef Proof::Sort Sort;
+    typedef Proof::TermKind TermKind;
+    typedef Proof::term_id_t term_id_t;
 
     // what an unknown variable is written as: the kernel finds it in no scope and refuses the law
     constexpr size_t k_unscoped = 1000000;
@@ -450,6 +450,42 @@ std::string Compiler::KernelStatement::definitions(const Numbering &numbering) c
 
     for (Proof::function_id_t id : numbering.functions) {
         out += function_line(id, numbering) + "\n";
+    }
+
+    return out;
+}
+
+void Compiler::KernelStatement::add_certificate(size_t position, const std::string &proof)
+{
+    _extras.push_back(fmt::format("(certificate {} {})\n", position, proof));
+}
+
+void Compiler::KernelStatement::add_cached(size_t index, const std::string &proof)
+{
+    _extras.push_back(fmt::format("(cached {} {})\n", index, proof));
+}
+
+void Compiler::KernelStatement::add_refute(size_t position, const std::string &values)
+{
+    _extras.push_back(fmt::format("(refute {} {})\n", position, values));
+}
+
+void Compiler::KernelStatement::add_witness(size_t position, const std::string &values)
+{
+    _extras.push_back(fmt::format("(witness {} {})\n", position, values));
+}
+
+void Compiler::KernelStatement::add_cached_lemma(size_t function, const std::string &proof)
+{
+    _extras.push_back(fmt::format("(cached-lemma {} {})\n", function, proof));
+}
+
+std::string Compiler::KernelStatement::extras_text() const
+{
+    std::string out;
+
+    for (const std::string &line : _extras) {
+        out += line;
     }
 
     return out;

@@ -153,6 +153,15 @@ namespace Compiler
         // a closed term that calls nothing, as an `(eval ...)` line reads it
         std::string closed_term(Proof::term_id_t term) const;
 
+        // extra lines the kernel reads after the statement: offered certificates, cached ones,
+        // a search's counterexample or witness. not part of the specification
+        void add_certificate(size_t position, const std::string &proof);
+        void add_cached(size_t index, const std::string &proof);
+        void add_refute(size_t position, const std::string &values);
+        void add_witness(size_t position, const std::string &values);
+        void add_cached_lemma(size_t function, const std::string &proof);
+        std::string extras_text() const;
+
     private:
         struct Axiom
         {
@@ -214,6 +223,7 @@ namespace Compiler
         std::vector<KernelLaw> _laws;
         std::vector<Domain> _domains;
         std::vector<LoopLemma> _loop_lemmas;
+        std::vector<std::string> _extras;
     };
 };
 

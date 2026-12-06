@@ -23,9 +23,9 @@
 
 namespace
 {
-    using Proof::Op;
-    using Proof::Sort;
-    using Proof::term_id_t;
+    typedef Proof::Op Op;
+    typedef Proof::Sort Sort;
+    typedef Proof::term_id_t term_id_t;
 };
 
 Proof::term_id_t AST::LawTranslator::call(AST::FunctionCallExprNode &node, AST::LawTranslator::Bindings &env)

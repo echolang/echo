@@ -209,8 +209,9 @@ endif()
 
 # echo-checker, the program that decides whether a law is proven: a checker proven sound in kernel/,
 # built by lake into a binary of its own and placed beside echoc. the SAT solver its builder asks is
-# linked into it. without it echoc compiles laws but proves none
-option(ECO_LAW_CHECKER "Build echo-checker from kernel/ beside echoc (needs elan)" ON)
+# linked into it. without it echoc compiles laws but proves none. off for a plain Debug configure;
+# the test preset, CI and the release scripts turn it on
+option(ECO_LAW_CHECKER "Build echo-checker from kernel/ beside echoc (needs elan)" OFF)
 
 if(ECO_LAW_CHECKER)
     find_program(ECO_LAKE lake HINTS "$ENV{HOME}/.elan/bin")

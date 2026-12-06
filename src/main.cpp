@@ -977,7 +977,7 @@ static bool select_targets(
     // starts building the test targets a manifest declares: they are in the same list, and a target with no
     // entry file would then be handed to codegen as a program whose body is every file root
     const auto accepts = [&](Parser::TargetKind kind) {
-        if (Compiler::checks_laws(driver.subcommand)) {
+        if (Compiler::checks_as_one_program(driver.subcommand)) {
             return kind == Parser::TargetKind::t_test;
         }
 
@@ -1143,7 +1143,7 @@ static bool resolve_programs(
 
     // **a test run has no "which of these is the program" to answer.** every root it was pointed at
     // contributes its tests to one runner, so several of them are a request and not an ambiguity
-    out.several_test_roots = Compiler::checks_laws(driver.subcommand)
+    out.several_test_roots = Compiler::checks_as_one_program(driver.subcommand)
         && out.sources.empty() && out.roots.size() > 1;
 
     // the first root, in the order they were named: it lends the runner its build directory
@@ -1238,28 +1238,35 @@ static bool resolve_programs(
     // declared one it selected narrows which tests run instead. That is why this arm is ahead of all of the
     // executable reasoning below rather than a case inside it: none of "which of these is the program",
     // "run runs one" or "-o is one path" is a question a test invocation has
-    if (Compiler::checks_laws(driver.subcommand)) {
+    if (Compiler::checks_as_one_program(driver.subcommand)) {
         // **a declared test target narrows only when it is asked for by name.** `echoc test` runs every test
         // the module has, which is what a person means by it - so an unnamed target is a *saved* selection
         // rather than one in force. Selecting all of them instead would make two targets mean the union of
         // their narrowings, and a module declaring a bare `#[target: test]` beside a narrow one would then
-        // run the narrow one's tests and call that everything
+        // run the narrow one's tests and call that everything. `prove` opens the same scopes so a law
+        // written in one is visible
         if (entry != nullptr && !driver.targets.empty()
             && !select_targets(driver, diagnostics, *entry, out.test_targets)) {
             return false;
         }
 
+        const bool proving = driver.subcommand == Compiler::Subcommand::t_prove;
+
         if (out.several_test_roots && !driver.targets.empty()) {
-            diagnostics.render_untyped("No Such Target",
-                "'--target' names a test target one manifest declares, and this run's tests are those of "
-                "several. Narrow them with '--filter', which selects by module too.");
+            diagnostics.render_untyped("No Such Target", proving
+                ? "'--target' names a target one manifest declares, and this run checks the laws of "
+                  "several. Narrow them with '--filter', which selects by module too."
+                : "'--target' names a test target one manifest declares, and this run's tests are those of "
+                  "several. Narrow them with '--filter', which selects by module too.");
             return false;
         }
 
         if (entry == nullptr && !driver.targets.empty()) {
-            diagnostics.render_untyped("No Such Target",
-                "'--target' names a test target a manifest declares, and this run's tests are those of "
-                "the source files on the command line. Narrow them with '--filter' instead.");
+            diagnostics.render_untyped("No Such Target", proving
+                ? "'--target' names a target a manifest declares, and this run checks the laws of "
+                  "the source files on the command line. Narrow them with '--filter' instead."
+                : "'--target' names a test target a manifest declares, and this run's tests are those of "
+                  "the source files on the command line. Narrow them with '--filter' instead.");
             return false;
         }
 

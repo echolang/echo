@@ -20,9 +20,9 @@
 
 namespace
 {
-    using Proof::Op;
-    using Proof::Sort;
-    using Proof::term_id_t;
+    typedef Proof::Op Op;
+    typedef Proof::Sort Sort;
+    typedef Proof::term_id_t term_id_t;
 
     // what a subtree names and may change, in the order it first names it
     class WriteScan : public AST::RecursiveVisitor

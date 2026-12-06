@@ -5,10 +5,6 @@
 
 bool AST::Monomorphizer::instantiate_law_obligations()
 {
-    if (_law_obligations_minted) {
-        return false;
-    }
-
     bool progressed = false;
 
     for (const LawObligation &owed : law_obligations(_bundle)) {
@@ -26,10 +22,9 @@ bool AST::Monomorphizer::instantiate_law_obligations()
         if (instance != nullptr && owed.proof != nullptr && instance->proof_decl == nullptr) {
             instance->proof_decl = owed.proof;
             owed.proof->proven_law = instance;
+            progressed = true;
         }
     }
-
-    _law_obligations_minted = !progressed;
 
     return progressed;
 }

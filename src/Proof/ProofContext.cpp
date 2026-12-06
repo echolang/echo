@@ -7,12 +7,12 @@
 
 namespace
 {
-    using Proof::Op;
-    using Proof::Sort;
-    using Proof::Term;
-    using Proof::TermKind;
-    using Proof::TermStore;
-    using Proof::term_id_t;
+    typedef Proof::Op Op;
+    typedef Proof::Sort Sort;
+    typedef Proof::Term Term;
+    typedef Proof::TermKind TermKind;
+    typedef Proof::TermStore TermStore;
+    typedef Proof::term_id_t term_id_t;
 
     constexpr size_t k_max_depth = 2000;
     constexpr size_t k_max_monomials = 256;

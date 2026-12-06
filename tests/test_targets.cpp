@@ -145,6 +145,11 @@ TEST_CASE("a program's target cannot be named to a test run, nor a test target t
 
     REQUIRE(built.exit_code != 0);
     REQUIRE(built.output.find("No Such Target") != std::string::npos);
+
+    const ProcessResult proven = project.echoc("prove --target app");
+    INFO("prove --target app: " << proven.output);
+    REQUIRE(proven.exit_code != 0);
+    REQUIRE(proven.output.find("does not take '--target'") != std::string::npos);
 }
 
 // **the modules an invocation pointed at compile their tests, and nothing below them does.**

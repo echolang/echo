@@ -1,0 +1,247 @@
+#ifndef LAWCHECKER_H
+#define LAWCHECKER_H
+
+#pragma once
+
+#include "Compiler/KernelStatement.h"
+#include "Compiler/LawProver.h"
+
+#include "AST/ASTBundle.h"
+#include "AST/ASTCodeRef.h"
+#include "AST/ASTLaw.h"
+#include "AST/ASTLawTerm.h"
+#include "AST/ASTModule.h"
+#include "AST/ASTSourceToken.h"
+#include "AST/ExprNode.h"
+#include "AST/FunctionDeclNode.h"
+#include "AST/TypeDeclNode.h"
+#include "Proof/ProofContext.h"
+#include "Proof/ProofProver.h"
+#include "Proof/ProofTerm.h"
+#include "Token.h"
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <set>
+#include <vector>
+
+namespace Compiler
+{
+    const char *advice_for(Proof::StuckReason reason);
+
+class LawChecker
+{
+public:
+    explicit LawChecker(AST::Bundle &bundle)
+        : _bundle(bundle), _translator(_store, AST::axiom_vouched_functions(bundle)), _prover(_store) {}
+
+    // where an inherited law is reported: at the conformer, under the conformer's name
+    struct Site
+    {
+        const AST::Module *module = nullptr;
+        TokenReference token;
+        std::string name;
+
+        // the type whose functions answer the interface's requirements
+        const AST::ComplexType *conformer = nullptr;
+    };
+
+    void owe(const AST::FunctionDeclNode &law, Site site) {
+        _sites.emplace(&law, std::move(site));
+    }
+
+    LawVerdict check(const AST::FunctionDeclNode &law);
+
+    // why a law `check` answered t_unprovable for could not be read
+    std::string refusal_of(const AST::FunctionDeclNode &law) const {
+        const auto known = _entries.find(&law);
+        return known != _entries.end() ? known->second.refusal : "";
+    }
+
+    // the kernel's word on every law the search proved: one that it does not accept is not proven
+    struct Identity
+    {
+        Compiler::KernelStatement::SpecificationParts parts;
+        std::string verification;
+        std::vector<std::string> axioms;
+        std::vector<std::string> targets;
+    };
+
+    // every law read, by what it means and by what checking it read
+    std::unordered_map<const AST::FunctionDeclNode *, Identity> identities();
+
+    void certify(
+        std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,
+        const Compiler::LawRun &run,
+        const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities);
+
+    void ask_kernel(
+        std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,
+        const Compiler::LawRun &run,
+        const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities);
+
+    // what a run reports about a law beyond its verdict
+    void describe(const AST::FunctionDeclNode *law, Compiler::LawResult &result) const {
+        const auto known = _entries.find(law);
+
+        if (known == _entries.end() || !known->second.terms.has_value()) {
+            return;
+        }
+
+        const AST::LawTerms &terms = known->second.terms.value();
+
+        for (Proof::term_id_t premise : terms.premises) {
+            result.statement += (result.statement.empty() ? "" : ", ") + _store.render(premise);
+        }
+
+        result.statement += (result.statement.empty() ? "" : " => ") + _store.render(terms.claim);
+        result.vacuity = known->second.vacuity;
+
+        if (known->second.verdict == LawVerdict::t_refuted) {
+            result.counterexample = known->second.counterexample_text;
+        }
+
+        if (!known->second.rejection.empty()) {
+            result.detail = known->second.rejection;
+        }
+    }
+
+    // where a law is reported
+    std::optional<AST::CodeRef> site_of(const AST::FunctionDeclNode *law) const {
+        const auto known = _entries.find(law);
+
+        if (known == _entries.end() || !known->second.name_token.has_value()) {
+            return std::nullopt;
+        }
+
+        return known->second.site();
+    }
+
+
+private:
+    struct Entry
+    {
+        bool in_progress = true;
+        LawVerdict verdict = LawVerdict::t_not_proven;
+        std::optional<AST::LawTerms> terms;
+        std::string refusal;
+
+        // what its proof body did, for the kernel's builder
+        Compiler::KernelHint hint;
+        std::string name;
+        const AST::Module *module = nullptr;
+        std::optional<TokenReference> name_token;
+
+        // what its name is filed under
+        std::vector<const AST::FunctionDeclNode *> targets;
+
+        // the search alone did not prove it, and said why only through a deferred diagnostic
+        bool kernel_may_try = false;
+
+        // the values the search says break it, for the kernel to confirm
+        std::optional<Proof::Assignment> counterexample;
+        std::string counterexample_text;
+
+        // `vacuous` or `satisfiable`, as `LawResult::vacuity`
+        std::string vacuity;
+
+        // the first step the kernel refused of a certificate from proofs/
+        std::string rejection;
+
+        // where it is reported. set once `check` finishes it
+        AST::CodeRef site() const { return AST::CodeRef { module, name_token->make_slice() }; }
+    };
+
+    std::set<Proof::function_id_t> target_ids(const Entry &entry) const {
+        std::set<Proof::function_id_t> targets;
+
+        for (const AST::FunctionDeclNode *target : entry.targets) {
+            if (const std::optional<Proof::function_id_t> id = _translator.function_id(target)) {
+                targets.insert(*id);
+            }
+        }
+
+        return targets;
+    }
+
+    struct Continuation
+    {
+        const AST::NodeReferenceList *list;
+        size_t index;
+        const Continuation *next;
+    };
+
+    // the law whose proof is being walked
+    struct Run
+    {
+        const AST::FunctionDeclNode *law;
+        std::string name;
+        const AST::LawTerms *terms;
+        TokenReference name_token;
+        std::vector<std::vector<Proof::term_id_t>> self_applications;
+        std::optional<TokenReference> first_self_application;
+
+        // what `law::decreases` named, unsigned: each later application of the law to itself owes a smaller one
+        std::optional<Proof::term_id_t> measure;
+
+        // a step the search could not show and the kernel may: the walk goes on, and is not a proof
+        bool deferred_step = false;
+    };
+
+    AST::CodeRef at(const TokenReference &token) const {
+        return AST::CodeRef { _module, token.make_slice() };
+    }
+
+    TokenReference token_of(const AST::Node *node, const Run &run) const {
+        const TokenReference *token = node != nullptr ? AST::source_token_of(*node) : nullptr;
+        return token != nullptr ? *token : run.name_token;
+    }
+
+    std::string refusal_sentence() const;
+    void report_refusal(const std::string &name, const TokenReference &name_token);
+    void report_undefined(const std::string &name, const TokenReference &name_token, const AST::DefinednessCondition &condition);
+
+    std::optional<Proof::term_id_t> term(
+        AST::ExprNode *expr, AST::LawTranslator::Bindings &env, const Proof::Context &context, Run &run);
+
+    bool walk(
+        const AST::NodeReferenceList &list,
+        size_t index,
+        const Continuation *rest,
+        Proof::Context context,
+        AST::LawTranslator::Bindings env,
+        Run &run,
+        const TokenReference &branch,
+        Compiler::KernelHint *out);
+
+    bool close(const Proof::Context &context, Run &run, const TokenReference &branch);
+    bool apply(
+        AST::FunctionCallExprNode &call,
+        Proof::Context &context,
+        AST::LawTranslator::Bindings &env,
+        Run &run,
+        std::vector<Proof::term_id_t> &arguments);
+
+    AST::Bundle &_bundle;
+    const AST::Module *_module = nullptr;
+    Proof::TermStore _store;
+    AST::LawTranslator _translator;
+    Proof::Prover _prover;
+    std::unordered_map<const AST::FunctionDeclNode *, Entry> _entries;
+    std::unordered_map<const AST::FunctionDeclNode *, Site> _sites;
+
+    // in the order each finished, which puts a law after every law its proof applies
+    std::vector<const AST::FunctionDeclNode *> _finished;
+
+    // what the search reports where it got stuck, held until the kernel has had its say
+    std::unordered_map<const AST::FunctionDeclNode *, std::vector<std::function<void()>>> _deferred;
+
+    void defer(const AST::FunctionDeclNode *law, std::function<void()> report) {
+        _deferred[law].push_back(std::move(report));
+    }
+};
+};
+
+#endif

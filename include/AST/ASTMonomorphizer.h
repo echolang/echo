@@ -130,10 +130,6 @@ namespace AST
         bool _instance_cap_reported = false;
         bool _depth_cap_reported = false;
 
-        // set by the round that found every law obligation minted. a conformer and its conformances
-        // are declarations, so no round after it can owe a new one
-        bool _law_obligations_minted = false;
-
         // when true (env ECO_TRACE_MONO set) the pass prints its per-round resolution decisions to
         // stdout, replacing the add/remove-fprintf loop the retrospective flagged as its own cost
         bool _trace = false;

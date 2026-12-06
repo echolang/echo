@@ -89,7 +89,8 @@ jobs:
           -DCMAKE_CXX_COMPILER="$LLVM_PATH/bin/clang++" \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-          -DLLVM_DIR="$LLVM_PATH/lib/cmake/llvm"
+          -DLLVM_DIR="$LLVM_PATH/lib/cmake/llvm" \
+          -DECO_LAW_CHECKER=ON
 
     - name: Build
       run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}} --target tests
@@ -234,7 +235,8 @@ jobs:
           "-DCMAKE_CXX_COMPILER=$env:LLVM_PATH\bin\clang++.exe" `
           "-DCMAKE_C_COMPILER_LAUNCHER=ccache" `
           "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache" `
-          "-DLLVM_DIR=$env:LLVM_PATH\lib\cmake\llvm"
+          "-DLLVM_DIR=$env:LLVM_PATH\lib\cmake\llvm" `
+          "-DECO_LAW_CHECKER=ON"
 
     - name: Build
       run: cmake --build ${{github.workspace}}/build --config ${{ env.BUILD_TYPE }} --target tests

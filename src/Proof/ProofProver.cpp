@@ -7,9 +7,9 @@
 
 namespace
 {
-    using Proof::Op;
-    using Proof::Term;
-    using Proof::TermKind;
+    typedef Proof::Op Op;
+    typedef Proof::Term Term;
+    typedef Proof::TermKind TermKind;
 
     constexpr size_t k_max_definedness_depth = 4096;
 
