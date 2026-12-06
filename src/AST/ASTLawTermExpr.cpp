@@ -36,7 +36,7 @@ Proof::term_id_t AST::LawTranslator::call(AST::FunctionCallExprNode &node, AST::
         refuse("a call that names no function", &node);
     }
 
-    const ModelOperation operation = model_operation_of(decl);
+    const ModelOperation operation = _models.operation_of(decl);
 
     if (operation == ModelOperation::t_none) {
         refuse_unmodelled(*decl, &node);
@@ -324,7 +324,7 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
                 refuse(fmt::format("a member of '{}', which is not a struct", base_type.get_type_desciption()), expr);
             }
 
-            if (container_model_of(base_type.get_complex_type()) != ContainerModel::t_none) {
+            if (_models.model_of(base_type.get_complex_type()) != ContainerModel::t_none) {
                 refuse(fmt::format("a field of '{}', which a law reads only through its operations", base_type.get_type_desciption()), expr);
             }
 

@@ -267,6 +267,31 @@ Proof::term_id_t Proof::TermStore::op(Proof::Op op, Proof::Sort sort, std::vecto
     return intern(Term { TermKind::t_op, sort, static_cast<uint64_t>(op), 0, std::move(args) });
 }
 
+Proof::term_id_t Proof::TermStore::unfold(const Proof::Function &function, const std::vector<Proof::term_id_t> &args)
+{
+    if (function.body == k_no_term) {
+        return k_no_term;
+    }
+
+    if (function.recursive) {
+        const bool unfolds = function.structural == k_no_structural
+            ? std::all_of(args.begin(), args.end(), [&](term_id_t arg) { return is_value(arg); })
+            : function.structural < args.size() && _terms[args[function.structural]].kind == TermKind::t_ctor;
+
+        if (!unfolds) {
+            return k_no_term;
+        }
+    }
+
+    Substitution replace;
+
+    for (size_t i = 0; i < function.params.size() && i < args.size(); i++) {
+        replace.emplace(function.params[i], args[i]);
+    }
+
+    return substitute(function.body, replace);
+}
+
 Proof::term_id_t Proof::TermStore::substitute(Proof::term_id_t term, const Proof::Substitution &replace)
 {
     Substitution done;

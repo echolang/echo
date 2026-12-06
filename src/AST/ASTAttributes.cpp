@@ -70,7 +70,6 @@ namespace
         { AST::compiler_attribute::intrinsic, k_on_function },
         { AST::compiler_attribute::cold,      k_on_function },
         { AST::compiler_attribute::axiom,     k_on_law },
-        { AST::compiler_attribute::model,     k_on_function | k_on_type },
     };
 
     // and the manifest's ten, which reach this parser too: a `module.eco` is **Echo**, read by the real

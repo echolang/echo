@@ -18,6 +18,82 @@ namespace
     constexpr size_t k_max_monomials = 256;
     constexpr size_t k_max_settle_rounds = 64;
 
+    // three-valued and: false wins, then not knowing
+    std::optional<bool> both(std::optional<bool> a, std::optional<bool> b)
+    {
+        if (a == false || b == false) {
+            return false;
+        }
+
+        return a.has_value() && b.has_value() ? std::optional<bool>(true) : std::nullopt;
+    }
+
+    // a branch whose decider is not a value: defined only when the decider and every branch are, and an
+    // undefined branch says nothing, since it may be the one not taken
+    std::optional<bool> undecided_branches(const std::vector<std::optional<bool>> &read)
+    {
+        if (read[0] == false) {
+            return false;
+        }
+
+        std::optional<bool> branches = true;
+
+        for (size_t i = 1; i < read.size(); i++) {
+            branches = both(branches, read[i]);
+        }
+
+        return branches == true && read[0] == true ? std::optional<bool>(true) : std::nullopt;
+    }
+
+    // `&&` / `||`: a side that is defined and decides the result on its own makes the whole defined
+    std::optional<bool> short_circuit_defined(
+        std::optional<bool> left,
+        term_id_t left_value,
+        std::optional<bool> right,
+        term_id_t right_value,
+        term_id_t decides
+    )
+    {
+        if ((left == true && left_value == decides) || (right == true && right_value == decides) || (left == true && right == true)) {
+            return true;
+        }
+
+        if (!left.has_value() || !right.has_value()) {
+            return std::nullopt;
+        }
+
+        return false;
+    }
+
+    // a division, remainder or shift over operands that are themselves defined
+    std::optional<bool> partial_defined(const TermStore &store, Op op, Sort sort, term_id_t left, term_id_t right)
+    {
+        if (!store.is_constant(right)) {
+            return std::nullopt;
+        }
+
+        const Sort by = store.at(right).sort;
+        const uint64_t count = store.at(right).value;
+
+        if (op == Op::t_shl || op == Op::t_shr) {
+            const bool negative = by.is_signed && (count & (uint64_t(1) << (by.bits - 1))) != 0;
+            return !negative && count < sort.bits;
+        }
+
+        if (count == 0) {
+            return false;
+        }
+
+        // the lowest value over -1 is one past the highest
+        if (sort.is_signed && count == sort.mask()) {
+            return store.is_constant(left)
+                ? std::optional<bool>(store.at(left).value != (uint64_t(1) << (sort.bits - 1)))
+                : std::nullopt;
+        }
+
+        return true;
+    }
+
     // a monomial is its atoms in id order, the empty one is the constant
     typedef std::map<std::vector<term_id_t>, uint64_t> Poly;
 
@@ -239,33 +315,170 @@ Proof::term_id_t Proof::Context::find(Proof::term_id_t term)
 
 Proof::term_id_t Proof::Context::normalize(Proof::term_id_t term)
 {
-    if (const auto known = _normal.find(term); known != _normal.end()) {
-        return known->second;
+    return evaluate(term, false).value;
+}
+
+Proof::Context::Reading Proof::Context::read(Proof::term_id_t ground)
+{
+    assert(_reads == Reads::t_definedness && "a context reads definedness only when built to");
+    return evaluate(ground, false);
+}
+
+Proof::Context::Reading Proof::Context::evaluate(Proof::term_id_t term, bool bare)
+{
+    // a nested evaluation runs above the frames of the one it is inside, and ends at them
+    const size_t base = _frames.size();
+    std::optional<Reading> arrived = enter(term, bare);
+
+    while (_frames.size() > base) {
+        const Step step = advance(arrived);
+
+        switch (step.kind) {
+            case Step::Kind::t_wait:
+                arrived = enter(step.term, false);
+                break;
+
+            case Step::Kind::t_tail:
+                arrived = step_to(step.term, step.defined);
+                break;
+
+            case Step::Kind::t_done:
+                arrived = finish(step.term, step.defined);
+                break;
+        }
+    }
+
+    return *arrived;
+}
+
+std::optional<Proof::Context::Reading> Proof::Context::enter(Proof::term_id_t term, bool bare)
+{
+    const bool reads_definedness = _reads == Reads::t_definedness;
+
+    if (!bare) {
+        if (const auto known = _normal.find(term); known != _normal.end()) {
+            if (!reads_definedness) {
+                return Reading { known->second, true };
+            }
+
+            if (const auto defined = _defined.find(term); defined != _defined.end()) {
+                return Reading { known->second, defined->second };
+            }
+        }
+    }
+
+    if (reads_definedness && _open.contains(term)) {
+        return Reading { term, std::nullopt };
     }
 
     if (_depth >= k_max_depth) {
         _too_deep = true;
-        return term;
+        return Reading { term, std::nullopt };
     }
 
+    Frame frame;
+    frame.node = _store->at(term);
+    frame.entries = _entries.size();
+    _frames.push_back(std::move(frame));
+    _entries.push_back(Entry { term, true, bare });
+
+    if (!bare) {
+        _depth++;
+    }
+
+    if (reads_definedness) {
+        _open.insert(term);
+    }
+
+    return std::nullopt;
+}
+
+std::optional<Proof::Context::Reading> Proof::Context::step_to(Proof::term_id_t term, std::optional<bool> defined)
+{
+    const bool reads_definedness = _reads == Reads::t_definedness;
+
+    // what this step read, apart from the steps after it
+    _entries.back().defined = defined;
+
+    // the three answers `enter` gives without a frame end this one
+    if (const auto known = _normal.find(term); known != _normal.end()) {
+        if (!reads_definedness) {
+            return finish(known->second, defined);
+        }
+
+        if (const auto read = _defined.find(term); read != _defined.end()) {
+            return finish(known->second, both(defined, read->second));
+        }
+    }
+
+    if (reads_definedness && _open.contains(term)) {
+        return finish(term, both(defined, std::nullopt));
+    }
+
+    if (_depth >= k_max_depth) {
+        _too_deep = true;
+        return finish(term, both(defined, std::nullopt));
+    }
+
+    Frame &frame = _frames.back();
+    frame.node = _store->at(term);
+    frame.values.clear();
+    frame.read.clear();
+    _entries.push_back(Entry { term, true, false });
     _depth++;
 
-    term_id_t result = reduce(term);
-    const term_id_t root = find(result);
-
-    if (root != result) {
-        result = normalize(root);
+    if (reads_definedness) {
+        _open.insert(term);
     }
 
-    _depth--;
+    return std::nullopt;
+}
 
-    // an answer computed while the order facts were being read is not the full one
-    if (_in_order == 0) {
-        _normal[term] = result;
-        _normal[result] = result;
+std::optional<Proof::Context::Reading> Proof::Context::finish(Proof::term_id_t value, std::optional<bool> defined)
+{
+    // a result that is not its class's representative steps on to the representative, as a call does to its body
+    if (!_entries.back().bare) {
+        if (const term_id_t root = find(value); root != value) {
+            return step_to(root, defined);
+        }
     }
 
-    return result;
+    _entries.back().defined = defined;
+
+    const bool reads_definedness = _reads == Reads::t_definedness;
+    const size_t start = _frames.back().entries;
+    std::optional<bool> running = true;
+
+    // each entry is defined when its own step and every step after it are
+    for (size_t i = _entries.size(); i-- > start;) {
+        const Entry &entry = _entries[i];
+        running = both(entry.defined, running);
+
+        if (reads_definedness) {
+            _open.erase(entry.term);
+        }
+
+        if (entry.bare) {
+            continue;
+        }
+
+        _depth--;
+
+        // an answer computed while the order facts were being read is not the full one
+        if (_in_order == 0) {
+            _normal[entry.term] = value;
+            _normal[value] = value;
+
+            if (reads_definedness) {
+                _defined[entry.term] = running;
+            }
+        }
+    }
+
+    _entries.resize(start);
+    _frames.pop_back();
+
+    return Reading { value, running };
 }
 
 std::vector<Proof::term_id_t> Proof::Context::open_facts()
@@ -288,172 +501,231 @@ std::vector<Proof::term_id_t> Proof::Context::open_facts()
 
 Proof::term_id_t Proof::Context::reduce(Proof::term_id_t term)
 {
-    // copied, because building terms below may move the table
-    const Term node = _store->at(term);
+    return evaluate(term, true).value;
+}
+
+Proof::Context::Step Proof::Context::advance(const std::optional<Proof::Context::Reading> &arrived)
+{
+    Frame &frame = _frames.back();
+    const Term &node = frame.node;
+    const term_id_t term = _entries.back().term;
+
+    if (arrived.has_value()) {
+        frame.values.push_back(arrived->value);
+        frame.read.push_back(arrived->defined);
+    }
+
+    const size_t at = frame.values.size();
+
+    const auto wait = [](term_id_t part) { return Step { Step::Kind::t_wait, part, true }; };
+    const auto tail = [](term_id_t next, std::optional<bool> defined) { return Step { Step::Kind::t_tail, next, defined }; };
+    const auto done = [](term_id_t value, std::optional<bool> defined) { return Step { Step::Kind::t_done, value, defined }; };
+
+    // every part read has to be defined
+    const auto all_read = [&]() {
+        std::optional<bool> all = true;
+
+        for (const std::optional<bool> &part : frame.read) {
+            all = both(all, part);
+        }
+
+        return all;
+    };
 
     switch (node.kind) {
         case TermKind::t_var:
         case TermKind::t_int:
         case TermKind::t_bool:
-            return term;
+            return done(term, true);
 
         case TermKind::t_ctor: {
-            std::vector<term_id_t> args;
-
-            for (term_id_t arg : node.args) {
-                args.push_back(normalize(arg));
+            if (at < node.args.size()) {
+                return wait(node.args[at]);
             }
+
+            const std::optional<bool> defined = all_read();
 
             // a struct rebuilt from its own fields is that struct
             const Datatype &datatype = _store->datatype(node.sort.datatype);
 
-            if (datatype.constructors.size() == 1 && !args.empty()) {
-                const Term first = _store->at(args[0]);
+            if (datatype.constructors.size() == 1 && !frame.values.empty()) {
+                const Term first = _store->at(frame.values[0]);
 
                 if (first.kind == TermKind::t_proj && first.aux == 0 && first.value == 0
                     && _store->at(first.args[0]).sort == node.sort) {
                     bool same = true;
 
-                    for (size_t i = 0; i < args.size() && same; i++) {
-                        same = args[i] == _store->proj(first.args[0], 0, static_cast<uint32_t>(i));
+                    for (size_t i = 0; i < frame.values.size() && same; i++) {
+                        same = frame.values[i] == _store->proj(first.args[0], 0, static_cast<uint32_t>(i));
                     }
 
                     if (same) {
-                        return normalize(first.args[0]);
+                        return tail(first.args[0], defined);
                     }
                 }
             }
 
-            return _store->ctor(node.sort.datatype, static_cast<uint32_t>(node.value), std::move(args));
+            return done(_store->ctor(node.sort.datatype, static_cast<uint32_t>(node.value), frame.values), defined);
         }
 
         case TermKind::t_proj: {
-            const term_id_t subject = normalize(node.args[0]);
+            if (at == 0) {
+                return wait(node.args[0]);
+            }
+
+            const term_id_t subject = frame.values[0];
             const Term &built = _store->at(subject);
 
             if (built.kind == TermKind::t_ctor && built.value == node.aux) {
-                return built.args[node.value];
+                return done(built.args[node.value], frame.read[0]);
             }
 
-            return _store->proj(subject, node.aux, static_cast<uint32_t>(node.value));
+            return done(_store->proj(subject, node.aux, static_cast<uint32_t>(node.value)), frame.read[0]);
         }
 
         case TermKind::t_app: {
-            std::vector<term_id_t> args;
-
-            for (term_id_t arg : node.args) {
-                args.push_back(normalize(arg));
+            if (at < node.args.size()) {
+                return wait(node.args[at]);
             }
 
+            const std::optional<bool> defined = all_read();
             const function_id_t id = static_cast<function_id_t>(node.value);
             const Function function = _store->function(id);
-            const term_id_t call = _store->app(id, args);
+            const term_id_t call = _store->app(id, frame.values);
 
-            if (function.body == k_no_term || _fuel == 0) {
-                return call;
+            if (function.body == k_no_term) {
+                return done(call, defined);
             }
 
-            if (function.recursive) {
-                if (function.structural == k_no_structural) {
-                    if (!std::all_of(args.begin(), args.end(), [&](term_id_t arg) { return _store->is_value(arg); })) {
-                        return call;
-                    }
-                }
-                else if (function.structural >= args.size() || _store->at(args[function.structural]).kind != TermKind::t_ctor) {
-                    return call;
-                }
+            // a body left unread may hold anything
+            if (_fuel == 0) {
+                return done(call, both(defined, std::nullopt));
             }
 
-            Substitution replace;
+            const term_id_t body = _store->unfold(function, frame.values);
 
-            for (size_t i = 0; i < function.params.size() && i < args.size(); i++) {
-                replace.emplace(function.params[i], args[i]);
+            if (body == k_no_term) {
+                return done(call, both(defined, std::nullopt));
             }
 
             _fuel--;
 
-            return normalize(_store->substitute(function.body, replace));
+            return tail(body, defined);
         }
 
         case TermKind::t_match: {
-            const term_id_t subject = normalize(node.args[0]);
+            if (at == 0) {
+                return wait(node.args[0]);
+            }
+
+            const term_id_t subject = frame.values[0];
             const Term built = _store->at(subject);
 
-            if (built.kind == TermKind::t_ctor) {
-                return normalize(node.args[1 + built.value]);
+            if (at == 1 && built.kind == TermKind::t_ctor) {
+                return tail(node.args[1 + built.value], frame.read[0]);
             }
 
-            std::vector<term_id_t> arms;
-            bool all_same = true;
-
-            for (size_t i = 1; i < node.args.size(); i++) {
-                arms.push_back(normalize(node.args[i]));
-                all_same = all_same && arms.back() == arms.front();
+            if (at < node.args.size()) {
+                return wait(node.args[at]);
             }
 
-            if (all_same && !arms.empty()) {
-                return arms.front();
+            const std::vector<term_id_t> arms(frame.values.begin() + 1, frame.values.end());
+            const std::optional<bool> defined = undecided_branches(frame.read);
+
+            if (!arms.empty() && std::all_of(arms.begin(), arms.end(), [&](term_id_t arm) { return arm == arms.front(); })) {
+                return done(arms.front(), defined);
             }
 
-            return _store->match(subject, std::move(arms), node.sort);
+            return done(_store->match(subject, arms, node.sort), defined);
         }
 
         case TermKind::t_ite: {
-            const term_id_t condition = normalize(node.args[0]);
+            if (at == 0) {
+                return wait(node.args[0]);
+            }
+
+            const term_id_t condition = frame.values[0];
 
             if (condition == _store->true_term()) {
-                return normalize(node.args[1]);
+                return tail(node.args[1], frame.read[0]);
             }
 
             if (condition == _store->false_term()) {
-                return normalize(node.args[2]);
+                return tail(node.args[2], frame.read[0]);
             }
 
-            const term_id_t then_term = normalize(node.args[1]);
-            const term_id_t else_term = normalize(node.args[2]);
+            if (at < 3) {
+                return wait(node.args[at]);
+            }
+
+            const term_id_t then_term = frame.values[1];
+            const term_id_t else_term = frame.values[2];
+            const std::optional<bool> defined = undecided_branches(frame.read);
 
             if (then_term == else_term) {
-                return then_term;
+                return done(then_term, defined);
             }
 
             if (then_term == _store->true_term() && else_term == _store->false_term()) {
-                return condition;
+                return done(condition, defined);
             }
 
             if (then_term == _store->false_term() && else_term == _store->true_term()) {
-                return simplify(Op::t_not, Sort::boolean(), { condition });
+                return done(simplify(Op::t_not, Sort::boolean(), { condition }), defined);
             }
 
-            return _store->ite(condition, then_term, else_term);
+            return done(_store->ite(condition, then_term, else_term), defined);
         }
 
         case TermKind::t_op: {
             const auto op = static_cast<Op>(node.value);
-            std::vector<term_id_t> args;
+            const Sort sort = node.sort;
 
             // `&&` and `||` read the right side only where the left one did not answer, as a program does:
             // at values, the right side of a path not taken may be a call that never ends
             if ((op == Op::t_and || op == Op::t_or) && node.args.size() == 2) {
-                const term_id_t left = normalize(node.args[0]);
+                const term_id_t decides = _store->boolean(op == Op::t_or);
 
-                if (left == _store->boolean(op == Op::t_or)) {
-                    return left;
+                if (at == 0) {
+                    return wait(node.args[0]);
                 }
 
-                args.push_back(left);
-                args.push_back(normalize(node.args[1]));
-                return simplify(op, node.sort, std::move(args));
+                // read for definedness alone where the left answers but was not shown defined
+                if (at == 1) {
+                    if (frame.values[0] == decides && (_reads == Reads::t_value || frame.read[0] == true)) {
+                        return done(frame.values[0], frame.read[0]);
+                    }
+
+                    return wait(node.args[1]);
+                }
+
+                const term_id_t left = frame.values[0];
+                const term_id_t right = frame.values[1];
+                const std::optional<bool> defined = short_circuit_defined(frame.read[0], left, frame.read[1], right, decides);
+
+                if (left == decides) {
+                    return done(left, defined);
+                }
+
+                return done(simplify(op, sort, { left, right }), defined);
             }
 
-            for (term_id_t arg : node.args) {
-                args.push_back(normalize(arg));
+            if (at < node.args.size()) {
+                return wait(node.args[at]);
             }
 
-            return simplify(op, node.sort, std::move(args));
+            std::optional<bool> defined = all_read();
+
+            if (defined == true && (op == Op::t_div || op == Op::t_rem || op == Op::t_shl || op == Op::t_shr)) {
+                defined = partial_defined(*_store, op, sort, frame.values[0], frame.values[1]);
+            }
+
+            std::vector<term_id_t> operands = std::move(frame.values);
+            return done(simplify(op, sort, std::move(operands)), defined);
         }
     }
 
-    return term;
+    return done(term, true);
 }
 
 Proof::term_id_t Proof::Context::simplify_arithmetic(

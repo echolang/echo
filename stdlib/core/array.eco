@@ -39,8 +39,7 @@
  * your own code is.
  */
 #[echoc::core: array]
-#[echoc::model: sequence]
-public struct array<T> : contract::iterable<T>, contract::const_iterable<const T>
+public struct array<T> : contract::iterable<T>, contract::const_iterable<const T>, law::sequence<T>
 {
     // **the allocation, and the length that says how much of it is live.** two fields and not three,
     // because the address and the capacity are one thing - they are created together, they move
@@ -66,7 +65,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * over a null pointer allocates, and `mem::free` over one is a no-op. So there is no
      * "uninitialized" case separate from "empty".
      */
-    #[echoc::model: new]
     constructor()
     {
         $this->storage = mem::buffer<T>();
@@ -100,7 +98,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * `const if`, the bulk `mem::copy` and the element loop have one implementation rather than two
      * that have to agree about the hardest rule in this file.
      */
-    #[echoc::model: copy]
     constructor(const array<T>& $other)
     {
         $this->storage = mem::buffer<T>();
@@ -137,7 +134,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     /**
      * How many elements are in it.
      */
-    #[echoc::model: count]
     const function count() : usize
     {
         return $this->len;
@@ -154,7 +150,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     /**
      * True when it holds no elements. Says nothing about capacity.
      */
-    #[echoc::model: empty]
     const function empty() : bool
     {
         if ($this->len > 0) {
@@ -393,7 +388,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * The body *is* `$a[] = mv $value`: the parameter is already an owner. The growth, the
      * fresh-slot rule and the append itself have one implementation rather than two that could drift.
      */
-    #[echoc::model: push]
     function push(T $value) : void
     {
         $this[] = mv $value;
@@ -617,7 +611,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * the array is no longer holding it. For an element type that owns something that is the whole
      * difference between this and reading `$a[$a->count() - 1]`, which copies.
      */
-    #[echoc::model: pop]
     function pop() : T
     {
         assert($this->len > 0, "pop from an empty array");
@@ -711,7 +704,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      *
      * `$a[$index]` is the same element without the copy, and is what to reach for.
      */
-    #[echoc::model: get]
     const function get(usize $index) : T
     {
         return $this[$index];
@@ -724,7 +716,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * the bounds rule and its message then have one implementation rather than two that could drift
      * apart, and `$a->at($i)` cannot come to mean something `$a[$i]` does not.
      */
-    #[echoc::model: get]
     function at(usize $index) : T&
     {
         return &$this[$index];
@@ -738,7 +729,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * Written through the const element operator for the reason the mutable form is written through
      * the mutable one.
      */
-    #[echoc::model: get]
     const function at(usize $index) : const T&
     {
         return &$this[$index];
@@ -753,7 +743,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      *
      * This is where the array's element teardown lives; the destructor is this plus the `mem::free`.
      */
-    #[echoc::model: clear]
     function clear() : void
     {
         $this->truncate(0);
@@ -895,7 +884,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * Written *through* `->sub()` so the window rules have one implementation and this cannot drift
      * from what `$a->sub()` hands out.
      */
-    #[echoc::model: iterate]
     function iterate() : slice_iterator<T>
     {
         return slice_iterator<T>($this->sub());
@@ -909,7 +897,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * one's reason, and needing no cursor of its own: `slice_iterator<const T>` falls out of
      * substitution, and its `current()` hands back `const T&`.
      */
-    #[echoc::model: iterate]
     const function iterate() : slice_iterator<const T>
     {
         return slice_iterator<const T>($this->sub());
@@ -918,7 +905,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     /**
      * An explicit deep copy - the same thing `$b = $a` does, said out loud at the call site.
      */
-    #[echoc::model: copy]
     const function clone() : array<T>
     {
         return array<T>($this);
@@ -932,7 +918,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
  * Bounds-checked with `assert`, so a debug build catches the mistake and a release build pays
  * nothing - the same bargain `->at()` and `string::view::byte` make.
  */
-#[echoc::model: get]
 operator<T> (array<T>& $a)[usize $index] : T&
 {
     assert($index < $a->len, "array index out of range");
@@ -950,7 +935,6 @@ operator<T> (array<T>& $a)[usize $index] : T&
  * `const T&` is what makes it read-only all the way through: `$c[$i] = v` is then a write through a
  * const pointee, which the compiler refuses by naming exactly that.
  */
-#[echoc::model: get]
 operator<T> (const array<T>& $a)[usize $index] : const T&
 {
     assert($index < $a->len, "array index out of range");
@@ -971,7 +955,6 @@ operator<T> (const array<T>& $a)[usize $index] : const T&
  * `&$a[]` below is the uninitialized-slot form, gated to a T that is just bytes.
  */
 #[inline]
-#[echoc::model: push]
 operator<T> (array<T>& $a)[] = (T $value) : void
 {
     $a->storage->put($a->bump(), mv $value);

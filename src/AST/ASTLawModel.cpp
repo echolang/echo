@@ -1,90 +1,330 @@
 #include "AST/ASTLawModel.h"
 
-#include "AST/ASTAttributeValue.h"
-#include "AST/ASTAttributes.h"
+#include "AST/ASTConformance.h"
+#include "AST/ASTCopy.h"
+#include "AST/ASTCoreTypes.h"
+#include "AST/ASTOperatorSemantics.h"
+#include "AST/ASTPlaceExpr.h"
 #include "AST/ASTValueType.h"
+#include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
-#include "AST/TypeDeclNode.h"
+#include "AST/ReturnNode.h"
+#include "AST/ScopeNode.h"
+#include "AST/VarDeclNode.h"
+#include "AST/VarRefNode.h"
 
-#include <string>
-#include <utility>
+#include <array>
+#include <span>
 
 namespace
 {
-    constexpr std::pair<std::string_view, AST::ContainerModel> k_container_models[] = {
-        { "sequence", AST::ContainerModel::t_sequence },
-        { "fixed_sequence", AST::ContainerModel::t_fixed_sequence },
-        { "window", AST::ContainerModel::t_window },
-        { "cursor", AST::ContainerModel::t_cursor },
+    typedef AST::ModelOperation Op;
+
+    // each interface's requirements in declaration order, the slot order: no requirement name is in the compiler
+    constexpr std::array k_sequence_slots { Op::t_count, Op::t_empty, Op::t_pop, Op::t_clear };
+    constexpr std::array k_fixed_sequence_slots { Op::t_count, Op::t_empty };
+    constexpr std::array k_window_slots { Op::t_count, Op::t_empty, Op::t_sub };
+    constexpr std::array k_const_window_slots { Op::t_sub };
+    constexpr std::array k_iterable_slots { Op::t_iterate };
+    constexpr std::array k_iterator_slots { Op::t_advance, Op::t_current };
+    constexpr std::array k_keyed_slots { Op::t_key };
+
+    // a `law::` row names a model; a `contract::` row only lends its slots to a type a `law::` row modelled
+    struct ModelTable
+    {
+        AST::CoreTypeKind kind;
+        AST::ContainerModel model;
+        std::span<const Op> slots;
     };
 
-    constexpr std::pair<std::string_view, AST::ModelOperation> k_model_operations[] = {
-        { "new", AST::ModelOperation::t_new },
-        { "copy", AST::ModelOperation::t_copy },
-        { "count", AST::ModelOperation::t_count },
-        { "empty", AST::ModelOperation::t_empty },
-        { "get", AST::ModelOperation::t_get },
-        { "push", AST::ModelOperation::t_push },
-        { "pop", AST::ModelOperation::t_pop },
-        { "sub", AST::ModelOperation::t_sub },
-        { "clear", AST::ModelOperation::t_clear },
-        { "iterate", AST::ModelOperation::t_iterate },
-        { "advance", AST::ModelOperation::t_advance },
-        { "current", AST::ModelOperation::t_current },
-        { "key", AST::ModelOperation::t_key },
+    const std::array k_tables {
+        ModelTable { AST::CoreTypeKind::t_law_sequence, AST::ContainerModel::t_sequence, k_sequence_slots },
+        ModelTable { AST::CoreTypeKind::t_law_fixed_sequence, AST::ContainerModel::t_fixed_sequence, k_fixed_sequence_slots },
+        ModelTable { AST::CoreTypeKind::t_law_window, AST::ContainerModel::t_window, k_window_slots },
+        ModelTable { AST::CoreTypeKind::t_law_cursor, AST::ContainerModel::t_cursor, {} },
+        ModelTable { AST::CoreTypeKind::t_law_const_window, AST::ContainerModel::t_none, k_const_window_slots },
+        ModelTable { AST::CoreTypeKind::t_iterable, AST::ContainerModel::t_none, k_iterable_slots },
+        ModelTable { AST::CoreTypeKind::t_const_iterable, AST::ContainerModel::t_none, k_iterable_slots },
+        ModelTable { AST::CoreTypeKind::t_iterator, AST::ContainerModel::t_none, k_iterator_slots },
+        ModelTable { AST::CoreTypeKind::t_keyed, AST::ContainerModel::t_none, k_keyed_slots },
     };
+
+    const AST::FunctionDeclNode &declared_of(const AST::FunctionDeclNode &decl)
+    {
+        return decl.template_ref != nullptr ? *decl.template_ref : decl;
+    }
+
+    // under every wrapping that leaves the value alone: implicit cast, deref, address, move, copy, element operator
+    const AST::ExprNode *forwarded_expression(const AST::ExprNode *expr)
+    {
+        while (expr != nullptr) {
+            expr = AST::strip_implicit_casts(expr);
+
+            switch (expr->get_node_type()) {
+                case AST::NodeType::n_expr_deref:
+                    expr = static_cast<const AST::DerefExprNode *>(expr)->operand;
+                    continue;
+
+                case AST::NodeType::n_expr_addrof:
+                    expr = static_cast<const AST::AddrOfExprNode *>(expr)->operand;
+                    continue;
+
+                case AST::NodeType::n_expr_move:
+                    expr = static_cast<const AST::MoveExprNode *>(expr)->operand;
+                    continue;
+
+                case AST::NodeType::n_expr_index: {
+                    const auto *index = static_cast<const AST::IndexExprNode *>(expr);
+
+                    if (index->element_call == nullptr) {
+                        return expr;
+                    }
+
+                    return index->element_call;
+                }
+
+                case AST::NodeType::n_expr_call: {
+                    const auto *call = static_cast<const AST::FunctionCallExprNode *>(expr);
+
+                    if (call->arguments.size() != 1 || !AST::is_copy_function(call->decl)) {
+                        return expr;
+                    }
+
+                    expr = call->arguments[0];
+                    continue;
+                }
+
+                default:
+                    return expr;
+            }
+        }
+
+        return nullptr;
+    }
+
+    const AST::VarDeclNode *read_parameter(const AST::ExprNode *expr)
+    {
+        expr = forwarded_expression(expr);
+
+        if (expr == nullptr || expr->get_node_type() != AST::NodeType::n_varref) {
+            return nullptr;
+        }
+
+        const auto *read = static_cast<const AST::VarRefNode *>(expr);
+
+        return read->is_var() ? &read->get_var().decl() : nullptr;
+    }
+
+    // the one statement of a forwarder's body: what it returns, or the call it makes
+    const AST::ExprNode *sole_statement(const AST::FunctionDeclNode &decl)
+    {
+        if (decl.body == nullptr || decl.body->children.size() != 1) {
+            return nullptr;
+        }
+
+        AST::Node *statement = decl.body->children.front().node();
+
+        if (statement == nullptr) {
+            return nullptr;
+        }
+
+        if (statement->get_node_type() == AST::NodeType::n_func_return) {
+            const auto *returned = static_cast<const AST::ReturnNode *>(statement);
+            return returned->unwind.empty() ? returned->expr : nullptr;
+        }
+
+        if (statement->get_node_type() == AST::NodeType::n_expr_call) {
+            return static_cast<const AST::FunctionCallExprNode *>(statement);
+        }
+
+        return nullptr;
+    }
 };
 
-std::optional<AST::ContainerModel> AST::container_model_named(std::string_view name)
-{
-    for (const auto &[spelling, model] : k_container_models) {
-        if (spelling == name) {
-            return model;
-        }
-    }
-
-    return std::nullopt;
-}
-
-std::optional<AST::ModelOperation> AST::model_operation_named(std::string_view name)
-{
-    for (const auto &[spelling, operation] : k_model_operations) {
-        if (spelling == name) {
-            return operation;
-        }
-    }
-
-    return std::nullopt;
-}
-
-AST::ContainerModel AST::container_model_of(const AST::ComplexType *type)
+AST::ContainerModel AST::ContainerModels::model_of(const AST::ComplexType *type) const
 {
     if (type == nullptr) {
         return ContainerModel::t_none;
     }
 
-    const TypeDeclNode *declaration = type->template_or_self()->declaration;
+    const ComplexType *declared = type->template_or_self();
 
-    if (declaration == nullptr) {
-        return ContainerModel::t_none;
+    if (const auto known = _models.find(declared); known != _models.end()) {
+        return known->second;
     }
 
-    const AttributeNode *written = declaration->attributes.get_first(std::string(compiler_attribute::model));
+    ContainerModel answer = ContainerModel::t_none;
 
-    if (written == nullptr || !written->value.has_value() || !written->value->is(AttributeValueKind::t_name)) {
-        return ContainerModel::t_none;
+    for (const ModelTable &table : k_tables) {
+        const ComplexType *interface = table.model != ContainerModel::t_none ? _core->declared_template(table.kind) : nullptr;
+
+        if (interface != nullptr && conformance_matching_template(declared, interface).has_value()) {
+            answer = table.model;
+            break;
+        }
     }
 
-    return container_model_named(written->value->text).value_or(ContainerModel::t_none);
+    _models.emplace(declared, answer);
+
+    return answer;
 }
 
-AST::ModelOperation AST::model_operation_of(const AST::FunctionDeclNode *decl)
+const AST::ComplexType *AST::ContainerModels::modelled_owner(const AST::FunctionDeclNode &decl) const
+{
+    // the receiver, what a constructor builds, or an operator's first operand
+    ValueType about;
+
+    if (decl.is_constructor()) {
+        about = decl.get_return_type();
+    }
+    else if (decl.has_receiver() || decl.is_operator()) {
+        about = value_type_of(decl.parameter_type(0));
+    }
+
+    if (!about.is_struct() || model_of(about.get_complex_type()) == ContainerModel::t_none) {
+        return nullptr;
+    }
+
+    const ComplexType *owner = about.get_complex_type();
+
+    if (!decl.is_operator()) {
+        return owner;
+    }
+
+    // an operator another module declares over the container is read like any function
+    return decl.declared_in.same_module(owner->template_or_self()->declared_in) ? owner : nullptr;
+}
+
+AST::ModelOperation AST::ContainerModels::operation_of(const AST::FunctionDeclNode *decl) const
 {
     if (decl == nullptr) {
         return ModelOperation::t_none;
     }
 
-    return decl->template_ref != nullptr ? decl->template_ref->model_operation : decl->model_operation;
+    if (const auto known = _known.find(decl); known != _known.end()) {
+        return known->second;
+    }
+
+    _known[decl] = ModelOperation::t_none;
+
+    const ComplexType *owner = modelled_owner(*decl);
+
+    if (owner == nullptr) {
+        return ModelOperation::t_none;
+    }
+
+    const ModelOperation operation = derive(*decl, *owner);
+    _known[decl] = operation;
+
+    return operation;
+}
+
+AST::ModelOperation AST::ContainerModels::derive(const AST::FunctionDeclNode &decl, const AST::ComplexType &owner) const
+{
+    if (decl.is_constructor()) {
+        if (decl.args.empty()) {
+            return ModelOperation::t_new;
+        }
+
+        return is_copy_function(&decl) ? ModelOperation::t_copy : ModelOperation::t_none;
+    }
+
+    if (decl.is_operator()) {
+        // `$c[$i]` and `$c[] = $v`: one index and the borrow, no index and the value
+        if (decl.func_name() == index_operator_name() && decl.args.size() == 2) {
+            return ModelOperation::t_get;
+        }
+
+        if (decl.func_name() == index_write_operator_name() && decl.args.size() == 2) {
+            return ModelOperation::t_push;
+        }
+
+        return ModelOperation::t_none;
+    }
+
+    if (!decl.has_receiver()) {
+        return ModelOperation::t_none;
+    }
+
+    const Operations &slots = answered_slots(owner);
+
+    if (const auto slot = slots.find(&declared_of(decl)); slot != slots.end()) {
+        return slot->second;
+    }
+
+    return forwarded(decl);
+}
+
+const AST::ContainerModels::Operations &AST::ContainerModels::answered_slots(const AST::ComplexType &owner) const
+{
+    // on the template, where a requirement's signature and the member answering it share one `T`
+    const ComplexType *declared = owner.template_or_self();
+
+    if (const auto known = _slots.find(declared); known != _slots.end()) {
+        return known->second;
+    }
+
+    Operations &answered = _slots[declared];
+
+    for (const ModelTable &table : k_tables) {
+        const ComplexType *interface = _core->declared_template(table.kind);
+
+        if (interface == nullptr || table.slots.empty()) {
+            continue;
+        }
+
+        const std::optional<ValueType> conformance = conformance_matching_template(declared, interface);
+
+        if (!conformance.has_value()) {
+            continue;
+        }
+
+        const std::vector<FunctionDeclNode *> answers = interface_implementation_templates(declared, conformance.value(), *_types);
+
+        // reordered or unanswered: no operation rather than the wrong one
+        if (answers.size() != table.slots.size()) {
+            continue;
+        }
+
+        for (size_t slot = 0; slot < answers.size(); slot++) {
+            answered.emplace(answers[slot], table.slots[slot]);
+        }
+    }
+
+    return answered;
+}
+
+AST::ModelOperation AST::ContainerModels::forwarded(const AST::FunctionDeclNode &decl) const
+{
+    const ExprNode *handed = forwarded_expression(sole_statement(decl));
+
+    if (handed == nullptr) {
+        return ModelOperation::t_none;
+    }
+
+    // `return $this`, through whatever copy ownership made of it
+    if (decl.args.size() == 1 && read_parameter(handed) == decl.args[0]) {
+        return ModelOperation::t_copy;
+    }
+
+    if (handed->get_node_type() != NodeType::n_expr_call) {
+        return ModelOperation::t_none;
+    }
+
+    const auto *call = static_cast<const FunctionCallExprNode *>(handed);
+
+    if (call->arguments.size() != decl.args.size()) {
+        return ModelOperation::t_none;
+    }
+
+    // every parameter, once and in order, and nothing else
+    for (size_t i = 0; i < decl.args.size(); i++) {
+        if (read_parameter(call->arguments[i]) != decl.args[i]) {
+            return ModelOperation::t_none;
+        }
+    }
+
+    return operation_of(call->decl);
 }
 
 bool AST::model_operation_writes(AST::ModelOperation operation)

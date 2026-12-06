@@ -34,7 +34,9 @@ class LawChecker
 {
 public:
     explicit LawChecker(AST::Bundle &bundle) :
-        _bundle(bundle), _translator(_store, AST::axiom_vouched_functions(bundle)), _prover(_store)
+        _bundle(bundle),
+        _translator(_store, AST::axiom_vouched_functions(bundle), bundle.collector.core_types, bundle.collector.type_registry),
+        _prover(_store)
     {};
 
     // where an inherited law is reported: at the conformer, under the conformer's name

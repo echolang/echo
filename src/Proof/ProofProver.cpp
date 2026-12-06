@@ -11,8 +11,6 @@ namespace
     typedef Proof::Term Term;
     typedef Proof::TermKind TermKind;
 
-    constexpr size_t k_max_definedness_depth = 4096;
-
     bool is_connective(const Term &term)
     {
         return term.is_op(Op::t_and) || term.is_op(Op::t_or) || term.is_op(Op::t_not);
@@ -217,249 +215,43 @@ std::optional<bool> Proof::Prover::evaluate(
         replace.emplace(variable, value);
     }
 
-    Context context(*_store);
-    std::unordered_map<term_id_t, std::optional<bool>> known;
+    Context context(*_store, Context::Reads::t_definedness);
     premises_hold = true;
 
-    // a point where an operation is undefined is outside the claim, so it decides nothing
-    const auto outside = [&](term_id_t ground) -> std::optional<bool> {
-        const std::optional<bool> defined = defined_at(context, ground, known, 0);
-        return defined.has_value() ? std::optional<bool>(!*defined) : std::nullopt;
-    };
-
     for (term_id_t hypothesis : hypotheses) {
-        const term_id_t ground = _store->substitute(hypothesis, replace);
-        const std::optional<bool> skipped = outside(ground);
+        const Context::Reading reading = context.read(_store->substitute(hypothesis, replace));
 
-        if (!skipped.has_value()) {
+        if (!reading.defined.has_value()) {
             return std::nullopt;
         }
 
-        if (*skipped) {
+        // a point where an operation is undefined is outside the claim, so it decides nothing
+        if (!*reading.defined || reading.value == _store->false_term()) {
             premises_hold = false;
             return true;
         }
 
-        const term_id_t value = context.normalize(ground);
-
-        if (value == _store->false_term()) {
-            premises_hold = false;
-            return true;
-        }
-
-        if (value != _store->true_term()) {
+        if (reading.value != _store->true_term()) {
             return std::nullopt;
         }
     }
 
-    const term_id_t ground = _store->substitute(goal, replace);
-    const std::optional<bool> skipped = outside(ground);
+    const Context::Reading reading = context.read(_store->substitute(goal, replace));
 
-    if (!skipped.has_value()) {
+    if (!reading.defined.has_value()) {
         return std::nullopt;
     }
 
-    if (*skipped) {
+    if (!*reading.defined) {
         premises_hold = false;
         return true;
     }
 
-    const term_id_t value = context.normalize(ground);
-
-    if (!_store->is_constant(value)) {
+    if (!_store->is_constant(reading.value)) {
         return std::nullopt;
     }
 
-    return value == _store->true_term();
-}
-
-std::optional<bool> Proof::Prover::defined_at(
-    Proof::Context &context,
-    Proof::term_id_t term,
-    std::unordered_map<Proof::term_id_t, std::optional<bool>> &known,
-    size_t depth
-)
-{
-    if (const auto found = known.find(term); found != known.end()) {
-        return found->second;
-    }
-
-    if (depth > k_max_definedness_depth) {
-        return std::nullopt;
-    }
-
-    // copied, because unfolding below may move the table
-    const Term node = _store->at(term);
-
-    // false once any part is undefined, nullopt while any is unknown
-    const auto all_of = [&](const std::vector<term_id_t> &parts) -> std::optional<bool> {
-        bool decided = true;
-
-        for (term_id_t part : parts) {
-            const std::optional<bool> defined = defined_at(context, part, known, depth + 1);
-
-            if (defined.has_value() && !*defined) {
-                return false;
-            }
-
-            decided = decided && defined.has_value();
-        }
-
-        return decided ? std::optional<bool>(true) : std::nullopt;
-    };
-
-    // the branch taken, or both when the condition is not a value
-    const auto chosen = [&](term_id_t decider, std::optional<size_t> taken, const std::vector<term_id_t> &branches) {
-        const std::optional<bool> decider_defined = defined_at(context, decider, known, depth + 1);
-
-        if (decider_defined.has_value() && !*decider_defined) {
-            return std::optional<bool>(false);
-        }
-
-        if (taken.has_value()) {
-            const std::optional<bool> branch = defined_at(context, branches[*taken], known, depth + 1);
-            return decider_defined.has_value() ? branch : (branch == false ? branch : std::nullopt);
-        }
-
-        const std::optional<bool> every = all_of(branches);
-        return every == true && decider_defined.has_value() ? every : std::optional<bool>(std::nullopt);
-    };
-
-    std::optional<bool> result = true;
-
-    switch (node.kind) {
-        case TermKind::t_var:
-        case TermKind::t_int:
-        case TermKind::t_bool:
-            break;
-
-        case TermKind::t_ctor:
-        case TermKind::t_proj:
-            result = all_of(node.args);
-            break;
-
-        case TermKind::t_app: {
-            result = all_of(node.args);
-            const Function function = _store->function(static_cast<function_id_t>(node.value));
-
-            if (result == false || function.body == k_no_term) {
-                break;
-            }
-
-            std::vector<term_id_t> args;
-
-            for (term_id_t arg : node.args) {
-                args.push_back(context.normalize(arg));
-            }
-
-            // a recursive body is read only where it descends on a value, or is called on values alone
-            const bool unfolds = !function.recursive
-                || (function.structural == k_no_structural
-                    ? std::all_of(args.begin(), args.end(), [&](term_id_t arg) { return _store->is_value(arg); })
-                    : function.structural < args.size() && _store->at(args[function.structural]).kind == TermKind::t_ctor);
-
-            if (!unfolds) {
-                result = std::nullopt;
-                break;
-            }
-
-            Substitution replace;
-
-            for (size_t i = 0; i < function.params.size() && i < args.size(); i++) {
-                replace.emplace(function.params[i], args[i]);
-            }
-
-            const std::optional<bool> body = defined_at(context, _store->substitute(function.body, replace), known, depth + 1);
-            result = body == false ? body : (result.has_value() && body.has_value() ? body : std::nullopt);
-            break;
-        }
-
-        case TermKind::t_ite: {
-            const term_id_t condition = context.normalize(node.args[0]);
-            const std::optional<size_t> taken = condition == _store->true_term() ? std::optional<size_t>(0)
-                : condition == _store->false_term() ? std::optional<size_t>(1) : std::nullopt;
-
-            result = chosen(node.args[0], taken, { node.args[1], node.args[2] });
-            break;
-        }
-
-        case TermKind::t_match: {
-            const term_id_t subject = context.normalize(node.args[0]);
-            const Term &built = _store->at(subject);
-            const std::optional<size_t> taken = built.kind == TermKind::t_ctor
-                ? std::optional<size_t>(static_cast<size_t>(built.value)) : std::nullopt;
-
-            result = chosen(node.args[0], taken, std::vector<term_id_t>(node.args.begin() + 1, node.args.end()));
-            break;
-        }
-
-        case TermKind::t_op: {
-            const Op op = static_cast<Op>(node.value);
-
-            if (op == Op::t_and || op == Op::t_or) {
-                // a side that is defined and decides the result on its own makes the whole defined
-                const term_id_t decides = _store->boolean(op == Op::t_or);
-                std::optional<bool> sides[2];
-                bool any_unknown = false;
-
-                for (size_t i = 0; i < 2; i++) {
-                    sides[i] = defined_at(context, node.args[i], known, depth + 1);
-
-                    if (sides[i] == true && context.normalize(node.args[i]) == decides) {
-                        known.emplace(term, true);
-                        return true;
-                    }
-
-                    any_unknown = any_unknown || !sides[i].has_value();
-                }
-
-                result = sides[0] == true && sides[1] == true ? std::optional<bool>(true)
-                    : any_unknown ? std::nullopt : std::optional<bool>(false);
-                break;
-            }
-
-            result = all_of(node.args);
-
-            if (result != true || (op != Op::t_div && op != Op::t_rem && op != Op::t_shl && op != Op::t_shr)) {
-                break;
-            }
-
-            const term_id_t left = context.normalize(node.args[0]);
-            const term_id_t right = context.normalize(node.args[1]);
-
-            if (!_store->is_constant(right)) {
-                result = std::nullopt;
-                break;
-            }
-
-            const Sort sort = node.sort;
-            const Sort by = _store->at(right).sort;
-            const uint64_t count = _store->at(right).value;
-
-            if (op == Op::t_shl || op == Op::t_shr) {
-                const bool negative = by.is_signed && (count & (uint64_t(1) << (by.bits - 1))) != 0;
-                result = !negative && count < sort.bits;
-                break;
-            }
-
-            if (count == 0) {
-                result = false;
-                break;
-            }
-
-            // the lowest value over -1 is one past the highest
-            if (sort.is_signed && count == sort.mask()) {
-                result = _store->is_constant(left)
-                    ? std::optional<bool>(_store->at(left).value != (uint64_t(1) << (sort.bits - 1)))
-                    : std::nullopt;
-            }
-
-            break;
-        }
-    }
-
-    known.emplace(term, result);
-    return result;
+    return reading.value == _store->true_term();
 }
 
 bool Proof::Prover::find_control_split(

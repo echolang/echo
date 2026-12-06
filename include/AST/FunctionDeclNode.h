@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include "AST/ASTLawModel.h"
 #include "AST/ASTNode.h"
 #include "AST/ASTRegion.h"
 #include "AST/ASTValueType.h"
@@ -461,9 +460,6 @@ namespace AST
 
         // `#[echoc::cold]`: never inlined, laid out away from hot code. see AST::compiler_attribute::cold
         bool is_cold = false;
-
-        // `#[echoc::model: get]`: what a law reads a call of this as. see AST::model_operation_of
-        ModelOperation model_operation = ModelOperation::t_none;
 
         // `#[deprecated]` / `#[deprecated: "std::fs::readfile"]`. TypeChecker warns at each call.
         // engaged empty is the bare form; a non-empty string is the replacement. stored rather than

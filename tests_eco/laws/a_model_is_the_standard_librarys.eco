@@ -1,0 +1,18 @@
+// a law reads a modelled container through its model and never through its body, so only the
+// standard library may give a type one: a program naming a `law::` model is refused
+struct bag : law::fixed_sequence
+{
+    int32 $n;
+
+    const function count() : usize
+    {
+        return 3;
+    }
+
+    const function empty() : bool
+    {
+        return false;
+    }
+}
+
+law bag::count::is_three(bag $b) => $b->count() == 3;

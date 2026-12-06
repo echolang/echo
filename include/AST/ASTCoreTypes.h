@@ -104,6 +104,13 @@ namespace AST
         // back. a type declares one or the other, not both. `status<E>` is this plus `failable<E>`
         t_checkable,
 
+        // the `law::` container models, read only by AST::ContainerModels
+        t_law_sequence,
+        t_law_fixed_sequence,
+        t_law_window,
+        t_law_const_window,
+        t_law_cursor,
+
         // `struct variadic_args` - the C variadic bridge, and a marker rather than a type with a
         // shape: it is legal only as the *last parameter of an extern declaration*, and the only
         // thing that may arrive at one is a list written at the call site.

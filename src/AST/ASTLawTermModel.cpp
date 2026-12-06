@@ -10,9 +10,8 @@
 
 #include <algorithm>
 
-// a container is read through the model its type declares, never through its body: the operations
-// below are what `array.eco`, `fixed_array.eco` and `slice.eco` mark, and the differential pins each
-// one to the compiled program
+// a container is read through the model its type conforms to, never through its body: which call is
+// which operation is AST::ContainerModels', and the differential pins each one to the compiled program
 
 namespace
 {
@@ -280,41 +279,13 @@ const AST::LawTranslator::FixedModel &AST::LawTranslator::fixed_model(
 
 void AST::LawTranslator::refuse_unmodelled(const AST::FunctionDeclNode &decl, const AST::Node *at)
 {
-    ValueType about;
+    const ComplexType *owner = _models.modelled_owner(decl);
 
-    if (decl.has_receiver() && !decl.args.empty() && decl.args[0] != nullptr) {
-        about = decl.args[0]->type();
-    }
-    else if (decl.is_constructor()) {
-        about = decl.get_return_type();
-    }
-    else if (decl.is_operator() && !decl.args.empty() && decl.args[0] != nullptr) {
-        about = decl.args[0]->type();
-    }
-    else {
+    if (owner == nullptr) {
         return;
     }
 
-    if (about.is_pointer()) {
-        about = about.pointee();
-    }
-
-    if (!about.is_struct()) {
-        return;
-    }
-
-    ComplexType *owner = about.get_complex_type();
-
-    if (container_model_of(owner) == ContainerModel::t_none) {
-        return;
-    }
-
-    // an operator a program declares over a container is its own, and read like any function
-    if (decl.is_operator() && decl.declared_in.module != owner->template_or_self()->declared_in.module) {
-        return;
-    }
-
-    refuse(fmt::format("'{}' of '{}', which a law does not read", decl.func_name(), about.get_type_desciption()), at);
+    refuse(fmt::format("'{}' of '{}', which a law does not read", decl.func_name(), owner->namespaced_name()), at);
 }
 
 Proof::term_id_t AST::LawTranslator::model_call(
@@ -494,12 +465,12 @@ AST::FunctionCallExprNode *AST::LawTranslator::effect_call(AST::ExprNode *expr) 
 
     auto *call = static_cast<FunctionCallExprNode *>(expr);
 
-    return model_operation_writes(model_operation_of(call->decl)) ? call : nullptr;
+    return model_operation_writes(_models.operation_of(call->decl)) ? call : nullptr;
 }
 
 Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST::LawTranslator::Bindings &env)
 {
-    const ModelOperation operation = model_operation_of(node.decl);
+    const ModelOperation operation = _models.operation_of(node.decl);
 
     if (node.arguments.empty()) {
         refuse(fmt::format("'{}', called with nothing to change", node.decl->func_name()), &node);
@@ -624,7 +595,7 @@ void AST::LawTranslator::assign_element(
         container_type = container_type.pointee();
     }
 
-    if (container_model_of(container_type.get_complex_type()) == ContainerModel::t_window) {
+    if (_models.model_of(container_type.get_complex_type()) == ContainerModel::t_window) {
         refuse(fmt::format("a write through '{}', into elements another value owns", container_type.get_type_desciption()), at);
     }
 

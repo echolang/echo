@@ -26,9 +26,6 @@ namespace AST
 
         // a law accepted without proof: what a bodyless intrinsic computes, stated by whoever bound it
         inline constexpr std::string_view axiom = "echoc::axiom";
-
-        // what a law reads a container, or one of its operations, as: AST::container_model_of
-        inline constexpr std::string_view model = "echoc::model";
     };
 
     enum class AttributeMedium

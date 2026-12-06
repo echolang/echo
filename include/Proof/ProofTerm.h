@@ -238,6 +238,10 @@ namespace Proof
 
         term_id_t substitute(term_id_t term, const Substitution &replace);
 
+        // `function`'s body over `args`, or k_no_term when it has none or is recursive and `args` do not
+        // say how far: its structural argument is not a constructor, or, with none, an argument is not a value
+        term_id_t unfold(const Function &function, const std::vector<term_id_t> &args);
+
         // every variable under `term`, in first-seen order
         void collect_variables(term_id_t term, std::vector<term_id_t> &into) const;
 

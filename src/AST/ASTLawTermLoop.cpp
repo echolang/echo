@@ -166,7 +166,7 @@ bool AST::LawTranslator::callee_writes(const AST::FunctionDeclNode &callee, size
         return false;
     }
 
-    if (const ModelOperation operation = model_operation_of(&callee); operation != ModelOperation::t_none) {
+    if (const ModelOperation operation = _models.operation_of(&callee); operation != ModelOperation::t_none) {
         return index == 0 && model_operation_writes(operation);
     }
 

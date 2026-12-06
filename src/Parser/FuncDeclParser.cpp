@@ -7,7 +7,6 @@
 #include "AST/TypeDeclNode.h"
 #include "AST/ASTArgumentFit.h"
 #include "AST/ASTAttributes.h"
-#include "AST/ASTLawModel.h"
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTCoreTypes.h"
 #include "AST/ASTDestruction.h"
@@ -923,28 +922,6 @@ void Parser::publish_declaration_markers(
 
     if (funcdecl->tracks_caller) {
         plant_caller_param(payload, *funcdecl, nametoken);
-    }
-
-    const std::string model_name(AST::compiler_attribute::model);
-
-    if (auto *model_attr = funcdecl->attributes.get_first(model_name)) {
-        read_attribute_value(payload, model_attr, model_name, [&](AST::AttributeReader &reader, const AST::AttributeValue &written) {
-            std::optional<std::string> value = reader.name(written);
-
-            if (!value.has_value()) {
-                return value;
-            }
-
-            if (const std::optional<AST::ModelOperation> operation = AST::model_operation_named(value.value())) {
-                funcdecl->model_operation = operation.value();
-            }
-            else {
-                reader.refuse(written.span, fmt::format("Unknown model operation '{}'.", value.value()));
-                value.reset();
-            }
-
-            return value;
-        });
     }
 
     // both passes: the symbol name must agree between them, the reason the comment at the

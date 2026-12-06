@@ -13,8 +13,7 @@
  * Counts and indices are `usize` throughout, matching `array<T>` and `slice<T>`.
  */
 #[echoc::core: fixed_array]
-#[echoc::model: fixed_sequence]
-public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::const_iterable<const T>
+public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::const_iterable<const T>, law::fixed_sequence
 {
     // **not private**, and the element operators are why: an operator is a free declaration,
     // so it sits outside this type in the sense `private` means. the same seam `array::$storage`
@@ -24,7 +23,6 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
      * N zeroed elements. The local is zero-filled storage; assigning it is what
      * `check_construction` wants to see, and for a `T` that is bytes it is a memcpy of zeros.
      */
-    #[echoc::model: new]
     constructor()
     {
         T[N] $zero;
@@ -34,7 +32,6 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
     /**
      * How many elements it holds. Always `N`.
      */
-    #[echoc::model: count]
     const function count() : usize
     {
         return N;
@@ -43,7 +40,6 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
     /**
      * True when `N` is zero.
      */
-    #[echoc::model: empty]
     const function empty() : bool
     {
         if (N > 0) {
@@ -85,7 +81,6 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
     /**
      * A copy of the element at `$index`.
      */
-    #[echoc::model: get]
     const function get(usize $index) : T
     {
         return $this[$index];
@@ -94,7 +89,6 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
     /**
      * A borrow of the element at `$index`.
      */
-    #[echoc::model: get]
     function at(usize $index) : T&
     {
         return &$this[$index];
@@ -103,7 +97,6 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
     /**
      * The same borrow, read-only, for when the array itself is `const`.
      */
-    #[echoc::model: get]
     const function at(usize $index) : const T&
     {
         return &$this[$index];
@@ -209,7 +202,6 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
     /**
      * An explicit copy - the same thing `$b = $a` does, said out loud at the call site.
      */
-    #[echoc::model: copy]
     const function clone() : fixed_array<T, N>
     {
         return $this;
@@ -220,7 +212,6 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
  * The element contract. Bounds-checked with `assert`, so a debug build catches the mistake
  * and a release build pays nothing.
  */
-#[echoc::model: get]
 operator<T, const usize N> (fixed_array<T, N>& $a)[usize $index] : T&
 {
     assert($index < N, "fixed_array index out of range");
@@ -231,7 +222,6 @@ operator<T, const usize N> (fixed_array<T, N>& $a)[usize $index] : T&
 /**
  * The same contract over a `const` array: it reads, and it does not write.
  */
-#[echoc::model: get]
 operator<T, const usize N> (const fixed_array<T, N>& $a)[usize $index] : const T&
 {
     assert($index < N, "fixed_array index out of range");

@@ -100,7 +100,7 @@ Proof::Sort AST::LawTranslator::sort_of(const AST::ValueType &written, const AST
 
     // a container is the value its model keeps, never the storage its fields describe
     if (type.is_struct()) {
-        if (const ContainerModel model = container_model_of(type.get_complex_type()); model != ContainerModel::t_none) {
+        if (const ContainerModel model = _models.model_of(type.get_complex_type()); model != ContainerModel::t_none) {
             return model_sort(type.get_complex_type(), model, at);
         }
     }

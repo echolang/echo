@@ -1026,7 +1026,13 @@ function shares(Nat $n, int32 $d) : int32
         }
 
         TermStore store;
-        AST::LawTranslator translator(store, AST::axiom_vouched_functions(front_end.bundle()));
+        AST::Bundle &bundle = front_end.bundle();
+        AST::LawTranslator translator(
+            store,
+            AST::axiom_vouched_functions(bundle),
+            bundle.collector.core_types,
+            bundle.collector.type_registry
+        );
         std::vector<std::optional<AST::LawTerms>> terms(functions.size());
 
         for (size_t i = 0; i < functions.size(); i++) {

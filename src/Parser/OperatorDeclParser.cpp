@@ -1,6 +1,7 @@
 #include "Parser/OperatorDeclParser.h"
 
 #include "AST/ASTCollector.h"
+#include "AST/ASTDeclarationOrigin.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTNamespace.h"
 #include "AST/ASTOperatorSemantics.h"
@@ -516,6 +517,10 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
     }
 
     funcdecl->member_kind = AST::MemberKind::t_operator;
+
+    // public, so where it was written decides only reach: a module that cannot reach this one, or
+    // another module asking for a test file's operator, is refused like any function
+    funcdecl->declared_in = AST::origin_at(payload.context);
 
     // the **root** namespace, always. `Namespace::overloads()` stops at the first namespace with a
     // candidate - outer sets are hidden, not extended - which is right for a name and wrong for `+`,

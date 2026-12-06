@@ -67,8 +67,13 @@ namespace AST
         typedef std::unordered_map<const VarDeclNode *, Proof::term_id_t> Bindings;
 
         // `opaque` is the intrinsics an axiom vouched for, read as functions nothing is known of but the axioms
-        LawTranslator(Proof::TermStore &store, std::unordered_set<const FunctionDeclNode *> opaque) :
-            _store(&store), _opaque(std::move(opaque))
+        LawTranslator(
+            Proof::TermStore &store,
+            std::unordered_set<const FunctionDeclNode *> opaque,
+            const CoreTypes &core,
+            TypeRegistry &types
+        ) :
+            _store(&store), _opaque(std::move(opaque)), _models(core, types)
         {};
 
         // null with `refusal()` set when the law reaches something outside the fragment
@@ -333,6 +338,7 @@ namespace AST
 
         Proof::TermStore *_store;
         std::unordered_set<const FunctionDeclNode *> _opaque;
+        ContainerModels _models;
         std::optional<LawRefusal> _refusal;
         std::unordered_map<const ComplexType *, Proof::datatype_id_t> _datatypes;
         std::unordered_map<const FunctionDeclNode *, Proof::function_id_t> _functions;

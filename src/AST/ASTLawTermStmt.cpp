@@ -104,7 +104,7 @@ void AST::LawTranslator::assign(
                 break;
             }
 
-            if (container_model_of(base_type.get_complex_type()) != ContainerModel::t_none) {
+            if (_models.model_of(base_type.get_complex_type()) != ContainerModel::t_none) {
                 refuse(fmt::format("a field of '{}', which a law reads only through its operations", base_type.get_type_desciption()), at);
             }
 
@@ -136,7 +136,7 @@ void AST::LawTranslator::assign(
         case NodeType::n_expr_index: {
             auto &index = static_cast<IndexExprNode &>(*target);
 
-            if (index.element_call != nullptr && model_operation_of(index.element_call->decl) == ModelOperation::t_get) {
+            if (index.element_call != nullptr && _models.operation_of(index.element_call->decl) == ModelOperation::t_get) {
                 assign_element(*index.element_call, arriving, env, at);
                 return;
             }
@@ -292,7 +292,7 @@ Proof::term_id_t AST::LawTranslator::sequence(
                 }
 
                 // a call that writes through an argument, for that alone
-                if (callee != nullptr && model_operation_of(callee) == ModelOperation::t_none && !written_params(*callee).empty()) {
+                if (callee != nullptr && _models.operation_of(callee) == ModelOperation::t_none && !written_params(*callee).empty()) {
                     value(&call, env);
                     continue;
                 }

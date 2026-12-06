@@ -125,15 +125,6 @@ namespace Proof
             bool &premises_hold
         );
 
-        // every partial operation a ground term reaches on its path is defined, or nullopt when a
-        // condition or an operand does not reduce to a value
-        std::optional<bool> defined_at(
-            Context &context,
-            term_id_t term,
-            std::unordered_map<term_id_t, std::optional<bool>> &known,
-            size_t depth
-        );
-
         std::optional<uint64_t> cardinality(const Sort &sort, std::vector<datatype_id_t> &visiting) const;
 
         // does a value of this datatype hold another of it, at any depth
