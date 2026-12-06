@@ -1,0 +1,19 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InaccessibleDeclaration  a_model_is_the_standard_librarys.eco:3:19
+
+  'fixed_sequence' is internal to the module 'stdlib', so the module 'main' cannot name it. Write 'public' on the declaration to make it part of what 'stdlib' offers.
+
+  2 | // standard library may give a type one: a program naming a `law::` model is refused
+  3 | struct bag : law::fixed_sequence
+    :                   ^^^^^^^^^^^^^^
+  4 | {
+
+  74 | #[echoc::core: law_fixed_sequence]
+  75 | internal interface fixed_sequence
+     :                    -------------- declared here
+  76 | {
+
+1 error, nothing was compiled.

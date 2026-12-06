@@ -1052,7 +1052,15 @@ void ExprCodegen::gen_builtin_call(AST::FunctionCallExprNode &node)
             return;
 
         case AST::BuiltinKind::t_assert:
-            gen_assert_builtin(node);
+            gen_assert_builtin(node, "assertion failed");
+            return;
+
+        case AST::BuiltinKind::t_law_invariant:
+            gen_assert_builtin(node, "loop invariant failed");
+            return;
+
+        // a loop's measure is for a proof, and the program has nothing to do with it
+        case AST::BuiltinKind::t_law_decreases:
             return;
 
         case AST::BuiltinKind::t_crash_set_hook:
@@ -1166,6 +1174,10 @@ void ExprCodegen::gen_builtin_call(AST::FunctionCallExprNode &node)
         case AST::BuiltinKind::t_attr_of:
             Compiler::LLVM::gen_attr_of_builtin(_ctx, node);
             return;
+
+        // a law is retired before codegen, and nothing else may call this
+        case AST::BuiltinKind::t_law_same:
+            throw _ctx.error(fmt::format("a 'law::' builtin reached codegen {}", _ctx.function_context()));
 
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
@@ -1323,7 +1335,7 @@ void ExprCodegen::gen_die_builtin(AST::FunctionCallExprNode &node)
     _ctx.source_loc->abort_from_call(node, "fatal error", bytes, size);
 }
 
-void ExprCodegen::gen_assert_builtin(AST::FunctionCallExprNode &node)
+void ExprCodegen::gen_assert_builtin(AST::FunctionCallExprNode &node, const char *headline)
 {
     // a release build emits nothing, and never visits the condition - which is what makes the
     // elision balanced: any retain or release the ownership pass wrapped the condition in is a
@@ -1346,7 +1358,7 @@ void ExprCodegen::gen_assert_builtin(AST::FunctionCallExprNode &node)
         [&] {
             _ctx.source_loc->abort_from_call(
                 node,
-                "assertion failed",
+                headline,
                 _ctx.builder->CreateGlobalStringPtr(detail, ""),
                 llvm::ConstantInt::get(_ctx.size_int_ty(), detail.size()));
         });
@@ -1460,6 +1472,9 @@ void ExprCodegen::gen_type_query_builtin(AST::FunctionCallExprNode &node, AST::B
         case AST::BuiltinKind::t_embed_text:
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
+        case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_decreases:
+        case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
             throw _ctx.error(fmt::format(

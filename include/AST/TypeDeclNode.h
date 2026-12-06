@@ -28,6 +28,16 @@ namespace AST
         // the `/** ... */` immediately preceding this declaration, original text, or empty
         std::string doc_comment;
 
+        // `waive <law> '<reason>';`: an inherited law this conformer cannot be checked against, said so
+        struct LawWaiver
+        {
+            TokenReference token;
+            std::string law;
+            std::string reason;
+        };
+
+        std::vector<LawWaiver> law_waivers;
+
         // who may name this type lives on the **layout**, not here - see ComplexType::visibility. an
         // instantiation has a layout and no declaration node, and a constructor call names a type without
         // spelling it in type position, so both of those questions have to be answerable without this node
@@ -113,7 +123,11 @@ namespace AST
 
         Node *clone(CloneContext &cc) const override;
 
+        // one slot per name. a second append overwrites ComplexType's map and leaves this list
+        // holding both, so seating (linear) and codegen (map) would name different fields
         void add_property(VarDeclNode *property);
+
+        VarDeclNode *property_named(const std::string &name) const;
 
         const std::vector<VarDeclNode *> &properties() const {
             return _properties;

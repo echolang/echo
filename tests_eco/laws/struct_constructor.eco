@@ -1,0 +1,24 @@
+// a constructor that writes the fields of its `$this` reads as the value those writes build
+struct span
+{
+    int64 $whole;
+    int64 $part;
+
+    constructor(int64 $whole, int64 $part)
+    {
+        int64 $carry = $part / 10;
+        int64 $rest = $part % 10;
+
+        if ($rest < 0) {
+            $rest = $rest + 10;
+            $carry = $carry - 1;
+        }
+
+        $this->whole = $whole + $carry;
+        $this->part = $rest;
+    }
+}
+
+law whole_alone(int64 $w) => span($w, 0)->whole == $w;
+law part_kept(int64 $w, int64 $p) where $p >= 0, $p < 10 => span($w, $p)->part == $p && span($w, $p)->whole == $w;
+law carried(int64 $w) => span($w, 12)->whole == $w + 1 && span($w, 12)->part == 2;

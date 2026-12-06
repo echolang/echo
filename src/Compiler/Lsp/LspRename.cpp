@@ -239,7 +239,7 @@ namespace
             return "An operator is named by its symbol and cannot be renamed.";
         }
 
-        if (fn.is_test() || fn.is_closure || fn.is_implicitly_generated) {
+        if (fn.has_unspellable_name() || fn.is_closure || fn.is_implicitly_generated) {
             return "This function has no name of its own to rename.";
         }
 

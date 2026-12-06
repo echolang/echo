@@ -238,10 +238,13 @@ namespace
 
             AST::module_handle_t handle = bundle.modules.add_module(manifest.name);
             auto &module = bundle.modules.get_module(handle);
-            module.writes_compiler_attributes =
-                Compiler::is_compiler_supplied_module(manifest) || !with_stdlib;
             module.compiler_supplied = Compiler::is_compiler_supplied_module(manifest);
+            module.writes_compiler_attributes = module.compiler_supplied || !with_stdlib;
             module.directory = manifest.directory;
+
+            if (!manifest.directory.empty() && !module.compiler_supplied) {
+                module.proofs_directory = manifest.proofs_dir.empty() ? manifest.directory / "proofs" : manifest.proofs_dir;
+            }
 
             auto input = Parser::ModuleParser::InputPayload {
                 .files = {},

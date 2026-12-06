@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/law_block.eco::first
+proven  main/law_block.eco::second
+2 laws proven

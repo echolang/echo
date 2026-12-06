@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/payload_enum_split.eco::one_or_the_other
+proven  main/payload_enum_split.eco::failed_is_not_has_value
+2 laws proven

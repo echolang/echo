@@ -1,0 +1,41 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawNotProven  law_not_proven.eco:16:5
+
+  The law 'without_a_proof' could not be proven.
+
+  15 | // induction alone does not reach commutativity: it needs two lemmas no search invents
+  16 | law without_a_proof(const Nat& $x, const Nat& $y) => add($x, $y) === add($y, $x);
+     :     ^^^^^^^^^^^^^^^
+  17 | 
+
+  note: stuck on: (add($x, $y) == add($y, $x))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[error] LawNotProven  law_not_proven.eco:22:9
+
+  The law 'without_the_lemmas' could not be proven.
+
+  21 |     match ($x) {
+  22 |         Nat::zero => {},
+     :         ^^^
+  23 |         Nat::succ($p) => {},
+
+  note: stuck on: ($y == add($y, Nat::zero))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[error] LawNotProven  law_not_proven.eco:23:9
+
+  The law 'without_the_lemmas' could not be proven.
+
+  22 |         Nat::zero => {},
+  23 |         Nat::succ($p) => {},
+     :         ^^^
+  24 |     };
+
+  note: stuck on: (Nat::succ(add($x->pred, $y)) == add($y, Nat::succ($x->pred)))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+3 errors, nothing was compiled.

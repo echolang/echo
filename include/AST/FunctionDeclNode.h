@@ -80,6 +80,12 @@ namespace AST
         // AST::can_instantiate binds an owner's type parameters by unifying `args[0]` against the
         // receiver, and `result<T, E>::ok(T $v)` mentions E nowhere. See FunctionCallExprNode::static_owner
         t_static_method,
+
+        // declared `law name(...) : claim;`. returns `bool`, body is the planted `return <claim>;`, never emitted
+        t_law,
+
+        // the `{ ... }` behind a law's claim: a second function over the same parameters, in no overload set
+        t_proof,
     };
 
     class FunctionDeclNode : public Node
@@ -174,6 +180,24 @@ namespace AST
             return member_kind == MemberKind::t_static_method;
         }
 
+        inline bool is_law() const {
+            return member_kind == MemberKind::t_law;
+        }
+
+        inline bool is_proof() const {
+            return member_kind == MemberKind::t_proof;
+        }
+
+        // checked like any function, and no part of the emitted program
+        inline bool is_law_or_proof() const {
+            return is_law() || is_proof();
+        }
+
+        // a test, law or proof: named by a minted `test$` / `law$` / `proof$` token nobody can write
+        inline bool has_unspellable_name() const {
+            return is_test() || is_law_or_proof();
+        }
+
         // **the symbol an operator declaration was written with**, recovered from its decorated name.
         //
         // an operator's name token holds `AST::operator_function_name`'s answer - "operator +",
@@ -264,6 +288,23 @@ namespace AST
         bool is_default() const {
             return defaulted_requirement != nullptr;
         }
+
+        // a law written with a body: the law points at its proof, the proof back at the law
+        FunctionDeclNode *proof_decl = nullptr;
+        FunctionDeclNode *proven_law = nullptr;
+
+        // the interface a law is declared in, or the type a conformer wrote this proof in
+        ComplexType *law_owner = nullptr;
+
+        // a law's `verifies` clause, as written: the functions whose bodies it verifies. everything
+        // else it reaches is its specification. AST::resolve_law_targets is the reader
+        struct LawTarget
+        {
+            TokenReference token;
+            std::vector<std::string> path;
+        };
+
+        std::vector<LawTarget> law_targets;
 
         // a default's hidden `Self`, the last inherited type parameter
         TypeParamDecl *default_self_param() const {

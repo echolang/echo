@@ -1,0 +1,15 @@
+// an invariant's condition does not run in a release build, so what it builds is built inside the
+// call, and the call still leads the loop
+function first(array<int32> $a) : int32
+{
+    return $a[0];
+}
+
+int32 $j = 0;
+
+while ($j < 2) {
+    law::invariant(first([1, 2, 3]) == 1);
+    $j = $j + 1;
+}
+
+echo $j;

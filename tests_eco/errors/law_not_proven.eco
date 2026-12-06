@@ -1,0 +1,25 @@
+enum Nat
+{
+    case zero;
+    indirect case succ(Nat $pred);
+}
+
+function add(const Nat& $a, const Nat& $b) : Nat
+{
+    return match ($a) {
+        Nat::zero => $b,
+        Nat::succ($p) => Nat::succ(add($p, $b)),
+    };
+}
+
+// induction alone does not reach commutativity: it needs two lemmas no search invents
+law without_a_proof(const Nat& $x, const Nat& $y) => add($x, $y) === add($y, $x);
+
+// the case split alone leaves both steps open
+law without_the_lemmas(const Nat& $x, const Nat& $y) => add($x, $y) === add($y, $x)
+{
+    match ($x) {
+        Nat::zero => {},
+        Nat::succ($p) => {},
+    };
+}

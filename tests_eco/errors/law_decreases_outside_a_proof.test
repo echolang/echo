@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] LawDecreasesOutsideAProof  law_decreases_outside_a_proof.eco:3:10
+
+  'law::decreases' names what an induction is on: a proof's, or a 'while' or 'for' loop's as the first thing in its body.
+
+  2 | {
+  3 |     law::decreases($n);
+    :          ^^^^^^^^^
+  4 |     return $n / 2;
+
+1 error, nothing was compiled.

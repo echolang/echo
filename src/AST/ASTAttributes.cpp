@@ -41,6 +41,7 @@ namespace
     constexpr unsigned k_on_function = site_bit(AST::AttributeSite::t_function);
     constexpr unsigned k_on_type = site_bit(AST::AttributeSite::t_type);
     constexpr unsigned k_on_test = site_bit(AST::AttributeSite::t_test);
+    constexpr unsigned k_on_law = site_bit(AST::AttributeSite::t_law);
 
     struct DeclarationAttribute
     {
@@ -68,6 +69,7 @@ namespace
         { AST::compiler_attribute::builtin,   k_on_function },
         { AST::compiler_attribute::intrinsic, k_on_function },
         { AST::compiler_attribute::cold,      k_on_function },
+        { AST::compiler_attribute::axiom,     k_on_law },
     };
 
     // and the manifest's ten, which reach this parser too: a `module.eco` is **Echo**, read by the real
@@ -79,6 +81,7 @@ namespace
     //   link                                    -> Compiler::parse_link_requirement
     //   cc                                      -> Compiler::parse_cc_requirement
     //   build_dir                               -> Compiler::BuildLayout
+    //   proofs                                  -> Compiler::prove_laws
     //   workspace                               -> Parser::workspace_members
     //
     // link, cc and target carry a tag inside their value rather than being one attribute per kind, so what
@@ -86,7 +89,7 @@ namespace
     // neither name says what it is for beyond the tool it reaches
     constexpr std::string_view k_manifest_attributes[] = {
         "module", "version", "depends", "sources", "target", "link", "cc", "build_dir", "requires", "hook",
-        "workspace" };
+        "workspace", "proofs" };
 
     // and what each of them may do with a `{ ... }` scope. **A column of the table above rather than name
     // comparisons at the point of use**: a ninth manifest attribute has to state this or it does not
@@ -96,6 +99,7 @@ namespace
         { "module",    AST::AttributeScoping::t_module_only },
         { "version",   AST::AttributeScoping::t_module_only },
         { "build_dir", AST::AttributeScoping::t_module_only },
+        { "proofs",    AST::AttributeScoping::t_module_only },
         { "workspace", AST::AttributeScoping::t_module_only },
         { "target",    AST::AttributeScoping::t_opens_a_scope },
         { "hook",      AST::AttributeScoping::t_opens_a_scope },
@@ -142,6 +146,7 @@ namespace
             case AST::AttributeSite::t_type: return "a type";
             case AST::AttributeSite::t_property: return "a property";
             case AST::AttributeSite::t_test: return "a test";
+            case AST::AttributeSite::t_law: return "a law";
         }
 
         assert(false && "unhandled AttributeSite in site_noun");
@@ -152,8 +157,13 @@ namespace
     std::string site_list(unsigned sites)
     {
         std::vector<std::string_view> nouns;
-        for (AST::AttributeSite site : { AST::AttributeSite::t_function, AST::AttributeSite::t_type,
-                                         AST::AttributeSite::t_property, AST::AttributeSite::t_test }) {
+        for (AST::AttributeSite site : {
+            AST::AttributeSite::t_function,
+            AST::AttributeSite::t_type,
+            AST::AttributeSite::t_property,
+            AST::AttributeSite::t_test,
+            AST::AttributeSite::t_law
+        }) {
             if ((sites & site_bit(site)) != 0) {
                 nouns.push_back(site_noun(site));
             }

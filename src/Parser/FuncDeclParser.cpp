@@ -10,6 +10,9 @@
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTCoreTypes.h"
 #include "AST/ASTDestruction.h"
+#include "AST/ASTAccess.h"
+#include "AST/ASTIssue.h"
+#include "AST/ASTVisibility.h"
 #include "AST/ASTMemberLookup.h"
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/AttributeNode.h"
@@ -24,6 +27,7 @@
 #include "Parser/ScopeParser.h"
 #include "Parser/SymbolParser.h"
 #include "Parser/AttributeParser.h"
+#include "Parser/VisibilityParser.h"
 #include "Token.h"
 
 #include <fmt/core.h>
@@ -189,17 +193,34 @@ bool Parser::parse_parameter_list(
     std::vector<AST::VarDeclNode *> &args,
     AST::ScopeNode &into,
     const TokenReference &report_at,
-    Token::Type closing
+    ParameterListOptions options
 )
 {
     auto &cursor = payload.cursor;
+    const bool allow_property_promotion = options.kind == ParameterListKind::t_constructor;
 
-    while (!cursor.is_type(closing)) {
+    while (!cursor.is_type(options.closing)) {
         if (cursor.is_done()) {
             payload.collector.collect_issue<AST::Issue::UnexpectedToken>(
-                payload.context.code_ref(report_at), closing, Token::Type::t_unknown);
+                payload.context.code_ref(report_at), options.closing, Token::Type::t_unknown);
             cursor.try_skip_to_next_statement();
             return false;
+        }
+
+        // `constructor(public int32 $x)` - a visibility word on a constructor parameter
+        // declares a property. first among the prefixes, matching a property in the type
+        // body. consumed even when promotion is refused, so the two passes stay on the
+        // same tokens
+        const VisibilityPrefix promotion = parse_visibility_prefix(
+            payload, VisibilityPosition::t_member);
+
+        if (promotion.was_written() && !allow_property_promotion) {
+            payload.collector.collect_issue<AST::Issue::PromotedParameterNotOnConstructor>(
+                payload.context.code_ref(promotion.token.value()),
+                fmt::format(
+                    "'{}' on a parameter declares a property, so it can only sit on a constructor "
+                    "parameter.",
+                    promotion.token->value()));
         }
 
         // `mv Buffer $items` - this parameter takes ownership of its argument. read here rather than
@@ -280,6 +301,28 @@ bool Parser::parse_parameter_list(
 
             if (label.has_value()) {
                 param->label_token.emplace(label.value());
+            }
+
+            if (promotion.was_written() && allow_property_promotion) {
+                if (param->is_static()) {
+                    payload.collector.collect_issue<AST::Issue::PromotedParameterCannotBeStatic>(
+                        payload.context.code_ref(param->static_token.value()),
+                        "'static' on a promoted parameter would declare storage the type owns, not "
+                        "a field. Drop 'static', or declare the static property in the type body.");
+                }
+                else if (access_effect != AST::AccessEffect::t_none) {
+                    payload.collector.collect_issue<AST::Issue::PromotedParameterCannotCarryAccess>(
+                        payload.context.code_ref(promotion.token.value()),
+                        fmt::format(
+                            "'{}' on a promoted parameter is a call-site access, not something a "
+                            "field can store. Drop the access word, or drop the visibility so this "
+                            "stays a parameter.",
+                            AST::access_effect_spelling(access_effect)));
+                }
+                else {
+                    param->visibility = promotion.value;
+                    param->visibility_token.emplace(promotion.token.value());
+                }
             }
 
             if (label.has_value()) {
@@ -405,10 +448,20 @@ static void skip_default_expression(Parser::Cursor &cursor)
 }
 
 // one parameter of a `(params) =>` list, shape only. mirrors parse_parameter_list's prefix
-// order: mv, access effect, label, construct, then type `$name` or a bare `$name`
+// order: visibility, mv, access effect, label, construct, then type `$name` or a bare `$name`
 static bool skip_one_parameter(Parser::Cursor &cursor)
 {
     AST::AccessEffect ignored = AST::AccessEffect::t_none;
+
+    // consume, do not interpret. the colon / paren / semicolon peeks match
+    // parse_visibility_prefix so `public:` stays a label
+    if (!cursor.is_done()
+        && AST::visibility_of_token(cursor.current().type()).has_value()
+        && !cursor.peek_is_type(1, Token::Type::t_colon)
+        && !cursor.peek_is_type(1, Token::Type::t_open_paren)
+        && !cursor.peek_is_type(1, Token::Type::t_semicolon)) {
+        cursor.skip();
+    }
 
     if (cursor.is_type(Token::Type::t_mv)) {
         cursor.skip();
@@ -814,7 +867,7 @@ static void plant_caller_param(
         return;
     }
 
-    if (decl.is_test() || decl.is_destructor() || decl.has_synthesized_body()) {
+    if (decl.has_unspellable_name() || decl.is_destructor() || decl.has_synthesized_body()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(at),
             "'#[caller]' cannot mark this declaration.");

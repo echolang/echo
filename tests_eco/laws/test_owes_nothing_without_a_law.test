@@ -1,0 +1,6 @@
+mode: test
+env: ECHO_CHECKER=/nonexistent
+
+--- OUT --->
+ok   1/1  main/test_owes_nothing_without_a_law.eco::names_order
+1 test passed

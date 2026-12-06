@@ -1,0 +1,27 @@
+expect: fail
+
+--- OUT --->
+[error] DuplicatePromotedProperty  duplicate_promoted_type.eco:5:17
+
+  '$x' is already a property of 'Point'. A promoted constructor parameter declares the field; drop the other declaration, or drop the visibility on this parameter so it stays a parameter.
+
+  4 | 
+  5 |     constructor(public string $x) {}
+    :                 ^^^^^^
+  6 | }
+
+  2 | {
+  3 |     constructor(public int32 $x) {}
+    :                              -- first declared here
+  4 | 
+
+[error] ConstructionLeavesFieldUnassigned  duplicate_promoted_type.eco:5:5
+
+  '$x' is not assigned on all paths of this constructor.
+
+  4 | 
+  5 |     constructor(public string $x) {}
+    :     ^^^^^^^^^^^
+  6 | }
+
+2 errors, nothing was compiled.

@@ -1,0 +1,9 @@
+// a law belongs at file scope or in an interface. a normal run drops laws, but not one it would only
+// hide: this is refused by `run` exactly as by `test`
+function f() : int32
+{
+    law inside(int32 $a) => $a == $a;
+    return 1;
+}
+
+echo f();

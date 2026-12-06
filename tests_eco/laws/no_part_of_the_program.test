@@ -1,0 +1,10 @@
+--- OUT --->
+7
+--- IR --->
+CHECK-NOT: law$
+CHECK-NOT: proof$
+CHECK-NOT: Nat_$deinit
+CHECK: define i32 @main(
+CHECK-NOT: law$
+CHECK-NOT: proof$
+CHECK-NOT: Nat_$deinit

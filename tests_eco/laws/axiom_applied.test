@@ -1,0 +1,8 @@
+stdlib: off
+mode: prove
+
+--- OUT --->
+assumed  main/axiom_applied.eco::smallest_picks_b
+assumed  main/axiom_applied.eco::smallest_picks_a
+proven  main/axiom_applied.eco::smallest_commutes
+1 law proven, 2 assumed

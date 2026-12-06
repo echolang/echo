@@ -49,7 +49,10 @@ namespace EchoTests
     {
         t_run,
         t_build,
-        t_test
+        t_test,
+
+        // `echoc prove`: the case's laws are checked and no program is made
+        t_prove
     };
 
     // which machine the case actually runs on. omitted is the host. `wasi` is a

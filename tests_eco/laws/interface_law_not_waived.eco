@@ -1,0 +1,29 @@
+// a conformer that cannot be checked against an inherited law fails unless it waives it
+interface ordered<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    law irreflexive(const T& $a) => !($a < $a);
+    law transitive(const T& $a, const T& $b, const T& $c) where $a < $b, $b < $c => $a < $c;
+}
+
+struct Named : ordered<Named>
+{
+    public string $name;
+    public int32 $x;
+}
+
+operator (const Named& $a) < (const Named& $b) : bool
+{
+    return $a->name->size() < $b->name->size();
+}
+
+struct Box<T> : ordered<Box<T>>
+{
+    public T $v;
+}
+
+operator<T> (const Box<T>& $a) < (const Box<T>& $b) : bool
+{
+    return false;
+}

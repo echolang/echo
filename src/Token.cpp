@@ -48,6 +48,10 @@ const std::string token_type_string(Token::Type type)
         case Token::Type::t_logical_neq: return "logical_neq (!=)";
         case Token::Type::t_logical_leq: return "logical_leq (<=)";
         case Token::Type::t_logical_geq: return "logical_geq (>=)";
+        case Token::Type::t_identical: return "identical (===)";
+        case Token::Type::t_not_identical: return "not identical (!==)";
+        case Token::Type::t_implies: return "implies (==>)";
+        case Token::Type::t_iff: return "if and only if (<==>)";
         case Token::Type::t_accessorlr: return "accessorlr (->)";
         case Token::Type::t_op_shl: return "op_shl (<<)";
         case Token::Type::t_op_shr: return "op_shr (>>)";
@@ -148,6 +152,10 @@ const std::string token_lit_symbol_string(const Token::Type type)
         case Token::Type::t_logical_neq: return "!=";
         case Token::Type::t_logical_leq: return "<=";
         case Token::Type::t_logical_geq: return ">=";
+        case Token::Type::t_identical: return "===";
+        case Token::Type::t_not_identical: return "!==";
+        case Token::Type::t_implies: return "==>";
+        case Token::Type::t_iff: return "<==>";
         case Token::Type::t_accessorlr: return "->";
         case Token::Type::t_op_shl: return "<<";
         case Token::Type::t_op_shr: return ">>";
@@ -237,6 +245,10 @@ bool Token::is_operator_type() const
         Token::Type::t_close_angle,
         Token::Type::t_logical_geq,
         Token::Type::t_logical_leq,
+        Token::Type::t_identical,
+        Token::Type::t_not_identical,
+        Token::Type::t_implies,
+        Token::Type::t_iff,
         Token::Type::t_op_shl,
         Token::Type::t_op_shr,
         Token::Type::t_op_add,

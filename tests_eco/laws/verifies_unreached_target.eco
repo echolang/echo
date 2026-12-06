@@ -1,0 +1,12 @@
+// a law verifies only a body its statement calls
+function twice(int32 $x) : int32
+{
+    return $x + $x;
+}
+
+function thrice(int32 $x) : int32
+{
+    return $x * 3;
+}
+
+law thrice::doubled(int32 $x) => twice($x) == $x * 2;

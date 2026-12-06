@@ -208,7 +208,10 @@ std::string EcoTestFile::compiler_flags(const std::filesystem::path &corpus_root
     // not a `.test` setting for the same reason `stdlib` is one and this is not: a setting exists where
     // cases genuinely differ. tests/module_cache.cpp builds its own commands and passes nothing, which
     // is what still covers the untracked lowering
-    result += "--track-allocations ";
+    // a flag about the emitted program, and `prove` emits none
+    if (mode != RunMode::t_prove) {
+        result += "--track-allocations ";
+    }
 
     if (!stdlib) {
         result += "--no-stdlib ";
@@ -494,7 +497,7 @@ namespace
         if (key == "mode") {
             return read_enumerated<RunMode>(origin, record, key, value,
                 { { "run", RunMode::t_run }, { "build", RunMode::t_build },
-                  { "test", RunMode::t_test } },
+                  { "test", RunMode::t_test }, { "prove", RunMode::t_prove } },
                 out_file.mode, out_error);
         }
 

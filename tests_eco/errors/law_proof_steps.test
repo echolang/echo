@@ -1,0 +1,64 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawApplicationNotSmaller  law_proof_steps.eco:17:5
+
+  The proof of 'not_smaller' applies the law to itself without stepping to a smaller value.
+
+  16 | {
+  17 |     not_smaller($x);
+     :     ^^^^^^^^^^^
+  18 | }
+
+  note: every application of a law inside its own proof has to pass a part of the same parameter, a binding of a 'match' over it
+  help: or begin the proof with `law::decreases(<measure>);` and make that smaller
+
+[error] CircularLawApplication  law_proof_steps.eco:27:5
+
+  The proof of 'egg' applies 'chicken', whose own proof rests on 'egg'.
+
+  26 | {
+  27 |     chicken($x);
+     :     ^^^^^^^
+  28 | }
+
+[error] LawBlockedBy  law_proof_steps.eco:22:5
+
+  The proof of 'chicken' applies 'egg', which is not proven.
+
+  21 | {
+  22 |     egg($x);
+     :     ^^^
+  23 | }
+
+[error] NotAProofStep  law_proof_steps.eco:32:5
+
+  This is not a step the proof of 'has_effect' can take.
+
+  31 | {
+  32 |     echo $a;
+     :     ^^^^
+  33 | }
+
+  note: a proof body holds 'match' and 'if' to split cases, calls to laws, 'assert' and local declarations
+
+[error] LawPremiseNotShown  law_proof_steps.eco:39:5
+
+  'needs' is applied here, and its premise ($a < $b) is not known to hold.
+
+  38 | {
+  39 |     needs($a, $b);
+     :     ^^^^^
+  40 | }
+
+[error] ProofStepNotShown  law_proof_steps.eco:44:5
+
+  This does not follow from what is known here: $a = 0
+
+  43 | {
+  44 |     assert($a > 0);
+     :     ^^^^^^
+  45 | }
+
+6 errors, nothing was compiled.

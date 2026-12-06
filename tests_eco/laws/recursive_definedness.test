@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/recursive_definedness.eco::shares_defined
+1 law proven

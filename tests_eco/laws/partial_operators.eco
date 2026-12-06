@@ -1,0 +1,13 @@
+// `/ % << >>` are read where they are defined: a constant does that by itself, a premise does it
+// for a variable
+function per(int32 $a, int32 $b) : int32
+{
+    return $a / $b;
+}
+
+law quotient(int32 $a, int32 $b) where $b != 0, $b != -1 => per($a, $b) == $a / $b;
+law one_division(int64 $x) => ($x / 10) * 10 + $x % 10 == $x;
+law below_the_divisor(uint32 $x) => $x % 7 < 7;
+law high_bits(uint64 $x) => ($x >> 60) < 16;
+law small_is_itself(int64 $x) where $x >= 0, $x < 10 => $x % 10 == $x && $x / 10 == 0;
+law shifted_by_a_premise(uint32 $x, uint32 $k) where $k < 32 => ($x >> $k) == ($x >> $k);

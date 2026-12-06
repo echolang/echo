@@ -74,6 +74,20 @@ namespace AST
             return visibility == Visibility::t_owner;
         }
 
+        // written `constructor(public int32 $x)`: this *parameter* also declares a property.
+        // the token rather than a bool, so a refusal points at the modifier. empty on a
+        // minted field, a body-declared field, a local, and an ordinary parameter
+        std::optional<TokenReference> visibility_token;
+
+        bool promotes_property() const {
+            return visibility_token.has_value();
+        }
+
+        // the property node AST::publish_promoted_property minted from a constructor
+        // parameter. a later constructor may promote the same name if type and visibility
+        // match; a body-declared field of that name is a duplicate even when they do
+        bool from_constructor_promotion = false;
+
         // where the `static` was written, on the same "present *is* the modifier" terms as a function's.
         // the token rather than a bool, so a refusal points at the modifier rather than at the name
         //
@@ -106,6 +120,9 @@ namespace AST
         // a collection-literal hoist `$__litN`. last mention is a handover even off `return`:
         // the temp dies with the statement, so a by-value argument takes it rather than a copy
         bool statement_temp = false;
+
+        // a law's `given` premise, planted as a local ahead of the claim. AST::law_statement_of reads it
+        bool law_premise = false;
 
         // the function whose body declared this local. null at file scope, and on a property.
         // parameters point at the function too; `is_function_local` still excludes them via args.

@@ -3,7 +3,7 @@ expect: fail
 --- OUT --->
 [error] interface_property.eco:3:11
 
-  'Sized' is an interface, so it cannot declare a property. An interface holds requirements only - a `function` or `operator` signature ending in ';'.
+  'Sized' is an interface, so it cannot declare a property. An interface holds requirements - a `function` or `operator` signature ending in ';' - and laws.
 
   2 | {
   3 |     int32 $count;

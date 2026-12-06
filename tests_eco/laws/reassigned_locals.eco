@@ -1,0 +1,25 @@
+// a local assigned again is a new value from there on, and a branch's assignment reaches the code
+// after the `if` only on that branch's path
+function clamp_low(int32 $x) : int32
+{
+    int32 $r = $x;
+
+    if ($r < 0) {
+        $r = 0;
+    }
+
+    return $r;
+}
+
+function stirred(uint64 $key) : uint64
+{
+    uint64 $h = $key;
+    $h = ($h ^ ($h >> 30)) * 3;
+    $h = $h + 1;
+
+    return $h;
+}
+
+law never_negative(int32 $x) => clamp_low($x) >= 0;
+law keeps_the_rest(int32 $x) where $x >= 0 => clamp_low($x) == $x;
+law stirs_zero() => stirred(0) == 1;

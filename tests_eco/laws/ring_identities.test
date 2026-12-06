@@ -1,0 +1,17 @@
+mode: prove
+
+--- OUT --->
+proven  main/ring_identities.eco::add_comm
+proven  main/ring_identities.eco::add_assoc
+proven  main/ring_identities.eco::mul_distributes
+proven  main/ring_identities.eco::neg_is_sub
+proven  main/ring_identities.eco::double_is_twice
+proven  main/ring_identities.eco::square_of_sum
+proven  main/ring_identities.eco::next_after_sum
+proven  main/ring_identities.eco::next_after_wrap
+proven  main/ring_identities.eco::not_not
+proven  main/ring_identities.eco::and_zero
+proven  main/ring_identities.eco::or_zero
+proven  main/ring_identities.eco::xor_self
+proven  main/ring_identities.eco::not_and
+13 laws proven

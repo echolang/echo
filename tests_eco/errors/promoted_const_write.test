@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] ConstViolation  promoted_const_write.eco:7:7
+
+  Const violation: cannot assign to 'x' - it is declared const
+
+  6 | Coordinate $p = Coordinate(1);
+  7 | $p->x = 2;
+    :       ^
+  8 | 
+
+1 error, nothing was compiled.

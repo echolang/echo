@@ -7,7 +7,7 @@
 
 namespace std::time;
 
-public struct instant
+public struct instant : contract::comparable<instant>
 {
     internal const duration $raw;
 
@@ -44,12 +44,12 @@ operator (instant $a) - (duration $d) : instant
     return instant($a->raw - $d);
 }
 
-operator (instant $a) == (instant $b) : bool
+operator (const instant& $a) == (const instant& $b) : bool
 {
     return $a->raw == $b->raw;
 }
 
-operator (instant $a) != (instant $b) : bool
+operator (const instant& $a) != (const instant& $b) : bool
 {
     if ($a == $b) {
         return false;
@@ -58,17 +58,17 @@ operator (instant $a) != (instant $b) : bool
     return true;
 }
 
-operator (instant $a) < (instant $b) : bool
+operator (const instant& $a) < (const instant& $b) : bool
 {
     return $a->raw < $b->raw;
 }
 
-operator (instant $a) > (instant $b) : bool
+operator (const instant& $a) > (const instant& $b) : bool
 {
     return $b < $a;
 }
 
-operator (instant $a) <= (instant $b) : bool
+operator (const instant& $a) <= (const instant& $b) : bool
 {
     if ($a < $b) {
         return true;
@@ -77,7 +77,7 @@ operator (instant $a) <= (instant $b) : bool
     return $a == $b;
 }
 
-operator (instant $a) >= (instant $b) : bool
+operator (const instant& $a) >= (const instant& $b) : bool
 {
     if ($b < $a) {
         return true;

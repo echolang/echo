@@ -1,3 +1,11 @@
+law reverse_twice(ordering $o) => $o->reverse()->reverse() == $o;
+law then_equal_left(ordering $o) => ordering::equal->then($o) == $o;
+law then_assoc(ordering $a, ordering $b, ordering $c) => $a->then($b)->then($c) == $a->then($b->then($c));
+law one_of_three(ordering $o) => $o->less() || $o->equal() || $o->greater();
+law less_is_not_greater(ordering $o) => !($o->less() && $o->greater());
+law spaceship_flips(int32 $a, int32 $b) => ($a <=> $b)->reverse() == ($b <=> $a);
+law spaceship_agrees(int32 $a, int32 $b) => ($a <=> $b)->less() == ($a < $b);
+
 #[group: "core"]
 test three_cases
 {

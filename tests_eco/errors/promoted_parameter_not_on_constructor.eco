@@ -1,0 +1,15 @@
+function f(public int32 $x) : void {}
+
+struct Box
+{
+    destructor(public int32 $x) {}
+}
+
+enum Kind
+{
+    case timeout(public int32 $after);
+}
+
+f(1);
+Box $b = Box();
+Kind $k = Kind::timeout(3);

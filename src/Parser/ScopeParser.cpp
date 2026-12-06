@@ -35,6 +35,7 @@
 #include "Parser/EnumMapParser.h"
 #include "Parser/TypeAliasParser.h"
 #include "Parser/ExtensionParser.h"
+#include "Parser/LawDeclParser.h"
 
 void Parser::finish_call_statement(Parser::Payload &payload, AST::ScopeNode &scope, AST::ExprNode *call)
 {
@@ -219,6 +220,9 @@ AST::ScopeNode & Parser::parse_scope(
             // have to be consumed identically by both walks, and a second copy of that sentence would be a
             // diagnostic that appears twice
             parse_testdecl(payload, /*symbol_only=*/false);
+        }
+        else if (starts_lawdecl(cursor)) {
+            parse_law_declaration(payload, LawSite { block_token }, visibility);
         }
         else if (cursor.is_type(Token::Type::t_extern) && !starts_c_function_type(cursor)) {
             parse_extern_block(payload, visibility);
@@ -427,7 +431,14 @@ AST::ScopeNode & Parser::parse_scope(
             // different shape and has starts_static_property_statement; a call is the same tokens
             // as `mem::free($p)` and can only be told apart by resolving the owner
             const auto before_call = cursor.snapshot();
-            auto *call = Parser::try_parse_static_call(payload);
+
+            // a law filed under its target, `halve::below($x);`, ahead of both: neither `halve` is a type
+            // nor a namespace, and parse_namespace would mint one
+            AST::ExprNode *call = Parser::try_parse_filed_law_call(payload);
+
+            if (call == nullptr) {
+                call = Parser::try_parse_static_call(payload);
+            }
 
             if (call == nullptr) {
                 // committed (`Type::missing()`), already reported, cursor past the call -

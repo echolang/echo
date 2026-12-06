@@ -8,7 +8,7 @@
 
 namespace std::time;
 
-public struct timestamp
+public struct timestamp : contract::comparable<timestamp>
 {
     internal const duration $raw;
 
@@ -77,12 +77,12 @@ operator (timestamp $a) - (duration $d) : timestamp
     return timestamp($a->raw - $d);
 }
 
-operator (timestamp $a) == (timestamp $b) : bool
+operator (const timestamp& $a) == (const timestamp& $b) : bool
 {
     return $a->raw == $b->raw;
 }
 
-operator (timestamp $a) != (timestamp $b) : bool
+operator (const timestamp& $a) != (const timestamp& $b) : bool
 {
     if ($a == $b) {
         return false;
@@ -91,17 +91,17 @@ operator (timestamp $a) != (timestamp $b) : bool
     return true;
 }
 
-operator (timestamp $a) < (timestamp $b) : bool
+operator (const timestamp& $a) < (const timestamp& $b) : bool
 {
     return $a->raw < $b->raw;
 }
 
-operator (timestamp $a) > (timestamp $b) : bool
+operator (const timestamp& $a) > (const timestamp& $b) : bool
 {
     return $b < $a;
 }
 
-operator (timestamp $a) <= (timestamp $b) : bool
+operator (const timestamp& $a) <= (const timestamp& $b) : bool
 {
     if ($a < $b) {
         return true;
@@ -110,7 +110,7 @@ operator (timestamp $a) <= (timestamp $b) : bool
     return $a == $b;
 }
 
-operator (timestamp $a) >= (timestamp $b) : bool
+operator (const timestamp& $a) >= (const timestamp& $b) : bool
 {
     if ($b < $a) {
         return true;

@@ -1,0 +1,39 @@
+// a law is filed under the function it verifies: its name says the target, two functions may each own a
+// law of one name, and a proof applies one by the name it was declared with
+internal function larger(int32 $a, int32 $b) : int32
+{
+    if ($a < $b) {
+        return $b;
+    }
+
+    return $a;
+}
+
+internal function smaller(int32 $a, int32 $b) : int32
+{
+    if ($a < $b) {
+        return $a;
+    }
+
+    return $b;
+}
+
+struct Counter
+{
+    public uint32 $n;
+
+    public const function next() : Counter
+    {
+        return Counter($this->n + 1);
+    }
+}
+
+law larger::bound(int32 $a, int32 $b) => larger($a, $b) >= $a;
+law smaller::bound(int32 $a, int32 $b) => smaller($a, $b) <= $a;
+
+law larger::not_below(int32 $a, int32 $b) => !(larger($a, $b) < $a)
+{
+    larger::bound($a, $b);
+}
+
+law Counter::next::grows(const Counter& $c) where $c->n < 4294967295 => $c->next()->n > $c->n;

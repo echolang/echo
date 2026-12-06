@@ -35,6 +35,7 @@ cmake -B build-release -G Ninja \
     -DLLVM_DIR="${LLVM_PATH}/lib/cmake/llvm" \
     -DECO_EMBED_STDLIB=ON \
     -DECO_STATIC_ZSTD=ON \
+    -DECO_LAW_CHECKER=ON \
     -DECO_VERSION_PATCH="${ECO_VERSION_PATCH}" \
     -DECO_VERSION_SUFFIX="${ECO_VERSION_SUFFIX:-}"
 
@@ -88,6 +89,13 @@ if [ "$(uname -s)" = "Linux" ]; then
     ./tools/linux/bundle_musl.sh stage/sysroot
 fi
 cp build-release/echoc stage/
+# the law checker, with the solver its builder runs linked in; echoc finds it beside itself
+if [ -f build-release/echo-checker ]; then
+    cp build-release/echo-checker stage/
+fi
+if [ -d build-release/licenses ]; then
+    cp -R build-release/licenses stage/licenses
+fi
 cp "${RUNNER_TEMP}/epm" stage/
 cp "${RUNNER_TEMP}/epm" epm-stage/
 cp README.md LICENSE stage/

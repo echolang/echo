@@ -1,0 +1,12 @@
+mode: test
+
+--- OUT --->
+[warning] LawPremisesUnsatisfiable  law_premises_unsatisfiable.eco:1:5
+
+  The premises of the law 'vacuous' can never all hold, so it says nothing.
+
+  1 | law vacuous(int32 $a, int32 $b) where $a < $b, $b < $a => $a == $b;
+    :     ^^^^^^^
+  2 | 
+
+1 warning.

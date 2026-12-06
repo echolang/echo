@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Compiler/HostTool.h>
+
 #include <filesystem>
 #include <sstream>
 #include <string>
@@ -49,7 +51,7 @@ echo 1;
 )");
 }
 
-std::string build_version_sdk(const std::string &otool)
+std::string build_version_field(const std::string &otool, const std::string &want)
 {
     bool in_block = false;
     std::istringstream stream(otool);
@@ -74,33 +76,12 @@ std::string build_version_sdk(const std::string &otool)
             break;
         }
 
-        if (key == "sdk") {
+        if (key == want) {
             return value;
         }
     }
 
     return {};
-}
-
-bool sdk_version_at_least(const std::string &sdk, unsigned want_major, unsigned want_minor)
-{
-    unsigned major = 0;
-    unsigned minor = 0;
-    char dot = 0;
-    std::istringstream version(sdk);
-    if (!(version >> major)) {
-        return false;
-    }
-
-    if (version >> dot && dot == '.') {
-        version >> minor;
-    }
-
-    if (major != want_major) {
-        return major > want_major;
-    }
-
-    return minor >= want_minor;
 }
 
 void require_recorded_sdk(const fs::path &binary)
@@ -111,10 +92,10 @@ void require_recorded_sdk(const fs::path &binary)
     INFO(dump.output);
     REQUIRE(dump.exit_code == 0);
 
-    const std::string sdk = build_version_sdk(dump.output);
+    const std::string sdk = Compiler::darwin_sdk_version();
     REQUIRE_FALSE(sdk.empty());
-    REQUIRE(sdk != "n/a");
-    REQUIRE(sdk_version_at_least(sdk, 10, 14));
+    REQUIRE(build_version_field(dump.output, "sdk") == sdk);
+    REQUIRE(build_version_field(dump.output, "minos") == sdk);
 }
 
 };
@@ -144,6 +125,34 @@ TEST_CASE("echoc run records the Darwin SDK version", "[darwin_link]")
     REQUIRE(result.exit_code == 0);
 
     require_recorded_sdk(project.root() / "ecobuild" / "scratch" / "eco_run");
+}
+
+TEST_CASE("a Darwin link of C objects does not warn about a newer macOS", "[darwin_link]")
+{
+    ScopedProject project("cc_objects");
+
+    write_file(project.root() / "module.eco", R"(
+#[module: "app"]
+#[sources: "*.eco"]
+#[cc: sources "c/*.c"]
+)");
+
+    write_file(project.root() / "c" / "shim.c", "int dummy_cc(void) { return 1; }\n");
+    write_file(project.root() / "app.eco", R"(
+extern { function dummy_cc() : int32; }
+echo dummy_cc();
+)");
+
+    const ProcessResult result = project.echoc("build -o app");
+    INFO(result.output);
+    REQUIRE(result.exit_code == 0);
+    REQUIRE(result.output.find("was built for newer") == std::string::npos);
+
+    require_recorded_sdk(project.root() / "app");
+
+    const ProcessResult ran = EchoTests::run_binary(project.root() / "app");
+    REQUIRE(ran.exit_code == 0);
+    REQUIRE(ran.output.find("1") != std::string::npos);
 }
 
 // **what a Darwin executable exports is what dyld binds at launch.** Darwin exports every global by

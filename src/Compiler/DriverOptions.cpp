@@ -60,6 +60,9 @@ bool Compiler::resolve_driver_options(
     out.silent = cli.flag(Opt::t_silent);
     out.verbose = cli.flag(Opt::t_verbose);
     out.report = cli.value(Opt::t_report);
+    out.approve_specifications = cli.flag(Opt::t_approve_spec);
+    out.audit = cli.flag(Opt::t_audit);
+    out.emit_obligations = cli.value(Opt::t_emit_obligations);
     out.dry_run = cli.flag(Opt::t_dry_run);
     out.with_stdlib = cli.flag(Opt::t_with_stdlib);
 

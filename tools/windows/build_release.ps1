@@ -85,6 +85,7 @@ Invoke-Checked -What "cmake release" -Block {
         "-DLLVM_DIR=$llvmDir" `
         "-DECO_EMBED_STDLIB=ON" `
         "-DECO_STATIC_ZSTD=ON" `
+        "-DECO_LAW_CHECKER=ON" `
         "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" `
         "-DECO_VERSION_PATCH=$patch" `
         "-DECO_VERSION_SUFFIX=$suffix"
@@ -101,6 +102,15 @@ if (Test-Path -LiteralPath $stage) {
 }
 New-Item -ItemType Directory -Path (Join-Path $stage "bin") -Force | Out-Null
 Copy-Item (Join-Path $root "build-release\echoc.exe") (Join-Path $stage "bin\echoc.exe")
+# the law checker, with the solver its builder runs linked in; echoc finds it beside itself
+$checker = Join-Path $root "build-release\echo-checker.exe"
+if (Test-Path -LiteralPath $checker) {
+    Copy-Item $checker (Join-Path $stage "bin\echo-checker.exe")
+}
+$licenses = Join-Path $root "build-release\licenses"
+if (Test-Path -LiteralPath $licenses) {
+    Copy-Item $licenses (Join-Path $stage "licenses") -Recurse
+}
 
 Write-Host "bundle clang, lld-link and the Windows sysroot"
 $bundle = Join-Path $root "tools\windows\bundle_toolchain.ps1"

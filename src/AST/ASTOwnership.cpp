@@ -2044,9 +2044,10 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
             // travel past here. `echo sum(Point(3, 4))` binds around `sum(...)`; `f(&make())` binds
             // at the statement
             //
-            // `assert` is compiled out in release, condition included. a move inside it is the
-            // same leak `||` already refuses: the tree says the value was moved, emission disagrees
-            const bool assert_condition = is_assert_call(*call);
+            // `assert` is compiled out in release, condition included, and so is `law::invariant`'s
+            // a move inside one is the same leak `||` already refuses: the tree says the value was
+            // moved, emission disagrees
+            const bool assert_condition = arguments_may_not_run(*call);
             const FlowFacts before_assert = _flow;
 
             for (size_t i = 0; i < call->arguments.size(); i++) {
@@ -2110,10 +2111,16 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 std::vector<FlowFacts> joining;
                 joining.push_back(before_assert);
                 joining.push_back(std::move(_flow));
-                join_exclusive(
-                    before_assert,
-                    std::move(joining),
-                    "Move it before the 'assert', whose condition does not run in a release build.");
+                const std::optional<BuiltinKind> kind = builtin_kind_of(call->decl);
+
+                const char *remedy = "Move it before the 'assert', whose condition does not run in a release build.";
+                if (kind == BuiltinKind::t_law_decreases) {
+                    remedy = "Move it before the 'law::decreases', whose measure never runs.";
+                } else if (kind == BuiltinKind::t_law_invariant) {
+                    remedy = "Move it before the 'law::invariant', whose condition does not run in a release build.";
+                }
+
+                join_exclusive(before_assert, std::move(joining), remedy);
 
                 // a `$__litN` that the condition moved: keep it moved so the scope does not
                 // drop it after the callee already took it. TemporaryBind children of the

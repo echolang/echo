@@ -1,0 +1,14 @@
+law sub_comm(int32 $a, int32 $b) => $a - $b == $b - $a;
+law next_is_greater(int32 $a) => $a < $a + 1;
+
+enum Dir { case north; case east; }
+
+function turn(Dir $d) : Dir
+{
+    return match ($d) {
+        Dir::north => Dir::east,
+        Dir::east => Dir::north,
+    };
+}
+
+law turn_is_identity(Dir $d) => turn($d) == $d;

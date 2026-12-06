@@ -1,3 +1,16 @@
+// the order laws come from contract::comparable; these are what the other five operators promise
+law le_is_not_gt(const std::time::duration& $a, const std::time::duration& $b) => ($a <= $b) == !($b < $a);
+law ne_is_not_eq(const std::time::duration& $a, const std::time::duration& $b) => ($a != $b) == !($a == $b);
+law total(const std::time::duration& $a, const std::time::duration& $b) => $a < $b || $b < $a || $a == $b;
+
+// a duration is read back from the parts it was built from
+law secs_round_trip(int64 $n) => std::time::duration::secs($n)->as_secs() == $n;
+law nanos_round_trip(int64 $n) where $n >= 0, $n < std::time::NANOS_PER_SEC => std::time::duration::nanos($n)->as_nanos() == $n;
+law adding_zero(std::time::duration $a) where $a->nanos >= 0, $a->nanos < std::time::NANOS_PER_SEC => $a + std::time::duration::zero() == $a;
+
+// `/` stops the program on zero, so the law says it is not
+law dividing_zero(int64 $n) where $n != 0 => std::time::duration::zero() / $n == std::time::duration::zero();
+
 #[group: "std"]
 test duration_factories
 {
@@ -107,4 +120,22 @@ test instant_comparisons
     assert($a <= $later);
     assert(($later - std::time::duration::secs(1)) == $a);
     assert($later->since($a)->as_secs() == 1 as int64);
+}
+
+#[group: "std"]
+test durations_sort
+{
+    array<std::time::duration> $d = [
+        std::time::duration::secs(3),
+        std::time::duration::millis(1500),
+        std::time::duration::zero(),
+        std::time::duration::nanos(-1),
+    ];
+
+    $d->sort();
+
+    assert($d[0] == std::time::duration::nanos(-1));
+    assert($d[1] == std::time::duration::zero());
+    assert($d[2] == std::time::duration::millis(1500));
+    assert($d[3] == std::time::duration::secs(3));
 }

@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/proof_steps.eco::weaker
+proven  main/proof_steps.eco::either_way
+proven  main/proof_steps.eco::doubled
+3 laws proven

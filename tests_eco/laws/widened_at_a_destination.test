@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/widened_at_a_destination.eco::digit_in_range
+proven  main/widened_at_a_destination.eco::digit_of_a_digit
+proven  main/widened_at_a_destination.eco::widened_is_non_negative
+3 laws proven

@@ -10,6 +10,7 @@
 #include "AST/FunctionDeclNode.h"
 #include "Parser/ParserPayload.h"
 #include "Parser/VisibilityParser.h"
+#include "Token.h"
 
 #include <optional>
 #include <vector>
@@ -196,6 +197,25 @@ namespace Parser
     // not a keyword - `construct` as a function or type name stays legal
     bool starts_construct_param(Parser::Cursor &cursor);
 
+    // what kind of parameter list this is. a constructor is the one that may promote a
+    // visibility word into a field; every other list consumes a written modifier and refuses it
+    // so the two passes stay on the same tokens
+    enum class ParameterListKind
+    {
+        t_ordinary,
+        t_constructor,
+    };
+
+    // `closing` is what encloses the list, and the only caller that does not want a parenthesis is
+    // an index operator's `[usize $i]` - a parameter list in every other respect, so it is this
+    // function with one token changed rather than a second walk that would drift the way the two
+    // copies did
+    struct ParameterListOptions
+    {
+        Token::Type closing = Token::Type::t_close_paren;
+        ParameterListKind kind = ParameterListKind::t_ordinary;
+    };
+
     // reads a parameter list up to and *including* its closing token, appending each parameter to
     // `args` and declaring it in `into`. the cursor must already be past the opening one
     //
@@ -205,10 +225,6 @@ namespace Parser
     // shared with the struct parser's `constructor(...)`, which is an ordinary declaration in every
     // respect the signature is concerned with. a copy in each parser would drift in how they recover
     //
-    // `closing` is what encloses the list, and the only caller that does not want a parenthesis is an
-    // index operator's `[usize $i]` - a parameter list in every other respect, so it is this function
-    // with one token changed rather than a second walk that would drift the way the two copies did
-    //
     // answers false when the list runs off the end of the file, having reported that at `report_at`
     // and recovered: there is no partial parameter list worth carrying on with, because the arity is
     // what a call resolves against
@@ -217,7 +233,7 @@ namespace Parser
         std::vector<AST::VarDeclNode *> &args,
         AST::ScopeNode &into,
         const TokenReference &report_at,
-        Token::Type closing = Token::Type::t_close_paren);
+        ParameterListOptions options = {});
 
     // prepends an implicit parameter - one the caller never writes - to `args`, named `name` and typed
     // `type_node`, and declares it in `into` so it resolves exactly as any other parameter does

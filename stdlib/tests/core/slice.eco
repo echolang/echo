@@ -1,3 +1,11 @@
+// a law reads a slice as a window into the sequence it borrows: where it starts, and how far it reaches
+law sub_counts(slice<int32> $s, usize $from, usize $n) where $from <= $s->count(), $n <= $s->count() - $from
+    => $s->sub($from, $n)->count() == $n;
+law sub_of_sub(slice<int32> $s, usize $a, usize $b, usize $c, usize $d)
+    where $a <= $s->count(), $b <= $s->count() - $a, $c <= $b, $d <= $b - $c
+    => $s->sub($a, $b)->sub($c, $d) === $s->sub($a + $c, $d);
+law slice_empty_is_no_count(slice<int32> $s) => $s->empty() == ($s->count() == 0);
+
 #[group: "core"]
 test a_slice_indexes_its_window
 {

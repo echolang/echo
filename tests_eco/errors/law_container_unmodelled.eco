@@ -1,0 +1,30 @@
+// a container is read through the operations its type marks, and nothing else of it
+
+function reserved(array<int32> $a) : usize
+{
+    $a->reserve(8);
+    return $a->count();
+}
+
+// a slice borrows its elements, so writing one changes a value the law does not hold
+function through(slice<int32> $s) : int32
+{
+    $s[0] = 1;
+    return $s[0];
+}
+
+// a slice of an array is a borrow of it, which a value cannot say
+function window(array<int32> $a) : usize
+{
+    return $a->sub()->count();
+}
+
+function first(fixed_array<int32, 100> $f) : int32
+{
+    return $f[0];
+}
+
+law reserving(array<int32> $a) => reserved($a) == $a->count();
+law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
+law lending(array<int32> $a) => window($a) == $a->count();
+law large(fixed_array<int32, 100> $f) => first($f) == $f[0];

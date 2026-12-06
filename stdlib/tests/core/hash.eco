@@ -1,3 +1,6 @@
+law mix_fixes_zero() => hash::mix(0) == 0;
+law combine_fixes_zero() => hash::combine(0, 0) == 0;
+
 #[group: "core"]
 test of_an_integer_is_stable_in_one_process
 {

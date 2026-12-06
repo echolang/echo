@@ -1,3 +1,7 @@
+law result_one_of(result<int32, int32> $r) => $r->has_value() != $r->failed();
+law or_keeps_a_value(int32 $v, int32 $f) => result<int32, int32>::ok($v)->or($f) == $v;
+law or_falls_back(int32 $e, int32 $f) => result<int32, int32>::error($e)->or($f) == $f;
+
 #[group: "core"]
 test ok_has_a_value
 {

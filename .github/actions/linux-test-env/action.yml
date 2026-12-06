@@ -47,4 +47,4 @@ runs:
 
     - name: Make the binaries executable
       shell: bash
-      run: chmod +x build/tests build/echoc
+      run: chmod +x build/tests build/echoc build/echo-checker

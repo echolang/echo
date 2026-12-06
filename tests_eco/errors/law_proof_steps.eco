@@ -1,0 +1,45 @@
+enum Nat
+{
+    case zero;
+    indirect case succ(Nat $pred);
+}
+
+function add(const Nat& $a, const Nat& $b) : Nat
+{
+    return match ($a) {
+        Nat::zero => $b,
+        Nat::succ($p) => Nat::succ(add($p, $b)),
+    };
+}
+
+law not_smaller(const Nat& $x) => add($x, Nat::zero) === $x
+{
+    not_smaller($x);
+}
+
+law chicken(const Nat& $x) => add($x, Nat::zero) === $x
+{
+    egg($x);
+}
+
+law egg(const Nat& $x) => add($x, Nat::zero) === $x
+{
+    chicken($x);
+}
+
+law has_effect(int32 $a) => $a == $a
+{
+    echo $a;
+}
+
+law needs(int32 $a, int32 $b) where $a < $b => $a <= $b;
+
+law premise_owed(int32 $a, int32 $b) => $a <= $b || $b <= $a
+{
+    needs($a, $b);
+}
+
+law bad_assert(int32 $a) => $a == $a
+{
+    assert($a > 0);
+}

@@ -17,6 +17,17 @@ is this module does.
 CI runs this job after the build and before the e2e shards, so a stdlib
 failure skips the corpus.
 
+Laws sit at the top of a test file, before its tests. `echoc test` proves them
+first and runs no test while one is false. To check the laws alone, without
+compiling a single test:
+
+```bash
+./build-test/echoc prove -m stdlib
+```
+
+`string`, `string::view` and `std::fs::path` are listed as `unchecked`: they
+are `comparable`, and a law cannot read a string yet.
+
 `--filter group:core`, `--filter group:std`, `--filter file:array`, or a test
 name all work. Compiler goldens in `tests_eco/` stay; they pin diagnostics and
 IR, not this suite.

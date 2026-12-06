@@ -1,0 +1,49 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawObligationUnchecked  interface_law_not_waived.eco:10:8
+
+  'Named' cannot be checked against the law 'irreflexive' it inherits: the type 'Named', whose field 'name' is the type 'string'.
+
+   9 | 
+  10 | struct Named : ordered<Named>
+     :        ^^^^^
+  11 | {
+
+  help: write `unsafe law irreflexive '<why>';` in the type's body to accept that it is not checked
+
+[error] LawObligationUnchecked  interface_law_not_waived.eco:10:8
+
+  'Named' cannot be checked against the law 'transitive' it inherits: the type 'Named', whose field 'name' is the type 'string'.
+
+   9 | 
+  10 | struct Named : ordered<Named>
+     :        ^^^^^
+  11 | {
+
+  help: write `unsafe law transitive '<why>';` in the type's body to accept that it is not checked
+
+[error] LawObligationUnchecked  interface_law_not_waived.eco:21:8
+
+  'Box' cannot be checked against the law 'irreflexive' it inherits: a generic type is not checked yet.
+
+  20 | 
+  21 | struct Box<T> : ordered<Box<T>>
+     :        ^^^
+  22 | {
+
+  help: write `unsafe law irreflexive '<why>';` in the type's body to accept that it is not checked
+
+[error] LawObligationUnchecked  interface_law_not_waived.eco:21:8
+
+  'Box' cannot be checked against the law 'transitive' it inherits: a generic type is not checked yet.
+
+  20 | 
+  21 | struct Box<T> : ordered<Box<T>>
+     :        ^^^
+  22 | {
+
+  help: write `unsafe law transitive '<why>';` in the type's body to accept that it is not checked
+
+4 errors, nothing was compiled.

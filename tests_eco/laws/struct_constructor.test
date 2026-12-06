@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/struct_constructor.eco::whole_alone
+proven  main/struct_constructor.eco::part_kept
+proven  main/struct_constructor.eco::carried
+3 laws proven

@@ -1,0 +1,26 @@
+enum plain
+{
+    case ok;
+    case error(int32 $e);
+
+    const function has_value() : bool
+    {
+        return match ($this) {
+            plain::ok => true,
+            plain::error($e) => false,
+        };
+    }
+
+    const function failed() : bool
+    {
+        return match ($this) {
+            plain::ok => false,
+            plain::error($e) => true,
+        };
+    }
+}
+
+
+// one level of a type that does not hold itself is split without a proof body
+law one_or_the_other(plain $s) => $s->has_value() != $s->failed();
+law failed_is_not_has_value(plain $s) => $s->has_value() == !$s->failed();

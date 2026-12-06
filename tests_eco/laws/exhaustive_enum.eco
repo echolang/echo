@@ -1,0 +1,22 @@
+// few enough values to try them all
+enum Dir { case north; case east; case south; case west; }
+
+function turn(Dir $d) : Dir
+{
+    return match ($d) {
+        Dir::north => Dir::east,
+        Dir::east => Dir::south,
+        Dir::south => Dir::west,
+        Dir::west => Dir::north,
+    };
+}
+
+function opposite(Dir $d) : Dir
+{
+    return turn(turn($d));
+}
+
+law four_turns(Dir $d) => turn(turn(turn(turn($d)))) == $d;
+law opposite_twice(Dir $d) => opposite(opposite($d)) == $d;
+law never_itself(Dir $d) => turn($d) != $d;
+law small_width(int8 $a, int8 $b) => ($a & $b) == ($b & $a);

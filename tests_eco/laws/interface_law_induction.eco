@@ -1,0 +1,29 @@
+interface semigroup<T>
+{
+    const function plus(const T& $other) : T;
+
+    law plus_assoc(const T& $a, const T& $b, const T& $c)
+        => $a->plus($b)->plus($c) === $a->plus($b->plus($c));
+}
+
+enum Nat : semigroup<Nat>
+{
+    case zero;
+    indirect case succ(Nat $pred);
+
+    const function plus(const Nat& $other) : Nat
+    {
+        return match ($this) {
+            Nat::zero => $other,
+            Nat::succ($p) => Nat::succ($p->plus($other)),
+        };
+    }
+
+    law plus_assoc
+    {
+        match ($a) {
+            Nat::zero => {},
+            Nat::succ($p) => { plus_assoc($p, $b, $c); },
+        };
+    }
+}

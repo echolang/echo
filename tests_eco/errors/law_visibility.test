@@ -1,0 +1,13 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] law_visibility.eco:1:1
+
+  'public' cannot be written here. A law is not named by any other declaration - only a proof applies one - so there is nobody for a visibility modifier to describe.
+
+  1 | public law shown(int32 $a) => $a == $a;
+    : ^^^^^^
+  2 | 
+
+1 error, nothing was compiled.

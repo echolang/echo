@@ -91,9 +91,18 @@ namespace AST
         // writes_compiler_attributes, which is true for every `--no-stdlib` module
         bool compiler_supplied = false;
 
+        // does this run check this module's laws. written by AST::retire_laws
+        bool checks_laws = false;
+
+        // and the laws its types inherit from an interface. written by AST::retire_laws
+        bool owes_inherited_laws = false;
+
         // the directory a relative `std::embed` path may not leave. a manifest module's own
         // directory; empty for a loose `main` module, where the jail is the calling file's parent
         std::filesystem::path directory;
+
+        // where certificates offered for this module's laws are read from. empty when it has none
+        std::filesystem::path proofs_directory;
 
         // files this module's object actually embedded, in first-seen order. the cache sidecar
         // is this list. interned bytes live in `embed_bytes`, keyed by the canonical path

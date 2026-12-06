@@ -381,6 +381,30 @@ public function max(uint32 $a, uint32 $b) : uint32;
 #[echoc::intrinsic: "llvm.umax"]
 public function max(uint64 $a, uint64 $b) : uint64;
 
+// what the integer min and max compute, for a law: an intrinsic has no body to prove anything from.
+// each pair names the input it returns, and everything else about them is proven from that
+
+#[echoc::axiom]
+law
+{
+    min_int32_picks_b(int32 $a, int32 $b) where $b < $a => min($a, $b) == $b;
+    min_int32_picks_a(int32 $a, int32 $b) where !($b < $a) => min($a, $b) == $a;
+    max_int32_picks_b(int32 $a, int32 $b) where $a < $b => max($a, $b) == $b;
+    max_int32_picks_a(int32 $a, int32 $b) where !($a < $b) => max($a, $b) == $a;
+    min_int64_picks_b(int64 $a, int64 $b) where $b < $a => min($a, $b) == $b;
+    min_int64_picks_a(int64 $a, int64 $b) where !($b < $a) => min($a, $b) == $a;
+    max_int64_picks_b(int64 $a, int64 $b) where $a < $b => max($a, $b) == $b;
+    max_int64_picks_a(int64 $a, int64 $b) where !($a < $b) => max($a, $b) == $a;
+    min_uint32_picks_b(uint32 $a, uint32 $b) where $b < $a => min($a, $b) == $b;
+    min_uint32_picks_a(uint32 $a, uint32 $b) where !($b < $a) => min($a, $b) == $a;
+    max_uint32_picks_b(uint32 $a, uint32 $b) where $a < $b => max($a, $b) == $b;
+    max_uint32_picks_a(uint32 $a, uint32 $b) where !($a < $b) => max($a, $b) == $a;
+    min_uint64_picks_b(uint64 $a, uint64 $b) where $b < $a => min($a, $b) == $b;
+    min_uint64_picks_a(uint64 $a, uint64 $b) where !($b < $a) => min($a, $b) == $a;
+    max_uint64_picks_b(uint64 $a, uint64 $b) where $a < $b => max($a, $b) == $b;
+    max_uint64_picks_a(uint64 $a, uint64 $b) where !($a < $b) => max($a, $b) == $a;
+}
+
 /**
  * Returns $a * $b + $c, computed with a single rounding.
  */

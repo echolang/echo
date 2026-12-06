@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/exhaustive_enum.eco::four_turns
+proven  main/exhaustive_enum.eco::opposite_twice
+proven  main/exhaustive_enum.eco::never_itself
+proven  main/exhaustive_enum.eco::small_width
+4 laws proven

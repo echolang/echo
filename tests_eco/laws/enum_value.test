@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/enum_value.eco::ok_is_200
+proven  main/enum_value.eco::not_found_is_404
+proven  main/enum_value.eco::value_is_the_case
+proven  main/enum_value.eco::ok_from_the_tag
+4 laws proven

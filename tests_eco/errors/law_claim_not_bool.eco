@@ -1,0 +1,1 @@
+law not_bool(int32 $a) where $a => $a + 1;

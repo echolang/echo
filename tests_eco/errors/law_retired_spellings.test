@@ -1,0 +1,50 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] law_retired_spellings.eco:22:5
+
+  A type proves a law it inherits with `law irreflexive { }` - the law's parameters are in scope, so the proof does not repeat them.
+
+  21 | 
+  22 |     proof irreflexive(const Gate& $a) {}
+     :     ^^^^^
+  23 | }
+
+[error] law_retired_spellings.eco:29:5
+
+  A type waives a law it inherits with `unsafe law irreflexive '...';`.
+
+  28 | 
+  29 |     waive irreflexive 'names are strings';
+     :     ^^^^^
+  30 | }
+
+[error] law_retired_spellings.eco:7:21
+
+  A law's claim follows '=>' - ':' introduces a type, and a claim is a statement about values.
+
+  6 | 
+  7 | law colon(int32 $a) : $a == $a;
+    :                     ^
+  8 | law assumed(int32 $a, int32 $b) given $a < $b => $a <= $b;
+
+[error] law_retired_spellings.eco:8:33
+
+  A law's premises follow 'where' - write `where <premise>, ...` instead of 'given'.
+
+  7 | law colon(int32 $a) : $a == $a;
+  8 | law assumed(int32 $a, int32 $b) given $a < $b => $a <= $b;
+    :                                 ^^^^^
+  9 | law targeted(int32 $x) verifies halve => halve($x) <= $x;
+
+[error] law_retired_spellings.eco:9:24
+
+  A law names the function it verifies in its own name - write `law <function>::<name>(...)` instead of 'verifies'.
+
+   8 | law assumed(int32 $a, int32 $b) given $a < $b => $a <= $b;
+   9 | law targeted(int32 $x) verifies halve => halve($x) <= $x;
+     :                        ^^^^^^^^
+  10 | 
+
+5 errors, nothing was compiled.

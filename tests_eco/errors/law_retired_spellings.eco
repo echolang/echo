@@ -1,0 +1,40 @@
+// the spellings laws had before: each is refused with the one that replaced it
+internal function halve(int32 $x) : int32
+{
+    return $x >> 1;
+}
+
+law colon(int32 $a) : $a == $a;
+law assumed(int32 $a, int32 $b) given $a < $b => $a <= $b;
+law targeted(int32 $x) verifies halve => halve($x) <= $x;
+
+interface ordered<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    law irreflexive(const T& $a) => !($a < $a);
+}
+
+struct Gate : ordered<Gate>
+{
+    public int32 $n;
+
+    proof irreflexive(const Gate& $a) {}
+}
+
+struct Named : ordered<Named>
+{
+    public string $name;
+
+    waive irreflexive 'names are strings';
+}
+
+operator (const Gate& $a) < (const Gate& $b) : bool
+{
+    return $a->n < $b->n;
+}
+
+operator (const Named& $a) < (const Named& $b) : bool
+{
+    return $a->name->size() < $b->name->size();
+}

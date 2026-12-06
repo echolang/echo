@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] LawSameOutsideALaw  law_same_outside_a_law.eco:3:15
+
+  '===' belongs to a law's claim, and only a law or a proof can state one - compare them with '==' here.
+
+  2 | {
+  3 |     return $a === $a;
+    :               ^^^
+  4 | }
+
+1 error, nothing was compiled.

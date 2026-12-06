@@ -1,0 +1,27 @@
+// a lexicographic order is strict: the cases are split by search, the leaves closed by the integer order
+struct Version
+{
+    public int32 $major;
+    public int32 $minor;
+}
+
+operator (const Version& $a) < (const Version& $b) : bool
+{
+    if ($a->major != $b->major) {
+        return $a->major < $b->major;
+    }
+
+    return $a->minor < $b->minor;
+}
+
+function bump(Version $v) : Version
+{
+    int32 $next = $v->minor + 1;
+    return Version($v->major, $next);
+}
+
+law irreflexive(const Version& $a) => !($a < $a);
+law transitive(const Version& $a, const Version& $b, const Version& $c) where $a < $b, $b < $c => $a < $c;
+law asymmetric(const Version& $a, const Version& $b) where $a < $b => !($b < $a);
+law bump_keeps_major(Version $v) => bump($v)->major == $v->major;
+law rebuilt(const Version& $v) => Version($v->major, $v->minor) === $v;

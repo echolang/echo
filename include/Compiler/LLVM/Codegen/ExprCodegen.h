@@ -196,7 +196,7 @@ namespace Compiler::LLVM
 
         // `assert`: stop when the condition is false, and in a release build emit nothing at all -
         // not even the condition, which is what CompilerOptions::assertions_enabled decides
-        void gen_assert_builtin(AST::FunctionCallExprNode &node);
+        void gen_assert_builtin(AST::FunctionCallExprNode &node, const char *headline);
 
         // `ref_count<T>(T& $handle)` and `weak_count<T>(T& $handle)`. the builtins that are both generic
         // and take an argument, so they share neither family's shape - see AST::BuiltinKind::t_ref_count.

@@ -1,0 +1,38 @@
+enum Level : int32 { case low = 0; case mid = 1; case high = 2; }
+
+struct Gate : contract::comparable<Gate>
+{
+    public int32 $prio;
+    public uint8 $kind;
+    public Level $level;
+}
+
+operator (const Gate& $a) < (const Gate& $b) : bool
+{
+    if ($a->prio != $b->prio) {
+        return $a->prio > $b->prio;
+    }
+
+    if ($a->kind != $b->kind) {
+        return $a->kind < $b->kind;
+    }
+
+    return $a->level == Level::low && $b->level != Level::low;
+}
+
+struct Wide : contract::comparable<Wide>
+{
+    public int32 $x;
+    public int32 $y;
+}
+
+operator (const Wide& $a) < (const Wide& $b) : bool
+{
+    return ($a->x as int64) + ($a->y as int64) < ($b->x as int64) + ($b->y as int64);
+}
+
+test sorts {
+    array<Gate> $g = [Gate(1, 2, Level::low), Gate(3, 1, Level::high)];
+    $g->sort();
+    assert($g[0]->prio == 3);
+}

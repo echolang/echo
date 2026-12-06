@@ -1,0 +1,18 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] DuplicateLawName  law_duplicate_name.eco:2:5
+
+  A law called 'twice' is already declared here.
+
+  1 | law twice(int32 $a) => $a == $a;
+  2 | law twice(int64 $a) => $a == $a;
+    :     ^^^^^
+  3 | 
+
+  1 | law twice(int32 $a) => $a == $a;
+    :     --------- first declaration
+  2 | law twice(int64 $a) => $a == $a;
+
+1 error, nothing was compiled.

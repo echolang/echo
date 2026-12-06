@@ -1,0 +1,34 @@
+interface ordered<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    law irreflexive(const T& $a) => !($a < $a);
+    law transitive(const T& $a, const T& $b, const T& $c) where $a < $b, $b < $c => $a < $c;
+}
+
+struct Named : ordered<Named>
+{
+    public string $name;
+    public int32 $x;
+
+    unsafe law irreflexive 'string fields are outside what a law can read';
+    unsafe law transitive 'string fields are outside what a law can read';
+}
+
+operator (const Named& $a) < (const Named& $b) : bool
+{
+    return $a->name->size() < $b->name->size();
+}
+
+struct Box<T> : ordered<Box<T>>
+{
+    public T $v;
+
+    unsafe law irreflexive 'a generic conformer is not checked';
+    unsafe law transitive 'a generic conformer is not checked';
+}
+
+operator<T> (const Box<T>& $a) < (const Box<T>& $b) : bool
+{
+    return false;
+}

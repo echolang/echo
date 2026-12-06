@@ -1,0 +1,200 @@
+// a loop is a function of the locals it reads and the ones it writes, and its invariant a lemma
+// about that function: shown where the loop starts, kept by every round, true where it ends
+
+function doubled(uint32 $n) : uint32
+{
+    uint32 $s = 0;
+
+    for (uint32 $i = 0; $i < $n; $i = $i + 1) {
+        law::invariant($s == $i * 2 && $i <= $n);
+        $s = $s + 2;
+    }
+
+    return $s;
+}
+
+law doubled::doubles(uint32 $n) => doubled($n) == $n * 2;
+
+function count_up(uint8 $n) : uint8
+{
+    uint8 $i = 0;
+    uint8 $c = 0;
+
+    while ($i < $n) {
+        law::invariant($c == $i && $i <= $n);
+        $i = $i + 1;
+        $c = $c + 1;
+    }
+
+    return $c;
+}
+
+law count_up::counts(uint8 $n) => count_up($n) == $n;
+
+// a round that skips ahead with `continue`
+function evens(uint8 $n) : uint8
+{
+    uint8 $c = 0;
+
+    for (uint8 $i = 0; $i < $n; $i = $i + 1) {
+        law::invariant($c <= $i && $i <= $n);
+
+        if ($i % 2 == 1) {
+            continue;
+        }
+
+        $c = $c + 1;
+    }
+
+    return $c;
+}
+
+law evens::evens_bounded(uint8 $n) => evens($n) <= $n;
+
+// a loop that ends only by `break`, with what it makes smaller named
+function first_zero(uint8 $n) : uint8
+{
+    uint8 $i = $n;
+
+    while (true) {
+        law::decreases($i);
+
+        if ($i == 0) {
+            break;
+        }
+
+        $i = $i - 1;
+    }
+
+    return $i;
+}
+
+law first_zero::reaches_zero(uint8 $n) => first_zero($n) == 0;
+
+// a `return` from inside: what its path held is what the law reads
+function find_in(fixed_array<uint8, 4> $a, uint8 $x) : usize
+{
+    usize $i = 0;
+
+    while ($i < 4) {
+        law::invariant($i <= 4);
+
+        if ($a[$i] == $x) {
+            return $i;
+        }
+
+        $i = $i + 1;
+    }
+
+    return 4;
+}
+
+law find_in::found_is_there(fixed_array<uint8, 4> $a, uint8 $x) where find_in($a, $x) < 4 => $a[find_in($a, $x)] == $x;
+
+// a parameter written through is a second result
+function bump(uint32& $x) : void
+{
+    $x = $x + 1;
+}
+
+function twice(uint32 $x) : uint32
+{
+    bump($x);
+    bump($x);
+    return $x;
+}
+
+law twice::twice_adds_two(uint32 $x) => twice($x) == $x + 2;
+
+// and so is the receiver of a method that changes it
+struct counter
+{
+    public uint32 $n;
+
+    function tick() : void
+    {
+        $this->n = $this->n + 1;
+    }
+}
+
+function ticks(uint32 $k) : uint32
+{
+    counter $c = counter(0);
+
+    for (uint32 $i = 0; $i < $k; $i = $i + 1) {
+        law::invariant($c->n == $i && $i <= $k);
+        $c->tick();
+    }
+
+    return $c->n;
+}
+
+law ticks::ticks_count(uint32 $k) => ticks($k) == $k;
+
+// a `foreach` steps a cursor, which a law follows for as long as its container is known
+function total(array<uint32> $a) : uint32
+{
+    uint32 $s = 0;
+
+    foreach ($a as $x) {
+        $s = $s + $x;
+    }
+
+    return $s;
+}
+
+function two(uint32 $x, uint32 $y) : array<uint32>
+{
+    return [$x, $y];
+}
+
+law total::sums_two(uint32 $x, uint32 $y) => total(two($x, $y)) == $x + $y;
+
+function last_key(array<uint8> $a) : usize
+{
+    usize $last = 0;
+
+    foreach ($a as $k => $x) {
+        $last = $k;
+    }
+
+    return $last;
+}
+
+function three() : array<uint8>
+{
+    return [7, 8, 9];
+}
+
+law last_key::keys_count_from_zero() => last_key(three()) == 2;
+
+function upto(uint8 $n) : uint32
+{
+    uint32 $s = 0;
+
+    foreach (0 .. $n as $i) {
+        $s = $s + 1;
+    }
+
+    return $s;
+}
+
+law upto::counts_the_range() => upto(3) == 3;
+
+test values_agree_at_run_time
+{
+    assert(doubled(5) == 10);
+    assert(count_up(7) == 7);
+    assert(evens(5) == 3);
+    assert(first_zero(9) == 0);
+
+    fixed_array<uint8, 4> $a = [3, 1, 4, 1];
+    assert(find_in($a, 4) == 2);
+    assert(find_in($a, 9) == 4);
+
+    assert(twice(5) == 7);
+    assert(ticks(3) == 3);
+    assert(total(two(3, 4)) == 7);
+    assert(last_key(three()) == 2);
+    assert(upto(3) == 3);
+}

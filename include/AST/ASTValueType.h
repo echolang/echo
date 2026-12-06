@@ -1290,6 +1290,20 @@ namespace AST
             return _static_methods;
         }
 
+        // an interface's laws, or the proofs a conformer wrote for the ones it inherits. only a
+        // template holds these, and AST::retire_laws takes each back out
+        void add_law_member(FunctionDeclNode *decl) {
+            _law_members.push_back(decl);
+        }
+
+        void forget_law_member(const FunctionDeclNode *decl) {
+            std::erase(_law_members, decl);
+        }
+
+        const std::vector<FunctionDeclNode *> &law_members() const {
+            return _law_members;
+        }
+
         // the **static** properties declared on this type, in declaration order - `static int32 $count`.
         //
         // **deliberately not in `_properties`**, which is the *layout*: every reader of that vector means
@@ -1634,6 +1648,7 @@ namespace AST
         std::unordered_map<std::string, size_t> _property_map;
         std::vector<FunctionDeclNode *> _methods;
         std::vector<FunctionDeclNode *> _static_methods;
+        std::vector<FunctionDeclNode *> _law_members;
         std::vector<VarDeclNode *> _static_properties;
         std::unordered_map<std::string, TypeDeclNode *> _member_types;
         FunctionDeclNode *_destructor = nullptr;

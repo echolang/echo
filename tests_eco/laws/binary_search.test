@@ -1,0 +1,6 @@
+mode: test
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/binary_search.eco::finds_what_is_there
+1 test passed

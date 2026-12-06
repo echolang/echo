@@ -1,0 +1,16 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawTargetNotReached  verifies_unreached_target.eco:12:5
+
+  The law 'thrice::doubled' verifies 'thrice', which its statement never calls.
+
+  11 | 
+  12 | law thrice::doubled(int32 $x) => twice($x) == $x * 2;
+     :     ^^^^^^
+  13 | 
+
+  note: a law verifies the body of a function its premises or claim call; everything else they reach is its specification
+
+1 error, nothing was compiled.

@@ -1,4 +1,5 @@
 #include "Parser/TypeDeclParser.h"
+#include "Parser/LawDeclParser.h"
 #include "Parser/TypeAliasParser.h"
 #include "Parser/ConstDeclParser.h"
 #include "Parser/EnumDeclParser.h"
@@ -642,7 +643,12 @@ static void parse_constructor(
     auto &ctor_scope = payload.context.emplace_node<AST::ScopeNode>();
 
     std::vector<AST::VarDeclNode *> rebuilt;
-    if (!parse_parameter_list(payload, rebuilt, ctor_scope, name_token)) {
+    if (!parse_parameter_list(
+            payload,
+            rebuilt,
+            ctor_scope,
+            name_token,
+            Parser::ParameterListOptions { .kind = Parser::ParameterListKind::t_constructor })) {
         ctor_decl->replace_args(std::move(rebuilt));
         return;
     }
@@ -665,6 +671,9 @@ static void parse_constructor(
     // which one it is. both passes reach this and both compute the same answer, since the parameter
     // list above was rebuilt identically
     publish_copy_constructor(payload, struct_node, self_value_type, ctor_decl, ctor_token);
+
+    AST::publish_constructor_promotions(
+        payload.context.module, *struct_node, *ctor_decl, payload.collector);
 
     const auto ctor_brace = enter_member_body(payload, ctor_decl);
     if (!ctor_brace.has_value()) {
@@ -1455,7 +1464,7 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
     auto refuse_member_shape = [&](const TokenReference &at, const std::string &shape) {
         const char *keyword = AST::type_kind_keyword(struct_node->complex_type().kind);
         const std::string holds = holds_echo_requirements
-            ? "An interface holds requirements only - a `function` or `operator` signature ending in ';'."
+            ? "An interface holds requirements - a `function` or `operator` signature ending in ';' - and laws."
             : holds_extern_requirements
                 ? "An extern interface holds requirements only - a `function` signature ending in ';'."
                 : "An enum holds `case` declarations, and the functions, operators and statics it answers with.";
@@ -1474,8 +1483,7 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
     // skip_balanced_group walks that body from its `{`; skip_till_end_of_scope starts *inside* a scope,
     // so sitting on the member's `{` it treats the type body's `}` as that close and the closed flag
     // below never sees it
-    auto refuse_braced_member = [&](const std::string &shape) {
-        refuse_member_shape(cursor.current(), shape);
+    auto skip_braced_member = [&]() {
         cursor.skip_until({
             Token::Type::t_open_brace,
             Token::Type::t_semicolon,
@@ -1486,6 +1494,11 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
         } else if (cursor.is_type(Token::Type::t_semicolon)) {
             cursor.skip();
         }
+    };
+
+    auto refuse_braced_member = [&](const std::string &shape) {
+        refuse_member_shape(cursor.current(), shape);
+        skip_braced_member();
     };
 
     // running out is not a close: the `}` arm is the only one that sets this. a file that ends
@@ -1611,6 +1624,32 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             if (cursor.is_type(Token::Type::t_open_brace)) {
                 cursor.skip_balanced_group(Token::Type::t_open_brace, Token::Type::t_close_brace);
             }
+        }
+        // contextual, and ahead of starts_vardecl like every other keyword-shaped member
+        else if (starts_lawdecl(cursor)) {
+            // a type with requirements proves nothing, and an extern interface states nothing either: it
+            // holds requirements only, and may waive what it inherits
+            const LawDeclarationKind kind = law_declaration_kind(cursor);
+
+            if (holds_any_requirements && kind == LawDeclarationKind::t_proof) {
+                refuse_braced_member("a proof");
+                continue;
+            }
+
+            if (holds_any_requirements && !holds_echo_requirements && kind != LawDeclarationKind::t_waiver) {
+                refuse_braced_member("a law");
+                continue;
+            }
+
+            LawSite site;
+            site.owner = struct_node;
+            site.owner_states_laws = holds_echo_requirements;
+            site.owner_proves_laws = !holds_any_requirements;
+
+            parse_law_declaration(payload, site, visibility);
+        }
+        else if (starts_retired_law_member(cursor)) {
+            refuse_retired_law_member(payload);
         }
         // `type Iter : contract::iterator<V>;` - an interface's associated type.
         //
@@ -1787,9 +1826,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             else if (var && var->is_static() && collect_members) {
                 struct_node->complex_type().add_static_property(var);
             }
-            // append the var as a property of the struct
             else if (var && collect_members) {
-                struct_node->add_property(var);
+                AST::admit_instance_property(
+                    payload.context.module, *struct_node, *var, payload.collector);
             }
             else if (var != nullptr && !var->is_static() && var->init_expr != nullptr) {
                 forget_discarded_closure_decls(payload.context.module, *var->init_expr);

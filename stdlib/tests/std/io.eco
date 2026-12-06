@@ -1,3 +1,8 @@
+// two modes or two origins that differ never reach C as the same constant, on any platform built
+law whence_distinct(std::io::whence $a, std::io::whence $b) where $a != $b => std::io::whence_of($a) != std::io::whence_of($b);
+law flags_distinct(std::io::filemode $a, std::io::filemode $b) where $a != $b => std::io::flags_of($a) != std::io::flags_of($b);
+law ioerror_one_reason(const std::io::ioerror& $e) => !($e->missing() && $e->denied());
+
 #[group: "io"]
 test print_writes_without_dying
 {

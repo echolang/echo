@@ -1,0 +1,56 @@
+// a value that may be absent is two cases, none and the payload, so a law reads `null`, `??`, a
+// comparison with `null`, a `guard` and a closed enum's `from` the way the program runs them
+
+enum Color : int32
+{
+    case red = 1;
+    case green = 2;
+    case blue = 4;
+}
+
+function half(int32 $x) : int32?
+{
+    if ($x % 2 != 0) {
+        return null;
+    }
+
+    return $x / 2;
+}
+
+function or_zero(int32? $x) : int32
+{
+    return $x ?? 0;
+}
+
+function unwrap_or(int32? $x) : int32
+{
+    int32 $v = guard $x else {
+        return -1;
+    };
+
+    return $v;
+}
+
+// every case comes back from its own value, and nothing else names one
+law color_found(Color $c) => Color::from($c->value()) != null;
+law color_round_trip(Color $c) => (Color::from($c->value()) ?? Color::red) == $c;
+law no_three() => Color::from(3) == null;
+
+law halves_even(int32 $x) where $x % 2 == 0 => half($x) != null;
+law odd_has_no_half(int32 $x) where $x % 2 != 0 => or_zero(half($x)) == 0;
+law guard_reads(int32 $x) => unwrap_or($x) == $x;
+law guard_absent() => unwrap_or(null) == -1;
+
+// the same values the program computes, pinned twice: by the kernel's evaluator here, by the
+// compiled program in the test below
+law values_agree() => or_zero(half(8)) == 4 && or_zero(half(7)) == 0 && unwrap_or(half(-6)) == -3
+    && unwrap_or(half(5)) == -1 && Color::from(4) != null && Color::from(0) == null;
+
+test values_agree_at_run_time {
+    assert(or_zero(half(8)) == 4);
+    assert(or_zero(half(7)) == 0);
+    assert(unwrap_or(half(-6)) == -3);
+    assert(unwrap_or(half(5)) == -1);
+    assert(Color::from(4) != null);
+    assert(Color::from(0) == null);
+}

@@ -215,6 +215,16 @@ public interface comparable<T>
      * True when `$a` precedes `$b`.
      */
     operator (const T& $a) < (const T& $b) : bool;
+
+    /**
+     * Nothing precedes itself. A `<` written as `<=` fails here, and a sort over it never settles.
+     */
+    law irreflexive(const T& $a) => !($a < $a);
+
+    /**
+     * What a sort leans on when it skips a comparison.
+     */
+    law transitive(const T& $a, const T& $b, const T& $c) where $a < $b, $b < $c => $a < $c;
 }
 
 /**

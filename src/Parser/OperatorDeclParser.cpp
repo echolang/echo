@@ -1,6 +1,7 @@
 #include "Parser/OperatorDeclParser.h"
 
 #include "AST/ASTCollector.h"
+#include "AST/ASTDeclarationOrigin.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTNamespace.h"
 #include "AST/ASTOperatorSemantics.h"
@@ -517,6 +518,10 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
 
     funcdecl->member_kind = AST::MemberKind::t_operator;
 
+    // public, so where it was written decides only reach: a module that cannot reach this one, or
+    // another module asking for a test file's operator, is refused like any function
+    funcdecl->declared_in = AST::origin_at(payload.context);
+
     // the **root** namespace, always. `Namespace::overloads()` stops at the first namespace with a
     // candidate - outer sets are hidden, not extended - which is right for a name and wrong for `+`,
     // where one symbol names the set for every type in the program: an operator in an inner namespace
@@ -560,7 +565,12 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
         cursor.restore(*header.index_params);
         cursor.skip(); // `[`
 
-        if (!parse_parameter_list(payload, rebuilt, funcscope, operator_token, Token::Type::t_close_bracket)) {
+        if (!parse_parameter_list(
+                payload,
+                rebuilt,
+                funcscope,
+                operator_token,
+                ParameterListOptions { .closing = Token::Type::t_close_bracket })) {
             funcdecl->replace_args(std::move(rebuilt));
             return nullptr;
         }
@@ -746,6 +756,23 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
             "'=' cannot be declared as an operator - assignment is a statement, not an expression. The "
             "one assignment that is declarable is the index write, "
             "'operator (C& $c)[K $k] = (V $v) : void'.");
+    }
+
+    // the law operators are lowered by the parser before any overload set is asked, so a declaration
+    // of one would register and never be chosen
+    if (header.symbol_token.has_value()) {
+        const AST::Operator *symbol = payload.collector.operators.get_operator(header.spelling);
+
+        if (symbol != nullptr && symbol->is_law_operator()) {
+            return refuse(
+                *header.symbol_token,
+                fmt::format(
+                    "'{}' cannot be declared as an operator - it is spelled by the language for a law's "
+                    "claim, and means the same thing for every type.",
+                    header.spelling
+                )
+            );
+        }
     }
 
     // **a suffix `++` / `--` cannot be reached.** `$i++;` is a statement, dispatched straight to

@@ -521,6 +521,28 @@ bool read_manifest_attributes(
                 }
             }
         }
+        else if (name == "proofs") {
+            if (!out.proofs_dir.empty()) {
+                payload.collector.collect_issue<AST::Issue::RepeatedManifestAttribute>(
+                    payload.context.code_ref(attribute->attribute_id),
+                    "'proofs' is declared twice.");
+                return false;
+            }
+
+            // a certificate is only ever tried, but where it is read from is still the module's own business
+            if (std::optional<std::string> value = reader.string(written)) {
+                const std::filesystem::path resolved = (out.directory / value.value()).lexically_normal();
+
+                if (!Compiler::path_is_inside(resolved, out.directory)) {
+                    payload.collector.collect_issue<AST::Issue::InvalidAttributeValue>(
+                        payload.context.code_ref(attribute->attribute_id),
+                        fmt::format("'proofs' names '{}', which is outside the module's own directory", value.value()));
+                    return false;
+                }
+
+                out.proofs_dir = resolved;
+            }
+        }
         else if (name == "cc") {
             // **which member of the spec a scheme fills is CBuild's question**, not this reader's - so a
             // scheme added there does not need a second arm here

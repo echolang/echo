@@ -194,7 +194,7 @@ bool Compiler::run_before_build_hooks(
     // its own directory and into its own state, exactly as a run pointed at that root alone would. any
     // other command with several roots has one program among them at most, and running a hook for a
     // module that is only a library to it is what "only the root runs its hooks" refuses
-    if (user_roots.size() != 1 && driver.subcommand != Subcommand::t_test) {
+    if (user_roots.size() != 1 && !checks_as_one_program(driver.subcommand)) {
         for (const std::filesystem::path &root : user_roots) {
             const Parser::ModuleManifest *manifest = manifest_at_root(manifests, root);
 

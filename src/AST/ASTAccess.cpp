@@ -92,6 +92,9 @@ AST::AccessEffect AST::access_effect_of(const AST::FunctionDeclNode &decl, size_
         // a **static method** is absent for the same reason - has_receiver() is false for one, so
         // this arm is unreachable. written out for the switch's missing-default reason above
         case AST::MemberKind::t_static_method:
+        // no owner, so no receiver
+        case AST::MemberKind::t_law:
+        case AST::MemberKind::t_proof:
             return AST::receiver_is_const(decl) ? AST::AccessEffect::t_read : AST::AccessEffect::t_inout;
         }
     }

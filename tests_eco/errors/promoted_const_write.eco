@@ -1,0 +1,7 @@
+struct Coordinate
+{
+    constructor(public const int32 $x) {}
+}
+
+Coordinate $p = Coordinate(1);
+$p->x = 2;

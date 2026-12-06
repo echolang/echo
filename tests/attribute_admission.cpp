@@ -79,5 +79,5 @@ TEST_CASE("known_attribute_list is the public declaration names only", "[attribu
     REQUIRE(listed.find("intrinsic") == std::string::npos);
     REQUIRE(listed.find("depends") == std::string::npos);
 
-    REQUIRE(AST::compiler_attribute_list() == "echoc::core, echoc::builtin, echoc::intrinsic, echoc::cold");
+    REQUIRE(AST::compiler_attribute_list() == "echoc::core, echoc::builtin, echoc::intrinsic, echoc::cold, echoc::axiom");
 }

@@ -1,0 +1,41 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawNotCertified  law_never_returns.eco:16:5
+
+  The law 'spins' could not be certified.
+
+  15 | // a call that never returns has no value, so neither law holds
+  16 | law spins(uint32 $n) => spin($n) == spin($n);
+     :     ^^^^^
+  17 | law spin_is_zero() => spin(1) == 0;
+
+  note: the checker accepted no certificate for it, and only the checker decides that a law is proven
+  help: a proof body can make the case splits and apply the laws a certificate needs
+
+[error] LawNotProven  law_never_returns.eco:17:5
+
+  The law 'spin_is_zero' could not be proven.
+
+  16 | law spins(uint32 $n) => spin($n) == spin($n);
+  17 | law spin_is_zero() => spin(1) == 0;
+     :     ^^^^^^^^^^^^
+  18 | 
+
+  note: stuck on: (spin(1) == 0)
+  help: unfolding the functions it calls did not finish
+
+[error] LawMeasureNotSmaller  law_never_returns.eco:23:5
+
+  The proof of 'stays' applies the law to itself where its measure is not shown smaller.
+
+  22 |     law::decreases($n);
+  23 |     stays($n);
+     :     ^^^^^
+  24 | }
+
+  note: not shown: (($n as uint32) < ($n as uint32))
+  help: a branch whose condition makes the measure smaller, or an `assert` that it is
+
+3 errors, nothing was compiled.

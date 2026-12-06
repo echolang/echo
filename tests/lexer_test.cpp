@@ -421,6 +421,160 @@ TEST_CASE("a trailing doc comment names nothing after the filter", "[lexer][cond
     REQUIRE(tokens.doc_comments.empty());
 }
 
+namespace
+{
+    Compiler::TargetFacts dropping_laws()
+    {
+        Compiler::TargetFacts facts = Compiler::TargetFacts::host();
+        facts.tests = false;
+        facts.laws = false;
+        return facts;
+    }
+
+    // the tokens of `source` after a filter that drops laws, joined with spaces
+    std::string kept_without_laws(const std::string &source)
+    {
+        Lexer lexer;
+        TokenCollection tokens;
+        lexer.tokenize(tokens, source);
+
+        AST::TokenFilterRefusal refusal;
+        REQUIRE(Parser::filter_conditional_tokens(tokens, 0, dropping_laws(), refusal));
+        REQUIRE(refusal.message.empty());
+
+        std::string joined;
+        for (const std::string &value : tokens.token_values) {
+            joined += joined.empty() ? value : " " + value;
+        }
+        return joined;
+    }
+
+    // the refusal a filter dropping laws gives `source`
+    AST::TokenFilterRefusal law_refusal(const std::string &source)
+    {
+        Lexer lexer;
+        TokenCollection tokens;
+        lexer.tokenize(tokens, source);
+
+        AST::TokenFilterRefusal refusal;
+        REQUIRE_FALSE(Parser::filter_conditional_tokens(tokens, 0, dropping_laws(), refusal));
+        return refusal;
+    }
+}
+
+TEST_CASE("a law outside test and prove never reaches pass 1", "[lexer][conditional]")
+{
+    REQUIRE(kept_without_laws("law holds(int32 $a) => $a == $a;\nfunction after() {}\n")
+        == "function after ( ) { }");
+
+    REQUIRE(kept_without_laws(
+        "#[echoc::axiom]\n"
+        "law ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
+        "echo 1;\n") == "echo 1 ;");
+
+    REQUIRE(kept_without_laws(
+        "law f::proven(int32 $a) => f($a) == $a { apply holds($a); }\n"
+        "echo 1;\n") == "echo 1 ;");
+
+    REQUIRE(kept_without_laws(
+        "#[echoc::axiom]\n"
+        "law {\n"
+        "    ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
+        "    #[inline] twos(uint64 $x) => count_ones($x) == count_ones($x);\n"
+        "}\n"
+        "echo 1;\n") == "echo 1 ;");
+}
+
+TEST_CASE("a law's claim may hold the braces of a match or a closure", "[lexer][conditional]")
+{
+    REQUIRE(kept_without_laws(
+        "law matched(Nat $n) => match ($n) { .zero => 0, else => 1 } == 1 { no proof here }\n"
+        "echo 1;\n") == "echo 1 ;");
+
+    REQUIRE(kept_without_laws(
+        "law closed(int32 $a) => apply(function (int32 $b) : bool { return true; }, $a);\n"
+        "echo 1;\n") == "echo 1 ;");
+}
+
+TEST_CASE("a dropped declaration takes its visibility word with it", "[lexer][conditional]")
+{
+    REQUIRE(kept_without_laws("public law shown(int32 $a) => $a == $a;\nfunction after() {}\n")
+        == "function after ( ) { }");
+
+    REQUIRE(kept_without_laws("public test hidden { }\nfunction after() {}\n")
+        == "function after ( ) { }");
+
+    REQUIRE(kept_without_laws("public function kept() {}\n") == "public function kept ( ) { }");
+}
+
+TEST_CASE("a proof and a waiver in a type body are dropped with the laws", "[lexer][conditional]")
+{
+    REQUIRE(kept_without_laws(
+        "struct Gate : contract::comparable<Gate> {\n"
+        "    int32 $rank;\n"
+        "    law irreflexive { nonsense; }\n"
+        "    unsafe law transitive 'a reason';\n"
+        "}\n") == "struct Gate : contract :: comparable < Gate > { int32 $rank ; }");
+}
+
+TEST_CASE("`law` stays a name wherever it starts no law", "[lexer][conditional]")
+{
+    const std::string source =
+        "function law(int32 $a) : int32 { law::invariant(true); return law($a); }\n"
+        "int32 $law = law(2);\n";
+
+    REQUIRE(kept_without_laws(source).find("function law ( int32 $a )") == 0);
+    REQUIRE(kept_without_laws(source).find("law :: invariant ( true )") != std::string::npos);
+    REQUIRE(kept_without_laws(source).find("int32 $law = law ( 2 ) ;") != std::string::npos);
+}
+
+TEST_CASE("a doc comment on a dropped law is not lent to the next declaration", "[lexer][conditional]")
+{
+    Lexer lexer;
+    TokenCollection tokens;
+    lexer.tokenize(tokens, "/** about the law */\nlaw holds(int32 $a) => true;\nfunction after() {}\n");
+
+    AST::TokenFilterRefusal refusal;
+    REQUIRE(Parser::filter_conditional_tokens(tokens, 0, dropping_laws(), refusal));
+
+    REQUIRE(tokens.token_values[0] == "function");
+    REQUIRE(tokens.doc_comment_at(0) == nullptr);
+}
+
+TEST_CASE("a dropped law whose end cannot be found is refused where it starts", "[lexer][conditional]")
+{
+    const AST::TokenFilterRefusal unended = law_refusal("echo 1;\nlaw open(int32 $a) => $a == $a\n");
+    REQUIRE(unended.message == "this law is never ended - add ';' after its claim");
+    REQUIRE(unended.line == 2);
+
+    const AST::TokenFilterRefusal braced = law_refusal("interface I {\n    law open(int32 $a) => true\n}\n");
+    REQUIRE(braced.message == "this law is never ended - add ';' after its claim");
+    REQUIRE(braced.line == 2);
+
+    REQUIRE(law_refusal("law open(int32 $a) => true { apply x(;\n").message
+        == "this law's proof is never closed - add '}'");
+    REQUIRE(law_refusal("struct S { law p { apply;\n").message
+        == "this proof's body is never closed - add '}'");
+    REQUIRE(law_refusal("struct S { unsafe law p 'why' }\n").message == "a waiver ends with ';'");
+    REQUIRE(law_refusal("law {\n    open(int32 $a) => true;\n").message
+        == "this block of laws is never closed - add '}'");
+}
+
+TEST_CASE("a build that checks laws keeps every token of one", "[lexer][conditional]")
+{
+    Lexer lexer;
+    TokenCollection tokens;
+    lexer.tokenize(tokens, "public law holds(int32 $a) => $a == $a;\n");
+    const size_t before = tokens.size();
+
+    Compiler::TargetFacts facts = dropping_laws();
+    facts.laws = true;
+
+    AST::TokenFilterRefusal refusal;
+    REQUIRE(Parser::filter_conditional_tokens(tokens, 0, facts, refusal));
+    REQUIRE(tokens.size() == before);
+}
+
 TEST_CASE("Multi Line Comments Unterminated", "[lexer]")
 {
     Lexer lexer;

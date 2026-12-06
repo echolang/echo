@@ -1,0 +1,15 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawTypeParameters  law_type_parameters.eco:1:5
+
+  The law 'generic' cannot have type parameters of its own.
+
+  1 | law generic<T>(T $a) : true;
+    :     ^^^^^^^
+  2 | echo 1;
+
+  note: a law is proven against resolved code, and a generic body is resolved only once something instantiates it
+
+1 error, nothing was compiled.

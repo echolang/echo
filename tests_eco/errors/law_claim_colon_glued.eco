@@ -1,0 +1,1 @@
+law glued(int32 $a) :$a == $a;

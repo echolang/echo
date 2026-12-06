@@ -1298,6 +1298,90 @@ TEST_CASE("echoc test reuses a library object the way run does", "[cache]")
     REQUIRE(line_starting_with(tested.output, "cachelib").find("hit") != std::string::npos);
 }
 
+// `run` drops a module's laws in the token filter and `test` parses them, while both store the object under
+// one key. That is sound only because a law is never emitted, so the object has to come out byte for byte
+// the same either way. Two cold stores, so each side really compiled it
+TEST_CASE("a library's object does not depend on whether its laws were parsed", "[cache][odr]")
+{
+    ScopedProject project("laws_parsed_or_not");
+
+    write_file(project.root() / "lib" / "module.eco",
+        "#[module: \"lawlib\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+    write_file(project.root() / "lib" / "src" / "lib.eco",
+        "namespace lawlib;\n"
+        "\n"
+        "public function twice(int32 $n) : int32\n"
+        "{\n"
+        "    return $n * 2;\n"
+        "}\n"
+        "\n"
+        "law doubles(int32 $n) where $n < 1000, $n > -1000 => twice($n) == $n + $n;\n"
+        "\n"
+        "public interface ranked\n"
+        "{\n"
+        "    const function rank() : int32;\n"
+        "\n"
+        "    law stable(const Self& $a) => $a->rank() == $a->rank();\n"
+        "}\n"
+        "\n"
+        "public struct Level : ranked\n"
+        "{\n"
+        "    public int32 $value;\n"
+        "\n"
+        "    const function rank() : int32 { return $this->value; }\n"
+        "\n"
+        "    law stable { }\n"
+        "}\n");
+    write_file(project.root() / "app" / "module.eco",
+        "#[module: \"app\"]\n"
+        "#[depends: \"../lib\"]\n"
+        "#[sources: \"*.eco\"]\n");
+    write_file(project.root() / "app" / "app.eco",
+        "echo lawlib::twice(21);\n"
+        "\n"
+        "test doubles\n"
+        "{\n"
+        "    assert(lawlib::twice(21) == 42);\n"
+        "}\n");
+
+    const fs::path app_dir = project.root() / "app";
+    const fs::path ran_store = project.root() / "cache_run";
+    const fs::path tested_store = project.root() / "cache_test";
+
+    const ProcessResult ran = project.echoc("run --explain cache --build-dir " + quoted(ran_store), app_dir);
+    REQUIRE(ran.exit_code == 0);
+    INFO(ran.output);
+    REQUIRE(ran.output.find("42") != std::string::npos);
+
+    const ProcessResult tested = project.echoc("test --explain cache --build-dir " + quoted(tested_store), app_dir);
+    REQUIRE(tested.exit_code == 0);
+    INFO(tested.output);
+    REQUIRE(cache_key(line_starting_with(tested.output, "lawlib"))
+        == cache_key(line_starting_with(ran.output, "lawlib")));
+
+    // the library's and the standard library's, both of which carry laws. the app compiled its tests under
+    // `test` and so is a different object under a different key
+    size_t compared = 0;
+
+    for (const char *module : { "lawlib", "stdlib" }) {
+        for (const auto &entry : fs::directory_iterator(ran_store / module)) {
+            if (entry.path().extension() != ".o") {
+                continue;
+            }
+
+            const fs::path counterpart = tested_store / module / entry.path().filename();
+
+            INFO("object: " << module << "/" << entry.path().filename().string());
+            REQUIRE(fs::exists(counterpart));
+            REQUIRE(files_are_identical(entry.path(), counterpart));
+            compared++;
+        }
+    }
+
+    REQUIRE(compared >= 2);
+}
+
 TEST_CASE("coverage without stdlib leaves the stdlib key alone", "[cache][coverage]")
 {
     ScopedProject project("coverage_stdlib_key");

@@ -102,6 +102,55 @@ namespace AST
         const TokenReference &at
     );
 
+    // the only writer of an instance property. body fields and minted promotions both
+    // land here, so the type-body walk does not know what a promotion is. a second
+    // slot of the same name is DuplicatePromotedProperty, including two body fields
+    void admit_instance_property(
+        Module &module,
+        TypeDeclNode &type,
+        VarDeclNode &incoming,
+        Collector &collector
+    );
+
+    // mint a property from a constructor parameter that wrote a visibility word, then
+    // admit it. two nodes: the parameter stays a parameter, the property is the field.
+    // the field gets its own TypeNode. defaults stay on the parameter
+    void publish_promoted_property(
+        Module &module,
+        TypeDeclNode &type,
+        VarDeclNode &param,
+        Collector &collector
+    );
+
+    // copy-constructor parameters cannot promote; every other constructor publishes
+    // each promoted parameter. asked from parse_constructor after the copy slot is
+    // recorded, both passes, so a body-pass rebuild still clears the token
+    void publish_constructor_promotions(
+        Module &module,
+        TypeDeclNode &type,
+        FunctionDeclNode &ctor,
+        Collector &collector
+    );
+
+    // DuplicatePromotedProperty at the later of two declarations of one field. incoming's
+    // visibility word if it is a promoting parameter, otherwise its name
+    void report_duplicate_promoted_property(
+        Module &module,
+        const TypeDeclNode &type,
+        const VarDeclNode &incoming,
+        const VarDeclNode &first,
+        Collector &collector
+    );
+
+    // plant `$this->x = $x` for each promoted parameter the body does not already assign,
+    // after `$this` and before prepend_property_defaults. skip a copy constructor, and a
+    // slot whose type does not match the parameter
+    void seat_promoted_parameters(
+        Module &module,
+        TypeDeclNode &type,
+        FunctionDeclNode &ctor
+    );
+
     // clone each property's `init_expr` into `ctor` after `$this`, ahead of the author's body. the
     // recipe stays on the property (a move would steal it from the next constructor). skip a copy
     // constructor and any field the body already assigns

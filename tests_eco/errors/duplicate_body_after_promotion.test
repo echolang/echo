@@ -1,0 +1,18 @@
+expect: fail
+
+--- OUT --->
+[error] DuplicatePromotedProperty  duplicate_body_after_promotion.eco:5:11
+
+  '$x' is already a property of 'Point'. Drop this field, or drop the visibility on the constructor parameter that already declared it.
+
+  4 | 
+  5 |     int32 $x;
+    :           ^^
+  6 | }
+
+  2 | {
+  3 |     constructor(public int32 $x) {}
+    :                              -- first declared here
+  4 | 
+
+1 error, nothing was compiled.

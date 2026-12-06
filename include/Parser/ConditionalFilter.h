@@ -13,9 +13,10 @@
 namespace Parser
 {
     // conditional compilation, between lexing and pass 1. drops regions whose condition does
-    // not hold (`#[if:]` / `#[elif:]` / `#[else]` / `#[end]`) and, when `facts.tests` is false,
-    // `test <name> { ... }` with the attributes above it. a token filter so an excluded region
-    // may name a symbol this platform has not got; a leftover `#[group:]` would attach in silence
+    // not hold (`#[if:]` / `#[elif:]` / `#[else]` / `#[end]`), `test <name> { ... }` when
+    // `facts.tests` is false and a law declaration when `facts.laws` is, each with the
+    // attributes and visibility word above it. a token filter so an excluded region may name a
+    // symbol this platform has not got; a leftover `#[group:]` or `public` would attach in silence
 
     // the directive names, spelled once.
     //

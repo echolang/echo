@@ -1,0 +1,7 @@
+// a `verifies` name has to name a function
+function twice(int32 $x) : int32
+{
+    return $x + $x;
+}
+
+law thrice::doubled(int32 $x) => twice($x) == $x * 2;

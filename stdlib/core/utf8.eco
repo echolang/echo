@@ -28,6 +28,11 @@ internal function utf8_width(uint8 $lead) : usize
         return 1;
     }
 
+    // a continuation byte starts nothing
+    if ($lead < 192) {
+        return 0;
+    }
+
     if ($lead < 224) {
         return 2;
     }

@@ -74,6 +74,9 @@ namespace
             { "embed_text", AST::BuiltinKind::t_embed_text },
             { "embed_bytes", AST::BuiltinKind::t_embed_bytes },
             { "attr_of", AST::BuiltinKind::t_attr_of },
+            { "law_same", AST::BuiltinKind::t_law_same },
+            { "law_decreases", AST::BuiltinKind::t_law_decreases },
+            { "law_invariant", AST::BuiltinKind::t_law_invariant },
             { "source_here", AST::BuiltinKind::t_source_here },
             { "source_caller", AST::BuiltinKind::t_source_caller },
         };
@@ -93,12 +96,18 @@ AST::BuiltinKind AST::builtin_kind_for(const std::string &name)
     return it->second;
 }
 
+std::optional<AST::BuiltinKind> AST::builtin_kind_of(const FunctionDeclNode *decl)
+{
+    if (decl == nullptr || !decl->is_builtin() || !decl->builtin.has_value()) {
+        return std::nullopt;
+    }
+
+    return builtin_kind_for(decl->builtin.value());
+}
+
 bool AST::is_assert_builtin(const FunctionDeclNode *decl)
 {
-    return decl != nullptr
-        && decl->is_builtin()
-        && decl->builtin.has_value()
-        && builtin_kind_for(decl->builtin.value()) == BuiltinKind::t_assert;
+    return builtin_kind_of(decl) == BuiltinKind::t_assert;
 }
 
 bool AST::is_assert_call(const FunctionCallExprNode &node)
@@ -108,6 +117,13 @@ bool AST::is_assert_call(const FunctionCallExprNode &node)
     }
 
     return node.decl == nullptr && node.lookup_name() == "assert";
+}
+
+bool AST::arguments_may_not_run(const FunctionCallExprNode &node)
+{
+    const std::optional<BuiltinKind> kind = builtin_kind_of(node.decl);
+
+    return is_assert_call(node) || kind == BuiltinKind::t_law_invariant || kind == BuiltinKind::t_law_decreases;
 }
 
 AST::BuiltinFoldability AST::builtin_foldability(AST::BuiltinKind kind)
@@ -186,6 +202,9 @@ AST::BuiltinFoldability AST::builtin_foldability(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_text:
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
+        case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_decreases:
+        case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
             return AST::BuiltinFoldability::t_not_a_query;
@@ -261,6 +280,9 @@ bool AST::builtin_never_returns(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_text:
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
+        case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_decreases:
+        case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
             return false;
@@ -338,6 +360,9 @@ bool AST::builtin_owns_raw_storage(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_text:
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
+        case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_decreases:
+        case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
             return false;
@@ -423,6 +448,9 @@ std::optional<size_t> AST::builtin_message_index(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_text:
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
+        case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_decreases:
+        case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
             return std::nullopt;
@@ -497,6 +525,9 @@ bool AST::builtin_message_must_be_literal(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_text:
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
+        case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_decreases:
+        case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
             return false;

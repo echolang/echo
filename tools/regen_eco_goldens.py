@@ -90,8 +90,10 @@ def build_command(eco: Path, settings: dict, scratch: Path, binary: Path | None)
     mode = settings.get("mode", "run")
     is_build = mode == "build"
     is_test = mode == "test"
+    is_prove = mode == "prove"
 
-    flags = "--track-allocations "
+    # mirrors EcoTestFile::compiler_flags - a flag about the emitted program, and `prove` emits none
+    flags = "" if is_prove else "--track-allocations "
     if settings.get("stdlib", "on") == "off":
         flags += "--no-stdlib "
     for manifest in settings.get("modules", "").split():
@@ -100,7 +102,7 @@ def build_command(eco: Path, settings: dict, scratch: Path, binary: Path | None)
         flags += settings["flags"] + " "
 
     arguments = settings.get("args", "")
-    program_arguments = "" if (is_build or is_test or not arguments) else " -- " + arguments
+    program_arguments = "" if (is_build or is_test or is_prove or not arguments) else " -- " + arguments
 
     environment = "".join(pair + " " for pair in settings.get("env", "").split())
 
@@ -113,6 +115,8 @@ def build_command(eco: Path, settings: dict, scratch: Path, binary: Path | None)
     elif is_test:
         # `test` takes no -o and no `--`: it runs no program of the case's, so neither is about anything
         subcommand = "test "
+    elif is_prove:
+        subcommand = "prove "
     else:
         subcommand = "run "
 

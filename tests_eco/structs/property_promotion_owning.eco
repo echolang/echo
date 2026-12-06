@@ -1,0 +1,16 @@
+// seating a promoted owning parameter hands the value over
+
+{
+    struct Named
+    {
+        constructor(public mv string $name) {}
+    }
+
+    Named $a = Named('hi');
+    echo $a->name;
+
+    Named $b = $a;
+    echo $b->name;
+}
+
+echo mem::live_allocations();

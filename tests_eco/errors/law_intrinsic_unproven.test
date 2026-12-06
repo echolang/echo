@@ -1,0 +1,27 @@
+stdlib: off
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawReachesUnprovable  law_intrinsic_unproven.eco:13:5
+
+  The law 'largest_commutes' cannot be checked: it reaches 'largest', which has no body to read.
+
+  12 | law smallest_commutes(int32 $a, int32 $b) => smallest($a, $b) == smallest($b, $a);
+  13 | law largest_commutes(int32 $a, int32 $b) => largest($a, $b) == largest($b, $a);
+     :     ^^^^^^^^^^^^^^^^
+  14 | 
+
+[error] LawNotProven  law_intrinsic_unproven.eco:12:5
+
+  The law 'smallest_commutes' could not be proven.
+
+  11 | 
+  12 | law smallest_commutes(int32 $a, int32 $b) => smallest($a, $b) == smallest($b, $a);
+     :     ^^^^^^^^^^^^^^^^^
+  13 | law largest_commutes(int32 $a, int32 $b) => largest($a, $b) == largest($b, $a);
+
+  note: stuck on: (smallest($a, $b) == smallest($b, $a))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+2 errors, nothing was compiled.

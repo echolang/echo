@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/stdlib_axiom_in_a_user_law.eco::min_commutes
+1 law proven

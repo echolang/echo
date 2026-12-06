@@ -1,0 +1,6 @@
+struct Point
+{
+    constructor(public static int32 $x) {}
+}
+
+Point $p = Point(1);

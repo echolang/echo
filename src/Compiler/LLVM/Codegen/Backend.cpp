@@ -447,22 +447,22 @@ struct DarwinPlatformVersion
     std::string sdk;
 };
 
-// minos from the triple, sdk from SDKSettings.json (falling back to minos).
-// empty when the triple has no macOS version: the caller then takes clang
+// minos is the SDK Version, the number clang stamps on host C objects
+// (no `-target`). LLVM 20 maps darwin27 to macos 18.0; empty SDK takes clang
 std::optional<DarwinPlatformVersion> darwin_ld_platform_version(const std::string &triple)
 {
-    llvm::VersionTuple macos;
-    if (!llvm::Triple(triple).getMacOSXVersion(macos) || macos.empty()) {
+    if (!llvm::Triple(triple).isMacOSX()) {
+        return std::nullopt;
+    }
+
+    const std::string sdk = Compiler::darwin_sdk_version();
+    if (sdk.empty()) {
         return std::nullopt;
     }
 
     DarwinPlatformVersion version;
-    version.minos = fmt::format("{}.{}", macos.getMajor(), macos.getMinor().value_or(0));
-    version.sdk = Compiler::darwin_sdk_version();
-    if (version.sdk.empty()) {
-        version.sdk = version.minos;
-    }
-
+    version.minos = sdk;
+    version.sdk = sdk;
     return version;
 }
 #endif

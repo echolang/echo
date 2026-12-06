@@ -1,0 +1,7 @@
+struct Point
+{
+    constructor(public inout int32& $x) {}
+}
+
+int32 $n = 1;
+Point $p = Point($n);

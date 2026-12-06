@@ -15,6 +15,7 @@
 #include "Parser/EnumMapParser.h"
 #include "Parser/TypeAliasParser.h"
 #include "Parser/ExtensionParser.h"
+#include "Parser/LawDeclParser.h"
 
 #include "AST/ASTSymbol.h"
 #include "AST/TypeDeclNode.h"
@@ -428,6 +429,10 @@ void Parser::parse_declaration_surface(
             }
 
             parse_testdecl(payload, /*symbol_only=*/true);
+        }
+        else if (starts_lawdecl(cursor)) {
+            // the name and the parameter list, so a proof in any file can apply the law
+            parse_law_declaration(payload, LawSite { block_token }, visibility);
         }
         else if (cursor.is_type(Token::Type::t_extern) && !starts_c_function_type(cursor)) {
             // walked in this pass too, so the node it produces already knows it is extern. otherwise

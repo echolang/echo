@@ -1,0 +1,14 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawOutsideDeclarationScope  law_inside_a_body.eco:3:9
+
+  The law 'inner' cannot be declared inside a body or a block - it states a fact about the program, so it belongs at file or namespace scope.
+
+  2 | {
+  3 |     law inner(int32 $a) => $a == $a;
+    :         ^^^^^
+  4 | }
+
+1 error, nothing was compiled.

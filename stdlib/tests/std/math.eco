@@ -1,3 +1,161 @@
+law abs_fixes_non_negative(int64 $x) where $x >= 0 => std::math::abs($x) == $x;
+
+law min_commutes_int32(int32 $a, int32 $b) => std::math::min($a, $b) == std::math::min($b, $a)
+{
+    if ($b < $a) {
+        std::math::min_int32_picks_b($a, $b);
+        std::math::min_int32_picks_a($b, $a);
+    }
+    else if ($a < $b) {
+        std::math::min_int32_picks_a($a, $b);
+        std::math::min_int32_picks_b($b, $a);
+    }
+    else {
+        std::math::min_int32_picks_a($a, $b);
+        std::math::min_int32_picks_a($b, $a);
+    }
+}
+
+law max_commutes_int32(int32 $a, int32 $b) => std::math::max($a, $b) == std::math::max($b, $a)
+{
+    if ($a < $b) {
+        std::math::max_int32_picks_b($a, $b);
+        std::math::max_int32_picks_a($b, $a);
+    }
+    else if ($b < $a) {
+        std::math::max_int32_picks_a($a, $b);
+        std::math::max_int32_picks_b($b, $a);
+    }
+    else {
+        std::math::max_int32_picks_a($a, $b);
+        std::math::max_int32_picks_a($b, $a);
+    }
+}
+
+law min_idempotent_int32(int32 $a) => std::math::min($a, $a) == $a
+{
+    std::math::min_int32_picks_a($a, $a);
+}
+
+law max_idempotent_int32(int32 $a) => std::math::max($a, $a) == $a
+{
+    std::math::max_int32_picks_a($a, $a);
+}
+
+law min_below_max_int32(int32 $a, int32 $b) => std::math::min($a, $b) <= std::math::max($a, $b)
+{
+    if ($b < $a) {
+        std::math::min_int32_picks_b($a, $b);
+        std::math::max_int32_picks_a($a, $b);
+    }
+    else if ($a < $b) {
+        std::math::min_int32_picks_a($a, $b);
+        std::math::max_int32_picks_b($a, $b);
+    }
+    else {
+        std::math::min_int32_picks_a($a, $b);
+        std::math::max_int32_picks_a($a, $b);
+    }
+}
+
+law min_is_an_input_int32(int32 $a, int32 $b) => std::math::min($a, $b) == $a || std::math::min($a, $b) == $b
+{
+    if ($b < $a) {
+        std::math::min_int32_picks_b($a, $b);
+    }
+    else {
+        std::math::min_int32_picks_a($a, $b);
+    }
+}
+
+law max_is_an_input_int32(int32 $a, int32 $b) => std::math::max($a, $b) == $a || std::math::max($a, $b) == $b
+{
+    if ($a < $b) {
+        std::math::max_int32_picks_b($a, $b);
+    }
+    else {
+        std::math::max_int32_picks_a($a, $b);
+    }
+}
+
+law min_commutes_uint64(uint64 $a, uint64 $b) => std::math::min($a, $b) == std::math::min($b, $a)
+{
+    if ($b < $a) {
+        std::math::min_uint64_picks_b($a, $b);
+        std::math::min_uint64_picks_a($b, $a);
+    }
+    else if ($a < $b) {
+        std::math::min_uint64_picks_a($a, $b);
+        std::math::min_uint64_picks_b($b, $a);
+    }
+    else {
+        std::math::min_uint64_picks_a($a, $b);
+        std::math::min_uint64_picks_a($b, $a);
+    }
+}
+
+law max_commutes_uint64(uint64 $a, uint64 $b) => std::math::max($a, $b) == std::math::max($b, $a)
+{
+    if ($a < $b) {
+        std::math::max_uint64_picks_b($a, $b);
+        std::math::max_uint64_picks_a($b, $a);
+    }
+    else if ($b < $a) {
+        std::math::max_uint64_picks_a($a, $b);
+        std::math::max_uint64_picks_b($b, $a);
+    }
+    else {
+        std::math::max_uint64_picks_a($a, $b);
+        std::math::max_uint64_picks_a($b, $a);
+    }
+}
+
+law min_idempotent_uint64(uint64 $a) => std::math::min($a, $a) == $a
+{
+    std::math::min_uint64_picks_a($a, $a);
+}
+
+law max_idempotent_uint64(uint64 $a) => std::math::max($a, $a) == $a
+{
+    std::math::max_uint64_picks_a($a, $a);
+}
+
+law min_below_max_uint64(uint64 $a, uint64 $b) => std::math::min($a, $b) <= std::math::max($a, $b)
+{
+    if ($b < $a) {
+        std::math::min_uint64_picks_b($a, $b);
+        std::math::max_uint64_picks_a($a, $b);
+    }
+    else if ($a < $b) {
+        std::math::min_uint64_picks_a($a, $b);
+        std::math::max_uint64_picks_b($a, $b);
+    }
+    else {
+        std::math::min_uint64_picks_a($a, $b);
+        std::math::max_uint64_picks_a($a, $b);
+    }
+}
+
+law min_is_an_input_uint64(uint64 $a, uint64 $b) => std::math::min($a, $b) == $a || std::math::min($a, $b) == $b
+{
+    if ($b < $a) {
+        std::math::min_uint64_picks_b($a, $b);
+    }
+    else {
+        std::math::min_uint64_picks_a($a, $b);
+    }
+}
+
+law max_is_an_input_uint64(uint64 $a, uint64 $b) => std::math::max($a, $b) == $a || std::math::max($a, $b) == $b
+{
+    if ($a < $b) {
+        std::math::max_uint64_picks_b($a, $b);
+    }
+    else {
+        std::math::max_uint64_picks_a($a, $b);
+    }
+}
+
 #[group: "std"]
 test constants
 {

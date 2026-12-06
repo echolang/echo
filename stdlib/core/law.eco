@@ -1,0 +1,110 @@
+/**
+ * What a law can say that ordinary code cannot.
+ *
+ * A `law` states a fact about the program for every value of its parameters, and `echoc prove`
+ * shows it from what the functions it mentions do.
+ */
+
+namespace law;
+
+/**
+ * `$a` and `$b` are one value, written `$a === $b`.
+ *
+ * `==` is an operator a type declares, so it means whatever its author wrote. This is the
+ * equality a proof works with: two values built the same way from the same parts. A type with
+ * no `==` at all, an enum with payloads among them, can still be compared with it.
+ *
+ * `===` and `!==` are what spell it, and only in a `law` or its proof. This declaration is what
+ * they stand for. Nothing runs when one is used.
+ */
+#[echoc::builtin: law_same]
+public function same<T>(const T& $a, const T& $b) : bool;
+
+/**
+ * The rest of this proof is an induction on `$measure`.
+ *
+ * Where the proof applies its own law, the measure there has to be smaller than it is here, which is
+ * what lets a proof follow a function that counts down or divides rather than taking a value apart.
+ * A signed measure is read as unsigned, so below zero is past every positive value.
+ *
+ * A `while` or `for` loop may start with one too, and then it is what each round makes smaller: where
+ * a law asks why the loop ends, this is the answer it is shown. Without one, the prover tries the
+ * distance between the two sides of each comparison in the condition.
+ *
+ * Only a proof or the top of a loop body may call it. Nothing runs when one does.
+ */
+#[echoc::builtin: law_decreases]
+public function decreases<T>(T $measure) : void;
+
+/**
+ * What holds each time this loop's condition is tested.
+ *
+ * Written first in the body of a `while` or a `for`, before anything the loop does. A debug build
+ * checks it at the top of every round, as an `assert`. A law gets it as a fact: shown where the loop
+ * starts and kept by every round, it holds where the loop ends, together with the condition being
+ * false there. That is how a law about a function with a loop in it is proven.
+ */
+#[echoc::builtin: law_invariant]
+public function invariant(bool $holds) : void;
+
+/**
+ * What a law reads a growing, owning container as: a sequence, built one append at a time.
+ *
+ * A container's body is pointer code, and a law cannot reason about that. Conforming to this
+ * says what value the body keeps, so a law reads `$a->count()` as the length of a sequence
+ * rather than as a read of whatever field holds it. The element operator is `get`, the append
+ * operator `push`, a constructor with no parameters the empty sequence, and a copy constructor a
+ * copy. A method that only hands its own parameters to one of those is that operation too.
+ *
+ * `internal`, because a law trusts it: a type that conforms is never read through its body, so
+ * only the standard library may make that promise.
+ */
+#[echoc::core: law_sequence]
+internal interface sequence<T>
+{
+    const function count() : usize;
+    const function empty() : bool;
+    function pop() : T;
+    function clear() : void;
+}
+
+/**
+ * The same for a container whose length is its type's: one value of N fields, never grown.
+ */
+#[echoc::core: law_fixed_sequence]
+internal interface fixed_sequence
+{
+    const function count() : usize;
+    const function empty() : bool;
+}
+
+/**
+ * What a law reads a borrowed view as: a window onto a sequence another value owns. Laws only
+ * read through one, so it has no operation that writes.
+ */
+#[echoc::core: law_window]
+internal interface window<T>
+{
+    const function count() : usize;
+    const function empty() : bool;
+    function sub(usize $from, usize $count) : slice<T>;
+}
+
+/**
+ * The same narrowing from a window you may only read. A second interface for the reason
+ * `contract::const_iterable` is one: a requirement's receiver is part of the requirement.
+ */
+#[echoc::core: law_const_window]
+internal interface const_window<V>
+{
+    const function sub(usize $from, usize $count) : slice<V>;
+}
+
+/**
+ * What a law reads a `foreach` cursor as: a window and how far along it the loop has stepped.
+ * Its operations are the `contract::iterator` and `contract::keyed` it already declares.
+ */
+#[echoc::core: law_cursor]
+internal interface cursor
+{
+}

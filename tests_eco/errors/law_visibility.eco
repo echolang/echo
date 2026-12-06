@@ -1,0 +1,1 @@
+public law shown(int32 $a) => $a == $a;

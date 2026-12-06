@@ -105,21 +105,57 @@ LexerEngine::LexerEngine(FunctionList &functions)
     }
 }
 
+// the whole character at the cursor, so a refused `≤` is quoted as itself rather than as its lead byte
+std::string character_at(const LexerCursor &cursor)
+{
+    const auto lead = static_cast<unsigned char>(cursor.peek());
+    size_t length = 1;
+
+    if ((lead & 0xE0) == 0xC0) {
+        length = 2;
+    }
+    else if ((lead & 0xF0) == 0xE0) {
+        length = 3;
+    }
+    else if ((lead & 0xF8) == 0xF0) {
+        length = 4;
+    }
+
+    std::string character(1, static_cast<char>(lead));
+
+    for (size_t offset = 1; offset < length; offset++) {
+        const auto next = static_cast<unsigned char>(cursor.peek(offset));
+
+        if ((next & 0xC0) != 0x80) {
+            break;
+        }
+
+        character.push_back(static_cast<char>(next));
+    }
+
+    return character;
+}
+
 bool LexerEngine::step(TokenCollection &tokens, LexerCursor &cursor) const
 {
     auto node = _root.get();
     auto peek_offset = 0;
+    std::array<const LexerFunction::TreeNode *, MAX_PREFIX_LENGTH> walked = {};
+
     while (!cursor.is_eof() && node->children.find(cursor.peek(peek_offset)) != node->children.end()) {
         node = node->children[cursor.peek(peek_offset)].get();
+        walked[peek_offset] = node;
         peek_offset++;
     }
 
-    // the trie's own functions first, then the root's - and **the root's exactly once**, where a leading
-    // "this node has none, so try the root" block ran them a second time for every character the trie
-    // walked to a node that declares nothing
-    for (auto &func : node->functions) {
-        if (func->parse(tokens, cursor)) {
-            return true;
+    // the deepest node's functions first, then each shorter prefix's, then the root's, and **the
+    // root's exactly once**. the shorter prefixes are what keep `<==` lexing as `<=` `=` once `<==>`
+    // owns that node, the trie descending past every token that could still have matched
+    for (auto depth = peek_offset; depth > 0; depth--) {
+        for (auto &func : walked[depth - 1]->functions) {
+            if (func->parse(tokens, cursor)) {
+                return true;
+            }
         }
     }
 
@@ -145,8 +181,7 @@ void LexerEngine::run(TokenCollection &tokens, LexerCursor &cursor) const
         }
 
         if (!step(tokens, cursor)) {
-            const std::string sample(1, cursor.peek());
-            throw Lexer::UnknownTokenException(sample, cursor.line, cursor.char_offset);
+            throw Lexer::UnknownTokenException(character_at(cursor), cursor.line, cursor.char_offset);
         }
     }
 }
@@ -190,6 +225,12 @@ void Lexer::tokenize(TokenCollection &tokens, const std::string &input)
     ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_neq);
     ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_leq);
     ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_geq);
+    // the law operators. none of the four is spellable as Echo otherwise, so the longer match
+    // reinterprets no existing program
+    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_identical);
+    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_not_identical);
+    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_implies);
+    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_iff);
     // `=>` before the bare `=`. a StringToken's priority is its length and the trie descends to the
     // deepest match, the same rule that keeps `?->` from lexing as `??` - and `=` immediately followed
     // by `>` is unspellable in Echo otherwise, so this cannot reinterpret an existing program

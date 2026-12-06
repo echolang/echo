@@ -1,0 +1,24 @@
+// what a law declaration says decides where it may stand: a statement at file scope or in an
+// interface, a proof and a waiver in the type that inherits the law, a trusted statement nowhere
+interface ordered<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    law irreflexive(const T& $a) => !($a < $a);
+}
+
+struct Named : ordered<Named>
+{
+    public string $name;
+
+    law irreflexive 'a waiver says unsafe';
+}
+
+operator (const Named& $a) < (const Named& $b) : bool
+{
+    return $a->name->size() < $b->name->size();
+}
+
+law irreflexive { }
+
+unsafe law trusted(int32 $a) => $a == $a;

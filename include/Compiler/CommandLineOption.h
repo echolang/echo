@@ -20,7 +20,8 @@ namespace Compiler
         t_clean,
         t_lsp,
         t_install,
-        t_profile
+        t_profile,
+        t_prove
     };
 
     // the bits an option's `subcommands` mask carries. a mask rather than a vector because the only
@@ -34,6 +35,7 @@ namespace Compiler
         constexpr unsigned int lsp = 1u << 4;
         constexpr unsigned int install = 1u << 5;
         constexpr unsigned int profile = 1u << 6;
+        constexpr unsigned int prove = 1u << 7;
 
         // the shapes that recur
         // `compiling` is the set that turns source into code, and is what replaced the second
@@ -45,9 +47,11 @@ namespace Compiler
         // what `--explain prune` is about
         constexpr unsigned int compiling = run | build | test | install;
         constexpr unsigned int jitting = run | test;
-        constexpr unsigned int all = run | build | test | clean | lsp | install | profile;
+        constexpr unsigned int all = run | build | test | clean | lsp | install | profile | prove;
+        // reads and checks a program, whether or not it goes on to emit one
+        constexpr unsigned int checking = compiling | prove;
         // diagnostics, colour, silent: a report, not a compile
-        constexpr unsigned int reporting = compiling | clean | profile;
+        constexpr unsigned int reporting = compiling | clean | profile | prove;
         // locates a module graph. `profile` reads a file, not a project
         constexpr unsigned int project = all & ~profile;
         // `--target-os` / `--target-arch`: a project, and not install
@@ -55,6 +59,26 @@ namespace Compiler
     };
 
     unsigned int bit_of(Subcommand id);
+
+    // `test` and `prove` check the laws of the modules they point at. prove compiles no test body
+    inline bool checks_laws(Subcommand id)
+    {
+        return id == Subcommand::t_test || id == Subcommand::t_prove;
+    }
+
+    // one compile, no artifact, no entry file: `test` and `prove`; which laws they check is
+    // `checks_laws`; which scopes they open so those laws are visible is this
+    inline bool checks_as_one_program(Subcommand id)
+    {
+        return id == Subcommand::t_test || id == Subcommand::t_prove;
+    }
+
+    // `prove` holds every checked type to the laws its interfaces state. `test` only the types of a
+    // module that states a law, a proof or a waiver itself, so a project writing none runs its tests
+    inline bool checks_every_inherited_law(Subcommand id)
+    {
+        return id == Subcommand::t_prove;
+    }
 
     // **every option echoc accepts, as an id.** reading one is `Opt::t_optimize` and never the string
     // `"--optimize"`, which is the whole point of the type: forty call sites spelling a flag name
@@ -109,7 +133,10 @@ namespace Compiler
         t_coverage_stdlib,
         t_report,
         t_text,
-        t_folded
+        t_folded,
+        t_approve_spec,
+        t_audit,
+        t_emit_obligations
     };
 
     // what `-p, --print <what>` names. **the enumerator order is the table's row order**, and

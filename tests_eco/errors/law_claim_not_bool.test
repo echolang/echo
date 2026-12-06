@@ -1,0 +1,21 @@
+mode: test
+expect: fail
+
+--- OUT --->
+[error] LawClaimNotBool  law_claim_not_bool.eco:1:30
+
+  A law's premise has to be a 'bool', and this one is a 'int32'.
+
+  1 | law not_bool(int32 $a) where $a => $a + 1;
+    :                              ^^
+  2 | 
+
+[error] LawClaimNotBool  law_claim_not_bool.eco:1:39
+
+  A law's claim has to be a 'bool', and this one is a 'int32'.
+
+  1 | law not_bool(int32 $a) where $a => $a + 1;
+    :                                       ^
+  2 | 
+
+2 errors, nothing was compiled.

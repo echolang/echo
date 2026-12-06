@@ -1,3 +1,37 @@
+// a law reads an array as the sequence it holds: `push` appends, `pop` takes the last element back
+function pushed(array<int32> $a, int32 $x) : array<int32>
+{
+    $a->push($x);
+    return $a;
+}
+
+function popped(array<int32> $a) : int32
+{
+    return $a->pop();
+}
+
+function rest(array<int32> $a) : array<int32>
+{
+    $a->pop();
+    return $a;
+}
+
+function cleared(array<int32> $a) : array<int32>
+{
+    $a->clear();
+    return $a;
+}
+
+law push_grows(array<int32> $a, int32 $x) => pushed($a, $x)->count() == $a->count() + 1;
+law push_appends(array<int32> $a, int32 $x) where $a->count() < ~(0 as usize) => pushed($a, $x)[$a->count()] == $x;
+law push_keeps(array<int32> $a, int32 $x, usize $i) where $a->count() < ~(0 as usize), $i < $a->count()
+    => pushed($a, $x)[$i] == $a[$i];
+law pop_returns_pushed(array<int32> $a, int32 $x) => popped(pushed($a, $x)) == $x;
+law pop_restores(array<int32> $a, int32 $x) => rest(pushed($a, $x)) === $a;
+law clear_empties(array<int32> $a) => cleared($a)->empty();
+law array_empty_is_no_count(array<int32> $a) => $a->empty() == ($a->count() == 0);
+law get_is_index(array<int32> $a, usize $i) where $i < $a->count() => $a->get($i) == $a[$i];
+
 #[group: "core"]
 test an_empty_array_has_no_elements
 {

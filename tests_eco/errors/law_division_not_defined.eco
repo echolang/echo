@@ -1,0 +1,12 @@
+function per(int32 $a, int32 $b) : int32
+{
+    return $a / $b;
+}
+
+law no_premise(int32 $a, int32 $b) => per($a, $b) == per($a, $b);
+
+// not zero is not enough: the lowest value over -1 does not fit
+law not_minus_one(int32 $a, int32 $b) where $b != 0 => per($a, $b) == per($a, $b);
+
+// the right operand of `||` is read where the left one is false, so this one is short of -1 as well
+law short_circuit(int32 $a, int32 $b) => $b == 0 || $a / $b == $a / $b;

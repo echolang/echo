@@ -1,0 +1,32 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] law_misplaced_members.eco:22:5
+
+  `law irreflexive { }` proves a law a type inherits, so it belongs in that type's body - a law of your own takes parameters and a claim, `law irreflexive(...) => ...;`.
+
+  21 | 
+  22 | law irreflexive { }
+     :     ^^^^^^^^^^^
+  23 | 
+
+[error] law_misplaced_members.eco:24:1
+
+  `unsafe law` waives a law a type inherits, and takes only its name and a reason - `unsafe law trusted '...';`. A law of your own is proven, not trusted.
+
+  23 | 
+  24 | unsafe law trusted(int32 $a) => $a == $a;
+     : ^^^^^^
+  25 | 
+
+[error] law_misplaced_members.eco:14:9
+
+  A law left unchecked is taken on your word - write `unsafe law irreflexive '...';`.
+
+  13 | 
+  14 |     law irreflexive 'a waiver says unsafe';
+     :         ^^^^^^^^^^^
+  15 | }
+
+3 errors, nothing was compiled.

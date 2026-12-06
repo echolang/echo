@@ -13,7 +13,7 @@
  * Counts and indices are `usize` throughout, matching `array<T>` and `slice<T>`.
  */
 #[echoc::core: fixed_array]
-public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::const_iterable<const T>
+public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::const_iterable<const T>, law::fixed_sequence
 {
     // **not private**, and the element operators are why: an operator is a free declaration,
     // so it sits outside this type in the sense `private` means. the same seam `array::$storage`

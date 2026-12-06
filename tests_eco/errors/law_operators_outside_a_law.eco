@@ -1,0 +1,22 @@
+// the claim operators belong to laws, and none of them can be declared for a type
+struct P
+{
+    public int32 $n;
+}
+
+operator (const P& $a) === (const P& $b) : bool
+{
+    return $a->n == $b->n;
+}
+
+function implies(bool $a, bool $b) : bool
+{
+    return $a ==> $b;
+}
+
+function same_answer(bool $a, bool $b) : bool
+{
+    return $a <==> $b;
+}
+
+echo implies(true, false);

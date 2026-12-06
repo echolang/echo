@@ -1,0 +1,53 @@
+stdlib: off
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] MisplacedAttribute  law_axiom_refused.eco:28:3
+
+  '#[echoc::axiom]' cannot be written on a function. It belongs on a law.
+
+  27 | 
+  28 | #[echoc::axiom]
+     :   ^^^^^^^^^^^^^
+  29 | function not_a_law() : void
+     : ^^^^^^^^
+  30 | {
+
+[error] InvalidAxiom  law_axiom_refused.eco:11:5
+
+  'about_a_body' cannot be an axiom. An axiom states what an intrinsic computes, and 'twice' is not one: a function with a body is proven from that body.
+
+  10 | #[echoc::axiom]
+  11 | law about_a_body(int32 $a) => twice($a) == $a * 2;
+     :     ^^^^^^^^^^^^
+  12 | 
+
+[error] InvalidAxiom  law_axiom_refused.eco:14:5
+
+  'about_nothing' cannot be an axiom. An axiom states what an intrinsic computes, and this one names none.
+
+  13 | #[echoc::axiom]
+  14 | law about_nothing(int32 $a) => $a + 1 > $a;
+     :     ^^^^^^^^^^^^^
+  15 | 
+
+[error] InvalidAxiom  law_axiom_refused.eco:17:5
+
+  'with_a_proof' cannot be an axiom. An axiom is accepted without proof, so it cannot have one.
+
+  16 | #[echoc::axiom]
+  17 | law with_a_proof(int32 $a) => smallest($a, $a) == $a
+     :     ^^^^^^^^^^^^
+  18 | {
+
+[error] InvalidAxiom  law_axiom_refused.eco:25:9
+
+  'reflexive' cannot be an axiom. A law of an interface is owed by every conformer, so it cannot be assumed for them.
+
+  24 |     #[echoc::axiom]
+  25 |     law reflexive(int32 $a) => $a <= $a;
+     :         ^^^^^^^^^
+  26 | }
+
+5 errors, nothing was compiled.

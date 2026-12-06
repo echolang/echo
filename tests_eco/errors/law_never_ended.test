@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] law_never_ended.eco:3:1
+
+  this law is never ended - add ';' after its claim
+
+  2 | echo 1;
+  3 | law open(int32 $a) => $a == $a
+    : ^^^
+  4 | 
+
+1 error, nothing was compiled.

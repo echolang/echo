@@ -1,0 +1,19 @@
+enum Nat { case zero; indirect case succ(Nat $pred); }
+
+function even(const Nat& $n) : bool
+{
+    return match ($n) {
+        Nat::zero => true,
+        Nat::succ($p) => !even($p),
+    };
+}
+
+function odd(const Nat& $n) : bool
+{
+    return match ($n) {
+        Nat::zero => false,
+        Nat::succ($p) => !odd($p),
+    };
+}
+
+law one_or_other(const Nat& $n) => even($n) != odd($n);

@@ -50,12 +50,14 @@ namespace
             const char *description =
                 "Picks the '#[if: os == ...]' arms. 'build' of ios or wasi is a real cross.";
             if (Compiler::TargetFacts::is_emit_only_operating_system(name)) {
+                // prove runs nothing, and a law about `usize` is proven at the width this row gives it
                 mask = Compiler::accepts::build
                     | Compiler::accepts::lsp
-                    | Compiler::accepts::clean;
+                    | Compiler::accepts::clean
+                    | Compiler::accepts::prove;
                 summary = "cross-compile; 'run' and 'test' refuse this OS";
                 description =
-                    "'build', 'lsp' and 'clean' only. 'run' and 'test' would pick this OS's "
+                    "'build', 'lsp', 'clean' and 'prove' only. 'run' and 'test' would pick this OS's "
                     "constants and then execute them on the host.";
             }
             out.push_back({
@@ -171,6 +173,8 @@ unsigned int Compiler::bit_of(Subcommand id)
         return accepts::install;
     case Subcommand::t_profile:
         return accepts::profile;
+    case Subcommand::t_prove:
+        return accepts::prove;
     case Subcommand::t_none:
         return 0;
     }
@@ -324,7 +328,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             Opt::t_build_dir, "build-dir", nullptr, '\0',
             OptionArity::t_value, OptionCategory::t_inputs,
             // compiling | clean: the server builds nothing and writes no artifact
-            accepts::compiling | accepts::clean, 0, ExclusionGroup::t_none,
+            accepts::checking | accepts::clean, 0, ExclusionGroup::t_none,
             "<dir>", "",
             "where build artifacts are written",
             "Keep the build's leftovers somewhere other than beside your sources:\n"
@@ -341,7 +345,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
         {
             Opt::t_package_dir, "package-dir", nullptr, '\0',
             OptionArity::t_value, OptionCategory::t_inputs,
-            accepts::compiling | accepts::lsp, 0, ExclusionGroup::t_none,
+            accepts::checking | accepts::lsp, 0, ExclusionGroup::t_none,
             "<dir>", "",
             "directory that holds vendored packages",
             "Override the search for 'vendor/':\n"
@@ -548,7 +552,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
         {
             Opt::t_no_stdlib, "no-stdlib", nullptr, '\0',
             OptionArity::t_flag, OptionCategory::t_build,
-            accepts::compiling | accepts::lsp, 0, ExclusionGroup::t_stdlib_use,
+            accepts::checking | accepts::lsp, 0, ExclusionGroup::t_stdlib_use,
             nullptr, "",
             "compile without the standard library",
             "Compile without the standard library:\n"
@@ -580,7 +584,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
         {
             Opt::t_no_hooks, "no-hooks", nullptr, '\0',
             OptionArity::t_flag, OptionCategory::t_build,
-            accepts::compiling, 0, ExclusionGroup::t_none,
+            accepts::checking, 0, ExclusionGroup::t_none,
             nullptr, "",
             "run none of the manifest's hooks",
             "Build without running any of the root manifest's '#[hook: before_build { ... }]' tools:\n"
@@ -615,7 +619,9 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "only picks '#[if:]' arms and JITs for this machine.\n"
             "'clean' takes it too, because a manifest may hide its '#[depends:]' behind a condition: "
             "without the same flag, the graph 'clean' walks is not the graph your build produced.\n"
-            "'lsp' takes 'wasi' so a wasi-only project's '#[wasm:]' is accepted in the editor.",
+            "'lsp' takes 'wasi' so a wasi-only project's '#[wasm:]' is accepted in the editor.\n"
+            "'prove' takes 'wasi' so a law is checked where 'usize' is 32 bits wide: a law about "
+            "'usize' or 'isize' holds at the width it was proven at, which is this machine's otherwise.",
             target_os_values(), nullptr
         },
         {
@@ -723,7 +729,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
         {
             Opt::t_print, "print", nullptr, 'p',
             OptionArity::t_repeated_value, OptionCategory::t_report,
-            accepts::compiling, 0, ExclusionGroup::t_none,
+            accepts::checking, 0, ExclusionGroup::t_none,
             "<what>", "",
             "dump what the compiler built, by layer",
             "Watch what the compiler built, one layer at a time:\n"
@@ -734,13 +740,13 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "assert on in a test.",
             {
                 {
-                    "ast", accepts::compiling, code_of(PrintKind::t_ast),
+                    "ast", accepts::checking, code_of(PrintKind::t_ast),
                     "the AST as parsed",
                     "The AST as parsed, before any semantic pass has touched it. This is your code, as a tree, and "
                     "nothing more."
                 },
                 {
-                    "ast-resolved", accepts::compiling, code_of(PrintKind::t_ast_resolved),
+                    "ast-resolved", accepts::checking, code_of(PrintKind::t_ast_resolved),
                     "the AST after the semantic passes",
                     "The AST after the semantic passes, which is where the interesting reading is. Every deref, "
                     "drop, retain and release is a real node here that does not exist in 'ast', so this is how you "
@@ -761,13 +767,13 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
                     "this is the only dump that shows what an ordinary build really emits."
                 },
                 {
-                    "symbols", accepts::compiling, code_of(PrintKind::t_symbols),
+                    "symbols", accepts::checking, code_of(PrintKind::t_symbols),
                     "the registered symbol table",
                     "The registered symbol table: the namespace tree holding the types, and the function registry "
                     "holding the overload sets. Read it when echoc cannot find a name you are sure you declared."
                 },
                 {
-                    "instances", accepts::compiling, code_of(PrintKind::t_instances),
+                    "instances", accepts::checking, code_of(PrintKind::t_instances),
                     "generic instances and rewired calls",
                     "Which generic instances were minted, which call sites were rewired to them, and which structs "
                     "were instantiated. When a generic goes wrong, start here rather than in the IR."
@@ -783,7 +789,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
                     "refused: those other values need a compile."
                 },
                 {
-                    "decls", accepts::compiling, code_of(PrintKind::t_decls),
+                    "decls", accepts::checking, code_of(PrintKind::t_decls),
                     "declarations as JSON",
                     "Dump the resolved declarations as JSON after the semantic passes. User modules only, "
                     "unless --decls-all is also given. Types are structured trees (prim, string, array, "
@@ -807,7 +813,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
         {
             Opt::t_explain, "explain", nullptr, '\0',
             OptionArity::t_repeated_value, OptionCategory::t_report,
-            accepts::compiling, 0, ExclusionGroup::t_none,
+            accepts::checking, 0, ExclusionGroup::t_none,
             "<what>", "",
             "explain a decision the compiler made",
             "Ask echoc why, instead of guessing:\n"
@@ -840,7 +846,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
                     "is why it implies --track-allocations."
                 },
                 {
-                    "time", accepts::compiling, code_of(ExplainKind::t_time),
+                    "time", accepts::checking, code_of(ExplainKind::t_time),
                     "where the compile spent its time",
                     "Where the compile spent its time, phase by phase, as a tree. Start here before you optimize "
                     "anything about your build."
@@ -1002,7 +1008,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
         {
             Opt::t_decls_all, "decls-all", nullptr, '\0',
             OptionArity::t_flag, OptionCategory::t_report,
-            accepts::compiling, 0, ExclusionGroup::t_none,
+            accepts::checking, 0, ExclusionGroup::t_none,
             nullptr, "",
             "include dependency declarations in --print decls",
             "With --print decls, include declarations from every module in the bundle, including "
@@ -1139,12 +1145,50 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
                     "exact call counts",
                     "Collapsed stacks weighted by --profile-calls counts." },
             }, nullptr
+        },
+        {
+            Opt::t_approve_spec, "approve-spec", nullptr, '\0',
+            OptionArity::t_flag, OptionCategory::t_report,
+            accepts::prove, 0, ExclusionGroup::t_none,
+            nullptr, "",
+            "approve what each law now states, in laws.lock",
+            "Write laws.lock beside each checked module's manifest from what its laws state now:\n"
+            "  echoc prove --approve-spec\n"
+            "A law whose specification differs from its line in laws.lock fails until a person\n"
+            "approves it this way. Nothing else writes laws.lock, so review sees every change.\n"
+            "Under '--target-os wasi' it is laws.ptr32.lock: a law about 'usize' states something\n"
+            "else where a pointer is 32 bits, so each width is approved on its own.",
+            {}, nullptr
+        },
+        {
+            Opt::t_audit, "audit", nullptr, '\0',
+            OptionArity::t_flag, OptionCategory::t_report,
+            accepts::prove, 0, ExclusionGroup::t_none,
+            nullptr, "",
+            "list what each law rests on",
+            "After the verdicts, list the axioms, the laws that hold only under axioms, the\n"
+            "waived obligations and each law's specification identity:\n"
+            "  echoc prove --audit",
+            {}, nullptr
+        },
+        {
+            Opt::t_emit_obligations, "emit-obligations", nullptr, '\0',
+            OptionArity::t_value, OptionCategory::t_report,
+            accepts::prove, 0, ExclusionGroup::t_none,
+            "<dir>", "",
+            "write what the checker is asked to check",
+            "Write the statement the checker checks, as echo-core text, to <dir>/statement.core,\n"
+            "and every certificate the checker accepted to <dir>/<law>.cert:\n"
+            "  echoc prove --emit-obligations obligations\n"
+            "A certificate in the module's proofs/ directory is offered for its law in place of\n"
+            "the one echoc would build.",
+            {}, nullptr
         }
     };
 
     // the identity option_for relies on, asserted where the table is built rather than trusted at every
     // lookup. tests/command_line.cpp pins it too, for a release build where this does not run
-    assert(table.size() == static_cast<size_t>(Opt::t_folded) + 1 && "an Opt has no row in the table");
+    assert(table.size() == static_cast<size_t>(Opt::t_emit_obligations) + 1 && "an Opt has no row in the table");
 
     return table;
 }
@@ -1354,6 +1398,27 @@ const std::vector<Compiler::SubcommandInfo> &Compiler::subcommand_table()
             "one --module names, or the 'module.eco' in your working directory.\n"
             "To run *some* of what is there, this is not the flag - use --filter, which selects by name, "
             "by group, by file or by module.",
+            false
+        },
+        {
+            Subcommand::t_prove, "prove", accepts::prove,
+            "check this project's laws",
+            "Prove the 'law' declarations of the modules this invocation points at:\n"
+            "  echoc prove\n"
+            "  echoc prove math.eco\n"
+            "A law states a fact about the program for every value of its parameters. This command "
+            "reads the functions a law mentions and shows the claim from what they do, without running "
+            "anything. A law that is false is reported with the values that break it.\n"
+            "It writes no program. 'echoc test' checks the same laws before it runs the tests.\n"
+            "Only the modules you pointed at are checked, as with 'test'.",
+            true,
+            nullptr,
+            "<sources...>",
+            "the .eco files whose laws to check",
+            "The .eco files to read and take the laws of. Loose files like these become the 'main' "
+            "module, exactly as they do under 'run'.\n"
+            "Name none at all and the laws are those of whatever manifest this invocation points at: the "
+            "one --module names, or the 'module.eco' in your working directory.",
             false
         },
         {

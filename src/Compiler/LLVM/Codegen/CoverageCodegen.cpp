@@ -65,9 +65,8 @@ bool CoverageCodegen::active() const
 
 bool CoverageCodegen::should_instrument(const AST::FunctionDeclNode *decl) const
 {
-    // **the unit, not only the decl.** a cloned operator can arrive with a null
-    // `declared_in.module`, and incrementing it here plants `__eco_cov_base` in an
-    // object whose key does not fold coverage
+    // **the unit, not only the decl.** a user's generic instance can be emitted into the stdlib's
+    // unit, and incrementing it there plants `__eco_cov_base` in an object whose key does not fold coverage
     const bool compiler_supplied = _ctx.current_cmp_unit != nullptr
         && _ctx.current_cmp_unit->ast_module != nullptr
         && _ctx.current_cmp_unit->ast_module->compiler_supplied;

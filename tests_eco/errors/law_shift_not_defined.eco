@@ -1,0 +1,7 @@
+function down(int32 $x, int32 $k) : int32
+{
+    return $x >> $k;
+}
+
+law any_count(int32 $x, int32 $k) => down($x, $k) == down($x, $k);
+law one_too_far(uint8 $x, uint8 $k) where $k <= 8 => ($x << $k) == ($x << $k);

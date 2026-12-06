@@ -1,0 +1,29 @@
+// a law is a function: the claim is the planted return, a premise a `const bool` ahead of it, and
+// the proof a second function that applies the law by its unspellable name
+enum Nat
+{
+    case zero;
+    indirect case succ(Nat $pred);
+}
+
+function depth(const Nat& $n) : int32
+{
+    return match ($n) {
+        Nat::zero => 0,
+        Nat::succ($p) => 1 + depth($p),
+    };
+}
+
+law lt_trans(int32 $a, int32 $b, int32 $c) where $a < $b, $b < $c => $a < $c;
+
+law depth_is_stable(const Nat& $x) => depth($x) == depth($x)
+{
+    match ($x) {
+        Nat::zero => {},
+        Nat::succ($p) => { depth_is_stable($p); },
+    };
+}
+
+test runs_beside_the_laws {
+    assert(depth(Nat::succ(Nat::zero)) == 1);
+}

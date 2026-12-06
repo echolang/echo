@@ -1,0 +1,13 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] ReservedAttributeNamespace  law_axiom_reserved.eco:1:3
+
+  the 'echoc::' namespace is reserved for the compiler and its standard library.
+
+  1 | #[echoc::axiom]
+    :   ^^^^^
+  2 | law assumed(int32 $a) => $a == $a;
+
+1 error, nothing was compiled.

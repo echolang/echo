@@ -73,6 +73,8 @@ AST::OpPrecedence AST::Operator::get_precedence_for_token(const Token::Type &typ
         case Token::Type::t_logical_leq:
         case Token::Type::t_logical_eq:
         case Token::Type::t_logical_neq:
+        case Token::Type::t_identical:
+        case Token::Type::t_not_identical:
             return {OpAssociativity::left, 100};
 
         case Token::Type::t_logical_and:
@@ -80,6 +82,13 @@ AST::OpPrecedence AST::Operator::get_precedence_for_token(const Token::Type &typ
 
         case Token::Type::t_logical_or:
             return {OpAssociativity::left, 120};
+
+        // a law's implication and equivalence, looser than everything a claim joins with them, so
+        // `$b != 0 && $b != -1 ==> $a / $b * $b + $a % $b == $a` needs no parentheses. right
+        // associative, so `p ==> q ==> r` is `p ==> (q ==> r)`
+        case Token::Type::t_implies:
+        case Token::Type::t_iff:
+            return {OpAssociativity::right, 125};
 
         // assignment
         case Token::Type::t_assign:
@@ -134,6 +143,12 @@ AST::OperatorRegistry::OperatorRegistry()
     register_predefined_token_op(Token::Type::t_close_angle);
     register_predefined_token_op(Token::Type::t_logical_geq);
     register_predefined_token_op(Token::Type::t_logical_leq);
+    // the law operators, spelled by the language and never declarable: Parser::parse_binary_expr
+    // lowers each to a tree of the ordinary ones, inside a law or a proof only
+    register_predefined_token_op(Token::Type::t_identical);
+    register_predefined_token_op(Token::Type::t_not_identical);
+    register_predefined_token_op(Token::Type::t_implies);
+    register_predefined_token_op(Token::Type::t_iff);
     register_predefined_token_op(Token::Type::t_op_shl);
     register_predefined_token_op(Token::Type::t_op_shr);
     register_predefined_token_op(Token::Type::t_op_add);

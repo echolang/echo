@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 #
-# installs the latest released echoc and epm into /usr/local/bin:
+# installs the latest released echoc, epm and echo-checker into /usr/local/bin:
 #
 #   curl -fsSL https://raw.githubusercontent.com/echolang/echo/master/install.sh | bash
 #
 # a released echoc carries the standard library inside it. epm is the package
-# manager and sits next to it in the same archive.
+# manager and sits next to it in the same archive, as does echo-checker, which
+# echoc looks for beside itself to prove laws.
 # set ECHO_INSTALL_DIR to install somewhere other than /usr/local/bin.
 # set ECHO_REQUIRE_ATTESTATION=1 to refuse an archive `gh attestation verify` cannot prove.
 
@@ -140,14 +141,22 @@ install_sysroot() {
     esac
 }
 
+# a release before laws has no echo-checker; echoc then proves nothing, as before
+binaries=(echoc epm)
+if [ -f "${tmp}/echo-checker" ]; then
+    binaries+=(echo-checker)
+fi
+
 if [ -w "${INSTALL_DIR}" ]; then
-    install -m 755 "${tmp}/echoc" "${INSTALL_DIR}/echoc"
-    install -m 755 "${tmp}/epm" "${INSTALL_DIR}/epm"
+    for name in "${binaries[@]}"; do
+        install -m 755 "${tmp}/${name}" "${INSTALL_DIR}/${name}"
+    done
 else
     echo "${INSTALL_DIR} is not writable, installing with sudo ..."
     sudo mkdir -p "${INSTALL_DIR}"
-    sudo install -m 755 "${tmp}/echoc" "${INSTALL_DIR}/echoc"
-    sudo install -m 755 "${tmp}/epm" "${INSTALL_DIR}/epm"
+    for name in "${binaries[@]}"; do
+        sudo install -m 755 "${tmp}/${name}" "${INSTALL_DIR}/${name}"
+    done
 fi
 
 install_sysroot

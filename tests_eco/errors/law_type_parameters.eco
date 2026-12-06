@@ -1,0 +1,2 @@
+law generic<T>(T $a) : true;
+echo 1;

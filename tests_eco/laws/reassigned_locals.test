@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/reassigned_locals.eco::never_negative
+proven  main/reassigned_locals.eco::keeps_the_rest
+proven  main/reassigned_locals.eco::stirs_zero
+3 laws proven

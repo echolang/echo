@@ -1,0 +1,24 @@
+// a type proves an inherited law over that law's own parameters, so a proof that writes a list is refused
+interface ordered<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    law irreflexive(const T& $a) => !($a < $a);
+}
+
+struct Version : ordered<Version>
+{
+    public int32 $major;
+    public int32 $minor;
+
+    law irreflexive(int32 $a) {}
+}
+
+operator (const Version& $a) < (const Version& $b) : bool
+{
+    if ($a->major != $b->major) {
+        return $a->major < $b->major;
+    }
+
+    return $a->minor < $b->minor;
+}
