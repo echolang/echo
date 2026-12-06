@@ -73,13 +73,15 @@ namespace AST
     // a law or a proof states one
     std::optional<std::string> law_same_refusal(
         const FunctionCallExprNode &call,
-        const FunctionDeclNode *current_function);
+        const FunctionDeclNode *current_function
+    );
 
     // the same for `law::decreases`, which a proof takes, and a loop as one of its leading steps
     std::optional<std::string> law_decreases_refusal(
         const FunctionCallExprNode &call,
         const FunctionDeclNode *current_function,
-        bool leads_a_loop);
+        bool leads_a_loop
+    );
 
     // the same for `law::invariant`, which only a loop takes, as one of its leading steps
     std::optional<std::string> law_invariant_refusal(const FunctionCallExprNode &call, bool leads_a_loop);
@@ -130,9 +132,9 @@ namespace AST
         t_modules_stating_laws
     };
 
-    // drops the laws and proofs of every module not in `keeping` from its file roots and the arena.
+    // drops the laws and proofs of every module not in `keeping` from its file roots and the arena,
     // before the semantic passes for a module that does not check them: OwnershipPass synthesizes
-    // teardowns on a claim's behalf, and those would reach the object. an interface's law is a
+    // teardowns on a claim's behalf, and those would reach the object: an interface's law is a
     // template nothing walks, and an axiom is about a bodyless intrinsic, so both stay while any
     // module is kept: a kept conformer may owe the first, and a kept law may rest on the second
     void retire_laws(

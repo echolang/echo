@@ -57,8 +57,7 @@ namespace
         return tokens.token_values[index + 2];
     }
 
-    size_t balanced_group_end(
-        const TokenCollection &tokens, size_t index, Token::Type open, Token::Type close)
+    size_t balanced_group_end(const TokenCollection &tokens, size_t index, Token::Type open, Token::Type close)
     {
         Parser::Cursor cursor(tokens, index);
         cursor.skip_balanced_group(open, close);
@@ -74,16 +73,13 @@ namespace
 
     size_t attribute_end(const TokenCollection &tokens, size_t index)
     {
-        return balanced_group_end(
-            tokens, index + 1, Token::Type::t_open_bracket, Token::Type::t_close_bracket);
+        return balanced_group_end(tokens, index + 1, Token::Type::t_open_bracket, Token::Type::t_close_bracket);
     }
 
-
-    // could a declaration this build drops begin at this token at all - the token types
-    // locate_dropped_declaration below can answer anything but `t_absent` for. Its own predicate so the walk
+    // could a declaration this build drops begin at this token at all: the token types
+    // locate_dropped_declaration below can answer anything but `t_absent` for. its own predicate so the walk
     // asks the cheap question before the scan, and so the two cannot disagree about which they are
-    bool may_start_a_dropped_declaration(
-        const TokenCollection &tokens, size_t index, const TargetFacts &facts)
+    bool may_start_a_dropped_declaration(const TokenCollection &tokens, size_t index, const TargetFacts &facts)
     {
         const auto dropped_head = [&](size_t at) {
             const Token &token = tokens.tokens[at];
@@ -140,10 +136,9 @@ namespace
     class EnclosureTracker
     {
     public:
-        explicit EnclosureTracker(size_t from)
-            : _next(from)
-        {
-        }
+        explicit EnclosureTracker(size_t from) :
+            _next(from)
+        {};
 
         // the brace the token about to be written at `write` sits directly inside
         Enclosure at(const TokenCollection &tokens, size_t write)
@@ -292,7 +287,8 @@ namespace
         const TokenCollection &tokens,
         size_t test_at,
         size_t &out_after,
-        AST::TokenFilterRefusal &out)
+        AST::TokenFilterRefusal &out
+    )
     {
         size_t cursor = test_at + 1;
 
@@ -316,8 +312,7 @@ namespace
 
         // counting braces is sound at token level: an interpolated string's holes never produce one, the
         // lexer having consumed them itself while lexing the literal
-        const size_t after = balanced_group_end(
-            tokens, cursor, Token::Type::t_open_brace, Token::Type::t_close_brace);
+        const size_t after = balanced_group_end(tokens, cursor, Token::Type::t_open_brace, Token::Type::t_close_brace);
 
         if (after == std::string::npos) {
             locate(tokens, test_at, "this test's body is never closed - add '}'", out);
@@ -334,7 +329,8 @@ namespace
         const TokenCollection &tokens,
         size_t law_at,
         size_t &out_after,
-        AST::TokenFilterRefusal &out)
+        AST::TokenFilterRefusal &out
+    )
     {
         Parser::Cursor cursor(tokens, law_at);
 
@@ -351,14 +347,14 @@ namespace
     // `test` block when `facts.tests` is false, a law declaration when `facts.laws` is.
     //
     // **the attributes and a visibility word are found by scanning forward from the first of them**, never
-    // by rewinding the write cursor back over ones already kept. That is not only cheaper - a
+    // by rewinding the write cursor back over ones already kept. that is not only cheaper: a
     // `#[group: "..."]` or a `public` left behind by a dropped declaration does not go missing, it attaches
     // to whatever declaration follows and does so in silence, which is the failure this lookahead exists to
-    // prevent.
+    // prevent
     //
     // a malformed *header* is a located error even in a build that drops the declaration, because the
-    // header is the only thing that says where it ends. A malformed *body* is invisible, which is the same
-    // price every excluded region pays.
+    // header is the only thing that says where it ends. a malformed *body* is invisible, which is the same
+    // price every excluded region pays
     //
     // **one outside the place the parser takes it is never dropped**: dropped, it was an error under
     // `test` and silence under `run`. `enclosure` is asked only once a head has matched, so a file with
@@ -370,11 +366,12 @@ namespace
         EnclosureTracker &enclosure,
         size_t write,
         size_t &out_after,
-        AST::TokenFilterRefusal &out)
+        AST::TokenFilterRefusal &out
+    )
     {
         size_t cursor = index;
 
-        // the attribute run. a directive stops it - `#[if: ...]` belongs to the frame stack and is the
+        // the attribute run. a directive stops it: `#[if: ...]` belongs to the frame stack and is the
         // outer loop's business, not this declaration's
         while (true) {
             const std::string name = attribute_name_at(tokens, cursor);
@@ -444,11 +441,13 @@ struct Parser::DroppedDeclarationScanner::State
 {
     EnclosureTracker enclosure;
 
-    explicit State(size_t from) : enclosure(from) {}
+    explicit State(size_t from) :
+        enclosure(from)
+    {};
 };
 
-Parser::DroppedDeclarationScanner::DroppedDeclarationScanner(size_t from)
-    : _state(std::make_unique<State>(from))
+Parser::DroppedDeclarationScanner::DroppedDeclarationScanner(size_t from) :
+    _state(std::make_unique<State>(from))
 {
 }
 

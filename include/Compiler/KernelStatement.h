@@ -66,7 +66,9 @@ namespace Compiler
     class KernelStatement
     {
     public:
-        explicit KernelStatement(const Proof::TermStore &store) : _store(&store) {}
+        explicit KernelStatement(const Proof::TermStore &store) :
+            _store(&store)
+        {};
 
         void add_axiom(const std::string &name, const AST::FunctionDeclNode *decl, const AST::LawTerms &terms);
         void add_law(KernelLaw law);
@@ -76,13 +78,14 @@ namespace Compiler
         void add_domain(Proof::function_id_t function, std::vector<Proof::term_id_t> premises);
 
         // a loop's function, and what holds of its value wherever `premises` hold over its parameters,
-        // which the builder proves by induction on one of `measures` and then uses at every call.
+        // which the builder proves by induction on one of `measures` and then uses at every call
         // untrusted, as a domain is
         void add_loop_lemma(
             Proof::function_id_t function,
             std::vector<Proof::term_id_t> premises,
             Proof::term_id_t claim,
-            std::vector<Proof::term_id_t> measures);
+            std::vector<Proof::term_id_t> measures
+        );
 
         const std::vector<KernelLaw> &laws() const { return _laws; }
 

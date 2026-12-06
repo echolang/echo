@@ -38,7 +38,8 @@ namespace Parser
             const Compiler::TargetFacts &facts,
             size_t write,
             size_t &out_after,
-            AST::TokenFilterRefusal &out);
+            AST::TokenFilterRefusal &out
+        );
 
     private:
         struct State;

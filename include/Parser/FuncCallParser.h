@@ -59,7 +59,7 @@ namespace Parser
 
     // inside a proof, `halve::below($x)` applies the law filed under `halve`. null with the cursor
     // untouched when the tokens there spell no such law
-    AST::FunctionCallExprNode *try_parse_filed_law_call(Payload &payload);
+    AST::FunctionCallExprNode *try_parse_filed_law_call(Parser::Payload &payload);
 
     // **an unresolved name is kept in the declaration pass.** property defaults, parameter
     // defaults and constant initializers are parsed then, before later files register

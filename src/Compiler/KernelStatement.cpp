@@ -552,7 +552,9 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
         for (size_t i = 0; i < law.terms->parameters.size(); i++) {
             scope.emplace(law.terms->parameters[i], i);
             params += fmt::format(
-                "{}({} {})", i == 0 ? "" : " ", i, sort(_store->at(law.terms->parameters[i]).sort, numbering));
+                "{}({} {})",
+                i == 0 ? "" : " ", i, sort(_store->at(law.terms->parameters[i]).sort, numbering)
+            );
         }
 
         // each premise defined where the ones before it hold: `p == p` has a value exactly where p does
@@ -562,7 +564,8 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
             const std::string premise = term(law.terms->premises[k], scope, numbering);
             lines.push_back(fmt::format(
                 "(law {} ({}) ({}) (o eq b b {} {}) done)\n",
-                quoted(fmt::format("{}$defined${}", law.name, k)), params, given, premise, premise));
+                quoted(fmt::format("{}$defined${}", law.name, k)), params, given, premise, premise)
+            );
             given += (k == 0 ? "" : " ") + premise;
         }
 
@@ -619,7 +622,9 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
         }
 
         rendered.lemmas.emplace_back(index->second, fmt::format(
-            "(invariant {} ({}) {} ({}))\n", index->second, premises, term(lemma.claim, scope, numbering), measures));
+            "(invariant {} ({}) {} ({}))\n",
+            index->second, premises, term(lemma.claim, scope, numbering), measures)
+        );
     }
 
     return rendered;
@@ -743,7 +748,9 @@ Compiler::KernelStatement::SpecificationParts Compiler::KernelStatement::specifi
     parts.targets = Compiler::blake3_hex(targets);
     parts.axioms = Compiler::blake3_hex(axioms);
     parts.identity = Compiler::blake3_hex(fmt::format(
-        "{}\n{}\n{}\n{}\n{}\n", k_core_semantics, parts.statement, parts.definitions, parts.targets, parts.axioms));
+        "{}\n{}\n{}\n{}\n{}\n",
+        k_core_semantics, parts.statement, parts.definitions, parts.targets, parts.axioms)
+    );
 
     return parts;
 }

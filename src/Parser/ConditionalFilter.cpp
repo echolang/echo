@@ -478,7 +478,7 @@ bool Parser::filter_conditional_tokens(
         if (!ConditionalDirective::is_directive(name)) {
             // **a test block or a law this build does not compile never reaches pass 1.** Asked only while
             // emitting, so one inside a region another platform owns is dropped by that region and the
-            // conditions inside it are still evaluated - which is what keeps a typo in one reportable.
+            // conditions inside it are still evaluated, which is what keeps a typo in one reportable.
             //
             // the cheap questions first, and the token one is why: this branch is every token of every file,
             // and a dropped declaration starts with one of a handful of tokens. `emitting()` walks the frame

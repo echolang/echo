@@ -158,9 +158,13 @@ namespace
     std::string site_list(unsigned sites)
     {
         std::vector<std::string_view> nouns;
-        for (AST::AttributeSite site : { AST::AttributeSite::t_function, AST::AttributeSite::t_type,
-                                         AST::AttributeSite::t_property, AST::AttributeSite::t_test,
-                                         AST::AttributeSite::t_law }) {
+        for (AST::AttributeSite site : {
+            AST::AttributeSite::t_function,
+            AST::AttributeSite::t_type,
+            AST::AttributeSite::t_property,
+            AST::AttributeSite::t_test,
+            AST::AttributeSite::t_law
+        }) {
             if ((sites & site_bit(site)) != 0) {
                 nouns.push_back(site_noun(site));
             }

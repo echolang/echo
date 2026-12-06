@@ -1151,7 +1151,7 @@ bool Parser::refuse_type_in_generic_body(Payload &payload, const TokenReference 
     return true;
 }
 
-// `#[echoc::model: sequence]` - what a law reads this container as. read by AST::container_model_of;
+// `#[echoc::model: sequence]`: what a law reads this container as. read by AST::container_model_of;
 // checked here so a misspelled model is refused at the declaration rather than read as none
 static void check_model_attribute(Parser::Payload &payload, AST::TypeDeclNode *struct_node)
 {

@@ -446,7 +446,10 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
                 }
 
                 const term_id_t present = _store->match(
-                    left_null ? right : left, { _store->false_term(), _store->true_term() }, truth);
+                    left_null ? right : left,
+                    { _store->false_term(), _store->true_term() },
+                    truth
+                );
 
                 return symbol == "!=" ? present : _store->negate(present);
             }

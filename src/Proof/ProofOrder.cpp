@@ -12,7 +12,6 @@ namespace
     typedef Proof::Term Term;
     typedef Proof::TermKind TermKind;
     typedef Proof::term_id_t term_id_t;
-
 };
 
 int Proof::Context::OrderGraph::index_of(Proof::term_id_t term) const

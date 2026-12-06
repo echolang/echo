@@ -309,8 +309,8 @@ namespace AST
         // the law reaches code outside the provable fragment. `at` is what it reached
         MAKE_ISSUE_DEF3(LawReachesUnprovable, IssueSeverity::Error, const std::string, law_name, const std::string, reached, const TokenReference, at, std::vector<IssueLabel> labels() const override;);
 
-        // an operation defined only for some operands - `/`, `%`, a shift, a call that stops the
-        // program - that the law's premises do not keep defined. `at` is the operation
+        // an operation defined only for some operands (`/`, `%`, a shift, a call that stops the
+        // program) that the law's premises do not keep defined. `at` is the operation
         MAKE_ISSUE_DEF3(LawOperationNotShownDefined, IssueSeverity::Error, const std::string, law_name, const std::string, what, const TokenReference, at, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
 
         // a value of every variable for which the claim is false

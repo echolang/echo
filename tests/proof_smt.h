@@ -16,7 +16,9 @@ namespace EchoTests
     class SmtEncoder
     {
     public:
-        explicit SmtEncoder(const Proof::TermStore &store) : _store(&store) {}
+        explicit SmtEncoder(const Proof::TermStore &store) :
+            _store(&store)
+        {};
 
         // forget what the last query named
         void begin();

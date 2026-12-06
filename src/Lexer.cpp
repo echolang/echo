@@ -148,7 +148,7 @@ bool LexerEngine::step(TokenCollection &tokens, LexerCursor &cursor) const
         peek_offset++;
     }
 
-    // the deepest node's functions first, then each shorter prefix's, then the root's - and **the
+    // the deepest node's functions first, then each shorter prefix's, then the root's, and **the
     // root's exactly once**. the shorter prefixes are what keep `<==` lexing as `<=` `=` once `<==>`
     // owns that node, the trie descending past every token that could still have matched
     for (auto depth = peek_offset; depth > 0; depth--) {

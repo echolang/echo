@@ -125,7 +125,7 @@ namespace Compiler
         // interface laws are what a checked conformer owes, and AST::retire_laws splits per module after.
         //
         // **true by default**, because dropping is the saving: a caller that never sets it pays time, never
-        // correctness. **not a condition flag and not in cache_entries** - a law is never emitted, so a
+        // correctness. **not a condition flag and not in cache_entries**: a law is never emitted, so a
         // module's object is the same whichever way this is set
         bool laws = true;
 

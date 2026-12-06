@@ -542,9 +542,11 @@ ISSUE_MESSAGE_FNC(LawTypeParameters)
 
 std::vector<AST::IssueNote> AST::Issue::LawTypeParameters::notes() const
 {
-    return { IssueNote { NoteKind::t_note,
+    return { IssueNote {
+        NoteKind::t_note,
         "a law is proven against resolved code, and a generic body is resolved only once something "
-        "instantiates it" } };
+        "instantiates it"
+    } };
 }
 
 ISSUE_MESSAGE_FNC(InvalidAxiom)
@@ -657,8 +659,10 @@ ISSUE_MESSAGE_FNC(LawObligationUnchecked)
 
 std::vector<AST::IssueNote> AST::Issue::LawObligationUnchecked::notes() const
 {
-    return { IssueNote { NoteKind::t_help,
-        fmt::format("write `unsafe law {} '<why>';` in the type's body to accept that it is not checked", law_name) } };
+    return { IssueNote {
+        NoteKind::t_help,
+        fmt::format("write `unsafe law {} '<why>';` in the type's body to accept that it is not checked", law_name)
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawSpecificationNotApproved)
@@ -668,8 +672,10 @@ ISSUE_MESSAGE_FNC(LawSpecificationNotApproved)
 
 std::vector<AST::IssueNote> AST::Issue::LawSpecificationNotApproved::notes() const
 {
-    return { IssueNote { NoteKind::t_help,
-        fmt::format("a person approves a specification with `echoc prove --approve-spec`, and review sees {} change", lock) } };
+    return { IssueNote {
+        NoteKind::t_help,
+        fmt::format("a person approves a specification with `echoc prove --approve-spec`, and review sees {} change", lock)
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawSpecificationChanged)
@@ -679,8 +685,10 @@ ISSUE_MESSAGE_FNC(LawSpecificationChanged)
 
 std::vector<AST::IssueNote> AST::Issue::LawSpecificationChanged::notes() const
 {
-    return { IssueNote { NoteKind::t_help,
-        fmt::format("a person approves a specification with `echoc prove --approve-spec`, and review sees {} change", lock) } };
+    return { IssueNote {
+        NoteKind::t_help,
+        fmt::format("a person approves a specification with `echoc prove --approve-spec`, and review sees {} change", lock)
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawLockUnreadable)
@@ -700,8 +708,10 @@ std::vector<AST::IssueLabel> AST::Issue::LawLockNameShared::labels() const
 
 std::vector<AST::IssueNote> AST::Issue::LawLockNameShared::notes() const
 {
-    return { IssueNote { NoteKind::t_note,
-        "a law is named by its namespace, the type that owes it when it is inherited, and its own name" } };
+    return { IssueNote {
+        NoteKind::t_note,
+        "a law is named by its namespace, the type that owes it when it is inherited, and its own name"
+    } };
 }
 
 ISSUE_MESSAGE_FNC(UnknownLawTarget)
@@ -716,8 +726,10 @@ ISSUE_MESSAGE_FNC(LawTargetNotReached)
 
 std::vector<AST::IssueNote> AST::Issue::LawTargetNotReached::notes() const
 {
-    return { IssueNote { NoteKind::t_note,
-        "a law verifies the body of a function its premises or claim call; everything else they reach is its specification" } };
+    return { IssueNote {
+        NoteKind::t_note,
+        "a law verifies the body of a function its premises or claim call; everything else they reach is its specification"
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawCertificateRejected)
@@ -732,13 +744,17 @@ std::vector<AST::IssueNote> AST::Issue::LawCertificateRejected::notes() const
     if (!reason.empty()) {
         return {
             IssueNote { NoteKind::t_note, fmt::format("the checker refused it at {}", reason) },
-            IssueNote { NoteKind::t_help,
-                "remove it from proofs/ to let echoc build one, or write `echoc prove --emit-obligations <dir>` to see what is checked" },
+            IssueNote {
+                NoteKind::t_help,
+                "remove it from proofs/ to let echoc build one, or write `echoc prove --emit-obligations <dir>` to see what is checked"
+            },
         };
     }
 
-    return { IssueNote { NoteKind::t_help,
-        "remove it from proofs/ to let echoc build one, or write `echoc prove --emit-obligations <dir>` to see what is checked" } };
+    return { IssueNote {
+        NoteKind::t_help,
+        "remove it from proofs/ to let echoc build one, or write `echoc prove --emit-obligations <dir>` to see what is checked"
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawCheckerUnavailable)
@@ -748,8 +764,10 @@ ISSUE_MESSAGE_FNC(LawCheckerUnavailable)
 
 std::vector<AST::IssueNote> AST::Issue::LawCheckerUnavailable::notes() const
 {
-    return { IssueNote { NoteKind::t_help,
-        "echoc looks for 'echo-checker' beside itself, or where ECHO_CHECKER names it" } };
+    return { IssueNote {
+        NoteKind::t_help,
+        "echoc looks for 'echo-checker' beside itself, or where ECHO_CHECKER names it"
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawPremisesUnsatisfiable)
@@ -764,8 +782,10 @@ ISSUE_MESSAGE_FNC(NotAProofStep)
 
 std::vector<AST::IssueNote> AST::Issue::NotAProofStep::notes() const
 {
-    return { IssueNote { NoteKind::t_note,
-        "a proof body holds 'match' and 'if' to split cases, calls to laws, 'assert' and local declarations" } };
+    return { IssueNote {
+        NoteKind::t_note,
+        "a proof body holds 'match' and 'if' to split cases, calls to laws, 'assert' and local declarations"
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawApplicationNotSmaller)
@@ -776,9 +796,11 @@ ISSUE_MESSAGE_FNC(LawApplicationNotSmaller)
 std::vector<AST::IssueNote> AST::Issue::LawApplicationNotSmaller::notes() const
 {
     return {
-        IssueNote { NoteKind::t_note,
+        IssueNote {
+            NoteKind::t_note,
             "every application of a law inside its own proof has to pass a part of the same parameter, "
-            "a binding of a 'match' over it" },
+            "a binding of a 'match' over it"
+        },
         IssueNote { NoteKind::t_help, "or begin the proof with `law::decreases(<measure>);` and make that smaller" },
     };
 }

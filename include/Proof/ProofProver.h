@@ -69,7 +69,9 @@ namespace Proof
     class Prover
     {
     public:
-        explicit Prover(TermStore &store, Limits limits = {}) : _store(&store), _limits(limits) {}
+        explicit Prover(TermStore &store, Limits limits = {}) :
+            _store(&store), _limits(limits)
+        {};
 
         // `goal` under the facts `context` already holds. never answers refuted
         Outcome prove(const Context &context, term_id_t goal);
@@ -104,7 +106,8 @@ namespace Proof
         void each_assignment(
             const std::vector<term_id_t> &variables,
             const std::vector<std::vector<term_id_t>> &choices,
-            const std::function<bool(const Assignment &)> &visit);
+            const std::function<bool(const Assignment &)> &visit
+        );
 
         // a few values of each variable's sort, no more than the sample limit in all. empty when a sort has none
         std::vector<std::vector<term_id_t>> sample_choices(const std::vector<term_id_t> &variables);
@@ -119,7 +122,8 @@ namespace Proof
             const std::vector<term_id_t> &hypotheses,
             term_id_t goal,
             const Assignment &assignment,
-            bool &premises_hold);
+            bool &premises_hold
+        );
 
         // every partial operation a ground term reaches on its path is defined, or nullopt when a
         // condition or an operand does not reduce to a value
@@ -127,7 +131,8 @@ namespace Proof
             Context &context,
             term_id_t term,
             std::unordered_map<term_id_t, std::optional<bool>> &known,
-            size_t depth);
+            size_t depth
+        );
 
         std::optional<uint64_t> cardinality(const Sort &sort, std::vector<datatype_id_t> &visiting) const;
 

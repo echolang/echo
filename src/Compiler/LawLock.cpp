@@ -1,10 +1,9 @@
 #include "Compiler/LawLock.h"
 
-#include "Compiler/ArtifactFile.h"
-
 #include "AST/ASTIssue.h"
 #include "AST/ASTLaw.h"
 #include "AST/ASTValueType.h"
+#include "Compiler/ArtifactFile.h"
 
 #include <fmt/core.h>
 #include <llvm-c/blake3.h>
@@ -29,7 +28,9 @@ namespace
 
         for (const auto &[name, entry] : lock.laws) {
             out += fmt::format(
-                "law {} {} {} {} {} {}\n", name, entry.identity, entry.statement, entry.definitions, entry.targets, entry.axioms);
+                "law {} {} {} {} {} {}\n",
+                name, entry.identity, entry.statement, entry.definitions, entry.targets, entry.axioms
+            );
         }
 
         for (const auto &[name, reason] : lock.waivers) {
@@ -123,50 +124,55 @@ namespace
 
     // a part of a specification, by the name a change to it is reported as
     std::string moved_part(const Compiler::LawLockEntry &approved, const Compiler::KernelStatement::SpecificationParts &now)
-{
-    if (approved.statement != now.statement) {
-        return "statement";
-    }
-
-    if (approved.definitions != now.definitions) {
-        return "definitions";
-    }
-
-    if (approved.targets != now.targets) {
-        return "targets";
-    }
-
-    if (approved.axioms != now.axioms) {
-        return "axioms";
-    }
-
-    return "semantics version";
-}
-
-// the names two or more of one module's locked results share, each after its first reported. a lock
-// keeps one line per name, so neither could be approved
-std::set<std::string> refuse_shared_names(
-    AST::Bundle &bundle,
-    const std::vector<Compiler::LawResult> &results,
-    const std::vector<size_t> &locked,
-    const std::vector<std::optional<AST::CodeRef>> &sites,
-    const std::string &lock)
-{
-    std::map<std::string, size_t> first;
-    std::set<std::string> shared;
-
-    for (size_t i : locked) {
-        const auto [known, fresh] = first.try_emplace(results[i].name, i);
-
-        if (!fresh) {
-            bundle.collector.collect_issue<AST::Issue::LawLockNameShared>(
-                *sites[i], results[i].name, lock, sites[known->second]->token_slice.start_ref());
-            shared.insert(results[i].name);
+    {
+        if (approved.statement != now.statement) {
+            return "statement";
         }
+
+        if (approved.definitions != now.definitions) {
+            return "definitions";
+        }
+
+        if (approved.targets != now.targets) {
+            return "targets";
+        }
+
+        if (approved.axioms != now.axioms) {
+            return "axioms";
+        }
+
+        return "semantics version";
     }
 
-    return shared;
-}
+    // the names two or more of one module's locked results share, each after its first reported. a lock
+    // keeps one line per name, so neither could be approved
+    std::set<std::string> refuse_shared_names(
+        AST::Bundle &bundle,
+        const std::vector<Compiler::LawResult> &results,
+        const std::vector<size_t> &locked,
+        const std::vector<std::optional<AST::CodeRef>> &sites,
+        const std::string &lock
+    )
+    {
+        std::map<std::string, size_t> first;
+        std::set<std::string> shared;
+
+        for (size_t i : locked) {
+            const auto [known, fresh] = first.try_emplace(results[i].name, i);
+
+            if (!fresh) {
+                bundle.collector.collect_issue<AST::Issue::LawLockNameShared>(
+                    *sites[i],
+                    results[i].name,
+                    lock,
+                    sites[known->second]->token_slice.start_ref()
+                );
+                shared.insert(results[i].name);
+            }
+        }
+
+        return shared;
+    }
 };
 
 void Compiler::check_law_locks(
@@ -283,7 +289,11 @@ void Compiler::check_law_locks(
             }
             else if (moved.has_value()) {
                 bundle.collector.collect_issue<AST::Issue::LawSpecificationChanged>(
-                    *sites[i], result.name, *moved, lock_name);
+                    *sites[i],
+                    result.name,
+                    *moved,
+                    lock_name
+                );
             }
             else {
                 continue;

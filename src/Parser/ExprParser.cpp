@@ -342,7 +342,10 @@ const AST::NodeReference parse_binary_expr(Parser::Payload &payload, AST::Operat
 static AST::OperatorNode &stand_in_operator(Parser::Payload &payload, const AST::OperatorNode &written, Token::Type op)
 {
     const TokenReference token = payload.context.make_virtual_token(
-        token_lit_symbol_string(op), op, written.token_literal);
+        token_lit_symbol_string(op),
+        op,
+        written.token_literal
+    );
 
     return payload.context.emplace_node<AST::OperatorNode>(token, payload.collector.operators.get_operator(token));
 }
@@ -356,7 +359,10 @@ static AST::NodeReference ref_to(AST::ExprNode &expr)
 static AST::ExprNode &negation_of(Parser::Payload &payload, const AST::OperatorNode &written, AST::ExprNode *operand)
 {
     const TokenReference token = payload.context.make_virtual_token(
-        token_lit_symbol_string(Token::Type::t_exclamation), Token::Type::t_exclamation, written.token_literal);
+        token_lit_symbol_string(Token::Type::t_exclamation),
+        Token::Type::t_exclamation,
+        written.token_literal
+    );
 
     return payload.context.emplace_node<AST::UnaryExprNode>(token, operand);
 }
@@ -380,7 +386,8 @@ static const AST::NodeReference lower_law_operator(
             : type == Token::Type::t_iff ? "compare the two with '==' here" : "compare them with '==' here";
 
         payload.collector.collect_issue<AST::Issue::LawSameOutsideALaw>(
-            payload.context.code_ref(written.token_literal), fmt::format(
+            payload.context.code_ref(written.token_literal),
+            fmt::format(
                 "'{}' belongs to a law's claim, and only a law or a proof can state one - {}.",
                 written.op->spelling,
                 instead
@@ -393,19 +400,28 @@ static const AST::NodeReference lower_law_operator(
         AST::ExprNode &premise = negation_of(payload, written, lhs);
 
         return parse_binary_expr(
-            payload, &stand_in_operator(payload, written, Token::Type::t_logical_or), ref_to(premise), ref_to(*rhs));
+            payload,
+            &stand_in_operator(payload, written, Token::Type::t_logical_or),
+            ref_to(premise),
+            ref_to(*rhs)
+        );
     }
 
     if (type == Token::Type::t_iff) {
         return parse_binary_expr(
-            payload, &stand_in_operator(payload, written, Token::Type::t_logical_eq), ref_to(*lhs), ref_to(*rhs));
+            payload,
+            &stand_in_operator(payload, written, Token::Type::t_logical_eq),
+            ref_to(*lhs),
+            ref_to(*rhs)
+        );
     }
 
     const AST::Namespace *law_namespace = payload.collector.namespaces.get("law");
 
     if (law_namespace == nullptr) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
-            payload.context.code_ref(written.token_literal), fmt::format(
+            payload.context.code_ref(written.token_literal),
+            fmt::format(
                 "'{}' compares two values through 'law::same', which the standard library declares.",
                 written.op->spelling
             )
@@ -414,7 +430,12 @@ static const AST::NodeReference lower_law_operator(
     }
 
     AST::FunctionCallExprNode *same = Parser::build_named_call(
-        payload, *law_namespace, "same", written.token_literal, { lhs, rhs });
+        payload,
+        *law_namespace,
+        "same",
+        written.token_literal,
+        { lhs, rhs }
+    );
 
     if (same == nullptr) {
         return AST::make_void_ref();

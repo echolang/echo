@@ -31,7 +31,14 @@ bool EchoTests::LawFrontEnd::open(
     std::vector<std::filesystem::path> roots;
 
     if (!Compiler::resolve_front_end_manifests(
-            named_roots, with_stdlib, false, Compiler::discovery_directory(), {}, scratch, manifests, roots)) {
+            named_roots,
+            with_stdlib,
+            false,
+            Compiler::discovery_directory(),
+            {},
+            scratch,
+            manifests,
+            roots)) {
         error = "the manifests did not resolve";
         return false;
     }

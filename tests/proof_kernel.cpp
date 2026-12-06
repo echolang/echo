@@ -37,7 +37,8 @@ namespace
         Proof::datatype_id_t nat = 0;
         Proof::function_id_t add = 0;
 
-        Naturals() {
+        Naturals()
+        {
             nat = store.add_datatype({ "Nat", {} });
             store.datatype(nat).constructors = {
                 { "zero", {}, {} },
@@ -51,7 +52,12 @@ namespace
             const term_id_t rest = store.app(add, { store.proj(a, 1, 0), b });
 
             store.define_function(
-                add, { a, b }, store.match(a, { b, succ(rest) }, Sort::data(nat)), true, 0);
+                add,
+                { a, b },
+                store.match(a, { b, succ(rest) }, Sort::data(nat)),
+                true,
+                0
+            );
         }
 
         term_id_t zero() { return store.ctor(nat, 0, {}); }
@@ -60,13 +66,15 @@ namespace
         term_id_t variable(const std::string &name) { return store.var(name, Sort::data(nat)); }
 
         // the context of the `succ` arm of a `match` over `subject`
-        Context in_succ_arm(term_id_t subject) {
+        Context in_succ_arm(term_id_t subject)
+        {
             Context context(store);
             context.assume_equal(subject, succ(store.field_variable(subject, 1, 0)));
             return context;
         }
 
-        Context in_zero_arm(term_id_t subject) {
+        Context in_zero_arm(term_id_t subject)
+        {
             Context context(store);
             context.assume_equal(subject, zero());
             return context;
@@ -102,7 +110,8 @@ TEST_CASE("ring identities over a wrapping integer need no proof", "[proof]")
 
     const term_id_t distributes = store.eq(
         binary(store, Op::t_mul, x, binary(store, Op::t_add, y, z)),
-        binary(store, Op::t_add, binary(store, Op::t_mul, x, y), binary(store, Op::t_mul, x, z)));
+        binary(store, Op::t_add, binary(store, Op::t_mul, x, y), binary(store, Op::t_mul, x, z))
+    );
     REQUIRE(prover.discharge({}, distributes).verdict == Verdict::t_proven);
 
     const term_id_t negation = store.eq(
@@ -331,7 +340,8 @@ TEST_CASE("a law over a few values is decided by trying them all", "[proof]")
     const term_id_t a = store.var("$a", k_i8);
     const term_id_t masked = store.eq(
         binary(store, Op::t_bit_and, a, store.integer(0x0f, k_i8)),
-        binary(store, Op::t_bit_and, binary(store, Op::t_bit_or, a, store.integer(0xf0, k_i8)), store.integer(0x0f, k_i8)));
+        binary(store, Op::t_bit_and, binary(store, Op::t_bit_or, a, store.integer(0xf0, k_i8)), store.integer(0x0f, k_i8))
+    );
     REQUIRE(prover.discharge({}, masked).verdict == Verdict::t_proven);
 }
 
@@ -432,10 +442,14 @@ TEST_CASE("a lexicographic order is strict", "[proof]")
     const term_id_t left = store.var("$a'", Sort::data(version));
     const term_id_t right = store.var("$b'", Sort::data(version));
 
-    store.define_function(less, { left, right }, store.ite(
-        store.negate(store.eq(store.proj(left, 0, 0), store.proj(right, 0, 0))),
-        binary(store, Op::t_lt, store.proj(left, 0, 0), store.proj(right, 0, 0)),
-        binary(store, Op::t_lt, store.proj(left, 0, 1), store.proj(right, 0, 1))));
+    store.define_function(
+        less,
+        { left, right },
+        store.ite(
+            store.negate(store.eq(store.proj(left, 0, 0), store.proj(right, 0, 0))),
+            binary(store, Op::t_lt, store.proj(left, 0, 0), store.proj(right, 0, 0)),
+            binary(store, Op::t_lt, store.proj(left, 0, 1), store.proj(right, 0, 1)))
+        );
 
     const term_id_t a = store.var("$a", Sort::data(version));
     const term_id_t b = store.var("$b", Sort::data(version));
@@ -514,7 +528,8 @@ TEST_CASE("two values known to differ are strictly ordered once one is not below
     const term_id_t total = binary(
         store, Op::t_or,
         binary(store, Op::t_or, binary(store, Op::t_lt, a, b), store.eq(a, b)),
-        binary(store, Op::t_lt, b, a));
+        binary(store, Op::t_lt, b, a)
+    );
 
     REQUIRE(prover.discharge({}, total).verdict == Verdict::t_proven);
 
@@ -674,8 +689,11 @@ TEST_CASE("a case split keeps two subjects that render alike apart", "[proof]")
 
     // `left` and `right` are both `some`, with different payloads, and the goal says they are equal
     const auto payloads_equal = [&](term_id_t left, term_id_t right) {
-        const term_id_t inner = store.match(right, {
-            store.true_term(), store.eq(store.proj(left, 1, 0), store.proj(right, 1, 0)) }, Sort::boolean());
+        const term_id_t inner = store.match(
+            right,
+            { store.true_term(), store.eq(store.proj(left, 1, 0), store.proj(right, 1, 0)) },
+            Sort::boolean()
+        );
 
         return store.match(left, { store.true_term(), inner }, Sort::boolean());
     };

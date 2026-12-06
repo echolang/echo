@@ -1188,7 +1188,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
 
     // the identity option_for relies on, asserted where the table is built rather than trusted at every
     // lookup. tests/command_line.cpp pins it too, for a release build where this does not run
-    assert(table.size() == static_cast<size_t>(Opt::t_folded) + 1 && "an Opt has no row in the table");
+    assert(table.size() == static_cast<size_t>(Opt::t_emit_obligations) + 1 && "an Opt has no row in the table");
 
     return table;
 }

@@ -3,9 +3,6 @@
 
 #pragma once
 
-#include "Compiler/KernelStatement.h"
-#include "Compiler/LawProver.h"
-
 #include "AST/ASTBundle.h"
 #include "AST/ASTCodeRef.h"
 #include "AST/ASTLaw.h"
@@ -15,6 +12,8 @@
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/TypeDeclNode.h"
+#include "Compiler/KernelStatement.h"
+#include "Compiler/LawProver.h"
 #include "Proof/ProofContext.h"
 #include "Proof/ProofProver.h"
 #include "Proof/ProofTerm.h"
@@ -22,9 +21,9 @@
 
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
-#include <set>
 #include <vector>
 
 namespace Compiler
@@ -34,8 +33,9 @@ namespace Compiler
 class LawChecker
 {
 public:
-    explicit LawChecker(AST::Bundle &bundle)
-        : _bundle(bundle), _translator(_store, AST::axiom_vouched_functions(bundle)), _prover(_store) {}
+    explicit LawChecker(AST::Bundle &bundle) :
+        _bundle(bundle), _translator(_store, AST::axiom_vouched_functions(bundle)), _prover(_store)
+    {};
 
     // where an inherited law is reported: at the conformer, under the conformer's name
     struct Site
@@ -75,12 +75,14 @@ public:
     void certify(
         std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,
         const Compiler::LawRun &run,
-        const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities);
+        const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities
+    );
 
     void ask_kernel(
         std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,
         const Compiler::LawRun &run,
-        const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities);
+        const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities
+    );
 
     // what a run reports about a law beyond its verdict
     void describe(const AST::FunctionDeclNode *law, Compiler::LawResult &result) const {
@@ -118,7 +120,6 @@ public:
 
         return known->second.site();
     }
-
 
 private:
     struct Entry
@@ -204,7 +205,11 @@ private:
     void report_undefined(const std::string &name, const TokenReference &name_token, const AST::DefinednessCondition &condition);
 
     std::optional<Proof::term_id_t> term(
-        AST::ExprNode *expr, AST::LawTranslator::Bindings &env, const Proof::Context &context, Run &run);
+        AST::ExprNode *expr,
+        AST::LawTranslator::Bindings &env,
+        const Proof::Context &context,
+        Run &run
+    );
 
     bool walk(
         const AST::NodeReferenceList &list,
@@ -214,7 +219,8 @@ private:
         AST::LawTranslator::Bindings env,
         Run &run,
         const TokenReference &branch,
-        Compiler::KernelHint *out);
+        Compiler::KernelHint *out
+    );
 
     bool close(const Proof::Context &context, Run &run, const TokenReference &branch);
     bool apply(
@@ -222,7 +228,8 @@ private:
         Proof::Context &context,
         AST::LawTranslator::Bindings &env,
         Run &run,
-        std::vector<Proof::term_id_t> &arguments);
+        std::vector<Proof::term_id_t> &arguments
+    );
 
     AST::Bundle &_bundle;
     const AST::Module *_module = nullptr;

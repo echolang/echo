@@ -10,6 +10,8 @@
 #include "AST/ASTNullability.h"
 #include "Compiler/CompilerOptions.h"
 
+#include <unordered_set>
+
 namespace AST
 {
     class Module;

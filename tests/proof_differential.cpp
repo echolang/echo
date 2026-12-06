@@ -17,8 +17,8 @@
 #include "test_lane.h"
 
 // the program echoc emits is the first account of what an integer operation computes. the C++
-// prover's folds are a second, and Core's evaluator in echo-checker - the semantics the law kernel's
-// soundness theorem is about - is the third. every operator, at every width, over the edges of the
+// prover's folds are a second, and Core's evaluator in echo-checker (the semantics the law kernel's
+// soundness theorem is about) is the third. every operator, at every width, over the edges of the
 // range: all three must print the same thing
 
 using Proof::Op;
@@ -199,12 +199,14 @@ TEST_CASE("the kernel folds an integer operation to what the compiled program pr
         program += fmt::format(
             "}}\n\nfunction partial_{0}({0} $a, {0} $b) : void\n{{\n    echo $a / $b;\n    echo $a % $b;\n"
             "}}\n\nfunction shifted_{0}({0} $a, {0} $b) : void\n{{\n    echo $a << $b;\n    echo $a >> $b;\n",
-            width.name);
+            width.name
+        );
 
         program += fmt::format(
             "}}\n\nfunction single_{0}({0} $a) : void\n{{\n"
             "    echo -$a;\n    echo ~$a;\n    echo $a as int64;\n    echo $a as uint8;\n}}\n\n",
-            width.name);
+            width.name
+        );
     }
 
     for (const Width &width : k_widths) {
@@ -218,7 +220,8 @@ TEST_CASE("the kernel folds an integer operation to what the compiled program pr
 
                 program += fmt::format(
                     "{{ {0} $a = {1}; {0} $b = {2}; pair_{0}($a, $b); }}\n",
-                    width.name, spelled(store, a, width.sort), spelled(store, b, width.sort));
+                    width.name, spelled(store, a, width.sort), spelled(store, b, width.sort)
+                );
 
                 for (const auto &[op, symbol] : binary) {
                     const bool compares = op == Op::t_eq || op == Op::t_lt || op == Op::t_le;
@@ -232,7 +235,8 @@ TEST_CASE("the kernel folds an integer operation to what the compiled program pr
                 if (b != 0 && !overflows) {
                     program += fmt::format(
                         "{{ {0} $a = {1}; {0} $b = {2}; partial_{0}($a, $b); }}\n",
-                        width.name, spelled(store, a, width.sort), spelled(store, b, width.sort));
+                        width.name, spelled(store, a, width.sort), spelled(store, b, width.sort)
+                    );
 
                     expect(store.op(Op::t_div, width.sort, { left, right }));
                     expect(store.op(Op::t_rem, width.sort, { left, right }));
@@ -244,7 +248,8 @@ TEST_CASE("the kernel folds an integer operation to what the compiled program pr
 
                 program += fmt::format(
                     "{{ {0} $a = {1}; {0} $b = {2}; shifted_{0}($a, $b); }}\n",
-                    width.name, spelled(store, a, width.sort), spelled(store, count, width.sort));
+                    width.name, spelled(store, a, width.sort), spelled(store, count, width.sort)
+                );
 
                 expect(store.op(Op::t_shl, width.sort, { left, by }));
                 expect(store.op(Op::t_shr, width.sort, { left, by }));

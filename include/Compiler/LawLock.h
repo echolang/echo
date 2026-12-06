@@ -58,7 +58,8 @@ namespace Compiler
         const std::vector<const AST::Module *> &modules,
         const std::vector<std::optional<AST::CodeRef>> &sites,
         const std::unordered_map<size_t, KernelStatement::SpecificationParts> &parts,
-        bool approve);
+        bool approve
+    );
 };
 
 #endif

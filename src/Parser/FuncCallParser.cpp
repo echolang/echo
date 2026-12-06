@@ -1,11 +1,11 @@
 #include "Parser/FuncCallParser.h"
 
-#include "AST/ASTLaw.h"
 #include "Parser/ExprParser.h"
 #include "Parser/LawDeclParser.h"
 #include "Parser/TypeParser.h"
 #include "Parser/NamespaceParser.h"
 
+#include "AST/ASTLaw.h"
 #include "AST/ASTLiteralTyping.h"
 #include "AST/ASTTypeParam.h"
 #include "AST/ASTValueType.h"
@@ -704,7 +704,9 @@ AST::FunctionCallExprNode *Parser::build_named_call(
     }
 
     auto &call = payload.context.emplace_node<AST::FunctionCallExprNode>(
-        payload.context.make_virtual_token(name, Token::Type::t_identifier, at), std::move(args));
+        payload.context.make_virtual_token(name, Token::Type::t_identifier, at),
+        std::move(args)
+    );
     call.lookup_namespace = &ns;
 
     resolve_funccall(payload, call);

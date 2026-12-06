@@ -88,7 +88,7 @@ namespace Compiler
         bool witnesses = false;
     };
 
-    // checks every law the bundle still holds - the ones AST::retire_laws kept - and every law an
+    // checks every law the bundle still holds (the ones AST::retire_laws kept) and every law an
     // interface states for each conformer AST::law_obligations names, and reports each failure on the
     // collector. run after the semantic passes, which is the tree a law is about
     std::vector<LawResult> prove_laws(AST::Bundle &bundle, const LawRun &run = {});

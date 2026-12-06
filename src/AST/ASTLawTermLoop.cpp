@@ -28,16 +28,16 @@ namespace
     class WriteScan : public AST::RecursiveVisitor
     {
     public:
-        explicit WriteScan(std::function<bool(const AST::FunctionDeclNode &, size_t)> writes)
-            : _writes(std::move(writes))
-        {}
-
         std::vector<const AST::VarDeclNode *> named;
         std::unordered_set<const AST::VarDeclNode *> written;
 
         // a `break` of the outermost loop scanned, and a `return` anywhere
         bool breaks = false;
         bool returns = false;
+
+        explicit WriteScan(std::function<bool(const AST::FunctionDeclNode &, size_t)> writes) :
+            _writes(std::move(writes))
+        {};
 
         void visitVarRef(AST::VarRefNode &node) override
         {
@@ -574,7 +574,7 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
             term_id_t post = ended_well;
 
             if (loop.breaks || loop.answer.has_value()) {
-                // a `return` from inside answered what its path held of the values the round began with.
+                // a `return` from inside answered what its path held of the values the round began with
                 // no other way out: a loop nothing returns from inside of never says it returned
                 term_id_t returned = _store->false_term();
 

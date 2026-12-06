@@ -196,7 +196,8 @@ namespace Proof
             std::vector<term_id_t> params,
             term_id_t body,
             bool recursive = false,
-            uint32_t structural = k_no_structural);
+            uint32_t structural = k_no_structural
+        );
         const Function &function(function_id_t id) const { return _functions[id]; }
 
         const Term &at(term_id_t id) const { return _terms[id]; }

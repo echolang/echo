@@ -6,8 +6,8 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdlib>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -29,7 +29,8 @@ namespace
 
         return fmt::format(
             "(set-option :produce-models true)\n(set-option :timeout {})\n(set-option :smt.random_seed 0)\n(set-logic ALL)\n",
-            timeout == nullptr ? "20000" : timeout);
+            timeout == nullptr ? "20000" : timeout
+        );
     }
 
     std::string literal(uint64_t value, uint8_t bits)
@@ -273,7 +274,8 @@ std::string EchoTests::SmtEncoder::build_expr(Proof::term_id_t term, const Bound
             for (size_t arm = args.size() - 2; arm >= 1; arm--) {
                 out = fmt::format(
                     "(ite ((_ is {}) {}) {} {})",
-                    constructor_name(datatype, arm - 1), args[0], args[arm], out);
+                    constructor_name(datatype, arm - 1), args[0], args[arm], out
+                );
             }
 
             return out;
@@ -342,7 +344,8 @@ std::string EchoTests::SmtEncoder::build_expr(Proof::term_id_t term, const Bound
             if (node.sort.bits > operand.bits) {
                 return fmt::format(
                     "((_ {} {}) {})",
-                    operand.is_signed ? "sign_extend" : "zero_extend", node.sort.bits - operand.bits, args[0]);
+                    operand.is_signed ? "sign_extend" : "zero_extend", node.sort.bits - operand.bits, args[0]
+                );
             }
 
             if (node.sort.bits < operand.bits) {
@@ -437,7 +440,8 @@ std::string EchoTests::SmtEncoder::build_def(Proof::term_id_t term, const Bound 
             for (size_t arm = 1; arm < node.args.size(); arm++) {
                 guarded.push_back(fmt::format(
                     "(=> ((_ is {}) {}) {})",
-                    constructor_name(datatype, arm - 1), value_of(0), parts[arm]));
+                    constructor_name(datatype, arm - 1), value_of(0), parts[arm])
+                );
             }
 
             return all_of(guarded);
@@ -469,7 +473,8 @@ std::string EchoTests::SmtEncoder::build_def(Proof::term_id_t term, const Bound 
 
             return fmt::format(
                 "(or {} (and {} {}) (and {} {}))",
-                all_of({ parts[0], parts[1] }), parts[0], decides(0), parts[1], decides(1));
+                all_of({ parts[0], parts[1] }), parts[0], decides(0), parts[1], decides(1)
+            );
         }
 
         case Op::t_div:
@@ -480,7 +485,8 @@ std::string EchoTests::SmtEncoder::build_def(Proof::term_id_t term, const Bound 
             if (sort.is_signed) {
                 parts.push_back(fmt::format(
                     "(not (and (= {} {}) (= {} {})))",
-                    value_of(0), literal(uint64_t(1) << (sort.bits - 1), sort.bits), value_of(1), literal(sort.mask(), sort.bits)));
+                    value_of(0), literal(uint64_t(1) << (sort.bits - 1), sort.bits), value_of(1), literal(sort.mask(), sort.bits))
+                );
             }
 
             return all_of(parts);
@@ -553,7 +559,8 @@ void EchoTests::SmtEncoder::emit_function(
             else if (active.count(callee) != 0) {
                 throw std::runtime_error(fmt::format(
                     "'{}' and '{}' call each other",
-                    declared.name, _store->function(callee).name));
+                    declared.name, _store->function(callee).name)
+                );
             }
             else if (_store->function(callee).body != Proof::k_no_term) {
                 emit_function(callee, active, out);
@@ -587,7 +594,8 @@ void EchoTests::SmtEncoder::emit_function(
         _recursive = true;
         out += fmt::format(
             "(define-funs-rec ((f{0} ({1}) {2}) (d{0} ({1}) Bool)) ({3} {4}))\n",
-            function, params, sort(declared.result), body, body_defined);
+            function, params, sort(declared.result), body, body_defined
+        );
     }
     else {
         out += fmt::format("(define-fun f{0} ({1}) {2} {3})\n", function, params, sort(declared.result), body);
@@ -733,7 +741,8 @@ std::string EchoTests::SmtEncoder::datatypes() const
             for (size_t field = 0; field < constructors[index].fields.size(); field++) {
                 bodies += fmt::format(
                     " ({}_f{} {})",
-                    constructor_name(datatype, index), field, sort(constructors[index].fields[field]));
+                    constructor_name(datatype, index), field, sort(constructors[index].fields[field])
+                );
             }
 
             bodies += ") ";

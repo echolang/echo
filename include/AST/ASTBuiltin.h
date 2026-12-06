@@ -315,7 +315,7 @@ namespace AST
     bool is_known_builtin(const std::string &name);
     BuiltinKind builtin_kind_for(const std::string &name);
 
-    // the kind of the builtin `decl` binds, or nullopt when it binds none - or is null
+    // the kind of the builtin `decl` binds, or nullopt when it binds none, or is null
     std::optional<BuiltinKind> builtin_kind_of(const FunctionDeclNode *decl);
 
     // **is this the `assert` builtin?** one owner, two spellings: a bound declaration,

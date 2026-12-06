@@ -8,11 +8,11 @@
 #include "AST/ASTDetach.h"
 #include "AST/ASTFile.h"
 #include "AST/ASTMemberLookup.h"
-#include "AST/ASTNamespace.h"
-#include "AST/ASTSymbol.h"
 #include "AST/ASTModule.h"
+#include "AST/ASTNamespace.h"
 #include "AST/ASTNodeReference.h"
 #include "AST/ASTRecursiveVisitor.h"
+#include "AST/ASTSymbol.h"
 #include "AST/AttributeNode.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
@@ -228,12 +228,15 @@ std::optional<std::string> AST::axiom_refusal(const AST::FunctionDeclNode &law)
             return fmt::format(
                 "An axiom states what an intrinsic computes, and '{}' is not one: a function with a body is "
                 "proven from that body.",
-                call->decl->func_name());
+                call->decl->func_name()
+            );
         }
 
         if (!is_bodyless_intrinsic(call->decl)) {
             return fmt::format(
-                "An axiom states what an intrinsic computes, and '{}' is not one.", call->decl->func_name());
+                "An axiom states what an intrinsic computes, and '{}' is not one.",
+                call->decl->func_name()
+            );
         }
 
         names_one = true;

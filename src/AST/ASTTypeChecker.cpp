@@ -1,5 +1,5 @@
-#include "AST/ASTLaw.h"
 #include "AST/ASTTypeChecker.h"
+#include "AST/ASTLaw.h"
 
 #include "AST/ASTArrayLiteral.h"
 #include "AST/ASTCollectionLiteral.h"
@@ -905,7 +905,10 @@ void TypeChecker::check_law_statement(FunctionDeclNode &node)
 
     if (const std::optional<std::string> refusal = axiom_refusal(node)) {
         _collector.collect_issue<Issue::InvalidAxiom>(
-            code_ref_for(law_name_token(node)), law_display_name(node), *refusal);
+            code_ref_for(law_name_token(node)),
+            law_display_name(node),
+            *refusal
+        );
     }
 
     if (!node.is_law()) {
@@ -928,7 +931,10 @@ void TypeChecker::check_law_statement(FunctionDeclNode &node)
         const TokenReference *at = source_token_of(*part);
 
         _collector.collect_issue<Issue::LawClaimNotBool>(
-            code_ref_for(at != nullptr ? *at : law_name_token(node)), name, type.get_type_desciption());
+            code_ref_for(at != nullptr ? *at : law_name_token(node)),
+            name,
+            type.get_type_desciption()
+        );
     };
 
     for (ExprNode *premise : statement.premises) {
@@ -942,19 +948,25 @@ void TypeChecker::check_law_builtin_position(FunctionCallExprNode &node)
 {
     if (const std::optional<std::string> refusal = law_same_refusal(node, _current_function)) {
         _collector.collect_issue<Issue::LawSameOutsideALaw>(
-            code_ref_for(node.token_function_name), *refusal);
+            code_ref_for(node.token_function_name),
+            *refusal
+        );
     }
 
     const bool leads_a_loop = _loop_steps.contains(&node);
 
     if (const std::optional<std::string> refusal = law_decreases_refusal(node, _current_function, leads_a_loop)) {
         _collector.collect_issue<Issue::LawDecreasesOutsideAProof>(
-            code_ref_for(node.token_function_name), *refusal);
+            code_ref_for(node.token_function_name),
+            *refusal
+        );
     }
 
     if (const std::optional<std::string> refusal = law_invariant_refusal(node, leads_a_loop)) {
         _collector.collect_issue<Issue::LawInvariantOutsideALoop>(
-            code_ref_for(node.token_function_name), *refusal);
+            code_ref_for(node.token_function_name),
+            *refusal
+        );
     }
 }
 

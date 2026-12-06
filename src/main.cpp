@@ -1279,7 +1279,7 @@ static bool resolve_programs(
         // **which scopes a test run opens is not which targets it selected.** `out.test_targets` is a
         // *selection* and stays empty on a bare `echoc test` on purpose, one line above; the sources a
         // test target declares are a different question and every test target of every module this
-        // invocation pointed at answers it. A module is checked or it is not - `checked_modules` is
+        // invocation pointed at answers it. A module is checked or it is not: `checked_modules` is
         // already that per-module answer, and the two must not drift apart into two readings
         for (const Parser::ModuleManifest &manifest : out.manifests) {
             if (out.checked_modules.find(manifest.name) == out.checked_modules.end()) {

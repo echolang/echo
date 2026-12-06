@@ -12,13 +12,15 @@
 
 namespace Proof
 {
-    // a set of facts, and the normal form of a term under them.
+    // a set of facts, and the normal form of a term under them
     //
     // copied to open a branch: a case split assumes into the copy and the original is untouched
     class Context
     {
     public:
-        explicit Context(TermStore &store) : _store(&store) {}
+        explicit Context(TermStore &store) :
+            _store(&store)
+        {};
 
         // `fact` is a bool term, taken to hold or not to
         void assume(term_id_t fact, bool holds = true);

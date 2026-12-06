@@ -401,8 +401,11 @@ void AST::LawTranslator::close_frame(
 
     for (size_t i = 0; i < frame.self_calls.size(); i++) {
         const term_id_t deeper = _store->app(defined, frame.self_calls[i]);
-        all = _store->op(Op::t_and, Sort::boolean(), {
-            all, _store->op(Op::t_or, Sort::boolean(), { _store->negate(frame.self_paths[i]), deeper }) });
+        all = _store->op(
+            Op::t_and,
+            Sort::boolean(),
+            { all, _store->op(Op::t_or, Sort::boolean(), { _store->negate(frame.self_paths[i]), deeper }) }
+        );
     }
 
     _store->define_function(defined, frame.params, all, true, structural);
@@ -604,8 +607,14 @@ void AST::LawTranslator::require_defined(Proof::Op op, Proof::term_id_t left, Pr
         const bool not_lowest = left_known && left_value != lowest;
 
         if (!not_minus_one && !not_lowest) {
-            const term_id_t overflows = _store->op(Op::t_and, truth, {
-                _store->eq(left, _store->integer(lowest, sort)), _store->eq(right, _store->integer(sort.mask(), sort)) });
+            const term_id_t overflows = _store->op(
+                Op::t_and,
+                truth,
+                {
+                    _store->eq(left, _store->integer(lowest, sort)),
+                    _store->eq(right, _store->integer(sort.mask(), sort))
+                }
+            );
 
             require(_store->negate(overflows), at, "the lowest value divided by -1");
         }

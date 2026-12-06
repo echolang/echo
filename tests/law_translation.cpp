@@ -205,7 +205,9 @@ function shares(Nat $n, int32 $d) : int32
     class Generator
     {
     public:
-        explicit Generator(uint64_t seed) : _random(seed) {}
+        explicit Generator(uint64_t seed) :
+            _random(seed)
+        {};
 
         Function function(const std::string &name, const std::vector<Function> &earlier)
         {
@@ -787,7 +789,9 @@ function shares(Nat $n, int32 $d) : int32
     class Rows
     {
     public:
-        explicit Rows(uint64_t seed) : _random(seed) {}
+        explicit Rows(uint64_t seed) :
+            _random(seed)
+        {};
 
         // an integer at its lowest value or at -1, anything else as `of` makes it
         Value edge(Type type, bool lowest)
@@ -1204,7 +1208,8 @@ function shares(Nat $n, int32 $d) : int32
                 outcome.value_checked++;
                 outcome.value_failures.push_back(fmt::format(
                     "the translator says every operation is defined, but the program stopped\n  call: {}\n  the program: {}\n{}",
-                    call_text(function, row), row.printed, with_numbers(function.source())));
+                    call_text(function, row), row.printed, with_numbers(function.source()))
+                );
                 continue;
             }
 
@@ -1251,7 +1256,8 @@ function shares(Nat $n, int32 $d) : int32
                     "the translator's term has another value than the program computes\n  call: {}\n  the program printed: {}\n"
                     "  the term reads: {}\n{}",
                     call_text(function, row), row.printed, store.render(context.normalize(row.call)),
-                    with_numbers(function.source())));
+                    with_numbers(function.source()))
+                );
             }
             else {
                 outcome.harness.push_back(fmt::format("z3 could not read the value of {}: {}", row.id, value_answers[i]));
@@ -1283,7 +1289,8 @@ function shares(Nat $n, int32 $d) : int32
             else if (result.exit_code == 0) {
                 outcome.needed_failures.push_back(fmt::format(
                     "the translator says an operation is undefined, but the program completed\n  call: {}\n  the program: {}\n{}",
-                    call_text(function, row), result.output.substr(result.output.find('\n') + 1), with_numbers(function.source())));
+                    call_text(function, row), result.output.substr(result.output.find('\n') + 1), with_numbers(function.source()))
+                );
             }
             else {
                 outcome.harness.push_back(fmt::format(
@@ -1421,13 +1428,16 @@ TEST_CASE("every generated function's law term computes what the compiled progra
 
     std::cout << fmt::format(
         "[smt] law translation coverage: {} functions, {} refused, {} rows, at most {} obligations ({} distinct); {}\n",
-        outcome.functions, outcome.refused, outcome.rows, outcome.most_conditions, outcome.most_distinct_conditions, covered);
+        outcome.functions, outcome.refused, outcome.rows, outcome.most_conditions, outcome.most_distinct_conditions, covered
+    );
     std::cout << fmt::format(
         "[smt] law translation: values: {} claims, {} confirmed by z3, {} unconfirmed (z3 gave up), {} failed, {:.1f}s\n",
-        outcome.value_checked, outcome.value_confirmed, outcome.value_unconfirmed, outcome.value_failures.size(), seconds);
+        outcome.value_checked, outcome.value_confirmed, outcome.value_unconfirmed, outcome.value_failures.size(), seconds
+    );
     std::cout << fmt::format(
         "[smt] law translation: obligations needed: {} claims, {} confirmed by the program, {} failed\n",
-        outcome.needed_checked, outcome.needed_confirmed, outcome.needed_failures.size());
+        outcome.needed_checked, outcome.needed_confirmed, outcome.needed_failures.size()
+    );
 
     std::string report;
 

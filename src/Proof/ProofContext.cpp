@@ -113,7 +113,7 @@ namespace
         return poly.size() - (poly.find({}) != poly.end() ? 1 : 0);
     }
 
-    // `P = Q` rewrites `R` to `R - P + Q` in the ring. apply only when that
+    // `P = Q` rewrites `R` to `R - P + Q` in the ring: apply only when that
     // strictly shrinks the polynomial, so `2a = 2` does not become `a = 1`
     void fold_known_sums(Poly &poly, const std::vector<std::pair<Poly, Poly>> &known, uint64_t mask)
     {
@@ -633,8 +633,7 @@ Proof::term_id_t Proof::Context::simplify_partial(Proof::Op op, Proof::Sort sort
                     return _store->integer(left << right, sort);
                 }
 
-                return _store->integer(
-                    sort.is_signed ? static_cast<uint64_t>(sort.as_signed(left) >> right) : left >> right, sort);
+                return _store->integer(sort.is_signed ? static_cast<uint64_t>(sort.as_signed(left) >> right) : left >> right, sort);
             }
         }
 

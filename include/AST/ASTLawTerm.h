@@ -36,8 +36,8 @@ namespace AST
         std::string function;
     };
 
-    // an operation that is defined only for some operands - `/`, `%`, a shift, a call that stops the
-    // program - and what keeps it defined, under the path that reaches it. a law holds only where
+    // an operation that is defined only for some operands (`/`, `%`, a shift, a call that stops the
+    // program) and what keeps it defined, under the path that reaches it: a law holds only where
     // every one it reaches does
     struct DefinednessCondition
     {
@@ -67,8 +67,9 @@ namespace AST
         typedef std::unordered_map<const VarDeclNode *, Proof::term_id_t> Bindings;
 
         // `opaque` is the intrinsics an axiom vouched for, read as functions nothing is known of but the axioms
-        LawTranslator(Proof::TermStore &store, std::unordered_set<const FunctionDeclNode *> opaque)
-            : _store(&store), _opaque(std::move(opaque)) {}
+        LawTranslator(Proof::TermStore &store, std::unordered_set<const FunctionDeclNode *> opaque) :
+            _store(&store), _opaque(std::move(opaque))
+        {};
 
         // null with `refusal()` set when the law reaches something outside the fragment
         std::optional<LawTerms> translate(const FunctionDeclNode &law);
@@ -153,7 +154,7 @@ namespace AST
             std::vector<Proof::term_id_t> broke_when;
             bool broke_changed = false;
 
-            // each `return` from inside: its path, and the answer it gives as `answered` stands for it.
+            // each `return` from inside: its path, and the answer it gives as `answered` stands for it
             // the record holds the values the round began with there, which both are said over
             std::vector<Proof::term_id_t> returned_when;
             Proof::term_id_t answered = Proof::k_no_term;
@@ -270,7 +271,7 @@ namespace AST
         Proof::term_id_t call(FunctionCallExprNode &node, Bindings &env);
         Proof::term_id_t match(MatchExprNode &node, Bindings &env);
 
-        // a sequence of one element sort: `empty`, or `push` of a shorter one and its last element.
+        // a sequence of one element sort: `empty`, or `push` of a shorter one and its last element
         // what the container's operations are, as functions over it
         struct SequenceModel
         {

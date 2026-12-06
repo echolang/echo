@@ -31,9 +31,9 @@ public:
         t_logical_neq,              // !=
         t_logical_leq,              // <=
         t_logical_geq,              // >=
-        t_identical,                // === - a law's structural equality
+        t_identical,                // ===: a law's structural equality
         t_not_identical,            // !==
-        t_implies,                  // ==> - a law's implication
+        t_implies,                  // ==>: a law's implication
         t_iff,                      // <==>
         t_accessorlr,               // ->
         t_assign,                   // =

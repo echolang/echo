@@ -328,8 +328,7 @@ namespace AST
                           << "' with <" << arg_desc << ">" << std::endl;
             }
 
-            FunctionDeclNode *instance = instantiate_into(
-                call->decl, *args, call->decl->is_law() ? mod : nullptr, &call->token_function_name);
+            FunctionDeclNode *instance = instantiate_into(call->decl, *args, call->decl->is_law() ? mod : nullptr, &call->token_function_name);
             if (instance) {
                 call->decl = instance;
                 progressed = true;

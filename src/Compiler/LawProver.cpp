@@ -1,12 +1,6 @@
 #include "Compiler/LawProver.h"
 #include "Compiler/LawChecker.h"
 
-#include "Compiler/ArtifactFile.h"
-#include "Compiler/ArtifactSeal.h"
-#include "Compiler/KernelStatement.h"
-#include "Compiler/LawCertification.h"
-#include "Compiler/LawLock.h"
-
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTBundle.h"
 #include "AST/ASTCollector.h"
@@ -25,6 +19,11 @@
 #include "AST/ScopeNode.h"
 #include "AST/TypeDeclNode.h"
 #include "AST/VarDeclNode.h"
+#include "Compiler/ArtifactFile.h"
+#include "Compiler/ArtifactSeal.h"
+#include "Compiler/KernelStatement.h"
+#include "Compiler/LawCertification.h"
+#include "Compiler/LawLock.h"
 #include "Proof/ProofContext.h"
 #include "Proof/ProofProver.h"
 #include "Proof/ProofTerm.h"
@@ -32,9 +31,9 @@
 #include <fmt/core.h>
 
 #include <algorithm>
-#include <functional>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -46,6 +45,9 @@ namespace
     typedef AST::LawTranslator LawTranslator;
     typedef Compiler::LawVerdict LawVerdict;
     typedef Proof::term_id_t term_id_t;
+
+    // what a cached certificate's seal is keyed under
+    constexpr const char *k_certificate_seal = "law-certificate";
 };
 
 Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &law)
@@ -93,7 +95,10 @@ Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &la
     const AST::LawTerms &terms = entry.terms.value();
 
     const AST::LawTargets targets = AST::resolve_law_targets(
-        _bundle, law.template_ref != nullptr ? *law.template_ref : law, inherited ? site->second.conformer : nullptr);
+        _bundle,
+        law.template_ref != nullptr ? *law.template_ref : law,
+        inherited ? site->second.conformer : nullptr
+    );
 
     for (const TokenReference &unknown : targets.unknown) {
         _bundle.collector.collect_issue<AST::Issue::UnknownLawTarget>(at(unknown), name, unknown.value());
@@ -203,7 +208,10 @@ Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &la
         }
 
         _bundle.collector.collect_issue<AST::Issue::ProofParametersDiffer>(
-            at(AST::law_name_token(proof)), name, wanted);
+            at(AST::law_name_token(proof)),
+            name,
+            wanted
+        );
 
         return finish(LawVerdict::t_not_proven);
     }
@@ -241,24 +249,23 @@ Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &la
         bool descends = false;
 
         for (size_t index = 0; index < terms.parameters.size() && !descends; index++) {
-            descends = std::all_of(
-                run.self_applications.begin(), run.self_applications.end(), [&](const auto &arguments) {
-                    return index < arguments.size()
-                        && _store.descends_into(arguments[index], terms.parameters[index]);
-                });
+            descends = std::all_of(run.self_applications.begin(), run.self_applications.end(), [&](const auto &arguments) {
+                return index < arguments.size()
+                    && _store.descends_into(arguments[index], terms.parameters[index]);
+            });
         }
 
         if (!descends) {
             _bundle.collector.collect_issue<AST::Issue::LawApplicationNotSmaller>(
-                at(run.first_self_application.value()), name);
+                at(run.first_self_application.value()),
+                name
+            );
             proven = false;
         }
     }
 
     return finish(proven ? LawVerdict::t_proven : LawVerdict::t_not_proven);
 }
-// what a cached certificate's seal is keyed under
-constexpr const char *k_certificate_seal = "law-certificate";
 
 // what `--emit-obligations` writes beside the statement, for whoever writes a certificate by hand
 constexpr const char *k_certificate_grammar = R"(a certificate is one line: `(verification HEX)` naming what it was written for,
@@ -400,7 +407,10 @@ void Compiler::LawChecker::ask_kernel(
 
             if (!id.has_value() || !reached.contains(*id)) {
                 _bundle.collector.collect_issue<AST::Issue::LawTargetNotReached>(
-                    entry.site(), entry.name, target->func_name());
+                    entry.site(),
+                    entry.name,
+                    target->func_name()
+                );
                 _entries.at(laws[i]).kernel_may_try = false;
                 _entries.at(laws[i]).verdict = LawVerdict::t_not_proven;
                 verdicts[laws[i]] = LawVerdict::t_not_proven;
@@ -609,8 +619,7 @@ void Compiler::LawChecker::ask_kernel(
     // the search's counterexample stands only once the kernel has evaluated it
     const auto unconfirmed = [&](const AST::FunctionDeclNode *law) {
         const Entry &entry = _entries.at(law);
-        _deferred[law] = { [this, where = entry.site(),
-                               name = entry.name, detail = entry.counterexample_text] {
+        _deferred[law] = { [this, where = entry.site(), name = entry.name, detail = entry.counterexample_text] {
             _bundle.collector.collect_issue<AST::Issue::LawRefutationUnconfirmed>(where, name, detail);
         } };
     };
@@ -618,7 +627,9 @@ void Compiler::LawChecker::ask_kernel(
     if (!answer.failure.empty()) {
         const Entry &first = _entries.at(laws.front());
         _bundle.collector.collect_issue<AST::Issue::LawCheckerUnavailable>(
-            first.site(), answer.failure);
+            first.site(),
+            answer.failure
+        );
 
         for (const AST::FunctionDeclNode *law : laws) {
             if (refuting(law)) {
@@ -743,7 +754,7 @@ std::vector<Compiler::LawResult> Compiler::prove_laws(AST::Bundle &bundle, const
                     continue;
                 }
 
-                // an unchecked module's axiom stays for a checked law to apply, and is not its result.
+                // an unchecked module's axiom stays for a checked law to apply, and is not its result
                 // checked only when applied, so it moves no other law's terms
                 if (!module->checks_laws) {
                     continue;
@@ -770,8 +781,11 @@ std::vector<Compiler::LawResult> Compiler::prove_laws(AST::Bundle &bundle, const
         if (const AST::FunctionDeclNode *instance = obligation.law->instance_for(obligation.arguments);
             instance != nullptr && !obligation.arguments.empty()) {
             checker.owe(*instance, {
-                obligation.module, obligation.conformer->name_token.value(), AST::law_obligation_name(obligation),
-                &obligation.conformer->complex_type() });
+                obligation.module,
+                obligation.conformer->name_token.value(),
+                AST::law_obligation_name(obligation),
+                &obligation.conformer->complex_type()
+            });
         }
     }
 
@@ -813,7 +827,10 @@ std::vector<Compiler::LawResult> Compiler::prove_laws(AST::Bundle &bundle, const
             else {
                 bundle.collector.collect_issue<AST::Issue::LawObligationUnchecked>(
                     AST::CodeRef { obligation.module, obligation.conformer->name_token->make_slice() },
-                    obligation.conformer->namespaced_type_name(), AST::law_display_name(*obligation.law), result.detail);
+                    obligation.conformer->namespaced_type_name(),
+                    AST::law_display_name(*obligation.law),
+                    result.detail
+                );
             }
         }
 

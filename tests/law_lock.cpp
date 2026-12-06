@@ -6,7 +6,7 @@
 #include "subprocess.h"
 
 // what laws.lock promises: a law's specification changes only where somebody approved it. a target's
-// body is the implementation and may change freely; anything else the law reaches is the specification.
+// body is the implementation and may change freely; anything else the law reaches is the specification
 //
 // subprocess tests rather than corpus goldens because a lock sits beside a manifest, and every corpus
 // case is a loose file
@@ -30,11 +30,13 @@ public:
 // `is_small` is specification, `halve` is the implementation the law verifies
 void write_project(const ScopedProject &project, const std::string &halve_body, const std::string &is_small_body)
 {
-    write_file(project.root() / "module.eco",
+    write_file(
+        project.root() / "module.eco",
         "#[module: \"locked\"]\n"
         "#[sources: \"src/*.eco\"]\n");
 
-    write_file(project.root() / "src/laws.eco",
+    write_file(
+        project.root() / "src/laws.eco",
         "public function halve(int32 $x) : int32\n"
         "{\n" + halve_body + "\n}\n\n"
         "public function is_small(int32 $x) : bool\n"
@@ -127,7 +129,8 @@ TEST_CASE("two laws of one name in two namespaces keep a lock line each", "[law_
 {
     ScopedProject project("namespaced_names");
 
-    write_file(project.root() / "module.eco",
+    write_file(
+        project.root() / "module.eco",
         "#[module: \"locked\"]\n"
         "#[sources: \"src/*.eco\"]\n");
     write_file(project.root() / "src/a.eco", "namespace a;\n\nlaw commutes(int32 $x, int32 $y) => $x + $y == $y + $x;\n");
@@ -149,7 +152,8 @@ TEST_CASE("two laws of one name in two namespaces write a certificate each", "[l
 {
     ScopedProject project("namespaced_certificates");
 
-    write_file(project.root() / "module.eco",
+    write_file(
+        project.root() / "module.eco",
         "#[module: \"locked\"]\n"
         "#[sources: \"src/*.eco\"]\n");
     write_file(project.root() / "src/a.eco", "namespace a;\n\nlaw commutes(int32 $x, int32 $y) => $x + $y == $y + $x;\n");
@@ -175,10 +179,12 @@ TEST_CASE("two inherited laws of one name pass, and only a lock refuses them", "
 {
     ScopedProject project("shared_inherited_names");
 
-    write_file(project.root() / "module.eco",
+    write_file(
+        project.root() / "module.eco",
         "#[module: \"locked\"]\n"
         "#[sources: \"src/*.eco\"]\n");
-    write_file(project.root() / "src/gate.eco",
+    write_file(
+        project.root() / "src/gate.eco",
         "interface ordered<T>\n"
         "{\n"
         "    law irreflexive(const T& $a) => !($a < $a);\n"
@@ -212,10 +218,12 @@ TEST_CASE("a law about usize is approved at each width on its own", "[law_lock]"
 {
     ScopedProject project("pointer_widths");
 
-    write_file(project.root() / "module.eco",
+    write_file(
+        project.root() / "module.eco",
         "#[module: \"locked\"]\n"
         "#[sources: \"src/*.eco\"]\n");
-    write_file(project.root() / "src/next.eco",
+    write_file(
+        project.root() / "src/next.eco",
         "public function next(uint16 $x) : usize\n"
         "{\n"
         "    return ($x as usize) + 1;\n"

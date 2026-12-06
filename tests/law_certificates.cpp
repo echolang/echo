@@ -32,11 +32,13 @@ public:
 
 void write_project(const ScopedProject &project, const std::string &laws)
 {
-    write_file(project.root() / "module.eco",
+    write_file(
+        project.root() / "module.eco",
         "#[module: \"certified\"]\n"
         "#[sources: \"src/*.eco\"]\n");
 
-    write_file(project.root() / "src/laws.eco",
+    write_file(
+        project.root() / "src/laws.eco",
         "public function halve(int32 $x) : int32\n"
         "{\n    return $x / 2;\n}\n\n" + laws);
 }
@@ -121,7 +123,10 @@ TEST_CASE("with no checker to ask, a law is unchecked", "[law_certificates]")
     write_project(project, k_halved);
 
     const ProcessResult proven = project.echoc(
-        "prove --diagnostics=json", project.root(), { { "ECHO_CHECKER", (project.root() / "missing-checker").string() } });
+        "prove --diagnostics=json",
+        project.root(),
+        { { "ECHO_CHECKER", (project.root() / "missing-checker").string() } }
+    );
     INFO(proven.output);
     REQUIRE(proven.exit_code != 0);
     REQUIRE(proven.output.find("LawCheckerUnavailable") != std::string::npos);
@@ -183,7 +188,8 @@ TEST_CASE("#[proofs:] moves where certificates are read from, inside the module"
 {
     ScopedProject project("proofs_attribute");
     write_project(project, k_halved);
-    write_file(project.root() / "module.eco",
+    write_file(
+        project.root() / "module.eco",
         "#[module: \"certified\"]\n"
         "#[sources: \"src/*.eco\"]\n"
         "#[proofs: \"certificates\"]\n");
@@ -195,7 +201,8 @@ TEST_CASE("#[proofs:] moves where certificates are read from, inside the module"
     REQUIRE(read.exit_code != 0);
     REQUIRE(read.output.find("LawCertificateRejected") != std::string::npos);
 
-    write_file(project.root() / "module.eco",
+    write_file(
+        project.root() / "module.eco",
         "#[module: \"certified\"]\n"
         "#[sources: \"src/*.eco\"]\n"
         "#[proofs: \"../elsewhere\"]\n");

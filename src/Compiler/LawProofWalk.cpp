@@ -55,7 +55,8 @@ void Compiler::LawChecker::report_refusal(const std::string &name, const TokenRe
         at(name_token),
         name,
         refusal_sentence(),
-        refusal.at.has_value() && refusal.at->file() == name_token.file() ? *refusal.at : name_token);
+        refusal.at.has_value() && refusal.at->file() == name_token.file() ? *refusal.at : name_token
+    );
 }
 
 void Compiler::LawChecker::report_undefined(
@@ -72,7 +73,11 @@ void Compiler::LawChecker::report_undefined(
     const bool here = condition.at.has_value() && condition.at->file() == name_token.file();
 
     _bundle.collector.collect_issue<AST::Issue::LawOperationNotShownDefined>(
-        at(name_token), name, what, here ? *condition.at : name_token);
+        at(name_token),
+        name,
+        what,
+        here ? *condition.at : name_token
+    );
 }
 
 std::optional<term_id_t> Compiler::LawChecker::term(
@@ -183,7 +188,10 @@ bool Compiler::LawChecker::apply(
 
         if (run.measure.has_value()) {
             const term_id_t smaller = _store.op(
-                Proof::Op::t_lt, Proof::Sort::boolean(), { _store.substitute(*run.measure, replace), *run.measure });
+                Proof::Op::t_lt,
+                Proof::Sort::boolean(),
+                { _store.substitute(*run.measure, replace), *run.measure }
+            );
 
             // arithmetic the search cannot do is the kernel's bit-blasting, so only the kernel's no counts
             if (_prover.prove(context, smaller).verdict != Proof::Verdict::t_proven) {
@@ -201,7 +209,10 @@ bool Compiler::LawChecker::apply(
 
         if (_prover.prove(context, owed).verdict != Proof::Verdict::t_proven) {
             _bundle.collector.collect_issue<AST::Issue::LawPremiseNotShown>(
-                at(here), applied_name, _store.render(context.normalize(owed)));
+                at(here),
+                applied_name,
+                _store.render(context.normalize(owed))
+            );
             return false;
         }
     }
@@ -313,19 +324,27 @@ bool Compiler::LawChecker::walk(
 
                     for (size_t field = 0; field < fields; field++) {
                         parts.push_back(_store.field_variable(
-                            *subject, static_cast<uint32_t>(ordinal), static_cast<uint32_t>(field)));
+                            *subject,
+                            static_cast<uint32_t>(ordinal),
+                            static_cast<uint32_t>(field))
+                        );
                     }
 
                     Proof::Context inner = context;
                     inner.assume_equal(
-                        *subject, _store.ctor(datatype, static_cast<uint32_t>(ordinal), std::move(parts)));
+                        *subject,
+                        _store.ctor(datatype, static_cast<uint32_t>(ordinal), std::move(parts))
+                    );
 
                     LawTranslator::Bindings bound = env;
                     bound[match.subject] = *subject;
 
                     for (size_t i = 0; i < chosen->bindings.size() && !chosen->is_else(); i++) {
                         bound[chosen->bindings[i]] = _store.proj(
-                            *subject, static_cast<uint32_t>(ordinal), static_cast<uint32_t>(i));
+                            *subject,
+                            static_cast<uint32_t>(ordinal),
+                            static_cast<uint32_t>(i)
+                        );
                     }
 
                     // an arm written `=> step(...)` is that one step
@@ -340,8 +359,15 @@ bool Compiler::LawChecker::walk(
                     }
 
                     every_case = walk(
-                        steps, 0, &after, std::move(inner), std::move(bound), run, chosen->token, &out->next[ordinal])
-                        && every_case;
+                        steps,
+                        0,
+                        &after,
+                        std::move(inner),
+                        std::move(bound),
+                        run,
+                        chosen->token,
+                        &out->next[ordinal]
+                    ) && every_case;
                 }
 
                 return every_case;
@@ -364,7 +390,15 @@ bool Compiler::LawChecker::walk(
                 Proof::Context holds = context;
                 holds.assume(*condition, true);
                 const bool then_closed = walk(
-                    split.if_scope->children, 0, &after, std::move(holds), env, run, here, &out->next[0]);
+                    split.if_scope->children,
+                    0,
+                    &after,
+                    std::move(holds),
+                    env,
+                    run,
+                    here,
+                    &out->next[0]
+                );
 
                 Proof::Context fails = context;
                 fails.assume(*condition, false);
@@ -372,15 +406,29 @@ bool Compiler::LawChecker::walk(
                 const AST::NodeReferenceList none;
                 const bool else_closed = walk(
                     split.else_scope != nullptr ? split.else_scope->children : none,
-                    0, &after, std::move(fails), env, run, here, &out->next[1]);
+                    0,
+                    &after,
+                    std::move(fails),
+                    env,
+                    run,
+                    here,
+                    &out->next[1]
+                );
 
                 return then_closed && else_closed;
             }
 
             case AST::NodeType::n_scope:
                 return walk(
-                    static_cast<AST::ScopeNode &>(*node).children, 0, &after, std::move(context), std::move(env),
-                    run, branch, out);
+                    static_cast<AST::ScopeNode &>(*node).children,
+                    0,
+                    &after,
+                    std::move(context),
+                    std::move(env),
+                    run,
+                    branch,
+                    out
+                );
 
             case AST::NodeType::n_expr_call: {
                 auto &call = static_cast<AST::FunctionCallExprNode &>(*node);
@@ -458,7 +506,9 @@ bool Compiler::LawChecker::walk(
 
                     if (outcome.verdict == Proof::Verdict::t_refuted) {
                         _bundle.collector.collect_issue<AST::Issue::ProofStepNotShown>(
-                            at(token_of(node, run)), outcome.detail);
+                            at(token_of(node, run)),
+                            outcome.detail
+                        );
                         return false;
                     }
 

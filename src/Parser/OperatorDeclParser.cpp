@@ -760,7 +760,8 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
 
         if (symbol != nullptr && symbol->is_law_operator()) {
             return refuse(
-                *header.symbol_token, fmt::format(
+                *header.symbol_token,
+                fmt::format(
                     "'{}' cannot be declared as an operator - it is spelled by the language for a law's "
                     "claim, and means the same thing for every type.",
                     header.spelling

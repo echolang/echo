@@ -4,8 +4,8 @@
 #include "AST/ASTContext.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTLaw.h"
-#include "AST/ASTStringLiteral.h"
 #include "AST/ASTNamespace.h"
+#include "AST/ASTStringLiteral.h"
 #include "AST/ASTNodeReference.h"
 #include "AST/ASTValueType.h"
 #include "AST/FunctionDeclNode.h"
@@ -205,7 +205,8 @@ namespace
     {
         auto &proof = payload.context.emplace_node<AST::FunctionDeclNode>(
             payload.context.make_virtual_token(AST::proof_function_name(name), Token::Type::t_identifier, name_token),
-            site);
+            site
+        );
 
         proof.member_kind = AST::MemberKind::t_proof;
         proof.ast_namespace = payload.context.current_namespace;
@@ -286,7 +287,8 @@ namespace
             else if (cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "given") {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(cursor.current()),
-                    "A law's premises follow 'where' - write `where <premise>, ...` instead of 'given'.");
+                    "A law's premises follow 'where' - write `where <premise>, ...` instead of 'given'."
+                );
                 premises_read = false;
             }
 
@@ -303,7 +305,10 @@ namespace
                     }
 
                     auto name = payload.context.make_virtual_token(
-                        fmt::format("$given${}", index), Token::Type::t_varname, at);
+                        fmt::format("$given${}", index),
+                        Token::Type::t_varname,
+                        at
+                    );
                     auto &local = payload.context.emplace_node<AST::VarDeclNode>(name, &bool_type(payload, true));
 
                     local.init_expr = premise;
@@ -322,7 +327,8 @@ namespace
             if (premises_read && cursor.is_type({ Token::Type::t_colon, Token::Type::t_ptr_of })) {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(cursor.current()),
-                    "A law's claim follows '=>' - ':' introduces a type, and a claim is a statement about values.");
+                    "A law's claim follows '=>' - ':' introduces a type, and a claim is a statement about values."
+                );
             }
             else if (premises_read && payload.expect_token(Token::Type::t_double_arrow)) {
                 const TokenReference arrow = cursor.current();
@@ -365,7 +371,8 @@ namespace
             }
             else if (AST::find_inherited_law(site.owner->complex_type(), name.spelled) != nullptr) {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
-                    payload.context.code_ref(name.token), fmt::format(
+                    payload.context.code_ref(name.token),
+                    fmt::format(
                         "'{}' proves the law '{}' it inherits with `law {} {{ }}` - the proof takes the "
                         "law's own parameters, so it does not repeat them.",
                         site.owner->type_name(),
@@ -376,7 +383,8 @@ namespace
             }
             else {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
-                    payload.context.code_ref(name.token), fmt::format(
+                    payload.context.code_ref(name.token),
+                    fmt::format(
                         "'{}' is declared `{}`, so it cannot state a law - a law belongs at file scope or "
                         "in an interface. A type proves a law it inherits with `law name {{ }}`.",
                         site.owner->type_name(),
@@ -392,7 +400,9 @@ namespace
 
         if (cursor.is_type(Token::Type::t_open_angle)) {
             payload.collector.collect_issue<AST::Issue::LawTypeParameters>(
-                payload.context.code_ref(name.token), name.spelled);
+                payload.context.code_ref(name.token),
+                name.spelled
+            );
             Parser::discard_attributes(payload);
             skip_refused_member(cursor);
             return;
@@ -404,7 +414,8 @@ namespace
         if (law == nullptr) {
             law = &payload.context.emplace_node<AST::FunctionDeclNode>(
                 payload.context.make_virtual_token(AST::law_function_name(name.spelled), Token::Type::t_identifier, name.token),
-                name.token);
+                name.token
+            );
             law->return_type = &bool_type(payload, false);
         }
 
@@ -417,7 +428,9 @@ namespace
 
         if (name.segments.size() > 1) {
             law->law_targets.push_back(AST::FunctionDeclNode::LawTarget {
-                name.token, std::vector<std::string>(name.segments.begin(), name.segments.end() - 1) });
+                name.token,
+                std::vector<std::string>(name.segments.begin(), name.segments.end() - 1)
+            });
         }
 
         // a template over what a conformance binds, in a namespace of the interface's own
@@ -426,7 +439,10 @@ namespace
 
             law->type_parameters = interface->type_parameters();
             law->type_parameters.insert(
-                law->type_parameters.end(), owner.associated_types().begin(), owner.associated_types().end());
+                law->type_parameters.end(),
+                owner.associated_types().begin(),
+                owner.associated_types().end()
+            );
             law->inherited_type_param_count = law->type_parameters.size();
 
             if (AST::Namespace *surface = AST::member_surface_namespace(payload.collector.namespaces, owner)) {
@@ -463,7 +479,10 @@ namespace
             }
 
             payload.collector.collect_issue<AST::Issue::DuplicateLawName>(
-                payload.context.code_ref(name.token), name.spelled, existing->name_token.value());
+                payload.context.code_ref(name.token),
+                name.spelled,
+                existing->name_token.value()
+            );
             skip_refused_tail(cursor);
             return;
         }
@@ -509,7 +528,8 @@ namespace
         // what an interface states is shown per conformer, against that type's own functions
         if (interface != nullptr) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
-                payload.context.code_ref(cursor.current()), fmt::format(
+                payload.context.code_ref(cursor.current()),
+                fmt::format(
                     "The law '{}' is stated by an interface, so it has no proof here - a type that conforms "
                     "writes `law {} {{ }}` in its own body.",
                     name.spelled,
@@ -578,7 +598,8 @@ namespace
 
             auto &local = payload.context.emplace_node<AST::VarDeclNode>(
                 payload.context.make_virtual_token(parameter->token_varname.value(), Token::Type::t_varname, at),
-                &payload.context.emplace_node<AST::TypeNode>(type));
+                &payload.context.emplace_node<AST::TypeNode>(type)
+            );
 
             local.takes_ownership = parameter->takes_ownership;
             local.access_effect = parameter->access_effect;
@@ -642,7 +663,10 @@ namespace
 
         if (proof.proven_law == nullptr) {
             payload.collector.collect_issue<AST::Issue::ProofMatchesNoLaw>(
-                payload.context.code_ref(name.token), name.spelled, site.owner->type_name());
+                payload.context.code_ref(name.token),
+                name.spelled,
+                site.owner->type_name()
+            );
             skip_group(cursor, Token::Type::t_open_brace, Token::Type::t_close_brace);
             return;
         }
@@ -683,7 +707,8 @@ namespace
 
         if (!unsafe_token.has_value()) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
-                payload.context.code_ref(name.token), fmt::format(
+                payload.context.code_ref(name.token),
+                fmt::format(
                     "A law left unchecked is taken on your word - write `unsafe law {} '...';`.",
                     name.spelled
                 )
@@ -694,13 +719,17 @@ namespace
         if (site.owner == nullptr) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(name.token),
-                "A waiver belongs in the body of the type that inherits the law it waives.");
+                "A waiver belongs in the body of the type that inherits the law it waives."
+            );
             return;
         }
 
         if (AST::find_inherited_law(site.owner->complex_type(), name.spelled) == nullptr) {
             payload.collector.collect_issue<AST::Issue::ProofMatchesNoLaw>(
-                payload.context.code_ref(name.token), name.spelled, site.owner->type_name());
+                payload.context.code_ref(name.token),
+                name.spelled,
+                site.owner->type_name()
+            );
             return;
         }
 
@@ -729,7 +758,8 @@ namespace
         // a trusted statement would be an axiom, and only the standard library states one
         if (unsafe_token.has_value()) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
-                payload.context.code_ref(unsafe_token.value()), fmt::format(
+                payload.context.code_ref(unsafe_token.value()),
+                fmt::format(
                     "`unsafe law` waives a law a type inherits, and takes only its name and a reason - "
                     "`unsafe law {} '...';`. A law of your own is proven, not trusted.",
                     name.spelled
@@ -804,7 +834,8 @@ void Parser::parse_law_declaration(Payload &payload, const LawSite &site, const 
 
         payload.collector.collect_issue<AST::Issue::LawOutsideDeclarationScope>(
             payload.context.code_ref(reported),
-            reported.type() == Token::Type::t_open_brace ? std::string("law") : reported.value());
+            reported.type() == Token::Type::t_open_brace ? std::string("law") : reported.value()
+        );
         Parser::discard_attributes(payload);
 
         cursor.restore(at_head);
@@ -842,7 +873,10 @@ void Parser::parse_law_declaration(Payload &payload, const LawSite &site, const 
     while (!cursor.is_type(Token::Type::t_close_brace)) {
         if (cursor.is_done()) {
             payload.collector.collect_issue<AST::Issue::UnexpectedToken>(
-                payload.context.code_ref(open), Token::Type::t_close_brace, Token::Type::t_unknown);
+                payload.context.code_ref(open),
+                Token::Type::t_close_brace,
+                Token::Type::t_unknown
+            );
             return;
         }
 
