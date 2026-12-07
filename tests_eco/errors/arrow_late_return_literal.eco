@@ -1,0 +1,9 @@
+// the closure is settled long before the `??` fallback learns its return type
+function pick<T>(T? $a) : T?
+{
+    return $a;
+}
+
+function<int8()>? $none = null;
+$f = pick(pick(pick($none))) ?? (() => 300);
+echo $f();

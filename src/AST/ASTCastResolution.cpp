@@ -25,7 +25,11 @@ namespace AST
             return;
         }
 
-        walk_function(node);
+        walk_unless_quiet(node, node.casts_quiet, [&]() {
+            _unfinished = false;
+            walk_function(node);
+            return _unfinished;
+        });
     }
 
     void CastResolution::refuse(TypeCastNode &node, const TokenReference &at, std::string why)
@@ -110,6 +114,13 @@ namespace AST
             return walked;
         }
 
-        return resolve(cast);
+        ExprNode *resolved = resolve(cast);
+
+        if (resolved != nullptr && resolved->get_node_type() == NodeType::n_type_cast
+            && !static_cast<TypeCastNode *>(resolved)->plan_decided) {
+            _unfinished = true;
+        }
+
+        return resolved;
     }
 };

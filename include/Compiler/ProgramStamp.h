@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Compiler/BuildLayout.h"
+#include "Compiler/CBuild.h"
 #include "Compiler/CompilerOptions.h"
 #include "Compiler/LinkRequirement.h"
 #include "Compiler/ModuleCache.h"
@@ -84,10 +85,11 @@ namespace Compiler
         std::string &out_error
     );
 
-    bool program_stamp_is_current(const ProgramStampPlan &plan, const BuildLayout &layout);
+    // `headers` is the invocation's header cache, which the probes before and after the build share with it
+    bool program_stamp_is_current(const ProgramStampPlan &plan, const BuildLayout &layout, CHeaderDigests &headers);
 
     // after the link. a probe that cannot run leaves no record
-    void write_built_program_stamp(const ProgramStampPlan &plan, const BuildLayout &layout);
+    void write_built_program_stamp(const ProgramStampPlan &plan, const BuildLayout &layout, CHeaderDigests &headers);
 };
 
 #endif

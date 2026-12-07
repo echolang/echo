@@ -266,6 +266,10 @@ struct Invocation
     bool several_test_roots = false;
 
     std::vector<Program> programs;
+
+    // every C header this invocation's C builds hashed, shared by each program's stamp probes and build.
+    // a cache, so a const Invocation can still fill it
+    mutable Compiler::CHeaderDigests c_headers;
 };
 
 // builds the bundle both `run` and `build` compile: the stdlib module, the manifest modules, then the
@@ -1882,7 +1886,7 @@ static bool build_c_modules(
 
         if (!Compiler::build_c_sources(
                 contribution.cc, front.options, cache_dir, front.layout().scratch_cc_dir(manifest),
-                explain, result, error)) {
+                front.invocation->c_headers, explain, result, error)) {
             diagnostics.render_untyped("C Build Failed", error);
             return false;
         }
@@ -2963,7 +2967,8 @@ static bool build_programs(
         }
 
         // nothing it is built from moved, so nothing is built. what a hook and `epm run` lean on
-        if (stamp.has_value() && Compiler::program_stamp_is_current(stamp.value(), invocation.layout)) {
+        if (stamp.has_value()
+            && Compiler::program_stamp_is_current(stamp.value(), invocation.layout, invocation.c_headers)) {
             const std::string &shown = program.name.empty() ? program.entry_module : program.name;
 
             Compiler::ProgressReporter::instance().row(
@@ -2987,7 +2992,7 @@ static bool build_programs(
         }
 
         if (stamp.has_value()) {
-            Compiler::write_built_program_stamp(stamp.value(), invocation.layout);
+            Compiler::write_built_program_stamp(stamp.value(), invocation.layout, invocation.c_headers);
         }
     }
 

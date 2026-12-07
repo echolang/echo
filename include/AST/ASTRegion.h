@@ -92,6 +92,25 @@ namespace AST
 
     bool function_is_settled(const FunctionDeclNode &fn);
 
+    // **skip a settled function the pass's last walk of it left nothing open in.** `quiet` is the
+    // pass's flag on the function; `walk` answers whether it changed or left undecided anything. no
+    // function is walked inside another - every one hangs off the file root - so the answer is its own
+    template <typename Walk>
+    void walk_unless_quiet(FunctionDeclNode &fn, bool &quiet, Walk &&walk)
+    {
+        const bool settled = function_is_settled(fn);
+
+        if (settled && quiet) {
+            return;
+        }
+
+        const bool left_open = walk();
+
+        if (settled) {
+            quiet = !left_open;
+        }
+    }
+
     // **what a semantic pipeline round walks.** every live file root. one iterator so TypeChecker,
     // PointerAdjuster, AccessPass, FixpointLowering, OwnershipPass, OperatorRewriter, ConstFolding,
     // ConstantExpander and live_calls cannot disagree. a lowering's visitFunctionDecl skips

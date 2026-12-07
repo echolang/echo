@@ -797,6 +797,8 @@ Node *FunctionDeclNode::clone(CloneContext &cc) const
     c->body_concrete = false;
     c->live_calls_pending = true;
     c->operators_quiet = false;
+    c->literals_quiet = false;
+    c->casts_quiet = false;
     c->receiver_consumed_paths.clear();
 
     // parameters first, so the map is populated before the body rebinds its VarNodes to them. the same

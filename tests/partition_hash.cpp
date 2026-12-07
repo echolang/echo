@@ -33,7 +33,8 @@ std::string hash_of(llvm::LLVMContext &context, const std::string &ir)
         needed.insert(&function);
     }
 
-    return Compiler::LLVM::partition_hex(*module, needed, define_all, Compiler::LLVM::PartitionEnv{});
+    Compiler::LLVM::GlobalDigests digests;
+    return Compiler::LLVM::partition_hex(*module, needed, define_all, Compiler::LLVM::PartitionEnv{}, digests);
 }
 
 std::unique_ptr<llvm::Module> parse_ir(llvm::LLVMContext &context, const std::string &ir)
@@ -55,7 +56,8 @@ std::string hash_reachable(llvm::Module &module)
     REQUIRE(needed.count(function) == 1);
     REQUIRE(needed.count(module.getNamedValue("a")) == 1);
 
-    return Compiler::LLVM::partition_hex(module, needed, define_all, Compiler::LLVM::PartitionEnv{});
+    Compiler::LLVM::GlobalDigests digests;
+    return Compiler::LLVM::partition_hex(module, needed, define_all, Compiler::LLVM::PartitionEnv{}, digests);
 }
 
 std::string stores(const std::string &last)
@@ -164,8 +166,10 @@ TEST_CASE("a partition hash tells an inline copy from a definition", "[cache][pa
         Compiler::LLVM::reachable_from({ module->getFunction("f") });
     const llvm::GlobalValue *small = module->getFunction("small");
 
+    Compiler::LLVM::GlobalDigests digests;
+
     const std::string defined = Compiler::LLVM::partition_hex(
-        *module, needed, define_all, Compiler::LLVM::PartitionEnv{});
+        *module, needed, define_all, Compiler::LLVM::PartitionEnv{}, digests);
     const std::string copied = Compiler::LLVM::partition_hex(
         *module, needed,
         [small](const llvm::GlobalValue *global) {
@@ -173,7 +177,7 @@ TEST_CASE("a partition hash tells an inline copy from a definition", "[cache][pa
                 ? Compiler::LLVM::Definition::t_inline_copy
                 : Compiler::LLVM::Definition::t_defined;
         },
-        Compiler::LLVM::PartitionEnv{});
+        Compiler::LLVM::PartitionEnv{}, digests);
 
     REQUIRE(defined != copied);
 }

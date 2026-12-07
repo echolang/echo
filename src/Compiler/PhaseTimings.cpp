@@ -112,12 +112,8 @@ struct SlowestRow
     double milliseconds = 0.0;
 };
 
-void append_slowest(
-    std::string &out,
-    size_t width,
-    std::string_view kind,
-    std::vector<SlowestRow> entries
-)
+// the rows one kind's section prints, labels already indented: the slow ones, then the rest as one
+std::vector<SlowestRow> listed_slowest(std::vector<SlowestRow> entries)
 {
     entries.erase(
         std::remove_if(
@@ -125,25 +121,15 @@ void append_slowest(
             [](const SlowestRow &entry) { return entry.milliseconds < k_slowest_floor_ms; }),
         entries.end());
 
-    if (entries.empty()) {
-        return;
-    }
-
     std::sort(entries.begin(), entries.end(), [](const SlowestRow &a, const SlowestRow &b) {
         return a.milliseconds > b.milliseconds;
     });
 
-    out += fmt::format("  slowest ({})\n", kind);
-
     const size_t listed = std::min(entries.size(), k_slowest_listed);
+    std::vector<SlowestRow> rows;
 
     for (size_t i = 0; i < listed; i++) {
-        const std::string indented = "  " + entries[i].name;
-        out += fmt::format("  {:<{}}  {:>8.2f} ms\n", indented, width, entries[i].milliseconds);
-    }
-
-    if (entries.size() <= listed) {
-        return;
+        rows.push_back(SlowestRow{ "  " + entries[i].name, entries[i].milliseconds });
     }
 
     double rest = 0.0;
@@ -152,12 +138,11 @@ void append_slowest(
         rest += entries[i].milliseconds;
     }
 
-    if (rest < k_slowest_rest_floor_ms) {
-        return;
+    if (rest >= k_slowest_rest_floor_ms) {
+        rows.push_back(SlowestRow{ fmt::format("  + {} more", entries.size() - listed), rest });
     }
 
-    const std::string more = fmt::format("  + {} more", entries.size() - listed);
-    out += fmt::format("  {:<{}}  {:>8.2f} ms\n", more, width, rest);
+    return rows;
 }
 
 };
@@ -174,17 +159,27 @@ std::string Compiler::PhaseTimings::report() const
         width = std::max(width, phase.name.size() + phase.depth * 2);
     }
 
-    std::vector<std::pair<const Slowest *, std::string>> rendered;
-    rendered.reserve(_slowest.size());
+    std::map<std::string, std::vector<SlowestRow>> by_kind;
 
     for (const Slowest &entry : _slowest) {
         const auto named = _symbol_names.find(entry.name);
-        rendered.emplace_back(&entry, named != _symbol_names.end() ? named->second : entry.name);
+        by_kind[entry.kind].push_back(
+            SlowestRow{ named != _symbol_names.end() ? named->second : entry.name, entry.milliseconds });
     }
 
-    for (const auto &[entry, name] : rendered) {
-        width = std::max(width, std::string("slowest (").size() + entry->kind.size() + 1);
-        width = std::max(width, name.size() + 2);
+    // sized over the rows that print, so a long name below the floor does not widen the column
+    for (auto &[kind, rows] : by_kind) {
+        rows = listed_slowest(std::move(rows));
+
+        if (rows.empty()) {
+            continue;
+        }
+
+        width = std::max(width, std::string("slowest (").size() + kind.size() + 1);
+
+        for (const SlowestRow &row : rows) {
+            width = std::max(width, row.name.size());
+        }
     }
 
     std::string out = "[timings]\n";
@@ -197,14 +192,16 @@ std::string Compiler::PhaseTimings::report() const
         out += fmt::format("  {:<{}}  {:>8.2f} ms\n", indented, width, phase.milliseconds);
     }
 
-    std::map<std::string, std::vector<SlowestRow>> by_kind;
+    for (const auto &[kind, rows] : by_kind) {
+        if (rows.empty()) {
+            continue;
+        }
 
-    for (const auto &[entry, name] : rendered) {
-        by_kind[entry->kind].push_back(SlowestRow{ name, entry->milliseconds });
-    }
+        out += fmt::format("  slowest ({})\n", kind);
 
-    for (auto &[kind, entries] : by_kind) {
-        append_slowest(out, width, kind, std::move(entries));
+        for (const SlowestRow &row : rows) {
+            out += fmt::format("  {:<{}}  {:>8.2f} ms\n", row.name, width, row.milliseconds);
+        }
     }
 
     return out;

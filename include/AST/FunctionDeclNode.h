@@ -492,6 +492,12 @@ namespace AST
         // settled, and the rewriter changed nothing last round: later rounds skip it
         bool operators_quiet = false;
 
+        // settled, and literal typing changed nothing last round: later rounds skip it
+        bool literals_quiet = false;
+
+        // settled, and the last cast walk left no written cast undecided: later rounds skip it
+        bool casts_quiet = false;
+
         // the list of attributes that are attached to this function
         AttributeList attributes;
 

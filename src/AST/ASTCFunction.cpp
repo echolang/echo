@@ -167,14 +167,15 @@ namespace
     std::optional<std::string> type_refusal_walk(
         const AST::ValueType &type,
         const AST::CoreTypes &core,
-        std::unordered_set<const AST::ComplexType *> &seen)
+        std::unordered_set<const AST::ComplexType *> &seen,
+        const std::unordered_set<const AST::ComplexType *> &clean)
     {
         if (type.is_pointer()) {
-            return type_refusal_walk(type.pointee(), core, seen);
+            return type_refusal_walk(type.pointee(), core, seen, clean);
         }
 
         if (type.is_weak()) {
-            return type_refusal_walk(type.weak_target(), core, seen);
+            return type_refusal_walk(type.weak_target(), core, seen, clean);
         }
 
         if (type.has_signature()) {
@@ -187,12 +188,12 @@ namespace
                 }
             }
 
-            if (auto nested = type_refusal_walk(type.signature().return_type, core, seen)) {
+            if (auto nested = type_refusal_walk(type.signature().return_type, core, seen, clean)) {
                 return nested;
             }
 
             for (const auto &parameter : type.signature().parameter_types) {
-                if (auto nested = type_refusal_walk(parameter, core, seen)) {
+                if (auto nested = type_refusal_walk(parameter, core, seen, clean)) {
                     return nested;
                 }
             }
@@ -206,27 +207,27 @@ namespace
 
         AST::ComplexType *ct = type.get_complex_type();
 
-        if (ct == nullptr || !seen.insert(ct).second) {
+        if (ct == nullptr || clean.count(ct) > 0 || !seen.insert(ct).second) {
             return std::nullopt;
         }
 
         if (ct->is_instantiated()) {
             for (const auto &arg : ct->instantiation_args) {
-                if (auto nested = type_refusal_walk(arg, core, seen)) {
+                if (auto nested = type_refusal_walk(arg, core, seen, clean)) {
                     return nested;
                 }
             }
         }
 
         for (size_t i = 0; i < ct->property_count(); i++) {
-            if (auto nested = type_refusal_walk(ct->get_property_type(i), core, seen)) {
+            if (auto nested = type_refusal_walk(ct->get_property_type(i), core, seen, clean)) {
                 return nested;
             }
         }
 
         for (AST::VarDeclNode *prop : ct->static_properties()) {
             if (prop != nullptr && prop->has_type()) {
-                if (auto nested = type_refusal_walk(prop->type(), core, seen)) {
+                if (auto nested = type_refusal_walk(prop->type(), core, seen, clean)) {
                     return nested;
                 }
             }
@@ -238,12 +239,20 @@ namespace
 
 std::optional<std::string> AST::c_function_type_refusal(
     const AST::ValueType &type,
-    const AST::CoreTypes &core
+    const AST::CoreTypes &core,
+    std::unordered_set<const ComplexType *> &clean
 )
 {
     std::unordered_set<const ComplexType *> seen;
 
-    return type_refusal_walk(type, core, seen);
+    std::optional<std::string> refusal = type_refusal_walk(type, core, seen, clean);
+
+    // only a clean answer proves every type it reached clean: with a cycle, a partial walk proves nothing
+    if (!refusal.has_value()) {
+        clean.insert(seen.begin(), seen.end());
+    }
+
+    return refusal;
 }
 
 AST::CallableSignature AST::c_abi_erased(const AST::CallableSignature &signature)

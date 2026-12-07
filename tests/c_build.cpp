@@ -88,8 +88,10 @@ Compiler::CBuildResult built(
     Compiler::CBuildResult result;
     std::string error;
 
+    Compiler::CHeaderDigests headers;
+
     REQUIRE(Compiler::build_c_sources(
-        spec, options, project.build_dir(), project.root() / "scratch", explain, result, error));
+        spec, options, project.build_dir(), project.root() / "scratch", headers, explain, result, error));
     REQUIRE(error.empty());
 
     return result;
@@ -266,16 +268,18 @@ TEST_CASE("a native lib's C objects do not share an exe's", "[cbuild][cache]")
     std::vector<std::string> exe_explain;
     Compiler::CBuildResult exe_result;
     std::string error;
+    Compiler::CHeaderDigests exe_headers;
     REQUIRE(Compiler::build_c_sources(
         spec, exe, project.build_dir() / "exe", project.root() / "scratch",
-        exe_explain, exe_result, error));
+        exe_headers, exe_explain, exe_result, error));
     REQUIRE(error.empty());
 
     std::vector<std::string> lib_explain;
     Compiler::CBuildResult lib_result;
+    Compiler::CHeaderDigests lib_headers;
     REQUIRE(Compiler::build_c_sources(
         spec, lib, project.build_dir() / "lib", project.root() / "scratch",
-        lib_explain, lib_result, error));
+        lib_headers, lib_explain, lib_result, error));
     REQUIRE(error.empty());
 
     REQUIRE(key_of(exe_explain) != key_of(lib_explain));
@@ -315,8 +319,9 @@ TEST_CASE("an unwritable store compiles to scratch rather than failing", "[cbuil
 
     // no cache directory at all, which is what an unwritable one amounts to. A cache is an optimization,
     // so the only correct answer is to compile and keep nothing
+    Compiler::CHeaderDigests headers;
     REQUIRE(Compiler::build_c_sources(
-        spec, options, fs::path(), project.root() / "scratch", explain, result, error));
+        spec, options, fs::path(), project.root() / "scratch", headers, explain, result, error));
 
     REQUIRE(error.empty());
     REQUIRE(result.objects.size() == 1);
@@ -335,9 +340,11 @@ TEST_CASE("a module with no C sources builds nothing", "[cbuild]")
     std::vector<std::string> explain;
     std::string error;
 
+    Compiler::CHeaderDigests headers;
+
     REQUIRE(spec.empty());
     REQUIRE(Compiler::build_c_sources(
-        spec, options, project.build_dir(), project.root() / "scratch", explain, result, error));
+        spec, options, project.build_dir(), project.root() / "scratch", headers, explain, result, error));
 
     REQUIRE(result.objects.empty());
     REQUIRE(explain.empty());

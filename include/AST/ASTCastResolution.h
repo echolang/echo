@@ -49,6 +49,9 @@ namespace AST
         ExprNode *resolve(TypeCastNode &node);
 
         void refuse(TypeCastNode &node, const TokenReference &at, std::string why);
+
+        // the function being walked left a written cast undecided
+        bool _unfinished = false;
     };
 };
 

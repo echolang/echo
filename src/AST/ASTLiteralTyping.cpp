@@ -756,12 +756,19 @@ namespace AST
                 return;
             }
 
-            const ValueType enclosing = _return;
-            _return = value_type_of(node.get_return_type());
+            walk_unless_quiet(node, node.literals_quiet, [&]() {
+                const bool changed_before = std::exchange(changed, false);
+                _waiting = false;
+                const ValueType enclosing = _return;
+                _return = value_type_of(node.get_return_type());
 
-            RecursiveVisitor::visitFunctionDecl(node);
+                RecursiveVisitor::visitFunctionDecl(node);
 
-            _return = enclosing;
+                _return = enclosing;
+                const bool changed_here = changed;
+                changed = changed || changed_before;
+                return changed_here || _waiting;
+            });
         }
 
         void visitVarDecl(VarDeclNode &node) override
@@ -807,7 +814,9 @@ namespace AST
             if (node.lhs != nullptr && node.rhs != nullptr) {
                 const ValueType dest = unwrapped_type_of(node.lhs->result_type());
 
-                if (!is_undetermined_type(dest)) {
+                if (is_undetermined_type(dest)) {
+                    _waiting = true;
+                } else {
                     write_at(node.rhs, dest, node.token);
                 }
             }
@@ -829,6 +838,8 @@ namespace AST
                         write_at(arm.value, dest, arm.token);
                     }
                 }
+            } else {
+                _waiting = true;
             }
 
             RecursiveVisitor::visit_match(node);
@@ -847,6 +858,8 @@ namespace AST
                 for (size_t i = 0; i < node.arguments.size() && i < signature.parameter_types.size(); i++) {
                     write_at(node.arguments[i], signature.parameter_types[i], node.token);
                 }
+            } else {
+                _waiting = true;
             }
 
             RecursiveVisitor::visit_indirect_call_expr(node);
@@ -866,7 +879,14 @@ namespace AST
     private:
         void write_at(ExprNode *&slot, const ValueType &destination, const TokenReference &at)
         {
-            if (is_undetermined_type(destination) || slot == nullptr) {
+            if (slot == nullptr) {
+                return;
+            }
+
+            // a destination that has no type yet may get one in a later round - an arrow
+            // closure's return is bound from outside its own body
+            if (is_undetermined_type(destination)) {
+                _waiting = true;
                 return;
             }
 
@@ -923,8 +943,9 @@ namespace AST
             // sees it. emit_declared_conversion is the one mint; the rank is retrieval
             const ValueType from = slot->result_type();
 
-            if (!is_undetermined_type(from)
-                && argument_fit(from, slot, destination) == ArgumentFit::t_declared_conversion) {
+            if (is_undetermined_type(from)) {
+                _waiting = true;
+            } else if (argument_fit(from, slot, destination) == ArgumentFit::t_declared_conversion) {
                 FunctionDeclNode *conversion = implicit_conversion_for(from, slot, destination);
                 assert(conversion != nullptr && "the fit rank promised a declared conversion");
                 slot = emit_declared_conversion(_module.nodes, slot, conversion, destination, at);
@@ -958,6 +979,9 @@ namespace AST
         Module &_module;
         Collector &_collector;
         ValueType _return = ValueType::void_type();
+
+        // the current function's walk skipped a site still waiting on a type
+        bool _waiting = false;
     };
 
     bool type_destination_literals(Bundle &bundle)
