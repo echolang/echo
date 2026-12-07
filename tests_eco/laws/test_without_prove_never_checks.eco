@@ -1,0 +1,17 @@
+// without `--prove` a test run drops every law unread, as `run` does: a false one stops nothing, the
+// laws a type inherits are owed nobody, and no checker is asked, so none need be on the machine
+law wrong(int32 $a) => $a + 1 == $a;
+
+struct Name : contract::comparable<Name>
+{
+    public string $s;
+}
+
+operator (const Name& $a) < (const Name& $b) : bool
+{
+    return $a->s < $b->s;
+}
+
+test names_order {
+    assert(Name('a') < Name('b'));
+}

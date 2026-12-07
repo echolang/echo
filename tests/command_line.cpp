@@ -152,7 +152,7 @@ TEST_CASE("the option table is indexed by its own ids", "[cli]")
 {
     const std::vector<CommandLineOption> &table = Compiler::command_line_options();
 
-    REQUIRE(table.size() == static_cast<size_t>(Opt::t_emit_obligations) + 1);
+    REQUIRE(table.size() == static_cast<size_t>(Opt::t_prove) + 1);
 
     for (size_t i = 0; i < table.size(); i++) {
         REQUIRE(static_cast<size_t>(table[i].id) == i);
@@ -726,6 +726,17 @@ TEST_CASE("coverage is test-only and implies from coverage-stdlib", "[cli]")
     const DriverOptions report = resolved({ "test", "--report", "out.jsonl", "a.eco" });
     REQUIRE(report.report == "out.jsonl");
     REQUIRE(contains(refusal({ "run", "--report", "out.jsonl", "a.eco" }), "does not take '--report'"));
+}
+
+TEST_CASE("laws are checked by prove, and by test only when asked", "[cli]")
+{
+    REQUIRE(resolved({ "prove", "a.eco" }).checks_laws);
+    REQUIRE(resolved({ "test", "--prove", "a.eco" }).checks_laws);
+    REQUIRE_FALSE(resolved({ "test", "a.eco" }).checks_laws);
+    REQUIRE_FALSE(resolved({ "run", "a.eco" }).checks_laws);
+
+    REQUIRE(refusal({ "run", "--prove", "a.eco" }) == "'run' does not take '--prove'.");
+    REQUIRE(refusal({ "prove", "--prove", "a.eco" }) == "'prove' does not take '--prove'.");
 }
 
 TEST_CASE("the profile subcommand reads a file and its report flags", "[cli]")

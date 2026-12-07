@@ -26,7 +26,7 @@ namespace Compiler
         // an inherited law the conformer cannot be asked for: `detail` says why. a failure unless waived
         t_unchecked,
 
-        // that, and the conformer said so with `waive`: `detail` is its reason
+        // an inherited law not proven, which the conformer accepted with `unsafe law`: `detail` is its reason
         t_waived,
 
         // an axiom, accepted without proof. what a proof may apply, like t_proven

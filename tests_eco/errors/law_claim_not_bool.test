@@ -1,4 +1,5 @@
 mode: test
+flags: --prove
 expect: fail
 
 --- OUT --->

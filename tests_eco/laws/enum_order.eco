@@ -1,0 +1,77 @@
+// an enum is read as its case, so a law over several values of a twelve-case enum needs no case split
+enum Month : uint8
+{
+    case jan = 1;
+    case feb = 2;
+    case mar = 3;
+    case apr = 4;
+    case may = 5;
+    case jun = 6;
+    case jul = 7;
+    case aug = 8;
+    case sep = 9;
+    case oct = 10;
+    case nov = 11;
+    case dec = 12;
+
+    public const function number() : int32
+    {
+        return $this->value() as int32;
+    }
+}
+
+function is_summer(Month $m) : bool
+{
+    return match ($m) {
+        .jun => true,
+        .jul => true,
+        .aug => true,
+        else => false,
+    };
+}
+
+struct Day : contract::comparable<Day>
+{
+    public int32 $year;
+    public Month $month;
+    public int32 $day;
+}
+
+operator (const Day& $a) == (const Day& $b) : bool
+{
+    return $a->year == $b->year && $a->month == $b->month && $a->day == $b->day;
+}
+
+operator (const Day& $a) < (const Day& $b) : bool
+{
+    if ($a->year != $b->year) {
+        return $a->year < $b->year;
+    }
+
+    if ($a->month != $b->month) {
+        return $a->month->number() < $b->month->number();
+    }
+
+    return $a->day < $b->day;
+}
+
+// a struct inside a struct: its fields are split too
+struct Moment : contract::comparable<Moment>
+{
+    public Day $day;
+    public int32 $second;
+}
+
+operator (const Moment& $a) < (const Moment& $b) : bool
+{
+    if (!($a->day == $b->day)) {
+        return $a->day < $b->day;
+    }
+
+    return $a->second < $b->second;
+}
+
+law Month::number::chains(Month $a, Month $b, Month $c) where $a->number() < $b->number(), $b->number() < $c->number() => $a->number() < $c->number();
+law Month::number::distinct(Month $a, Month $b) where $a != $b => $a->number() != $b->number();
+law is_summer::middle(Month $m) where is_summer($m) => $m->number() >= 6 && $m->number() <= 8;
+law asymmetric(const Day& $a, const Day& $b) where $a < $b => !($b < $a);

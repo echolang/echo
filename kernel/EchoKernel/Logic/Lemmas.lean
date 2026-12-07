@@ -208,4 +208,11 @@ theorem Atom.holds_frame {p : Nat → Bool} {ρ ρ' : Env} {A : Atom} (hag : ∀
     simp only [Atom.holds]
     exact forall_congr' fun v => by rw [fr t hp.1, fr u hp.2]
 
+-- a constructor that has fields is one of its datatype's
+theorem ctor_lt_of_ctorFields {d c : Nat} {D : Datatype} {tys : List Ty}
+    (hD : P.datatypes[d]? = some D) (h : P.ctorFields? d c = some tys) : c < D.ctors.length := by
+  cases hC : D.ctors[c]? with
+  | none => simp [Program.ctorFields?, hD, hC] at h
+  | some _ => exact (List.getElem?_eq_some_iff.mp hC).1
+
 end EchoKernel

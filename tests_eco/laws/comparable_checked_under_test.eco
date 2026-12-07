@@ -1,4 +1,4 @@
-// a module that states a law of its own owes `test` the laws its types inherit as well
+// `test --prove` holds a type to the laws it inherits as well as the module's own, as `prove` does
 law stated_here(int32 $a) => $a == $a;
 
 enum Level : int32 { case low = 0; case mid = 1; case high = 2; }

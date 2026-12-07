@@ -48,6 +48,9 @@ public:
 
         // the type whose functions answer the interface's requirements
         const AST::ComplexType *conformer = nullptr;
+
+        // the conformer's `unsafe law` for it: what is not proven is accepted, a counterexample is not
+        const AST::TypeDeclNode::LawWaiver *waiver = nullptr;
     };
 
     void owe(const AST::FunctionDeclNode &law, Site site) {
@@ -110,6 +113,12 @@ public:
         if (!known->second.rejection.empty()) {
             result.detail = known->second.rejection;
         }
+    }
+
+    // the conformer's `unsafe law` for an inherited law, or null
+    const AST::TypeDeclNode::LawWaiver *waiver_of(const AST::FunctionDeclNode *law) const {
+        const auto site = _sites.find(law);
+        return site != _sites.end() ? site->second.waiver : nullptr;
     }
 
     // where a law is reported
@@ -249,6 +258,15 @@ private:
 
     void defer(const AST::FunctionDeclNode *law, std::function<void()> report) {
         _deferred[law].push_back(std::move(report));
+    }
+
+    void settle(
+        std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,
+        const AST::FunctionDeclNode *law,
+        LawVerdict verdict
+    ) {
+        _entries.at(law).verdict = verdict;
+        verdicts[law] = verdict;
     }
 };
 };

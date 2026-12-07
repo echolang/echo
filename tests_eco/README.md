@@ -51,7 +51,7 @@ test that quietly asserts less than its author wrote.
 | `modules` | space-separated paths | module manifests to build alongside the case, each passed as `-m`. Paths are relative to `tests_eco/` |
 | `stdlib` | `on` (default) / `off` | `off` passes `--no-stdlib`: `die`, `assert` and `mem::` / `std::` become undeclared names |
 | `expect` | `ok` (default) / `fail` / an exit status like `3` | the exit status the case must produce |
-| `mode` | `run` (default) / `build` / `test` | compile, link and execute; link a native binary and execute it; or run the case's `test` blocks |
+| `mode` | `run` (default) / `build` / `test` / `prove` | compile, link and execute; link a native binary and execute it; run the case's `test` blocks; or check its laws |
 | `target` | omitted (host) / `wasi` | a real cross: `mode: build` plus `--target-os wasi`, then the `.wasm` is run under wasmtime. skipped without a WASI SDK; `ECO_REQUIRE_WASI=1` (Linux CI) turns a miss into a fail |
 | `env` | space-separated `KEY=VALUE` pairs | set in the environment of everything the case spawns |
 | `args` | space-separated words | the program's own arguments — `argv[1]` onwards |
@@ -351,6 +351,14 @@ module" branch:
 
 - a `#[target: test]`, which is a thing a manifest declares. [`tests/test_targets.cpp`](../tests/test_targets.cpp) covers those.
 - a **dependency's** tests being excluded, which needs two manifests and no loose source. Same suite.
+
+A plain `mode: test` case drops every law unread, as `echoc test` does. A case whose output depends on its
+laws being proven says `flags: --prove`.
+
+## `mode: prove`
+
+Runs `echoc prove` over the case: its laws and nothing else, no `test` block and no `--track-allocations`.
+The `OUT` golden is the verdict listing, or the diagnostics of a law that failed.
 
 ## Adding a test
 

@@ -1,4 +1,5 @@
 mode: test
+flags: --prove
 
 --- OUT --->
 ok   1/1  main/checked_under_test.eco::runs_beside_the_laws

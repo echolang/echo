@@ -1,4 +1,5 @@
 mode: test
+flags: --prove
 
 --- OUT --->
 ok   1/1  main/loops.eco::values_agree_at_run_time

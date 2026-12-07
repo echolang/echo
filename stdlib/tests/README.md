@@ -9,6 +9,7 @@ is this module does.
 
 ```bash
 ./build-test/echoc test -m stdlib --track-allocations
+./build-test/echoc test -m stdlib --track-allocations --prove   # the laws too, as CI runs it
 ```
 
 `--track-allocations` is required: some tests read `mem::live_allocations()`.
@@ -17,9 +18,9 @@ is this module does.
 CI runs this job after the build and before the e2e shards, so a stdlib
 failure skips the corpus.
 
-Laws sit at the top of a test file, before its tests. `echoc test` proves them
-first and runs no test while one is false. To check the laws alone, without
-compiling a single test:
+Laws sit at the top of a test file, before its tests. `echoc test --prove`
+proves them first and runs no test while one is false; plain `echoc test` skips
+them unread. To check the laws alone, without compiling a single test:
 
 ```bash
 ./build-test/echoc prove -m stdlib

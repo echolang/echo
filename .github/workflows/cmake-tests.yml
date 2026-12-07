@@ -29,9 +29,9 @@ env:
   CCACHE_BASEDIR: ${{ github.workspace }}
 
 jobs:
-  # host `echoc test` of stdlib runs last here, after the upload. cheaper than the e2e corpus, so it
-  # gates those shards: a stdlib failure skips e2e rather than burning time on tests_eco. no WASI:
-  # `echoc test` is the host. unit stays beside this, not behind it
+  # host `echoc test --prove` of stdlib runs last here, after the upload: its laws, then its tests.
+  # cheaper than the e2e corpus, so it gates those shards: a stdlib failure skips e2e rather than burning
+  # time on tests_eco. no WASI: `echoc test` is the host. unit stays beside this, not behind it
   build_linux:
     strategy:
       fail-fast: false
@@ -122,7 +122,7 @@ jobs:
 
     - name: Test stdlib
       working-directory: ${{github.workspace}}/build
-      run: ./echoc test -m ../stdlib --track-allocations
+      run: ./echoc test -m ../stdlib --track-allocations --prove
 
   test_linux_unit:
     needs: build_linux
@@ -255,7 +255,7 @@ jobs:
     - name: Test stdlib
       working-directory: ${{github.workspace}}/build
       shell: pwsh
-      run: .\echoc.exe test -m ../stdlib --track-allocations
+      run: .\echoc.exe test -m ../stdlib --track-allocations --prove
 
   test_windows_unit:
     runs-on: windows-2022

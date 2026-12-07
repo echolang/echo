@@ -48,6 +48,18 @@ namespace
 
     // what a cached certificate's seal is keyed under
     constexpr const char *k_certificate_seal = "law-certificate";
+
+    // the `unsafe law` a conformer wrote for an inherited law, if it wrote one
+    const AST::TypeDeclNode::LawWaiver *waiver_for(const AST::LawObligation &obligation)
+    {
+        const auto &waivers = obligation.conformer->law_waivers;
+        const std::string name = AST::law_display_name(*obligation.law);
+        const auto waiver = std::find_if(waivers.begin(), waivers.end(), [&](const auto &written) {
+            return written.law == name;
+        });
+
+        return waiver != waivers.end() ? &*waiver : nullptr;
+    }
 };
 
 Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &law)
@@ -276,6 +288,7 @@ then the proof. the statement it proves is statement.core, never the certificate
      (split VAR (GEN...) ((FRESH...)...) (PROOF...))
                                           one PROOF per constructor of VAR, by induction
      (boolCases TERM DERIV PROOF PROOF)   TERM is true, then false; DERIV shows it defined
+     (induct TERM N (GEN...) DERIV PROOF)  induction on TERM's value, held in N
   ATOM   (defined TERM) | (same TERM TERM)
   DERIV  (hyp N) | (lemma K (TERM...) (DERIV...) (DERIV...)) | (refl TERM) | (symm DERIV)
      | (trans DERIV DERIV) | (definedOfSame DERIV DERIV) | (rewrite N ATOM DERIV DERIV)
@@ -285,7 +298,10 @@ then the proof. the statement it proves is statement.core, never the certificate
      | (iteTrue TERM TERM TERM DERIV) | (iteFalse TERM TERM TERM DERIV) | (eqTrue DERIV)
      | (eqRefl TY TY DERIV) | (opDefined TERM (DERIV...) (DERIV...))
      | (iteDefined TERM TERM TERM DERIV DERIV DERIV) | (remBelow TERM DERIV DERIV)
-     | (bvDecide (N...) TERM DERIV "LRAT") | (ring W TERM TERM DERIV DERIV)
+     | (fieldDefined DERIV N) | (matchDefined TY TERM (TERM...) DERIV (DERIV...))
+     | (andElim DERIV true|false) | (bvDecide (N...) TERM DERIV "LRAT")
+     | (bvAtoms (DERIV...) (N...) (TERM...) (DERIV...) (TERM...) TERM DERIV "LRAT")
+     | (ring W TERM TERM DERIV DERIV)
   TERM, TY  as in statement.core
 
 each rule's meaning and side conditions are kernel/EchoKernel/Logic/Check.lean.
@@ -347,6 +363,12 @@ void Compiler::LawChecker::certify(
         const auto deferred = _deferred.find(law);
 
         if (deferred == _deferred.end()) {
+            continue;
+        }
+
+        // a waiver accepts what is not proven, never a counterexample the kernel confirmed
+        if (waiver_of(law) != nullptr && _entries.at(law).verdict != LawVerdict::t_refuted) {
+            settle(verdicts, law, LawVerdict::t_waived);
             continue;
         }
 
@@ -611,11 +633,6 @@ void Compiler::LawChecker::ask_kernel(
         }
     }
 
-    const auto settle = [&](const AST::FunctionDeclNode *law, LawVerdict verdict) {
-        _entries.at(law).verdict = verdict;
-        verdicts[law] = verdict;
-    };
-
     // the search's counterexample stands only once the kernel has evaluated it
     const auto unconfirmed = [&](const AST::FunctionDeclNode *law) {
         const Entry &entry = _entries.at(law);
@@ -636,7 +653,7 @@ void Compiler::LawChecker::ask_kernel(
                 unconfirmed(law);
             }
 
-            settle(law, LawVerdict::t_no_kernel);
+            settle(verdicts, law, LawVerdict::t_no_kernel);
         }
 
         return;
@@ -648,7 +665,7 @@ void Compiler::LawChecker::ask_kernel(
         if (refuting(laws[i])) {
             if (!answer.refuted[i]) {
                 unconfirmed(laws[i]);
-                settle(laws[i], LawVerdict::t_not_proven);
+                settle(verdicts, laws[i], LawVerdict::t_not_proven);
             }
 
             continue;
@@ -661,7 +678,7 @@ void Compiler::LawChecker::ask_kernel(
         // the search was stuck and the kernel was not: its certificate is the proof
         if (tried.kernel_may_try) {
             if (answer.proven[i]) {
-                settle(laws[i], LawVerdict::t_proven);
+                settle(verdicts, laws[i], LawVerdict::t_proven);
                 _deferred.erase(laws[i]);
             }
 
@@ -679,11 +696,14 @@ void Compiler::LawChecker::ask_kernel(
             const bool stale = identity != identities.end() && offered[i]->verification != identity->second.verification;
             _bundle.collector.collect_issue<AST::Issue::LawCertificateRejected>(here, tried.name, stale, answer.reasons[i]);
             tried.rejection = answer.reasons[i];
-            settle(laws[i], stale ? LawVerdict::t_stale : LawVerdict::t_rejected);
+            settle(verdicts, laws[i], stale ? LawVerdict::t_stale : LawVerdict::t_rejected);
+        }
+        else if (waiver_of(laws[i]) != nullptr) {
+            settle(verdicts, laws[i], LawVerdict::t_waived);
         }
         else {
             _bundle.collector.collect_issue<AST::Issue::LawNotCertified>(here, tried.name);
-            settle(laws[i], LawVerdict::t_not_proven);
+            settle(verdicts, laws[i], LawVerdict::t_not_proven);
         }
     }
 }
@@ -784,7 +804,8 @@ std::vector<Compiler::LawResult> Compiler::prove_laws(AST::Bundle &bundle, const
                 obligation.module,
                 obligation.conformer->name_token.value(),
                 AST::law_obligation_name(obligation),
-                &obligation.conformer->complex_type()
+                &obligation.conformer->complex_type(),
+                waiver_for(obligation)
             });
         }
     }
@@ -815,12 +836,7 @@ std::vector<Compiler::LawResult> Compiler::prove_laws(AST::Bundle &bundle, const
 
         // what the fragment cannot read fails, unless the conformer waived it
         if (result.verdict == LawVerdict::t_unchecked) {
-            const auto &waivers = obligation.conformer->law_waivers;
-            const auto waiver = std::find_if(waivers.begin(), waivers.end(), [&](const auto &written) {
-                return written.law == AST::law_display_name(*obligation.law);
-            });
-
-            if (waiver != waivers.end()) {
+            if (const AST::TypeDeclNode::LawWaiver *waiver = waiver_for(obligation)) {
                 result.verdict = LawVerdict::t_waived;
                 result.detail = waiver->reason;
             }
@@ -852,6 +868,20 @@ std::vector<Compiler::LawResult> Compiler::prove_laws(AST::Bundle &bundle, const
         }
 
         checker.describe(decls[i], results[i]);
+
+        if (const AST::TypeDeclNode::LawWaiver *waiver = checker.waiver_of(decls[i])) {
+            if (results[i].verdict == LawVerdict::t_waived) {
+                results[i].detail = waiver->reason;
+            }
+
+            if (results[i].verdict == LawVerdict::t_proven) {
+                bundle.collector.collect_issue<AST::Issue::LawWaiverUnneeded>(
+                    AST::CodeRef { modules[i], waiver->token.make_slice() },
+                    results[i].name,
+                    waiver->law
+                );
+            }
+        }
 
         const auto identity = decls[i] != nullptr ? identities.find(decls[i]) : identities.end();
 

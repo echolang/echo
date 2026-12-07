@@ -1183,12 +1183,25 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "A certificate in the module's proofs/ directory is offered for its law in place of\n"
             "the one echoc would build.",
             {}, nullptr
+        },
+        {
+            Opt::t_prove, "prove", nullptr, '\0',
+            OptionArity::t_flag, OptionCategory::t_report,
+            accepts::test, 0, ExclusionGroup::t_none,
+            nullptr, "",
+            "prove the laws too, before the tests run",
+            "Check the laws 'echoc prove' checks, then run the tests:\n"
+            "  echoc test --prove\n"
+            "A law that is not proven fails the run before a single test starts. Without this flag a "
+            "test run drops every law unread, as 'run' and 'build' do, so the proof search and the "
+            "checker cost it nothing.",
+            {}, nullptr
         }
     };
 
     // the identity option_for relies on, asserted where the table is built rather than trusted at every
     // lookup. tests/command_line.cpp pins it too, for a release build where this does not run
-    assert(table.size() == static_cast<size_t>(Opt::t_emit_obligations) + 1 && "an Opt has no row in the table");
+    assert(table.size() == static_cast<size_t>(Opt::t_prove) + 1 && "an Opt has no row in the table");
 
     return table;
 }
@@ -1387,7 +1400,8 @@ const std::vector<Compiler::SubcommandInfo> &Compiler::subcommand_table()
             "A 'test' block is compiled only by this command. Every other invocation drops one before it "
             "is ever parsed, so tests cost a normal build nothing and cannot end up in a binary.\n"
             "Only the modules you pointed at are searched. A library you depend on keeps its own tests, "
-            "and running them is a matter of pointing at it instead.",
+            "and running them is a matter of pointing at it instead.\n"
+            "Laws are not checked unless you ask with --prove; 'echoc prove' checks them alone.",
             true,
             nullptr,
             "<sources...>",
@@ -1409,7 +1423,7 @@ const std::vector<Compiler::SubcommandInfo> &Compiler::subcommand_table()
             "A law states a fact about the program for every value of its parameters. This command "
             "reads the functions a law mentions and shows the claim from what they do, without running "
             "anything. A law that is false is reported with the values that break it.\n"
-            "It writes no program. 'echoc test' checks the same laws before it runs the tests.\n"
+            "It writes no program. 'echoc test --prove' checks the same laws, then runs the tests.\n"
             "Only the modules you pointed at are checked, as with 'test'.",
             true,
             nullptr,

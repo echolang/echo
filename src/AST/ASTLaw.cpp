@@ -389,7 +389,7 @@ std::vector<AST::LawObligation> AST::law_obligations(AST::Bundle &bundle)
     AST::TypeRegistry &types = bundle.collector.type_registry;
 
     for (auto &module : bundle.modules) {
-        if (!module->owes_inherited_laws) {
+        if (!module->checks_laws) {
             continue;
         }
 
@@ -454,35 +454,12 @@ std::vector<AST::LawObligation> AST::law_obligations(AST::Bundle &bundle)
     return owed;
 }
 
-namespace
-{
-    // does a module write a law, a proof or a waiver of its own
-    bool states_laws(AST::Module &module)
-    {
-        for (const AST::FunctionDeclNode *decl : module.nodes.of_type<AST::FunctionDeclNode>()) {
-            if (decl->is_law_or_proof()) {
-                return true;
-            }
-        }
-
-        for (const AST::TypeDeclNode *type : module.nodes.of_type<AST::TypeDeclNode>()) {
-            if (!type->law_waivers.empty()) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-}
-
-void AST::retire_laws(AST::Bundle &bundle, const std::set<std::string> &keeping, InheritedLaws inherited)
+void AST::retire_laws(AST::Bundle &bundle, const std::set<std::string> &keeping)
 {
     AST::DetachBatch gone;
 
     for (auto &module : bundle.modules) {
         module->checks_laws = keeping.count(module->name) > 0;
-        module->owes_inherited_laws = module->checks_laws
-            && (inherited == InheritedLaws::t_every_kept_module || states_laws(*module));
 
         if (module->checks_laws) {
             continue;

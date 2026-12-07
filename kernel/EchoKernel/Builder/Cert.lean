@@ -47,6 +47,8 @@ partial def derivOut : Deriv → SExp
       .list (templates.map termOut), termOut goal, derivOut d, .str cert]
   | .ring w t u dt du => .list [.atom "ring", natOut w, termOut t, termOut u, derivOut dt, derivOut du]
   | .fieldDefined d i => .list [.atom "fieldDefined", derivOut d, natOut i]
+  | .matchDefined t s arms d defs =>
+    .list [.atom "matchDefined", tyOut t, termOut s, .list (arms.map termOut), derivOut d, .list (defs.map derivOut)]
   | .andElim d right => .list [.atom "andElim", derivOut d, .atom (if right then "true" else "false")]
 
 partial def proofOut : Proof → SExp
@@ -99,6 +101,8 @@ partial def derivIn : SExp → Except String Deriv
       (← (← list templates).mapM term) (← term goal) (← derivIn d) (← str cert)
   | .list [.atom "ring", w, t, u, dt, du] => return .ring (← nat w) (← term t) (← term u) (← derivIn dt) (← derivIn du)
   | .list [.atom "fieldDefined", d, i] => return .fieldDefined (← derivIn d) (← nat i)
+  | .list [.atom "matchDefined", t, s, arms, d, defs] =>
+    return .matchDefined (← ty t) (← term s) (← (← list arms).mapM term) (← derivIn d) (← (← list defs).mapM derivIn)
   | .list [.atom "andElim", d, .atom "true"] => return .andElim (← derivIn d) true
   | .list [.atom "andElim", d, .atom "false"] => return .andElim (← derivIn d) false
   | e => .error s!"not a derivation: {e.render.take 80}"

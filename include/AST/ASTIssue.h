@@ -329,6 +329,9 @@ namespace AST
         // an inherited law the fragment cannot read, which the conformer did not waive
         MAKE_ISSUE_DEF3(LawObligationUnchecked, IssueSeverity::Error, const std::string, type_name, const std::string, law_name, const std::string, reason, std::vector<IssueNote> notes() const override;);
 
+        // a waiver of an inherited law the kernel proved anyway. `waived` is the name as the waiver wrote it
+        MAKE_ISSUE_DEF2(LawWaiverUnneeded, IssueSeverity::Warning, const std::string, law_name, const std::string, waived, std::vector<IssueNote> notes() const override;);
+
         // a law the module's lock has no line for. `lock` is the file, `laws.lock` or a width's own
         MAKE_ISSUE_DEF2(LawSpecificationNotApproved, IssueSeverity::Error, const std::string, law_name, const std::string, lock, std::vector<IssueNote> notes() const override;);
 

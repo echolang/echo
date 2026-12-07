@@ -217,13 +217,7 @@ theorem rule_fieldDefined (hP : P.wellTyped = true) (hI : I.WellTyped P) {vars :
         | none => simp [hD] at hone
         | some Dt =>
           have h1 : Dt.ctors.length = 1 := by simpa [hD] using hone
-          have hne : Dt.ctors[c]? ≠ none := by
-            intro hn
-            simp [Program.ctorFields?, hD, hn] at htys
-          have hlt : c < Dt.ctors.length := by
-            rcases Nat.lt_or_ge c Dt.ctors.length with hlt | hge
-            · exact hlt
-            · exact absurd (List.getElem?_eq_none_iff.mpr hge) hne
+          have := ctor_lt_of_ctorFields hD htys
           omega
       subst hc
       have htf : tys = fields := by
@@ -240,6 +234,36 @@ theorem rule_fieldDefined (hP : P.wellTyped = true) (hI : I.WellTyped P) {vars :
           rw [hnone] at hf
           cases hf
       exact ⟨w, .matchArm hv rfl (.field rfl hw)⟩
+    · cases htyped
+
+-- a value of the subject's datatype is made with one of its constructors, and that constructor's
+-- arm, reading no field, has the value it has at the top
+theorem rule_matchDefined (hP : P.wellTyped = true) (hI : I.WellTyped P) {vars : List (Nat × Ty)} {ρ : Env}
+    (hρ : Env.wellSorted P ρ vars) {s : Term} {D : Nat} {ty : Ty} {arms : List Term}
+    (hs : ∃ v, Eval P I ρ [] s v) (ht : typeOf P (paramCtx vars) [] s = some (.data D))
+    (hn : (P.datatypes[D]?).map (·.ctors.length) = some arms.length)
+    (hsc : Term.scopedList 0 arms = true) (harms : ∀ a ∈ arms, ∃ v, Eval P I ρ [] a v) :
+    ∃ v, Eval P I ρ [] (.match ty s arms) v := by
+  obtain ⟨v, hv⟩ := hs
+  have htyped := Eval.typed hP hI hv (Env.typed_of_wellSorted hρ) Stack.typed_nil ht
+  match v, htyped with
+  | .bool _, htyped => simp [Value.hasTy] at htyped
+  | .int _, htyped => simp [Value.hasTy] at htyped
+  | .data c vs, htyped =>
+    simp only [Value.hasTy] at htyped
+    split at htyped
+    · rename_i tys htys
+      have hlt : c < arms.length := by
+        cases hD : P.datatypes[D]? with
+        | none => simp [hD] at hn
+        | some Dt =>
+          have hlen : Dt.ctors.length = arms.length := by simpa [hD] using hn
+          have := ctor_lt_of_ctorFields hD htys
+          omega
+      have hmem : arms[c] ∈ arms := List.getElem_mem hlt
+      obtain ⟨w, hw⟩ := harms _ hmem
+      have hscoped := (Term.scopedList_iff.mp hsc) _ hmem
+      exact ⟨w, .matchArm hv (List.getElem?_eq_getElem hlt) (Eval.closed hscoped hw)⟩
     · cases htyped
 
 theorem rule_strict {t s : Term} {i : Nat} {ρ : Env} (hs : t.strictArg i = some s)
@@ -851,6 +875,21 @@ mutual
               · cases h
             · cases h
           · cases h
+        · cases h
+      · cases h
+    | .matchDefined ty s arms d defs, A, h => by
+      simp only [checkDeriv] at h
+      split at h
+      · rename_i a ds D hd hds ht
+        split at h
+        · rename_i hc
+          cases h
+          simp only [Bool.and_eq_true, beq_iff_eq] at hc
+          obtain ⟨⟨⟨ha, hbeq⟩, hsc⟩, hn⟩ := hc
+          have hsd := checkDeriv_sound hP hI hρ hh hl d hd
+          rw [Atom.eq_of_beq ha] at hsd
+          exact rule_matchDefined hP hI hρ hsd ht hn hsc
+            (defs_hold (checkDerivs_sound hP hI hρ hh hl defs hds) hbeq)
         · cases h
       · cases h
 

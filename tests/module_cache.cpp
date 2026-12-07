@@ -1298,7 +1298,7 @@ TEST_CASE("echoc test reuses a library object the way run does", "[cache]")
     REQUIRE(line_starting_with(tested.output, "cachelib").find("hit") != std::string::npos);
 }
 
-// `run` drops a module's laws in the token filter and `test` parses them, while both store the object under
+// `run` drops a module's laws in the token filter and `test --prove` parses them, while both store the object under
 // one key. That is sound only because a law is never emitted, so the object has to come out byte for byte
 // the same either way. Two cold stores, so each side really compiled it
 TEST_CASE("a library's object does not depend on whether its laws were parsed", "[cache][odr]")
@@ -1354,7 +1354,7 @@ TEST_CASE("a library's object does not depend on whether its laws were parsed", 
     INFO(ran.output);
     REQUIRE(ran.output.find("42") != std::string::npos);
 
-    const ProcessResult tested = project.echoc("test --explain cache --build-dir " + quoted(tested_store), app_dir);
+    const ProcessResult tested = project.echoc("test --prove --explain cache --build-dir " + quoted(tested_store), app_dir);
     REQUIRE(tested.exit_code == 0);
     INFO(tested.output);
     REQUIRE(cache_key(line_starting_with(tested.output, "lawlib"))

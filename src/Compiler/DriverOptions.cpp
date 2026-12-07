@@ -63,6 +63,8 @@ bool Compiler::resolve_driver_options(
     out.approve_specifications = cli.flag(Opt::t_approve_spec);
     out.audit = cli.flag(Opt::t_audit);
     out.emit_obligations = cli.value(Opt::t_emit_obligations);
+    out.checks_laws = out.subcommand == Subcommand::t_prove
+        || (out.subcommand == Subcommand::t_test && cli.flag(Opt::t_prove));
     out.dry_run = cli.flag(Opt::t_dry_run);
     out.with_stdlib = cli.flag(Opt::t_with_stdlib);
 

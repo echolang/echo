@@ -1,0 +1,18 @@
+mode: prove
+
+--- OUT --->
+proven  main/waiver_unneeded.eco::Version::irreflexive
+proven  main/waiver_unneeded.eco::Version::transitive
+2 laws proven
+[warning] LawWaiverUnneeded  waiver_unneeded.eco:7:16
+
+  The law 'Version::transitive' is proven, so its waiver is not needed.
+
+  6 | 
+  7 |     unsafe law transitive 'written before the checker could prove it';
+    :                ^^^^^^^^^^
+  8 | }
+
+  help: remove `unsafe law transitive` from the type's body
+
+1 warning.

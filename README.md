@@ -165,7 +165,7 @@ How it works:
 - You get one of three answers: proven, false (with the values that break it), or stuck
 - Stuck means you write a short proof, and the compiler checks it
 - Every "proven" comes from `echo-checker`, a small kernel whose own soundness is proven in Lean
-- `echoc test` checks your laws too, before the tests run
+- `echoc test --prove` checks your laws too, before the tests run
 
 More on [Laws](https://echoc.dev/language/laws).
 

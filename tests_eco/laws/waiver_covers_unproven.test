@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+waived  main/waiver_covers_unproven.eco::Nat::plus_comm  (commutativity needs an induction on both values)
+0 laws proven, 1 waived

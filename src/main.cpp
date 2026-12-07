@@ -145,8 +145,8 @@ static bool resolve_target_facts(
         return false;
     }
 
-    // only a subcommand that checks laws parses them; everything else has the filter drop them
-    out.laws = Compiler::checks_laws(driver.subcommand);
+    // only an invocation that checks laws parses them; everything else has the filter drop them
+    out.laws = driver.checks_laws;
 
     return true;
 }
@@ -248,8 +248,8 @@ struct Invocation
     // compiles the tests of the modules it pointed at, which is the same separation `roots` exists for
     std::set<std::string> test_modules;
 
-    // the modules this invocation checks: their laws are proven and their `#[target: test]` scopes open.
-    // the roots under `test` and `prove` alike, where `test_modules` is empty for `prove`, which runs no test
+    // the modules whose laws this invocation proves: the roots under `prove` and `test --prove`, empty
+    // otherwise. which `#[target: test]` scopes open is a different question, `resolve_programs`'
     std::set<std::string> checked_modules;
 
     // the `#[target: test]`s this invocation selected, empty when the entry manifest declares none or when
@@ -477,7 +477,7 @@ static int run_semantic_passes(
     });
 
     // a law is about the resolved tree, so it is checked once that tree has no errors of its own
-    if (Compiler::checks_laws(driver.subcommand) && !bundle.collector.has_critical_issues()) {
+    if (driver.checks_laws && !bundle.collector.has_critical_issues()) {
         Compiler::ScopedPhase phase("laws");
         Compiler::LawRun run;
         run.approve_specifications = driver.approve_specifications;
@@ -507,7 +507,7 @@ static int run_semantic_passes(
         bundle.collector.error_count(), bundle.collector.warning_count(), compiled);
 
     // checked and reported, and no part of what codegen walks. an unchecked run retired them at parse
-    if (compiled && Compiler::checks_laws(driver.subcommand)) {
+    if (compiled && driver.checks_laws) {
         AST::retire_laws(bundle, {});
     }
 
@@ -1112,13 +1112,13 @@ static std::set<std::string> resolve_test_modules(
     return invocation_root_modules(invocation);
 }
 
-// the modules whose laws this invocation proves, and whose test scopes it opens for the laws written there
+// the modules whose laws this invocation proves
 static std::set<std::string> resolve_checked_modules(
     const Compiler::DriverOptions &driver,
     const Invocation &invocation
 )
 {
-    if (!Compiler::checks_laws(driver.subcommand)) {
+    if (!driver.checks_laws) {
         return {};
     }
 
@@ -1283,10 +1283,12 @@ static bool resolve_programs(
         // **which scopes a test run opens is not which targets it selected.** `out.test_targets` is a
         // *selection* and stays empty on a bare `echoc test` on purpose, one line above; the sources a
         // test target declares are a different question and every test target of every module this
-        // invocation pointed at answers it. A module is checked or it is not: `checked_modules` is
-        // already that per-module answer, and the two must not drift apart into two readings
+        // invocation pointed at answers it: its roots, under `test` and `prove` alike, and whether laws
+        // are proven there changes nothing about which tests run
+        const std::set<std::string> roots = invocation_root_modules(out);
+
         for (const Parser::ModuleManifest &manifest : out.manifests) {
-            if (out.checked_modules.find(manifest.name) == out.checked_modules.end()) {
+            if (!roots.contains(manifest.name)) {
                 continue;
             }
 
@@ -1703,14 +1705,9 @@ static bool run_front_end(
         }
     }
 
-    // a module that is not checking its laws never sees them, like its `test` blocks. outside `test` and
-    // `prove` the token filter already dropped them; this retires a dependency's under those two
-    AST::retire_laws(
-        bundle,
-        out.checked_modules(),
-        Compiler::checks_every_inherited_law(driver.subcommand)
-            ? AST::InheritedLaws::t_every_kept_module
-            : AST::InheritedLaws::t_modules_stating_laws);
+    // a module that is not checking its laws never sees them, like its `test` blocks. outside `prove` and
+    // `test --prove` the token filter already dropped them; this retires a dependency's under those two
+    AST::retire_laws(bundle, out.checked_modules());
 
     {
         Compiler::ScopedPhase phase("semantic passes");

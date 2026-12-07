@@ -93,6 +93,8 @@ inductive Deriv where
   | ring (w : Nat) (t u : Term) (dt du : Deriv)
   -- field i of a defined value whose datatype has one constructor, which it is made with
   | fieldDefined (d : Deriv) (i : Nat)
+  -- a defined value of a datatype and one defined arm per constructor, none reading a field
+  | matchDefined (ty : Ty) (s : Term) (arms : List Term) (d : Deriv) (defs : List Deriv)
   -- either side of a true `a && b`, which is `if a then b else false`
   | andElim (d : Deriv) (right : Bool)
   deriving Repr, Inhabited
@@ -302,10 +304,10 @@ mutual
     | .bvDecide hs goal dDef cert =>
       match hs.mapM (fun i => C.hyps[i]? >>= Atom.truthOf?) with
       | some ps =>
-        match ps.mapM (bvForm (paramCtx C.vars)), bvForm (paramCtx C.vars) goal, checkDeriv C dDef with
+        match ps.mapM (bvForm C.P (paramCtx C.vars)), bvForm C.P (paramCtx C.vars) goal, checkDeriv C dDef with
         | some Ps, some G, some got =>
           if got.beq (.defined goal) &&
-              Std.Tactic.BVDecide.Reflect.verifyBVExpr (.not (bvImplies Ps G)) cert then
+              Std.Tactic.BVDecide.Reflect.verifyBVExpr (bvQuery C.P C.vars Ps G) cert then
             some (Atom.truth goal)
           else none
         | _, _, _ => none
@@ -319,9 +321,9 @@ mutual
         if zs.Nodup && zs.all (fun z => !(namesOf C.vars).contains z) && zs.length == atoms.length &&
             atoms.all (·.scoped 0) && Atom.beqList ds (atoms.map .defined) &&
             Atom.beqList qs (templates.map fun p => Atom.truth (p.subst σ)) && got.beq (.defined (goal.subst σ)) then
-          match templates.mapM (bvForm (paramCtx vars')), bvForm (paramCtx vars') goal with
+          match templates.mapM (bvForm C.P (paramCtx vars')), bvForm C.P (paramCtx vars') goal with
           | some Ps, some G =>
-            if Std.Tactic.BVDecide.Reflect.verifyBVExpr (.not (bvImplies Ps G)) cert then
+            if Std.Tactic.BVDecide.Reflect.verifyBVExpr (bvQuery C.P vars' Ps G) cert then
               some (Atom.truth (goal.subst σ))
             else none
           | _, _ => none
@@ -352,6 +354,14 @@ mutual
           else none
         | _ => none
       | _ => none
+    | .matchDefined ty s arms d defs =>
+      match checkDeriv C d, checkDerivs C defs, typeOf C.P (paramCtx C.vars) [] s with
+      | some a, some ds, some (.data D) =>
+        if a.beq (.defined s) && Atom.beqList ds (arms.map .defined) && Term.scopedList 0 arms &&
+            (C.P.datatypes[D]?).map (·.ctors.length) == some arms.length then
+          some (.defined (.match ty s arms))
+        else none
+      | _, _, _ => none
 
   def checkDerivs (C : DCtx) : List Deriv → Option (List Atom)
     | [] => some []

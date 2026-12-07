@@ -1,4 +1,5 @@
 mode: test
+flags: --prove
 timeout: 120000
 
 --- OUT --->

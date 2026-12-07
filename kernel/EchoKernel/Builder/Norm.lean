@@ -217,12 +217,26 @@ mutual
             | _ => false
           if single then ((K.defined? s).map (fun d => Deriv.fieldDefined d i)) <|> K.definedByNorm t
           else K.definedByNorm t
-        | _ =>
-          if closedTerm t then
-            match evalTerm K.P K.fuel emptyEnv [] t with
-            | some _ => some (.computeDefined t K.fuel)
-            | none => K.definedByNorm t
-          else K.definedByNorm t
+        -- a match whose arms read no field: one arm per constructor, each defined
+        | .match ty s arms =>
+          let viaArms : Option Deriv := do
+            let D ← match tyOf s with
+              | .data D => some D
+              | _ => none
+            if !(arms.all (·.scoped 0)) || (K.P.datatypes[D]?).map (·.ctors.length) != some arms.length then none
+            let ds ← K.defined? s
+            let das ← arms.mapM K.defined?
+            some (.matchDefined ty s arms ds das)
+          viaArms <|> K.definedByValue t
+        | _ => K.definedByValue t
+
+  -- a closed term by computing it, any other by what it normalizes to
+  partial def Kit.definedByValue (K : Kit) (t : Term) : Option Deriv :=
+    if closedTerm t then
+      match evalTerm K.P K.fuel emptyEnv [] t with
+      | some _ => some (.computeDefined t K.fuel)
+      | none => K.definedByNorm t
+    else K.definedByNorm t
 
   -- defined because what it normalizes to is
   partial def Kit.definedByNorm (K : Kit) (t : Term) : Option Deriv :=
@@ -297,10 +311,9 @@ mutual
   -- what normalizing could not close, from the hypotheses that are truths, by bit-blasting
   partial def Kit.bvProve (K : Kit) (t : Term) : Option Deriv := do
     let Γ := paramCtx K.vars
-    let G ← bvForm Γ t
-    let usable := K.truths.filter fun (_, p) => (bvForm Γ p).isSome
-    let Ps ← usable.mapM fun (_, p) => bvForm Γ p
-    let cert ← K.oracle (.not (bvImplies Ps G))
+    let G ← bvForm K.P Γ t
+    let usable := K.truths.filterMap fun (i, p) => (bvForm K.P Γ p).map (i, ·)
+    let cert ← K.oracle (bvQuery K.P K.vars (usable.map (·.2)) G)
     let dd ← K.defined? t
     some (.bvDecide (usable.map (·.1)) t dd cert)
 
@@ -315,12 +328,13 @@ mutual
     let defined := found.filterMap fun a => (K.defined? a).map (a, ·)
     let zs := (List.range defined.length).map (K.hole + 1 + ·)
     let table := (defined.map (·.1)).zip zs
-    let Γ := paramCtx (K.vars ++ zs.zip (defined.map (tyOf ·.1)))
-    let G ← bvForm Γ (abstractAtoms table t)
+    let vars := K.vars ++ zs.zip (defined.map (tyOf ·.1))
+    let Γ := paramCtx vars
+    let G ← bvForm K.P Γ (abstractAtoms table t)
     let usable := K.facts.filterMap fun (p, d) =>
       let q := abstractAtoms table p
-      (bvForm Γ q).map fun f => (d, q, f)
-    let cert ← K.oracle (.not (bvImplies (usable.map (·.2.2)) G))
+      (bvForm K.P Γ q).map fun f => (d, q, f)
+    let cert ← K.oracle (bvQuery K.P vars (usable.map (·.2.2)) G)
     let dd ← K.defined? t
     some (.bvAtoms (usable.map (·.1)) zs (defined.map (·.1)) (defined.map (·.2)) (usable.map (·.2.1))
       (abstractAtoms table t) dd cert)

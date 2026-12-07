@@ -1,0 +1,12 @@
+mode: prove
+
+--- OUT --->
+proven  main/enum_order.eco::Month::number::chains
+proven  main/enum_order.eco::Month::number::distinct
+proven  main/enum_order.eco::is_summer::middle
+proven  main/enum_order.eco::asymmetric
+proven  main/enum_order.eco::Day::irreflexive
+proven  main/enum_order.eco::Day::transitive
+proven  main/enum_order.eco::Moment::irreflexive
+proven  main/enum_order.eco::Moment::transitive
+8 laws proven

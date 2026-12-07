@@ -1,0 +1,17 @@
+// a waiver of a law the checker proves is a warning, not a failure
+struct Version : contract::comparable<Version>
+{
+    public int32 $major;
+    public int32 $minor;
+
+    unsafe law transitive 'written before the checker could prove it';
+}
+
+operator (const Version& $a) < (const Version& $b) : bool
+{
+    if ($a->major != $b->major) {
+        return $a->major < $b->major;
+    }
+
+    return $a->minor < $b->minor;
+}

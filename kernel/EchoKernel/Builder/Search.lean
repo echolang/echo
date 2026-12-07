@@ -333,9 +333,15 @@ partial def solveIn (E : Scope) (locals : List Local) (s : Sequent) (depth : Nat
       | .data x => !frozen.contains x
       | .bool _ => true
     let datas := cuts.filter fun c => c matches .data _
-    -- an integer `if` is an atom bit-blasting cannot see into, so its condition goes first
+    let splittable := datas.filterMap fun c => match c with
+      | .data x => some x
+      | .bool _ => none
+    -- an integer `if` is an atom bit-blasting cannot see into, so its condition goes first, unless
+    -- splitting a datatype it reads decides it: then every case computes
     let blocking := (valueConds ({ K with eager := true }.norm goal).1).filterMap fun c =>
-      if c matches .bool _ then none else if c.scoped 0 then some (Cut.bool c) else none
+      if c matches .bool _ then none
+      else if c.scoped 0 && c.varsIn (fun i => !splittable.contains i) then some (Cut.bool c)
+      else none
     let cuts := blocking ++ datas ++ cuts.filter fun c => c matches .bool _
     let usable : Option (Cut × Option Deriv) := cuts.findSome? fun cut =>
       match cut with
@@ -488,10 +494,11 @@ partial def follow (E : Scope) (R : Reading) (locals : List Local) (s : Sequent)
     some (.split x gen fresh proofs)
   | _ => none
 
--- every variable of a struct, a datatype of one constructor that does not hold itself, split into its
--- fields: one case, and a field read off it becomes a variable bit-blasting can read
-def splitProducts (E : Scope) (R : Reading) (s : Sequent) : Sequent × Reading × (Proof → Proof) :=
-  s.vars.foldl (fun (s, R, wrap) (x, ty) =>
+-- each of `vars` that is a struct, a datatype of one constructor that does not hold itself, split
+-- into its fields: one case, and a field read off it becomes a variable bit-blasting can read
+def splitProductsOf (E : Scope) (R : Reading) (s : Sequent) (vars : List (Nat × Ty)) :
+    Sequent × Reading × (Proof → Proof) :=
+  vars.foldl (fun (s, R, wrap) (x, ty) =>
     let single : Option (Sequent × Reading × (Proof → Proof)) := do
       let d ← match ty with
         | .data d => some d
@@ -507,6 +514,18 @@ def splitProducts (E : Scope) (R : Reading) (s : Sequent) : Sequent × Reading �
       some (caseSeq, { R with σ := (x, built) :: R.σ.map (fun (i, t) => (i, t.subst (single x built))) },
         fun p => wrap (.split x [] fresh [p]))
     single.getD (s, R, wrap)) (s, R, id)
+
+-- every struct variable split, and the struct fields that split gives, a few levels deep: a field
+-- of a field is a projection bit-blasting cannot read until it is a variable
+def splitProducts (E : Scope) (R : Reading) (s : Sequent) : Sequent × Reading × (Proof → Proof) :=
+  let rec go : Nat → Sequent → Reading → List (Nat × Ty) → (Proof → Proof) → Sequent × Reading × (Proof → Proof)
+    | 0, s, R, _, wrap => (s, R, wrap)
+    | fuel + 1, s, R, vars, wrap =>
+      let (s', R', inner) := splitProductsOf E R s vars
+      let fresh := s'.vars.filter fun (x, _) => !s.vars.any (·.1 == x)
+      if fresh.isEmpty then (s', R', fun p => wrap (inner p))
+      else go fuel s' R' fresh (fun p => wrap (inner p))
+  go 8 s R s.vars id
 
 -- a law's certificate: from its hint, or by searching when the hint leads nowhere
 def certify (E : Scope) (law : Law) (hint : SExp) : Option Proof :=

@@ -1,0 +1,23 @@
+// a waiver accepts an inherited law the checker can read and does not prove
+interface semigroup<T>
+{
+    const function plus(const T& $other) : T;
+
+    law plus_comm(const T& $a, const T& $b) => $a->plus($b) === $b->plus($a);
+}
+
+enum Nat : semigroup<Nat>
+{
+    case zero;
+    indirect case succ(Nat $pred);
+
+    unsafe law plus_comm 'commutativity needs an induction on both values';
+
+    const function plus(const Nat& $other) : Nat
+    {
+        return match ($this) {
+            Nat::zero => $other,
+            Nat::succ($p) => Nat::succ($p->plus($other)),
+        };
+    }
+}

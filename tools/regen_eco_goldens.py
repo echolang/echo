@@ -132,13 +132,14 @@ def build_command(eco: Path, settings: dict, scratch: Path, binary: Path | None)
         + flags
         + shlex.quote(str(eco))
         + program_arguments
-        + " 2>&1"
     )
 
 
+# stdout then stderr, as Compiler::run_captured hands the suite its output: a shell's `2>&1` would
+# interleave them in whatever order each stream was flushed
 def capture(command: str) -> str:
     result = subprocess.run(command, shell=True, capture_output=True, text=True, cwd=REPO)
-    return result.stdout
+    return result.stdout + result.stderr
 
 
 def regenerate(path: Path, eco: Path, write: bool) -> bool:
@@ -164,8 +165,7 @@ def regenerate(path: Path, eco: Path, write: bool) -> bool:
                 stdin_prefix(settings)
                 + environment
                 + shlex.quote(str(binary))
-                + (" " + arguments if arguments else "")
-                + " 2>&1")
+                + (" " + arguments if arguments else ""))
         elif is_build:
             output = ""
 

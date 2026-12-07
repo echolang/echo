@@ -1,0 +1,12 @@
+// a waiver accepts what is not proven, never a law a counterexample breaks
+struct Tag : contract::comparable<Tag>
+{
+    public int32 $x;
+
+    unsafe law transitive 'assumed to hold';
+}
+
+operator (const Tag& $a) < (const Tag& $b) : bool
+{
+    return $a->x != $b->x;
+}

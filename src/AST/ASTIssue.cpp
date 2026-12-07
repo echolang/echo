@@ -665,6 +665,16 @@ std::vector<AST::IssueNote> AST::Issue::LawObligationUnchecked::notes() const
     } };
 }
 
+ISSUE_MESSAGE_FNC(LawWaiverUnneeded)
+{
+    return fmt::format("The law '{}' is proven, so its waiver is not needed.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawWaiverUnneeded::notes() const
+{
+    return { IssueNote { NoteKind::t_help, fmt::format("remove `unsafe law {}` from the type's body", waived) } };
+}
+
 ISSUE_MESSAGE_FNC(LawSpecificationNotApproved)
 {
     return fmt::format("The specification of the law '{}' is not approved: {} has no line for it.", law_name, lock);

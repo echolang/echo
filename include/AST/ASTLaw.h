@@ -116,32 +116,17 @@ namespace AST
     // law_qualified_name's answer for an inherited law: the conformer, namespace included, then the law
     std::string law_obligation_name(const LawObligation &obligation);
 
-    // every obligation of the modules that owe them (Module::owes_inherited_laws), in declaration
+    // every obligation of the modules that check their laws (Module::checks_laws), in declaration
     // order. the monomorphizer mints an instance per entry and the prover reads the same list, so the
     // two cannot disagree
     std::vector<LawObligation> law_obligations(Bundle &bundle);
-
-    // which kept modules owe the laws their types inherit from an interface
-    enum class InheritedLaws
-    {
-        // `prove`: every one
-        t_every_kept_module,
-
-        // `test`: one that states a law, a proof or a waiver itself. a module that writes none runs
-        // its tests whatever its types conform to
-        t_modules_stating_laws
-    };
 
     // drops the laws and proofs of every module not in `keeping` from its file roots and the arena,
     // before the semantic passes for a module that does not check them: OwnershipPass synthesizes
     // teardowns on a claim's behalf, and those would reach the object: an interface's law is a
     // template nothing walks, and an axiom is about a bodyless intrinsic, so both stay while any
     // module is kept: a kept conformer may owe the first, and a kept law may rest on the second
-    void retire_laws(
-        Bundle &bundle,
-        const std::set<std::string> &keeping,
-        InheritedLaws inherited = InheritedLaws::t_every_kept_module
-    );
+    void retire_laws(Bundle &bundle, const std::set<std::string> &keeping);
 };
 
 #endif

@@ -60,24 +60,11 @@ namespace Compiler
 
     unsigned int bit_of(Subcommand id);
 
-    // `test` and `prove` check the laws of the modules they point at. prove compiles no test body
-    inline bool checks_laws(Subcommand id)
-    {
-        return id == Subcommand::t_test || id == Subcommand::t_prove;
-    }
-
-    // one compile, no artifact, no entry file: `test` and `prove`; which laws they check is
-    // `checks_laws`; which scopes they open so those laws are visible is this
+    // one compile, no artifact, no entry file: `test` and `prove`, which open every test scope of the
+    // modules they point at. whether laws are checked is `DriverOptions::checks_laws`
     inline bool checks_as_one_program(Subcommand id)
     {
         return id == Subcommand::t_test || id == Subcommand::t_prove;
-    }
-
-    // `prove` holds every checked type to the laws its interfaces state. `test` only the types of a
-    // module that states a law, a proof or a waiver itself, so a project writing none runs its tests
-    inline bool checks_every_inherited_law(Subcommand id)
-    {
-        return id == Subcommand::t_prove;
     }
 
     // **every option echoc accepts, as an id.** reading one is `Opt::t_optimize` and never the string
@@ -136,7 +123,8 @@ namespace Compiler
         t_folded,
         t_approve_spec,
         t_audit,
-        t_emit_obligations
+        t_emit_obligations,
+        t_prove
     };
 
     // what `-p, --print <what>` names. **the enumerator order is the table's row order**, and

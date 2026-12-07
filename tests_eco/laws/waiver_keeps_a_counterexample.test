@@ -1,0 +1,16 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawRefuted  waiver_keeps_a_counterexample.eco:2:8
+
+  The law 'Tag::transitive' is false.
+
+  1 | // a waiver accepts what is not proven, never a law a counterexample breaks
+  2 | struct Tag : contract::comparable<Tag>
+    :        ^^^
+  3 | {
+
+  note: it fails for $a = Tag(0), $b = Tag(1), $c = Tag(0)
+
+1 error, nothing was compiled.

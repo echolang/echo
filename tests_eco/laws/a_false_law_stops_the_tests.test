@@ -1,4 +1,5 @@
 mode: test
+flags: --prove
 expect: fail
 
 --- OUT --->
@@ -6,7 +7,7 @@ expect: fail
 
   The law 'wrong' is false.
 
-  1 | // `echoc test` checks the laws first, and a law that fails is an error like any other
+  1 | // `echoc test --prove` checks the laws first, and a law that fails is an error like any other
   2 | law wrong(int32 $a) => $a + 1 == $a;
     :     ^^^^^
   3 | 

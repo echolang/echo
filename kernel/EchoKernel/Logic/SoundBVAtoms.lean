@@ -145,9 +145,9 @@ theorem rule_bvAtoms (hP : P.wellTyped = true) (hI : I.WellTyped P)
     (hτ : atoms.mapM (typeOf P (paramCtx vars) []) = some τs)
     (hdefs : ∀ a ∈ atoms, ∃ v, Eval P I ρ [] a v)
     {templates : List Term} {Ps : List BVLogicalExpr} {goal : Term} {G : BVLogicalExpr} {cert : String}
-    (hPs : templates.mapM (bvForm (paramCtx (vars ++ zs.zip τs))) = some Ps)
-    (hG : bvForm (paramCtx (vars ++ zs.zip τs)) goal = some G)
-    (hcert : Reflect.verifyBVExpr (.not (bvImplies Ps G)) cert = true)
+    (hPs : templates.mapM (bvForm P (paramCtx (vars ++ zs.zip τs))) = some Ps)
+    (hG : bvForm P (paramCtx (vars ++ zs.zip τs)) goal = some G)
+    (hcert : Reflect.verifyBVExpr (bvQuery P (vars ++ zs.zip τs) Ps G) cert = true)
     (hps : ∀ p ∈ templates, Eval P I ρ [] (p.subst (substOfList zs atoms)) (.bool true))
     (hdef : ∃ v, Eval P I ρ [] (goal.subst (substOfList zs atoms)) v) :
     Eval P I ρ [] (goal.subst (substOfList zs atoms)) (.bool true) := by

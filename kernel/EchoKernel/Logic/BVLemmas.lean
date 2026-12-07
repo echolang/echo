@@ -1,8 +1,9 @@
 import Std.Tactic.BVDecide.Bitblast
 
 /-
-signed division by unsigned division, through each operand's sign mask, and a cast as an extract or
-an append: what lets the bit-vector rule read operations Std's formulas have no operator for
+signed division by unsigned division, through each operand's sign mask, a cast as an extract or
+an append, and a choice between two values by a mask: what lets the bit-vector rule read operations
+Std's formulas have no operator for
 -/
 
 namespace EchoKernel.BVLemmas
@@ -66,6 +67,27 @@ theorem srem_masked {w : Nat} (x y : BitVec w) :
   rw [srem_eq]
   cases hx : x.msb <;> cases hy : y.msb <;>
     simp [hx, hy, mask_false, mask_true, not_sub_allOnes, xor_allOnes]
+
+-- `x ||| -x` has its top bit set exactly where x is not zero
+theorem msb_or_neg {w : Nat} (x : BitVec w) : (x ||| -x).msb = (x != 0#w) := by
+  rw [msb_or, msb_neg]
+  by_cases h0 : x = 0#w
+  · subst h0; simp
+  · by_cases hm : x = intMin w
+    · subst hm
+      cases w with
+      | zero => exact absurd (Subsingleton.elim _ _) h0
+      | succ w => simp [msb_intMin, h0]
+    · cases hx : x.msb <;> simp [h0, hm]
+
+-- all ones where x is zero, zero elsewhere: what lets a term choose between two values
+theorem zero_mask {w : Nat} (x : BitVec w) :
+    ~~~((x ||| -x).sshiftRight (w - 1)) = if x = 0#w then allOnes w else 0#w := by
+  by_cases h0 : x = 0#w
+  · have hm : (x ||| -x).msb = false := by rw [msb_or_neg]; simp [h0]
+    rw [mask_false hm]; simp [h0]
+  · have hm : (x ||| -x).msb = true := by rw [msb_or_neg]; simp [h0]
+    rw [mask_true hm]; simp [h0]
 
 -- a cast is an extract, or the bits it widens by appended above
 theorem rec_eq_cast {a b : Nat} (h : a = b) (x : BitVec a) : (h ▸ x : BitVec b) = x.cast h := by

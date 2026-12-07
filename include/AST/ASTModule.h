@@ -91,11 +91,9 @@ namespace AST
         // writes_compiler_attributes, which is true for every `--no-stdlib` module
         bool compiler_supplied = false;
 
-        // does this run check this module's laws. written by AST::retire_laws
+        // does this run check this module's laws, the ones its types inherit from an interface
+        // included. written by AST::retire_laws
         bool checks_laws = false;
-
-        // and the laws its types inherit from an interface. written by AST::retire_laws
-        bool owes_inherited_laws = false;
 
         // the directory a relative `std::embed` path may not leave. a manifest module's own
         // directory; empty for a loose `main` module, where the jail is the calling file's parent

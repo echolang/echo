@@ -1,4 +1,4 @@
-// a module that states a law of its own owes `test` the laws its types inherit too, so an order that is
+// `test --prove` holds a type to the laws it inherits as well as the module's own, so an order that is
 // not strict stops the tests
 law stated_here(int32 $a) => $a == $a;
 

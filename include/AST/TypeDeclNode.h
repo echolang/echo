@@ -28,7 +28,7 @@ namespace AST
         // the `/** ... */` immediately preceding this declaration, original text, or empty
         std::string doc_comment;
 
-        // `waive <law> '<reason>';`: an inherited law this conformer cannot be checked against, said so
+        // `unsafe law <law> '<reason>';`: an inherited law this conformer accepts without a proof
         struct LawWaiver
         {
             TokenReference token;

@@ -1,4 +1,5 @@
 import EchoKernel
+import EchoKernel.Builder.Sat
 import Examples.Induction
 import Examples.Corpus
 
@@ -7,7 +8,7 @@ certificates that must not be accepted. each line prints `false`
 -/
 
 namespace EchoKernel.Examples.Adversarial
-open EchoKernel Induction
+open EchoKernel Induction Std.Tactic.BVDecide
 
 -- 1. a changed statement: the honest certificates, offered for a stronger claim
 #eval checkLaws program [] [addZero, addSucc, addTotal, { addComm with claim := same (add (v 0) (v 1)) (v 1) }, addAssoc] proofs
@@ -41,5 +42,22 @@ def reordered : Program :=
 
 -- 8. a law applied to itself directly
 #eval checkLaws program [] [addZero] [.close (.lemma 0 [v 0] [.leaf (v 0)] [])]
+
+-- 9. two values of a datatype with a payload, equal by constructor alone: `succ(zero)` and
+-- `succ(succ(zero))` would be. the LRAT certificate is real, for the reading the kernel does not make
+def isSucc (t : Term) : Term := .match .bool t [.bool false, .bool true]
+def byIndex : Law := { params := [(0, nat), (1, nat)], premises := [isSucc (v 0), isSucc (v 1)], claim := same (v 0) (v 1) }
+def byIndexCert : String :=
+  let tag (i : Nat) : BVExpr 64 := .var i
+  let succTag (i : Nat) : BVLogicalExpr := .ite (.literal (.bin (tag i) .eq (.const 0#64))) (.const false) (.const true)
+  let formula := bvImplies (bvRanges program byIndex.params ++ [succTag 0, succTag 1]) (.literal (.bin (tag 0) .eq (tag 1)))
+  (Builder.satOracle (.not formula)).getD ""
+#eval checkLaws program [] [byIndex]
+  [.close (.bvDecide [0, 1] byIndex.claim (.opDefined byIndex.claim [.leaf (v 0), .leaf (v 1)] []) byIndexCert)]
+
+-- 10. a match with an arm missing is not defined for the constructor that has none
+def oneArm : Term := .match nat (v 0) [zero]
+#eval checkLaws program [] [law [0] (same oneArm oneArm)]
+  [.close (.eqRefl .bool nat (.matchDefined nat (v 0) [zero] (.leaf (v 0)) [.ctorDefined 0 0 [] []]))]
 
 end EchoKernel.Examples.Adversarial
