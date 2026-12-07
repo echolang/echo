@@ -7,8 +7,10 @@
 #include "Compiler/CompilerOptions.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Compiler
@@ -118,6 +120,28 @@ namespace Compiler
         uint64_t content_digest = 0;
     };
 
+    // every header a C build has looked at, what it resolved to and what its bytes hash to.
+    //
+    // **one per invocation**, because header bytes do not change while one runs: the stamp's probe
+    // before the build, the build itself and the stamp's probe after the link would otherwise each
+    // read the same few hundred SDK headers. not thread-safe; the C builds ask it from one thread.
+    //
+    // a header folds in as its own standalone digest rather than as its bytes, which is what lets one
+    // answer be kept per header rather than one per (header, seed) pair - fnv1a is a rolling hash
+    class CHeaderDigests
+    {
+    public:
+        // the canonical path of a depfile prerequisite, empty when it cannot be resolved
+        std::filesystem::path resolve(const std::filesystem::path &prerequisite);
+
+        uint64_t of(const std::filesystem::path &header);
+
+    private:
+        // keyed on the native spelling: comparing two paths walks their components
+        std::unordered_map<std::filesystem::path::string_type, std::filesystem::path> _resolved;
+        std::unordered_map<std::filesystem::path::string_type, uint64_t> _digests;
+    };
+
     // compiles what changed, one clang per source. `-fPIC` always, so one object serves exe and JIT.
     // headers come from clang's depfile (`-MD -MF`); without it a header edit is a stale object.
     // empty `cache_dir` falls back to `scratch_dir`: an unwritable store is a slower build, never a
@@ -127,6 +151,7 @@ namespace Compiler
         const CompilerOptions &options,
         const std::filesystem::path &cache_dir,
         const std::filesystem::path &scratch_dir,
+        CHeaderDigests &headers,
         std::vector<std::string> &out_explain,
         CBuildResult &out,
         std::string &out_error
@@ -144,6 +169,7 @@ namespace Compiler
         const CompilerOptions &options,
         const std::filesystem::path &cache_dir,
         const std::filesystem::path &scratch_dir,
+        CHeaderDigests &headers,
         uint64_t &out_digest,
         std::string &out_error
     );

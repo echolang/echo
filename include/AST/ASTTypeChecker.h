@@ -149,6 +149,9 @@ namespace AST
         // the `law::` steps a loop body leads with, where they may stand
         std::unordered_set<const FunctionCallExprNode *> _loop_steps;
 
+        // types check_c_function_type already found free of an illegal C function pointer
+        std::unordered_set<const ComplexType *> _c_clean_types;
+
         // true while visitFunctionDecl is walking the parameter list. a parameter default is an
         // argument expression, ranked by argument_fit; visitVarDecl's declaration destination
         // does not admit borrow-of-temporary

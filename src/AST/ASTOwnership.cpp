@@ -460,15 +460,21 @@ void OwnershipPass::synthesize_pending_class_deinits()
     // dump. Sorted on the mangled token, which is the one name a ComplexType has that is stable across
     // runs by construction - carried alongside rather than asked for inside the comparator, because
     // mangled_token() builds a fresh recursively-allocated string per call and this sweep runs every round
+    // filtered before the key is built: sorting the subset keeps the same relative order
     std::vector<std::pair<std::string, ComplexType *>> candidates;
 
+    auto consider = [&](ComplexType *candidate) {
+        if (candidate->is_class_kind() && candidate->deinit() == nullptr) {
+            candidates.emplace_back(candidate->mangled_token(), candidate);
+        }
+    };
+
     for (const auto &[ct, home] : _type_module) {
-        ComplexType *candidate = const_cast<ComplexType *>(ct);
-        candidates.emplace_back(candidate->mangled_token(), candidate);
+        consider(const_cast<ComplexType *>(ct));
     }
 
     for (ComplexType *inst : _collector.type_registry.instantiations()) {
-        candidates.emplace_back(inst->mangled_token(), inst);
+        consider(inst);
     }
 
     std::sort(candidates.begin(), candidates.end(), [](const auto &a, const auto &b) {
@@ -476,10 +482,6 @@ void OwnershipPass::synthesize_pending_class_deinits()
     });
 
     for (const auto &[mangled, ct] : candidates) {
-        if (!ct->is_class_kind() || ct->deinit() != nullptr) {
-            continue;
-        }
-
         // the layout guards, the home lookup and the site all belong to ensure_deinit, which every drop
         // site reaches too - what this sweep contributes is *asking* for a class nothing in this program
         // released, and the order it asks in

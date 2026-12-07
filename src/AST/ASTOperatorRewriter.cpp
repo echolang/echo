@@ -659,30 +659,23 @@ void OperatorRewriter::visitFunctionDecl(FunctionDeclNode &node)
         return;
     }
 
-    const bool settled = function_is_settled(node);
+    walk_unless_quiet(node, node.operators_quiet, [&]() {
+        const bool changed_before = std::exchange(_changed, false);
 
-    if (settled && node.operators_quiet) {
-        return;
-    }
+        FunctionDeclNode *enclosing = _current_function;
+        _current_function = &node;
+        // param defaults are not a visitScope child: a hoist left in `_hoisted` would plant on the
+        // file root, and the function would read a `$__lit` it never allocated
+        const bool was_in_statement = _in_scope_statement;
+        _in_scope_statement = false;
+        RecursiveVisitor::visitFunctionDecl(node);
+        _in_scope_statement = was_in_statement;
+        _current_function = enclosing;
 
-    const bool changed_before = _changed;
-    _changed = false;
-
-    FunctionDeclNode *enclosing = _current_function;
-    _current_function = &node;
-    // param defaults are not a visitScope child: a hoist left in `_hoisted` would plant on the
-    // file root, and the function would read a `$__lit` it never allocated
-    const bool was_in_statement = _in_scope_statement;
-    _in_scope_statement = false;
-    RecursiveVisitor::visitFunctionDecl(node);
-    _in_scope_statement = was_in_statement;
-    _current_function = enclosing;
-
-    if (settled) {
-        node.operators_quiet = !_changed;
-    }
-
-    _changed = _changed || changed_before;
+        const bool changed_here = _changed;
+        _changed = _changed || changed_before;
+        return changed_here;
+    });
 }
 
 void OperatorRewriter::visit_type_decl(TypeDeclNode &node)

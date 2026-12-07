@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] IntegerOverflow  arrow_late_return_literal.eco:8:40
+
+  Integer overflow: The literal '300' is too large for the integer type 'int8'. The maximum value is '127'.
+
+  7 | function<int8()>? $none = null;
+  8 | $f = pick(pick(pick($none))) ?? (() => 300);
+    :                                        ^^^
+  9 | echo $f();
+
+1 error, nothing was compiled.

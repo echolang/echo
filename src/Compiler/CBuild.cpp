@@ -172,64 +172,6 @@ std::string artifact_stem(uint64_t module_digest, const std::filesystem::path &s
         "{}-{}", source.stem().string(), Compiler::to_hex(Compiler::fnv1a64(source.string(), module_digest)));
 }
 
-// every header this build has already looked at, and what it resolved to.
-//
-// **a header set belongs to a module rather than to a source.** The sources in one module reach very nearly
-// the same headers, so reading each one per source is the same megabyte read once per source - on every
-// build, including the all-hit incremental one where those reads are the only work the cache check does.
-// A miss then pays it twice more, once for the key and once for the sidecar written from the depfile the
-// compile just produced.
-//
-// a header folds in as its **own standalone digest** rather than as its bytes, which is what lets one answer
-// be kept per header rather than one per (header, seed) pair - fnv1a is a rolling hash, so a digest taken
-// under one seed says nothing under the next
-class HeaderDigests
-{
-public:
-    std::filesystem::path resolve(const std::filesystem::path &prerequisite)
-    {
-        const auto known = _resolved.find(prerequisite);
-
-        if (known != _resolved.end()) {
-            return known->second;
-        }
-
-        std::error_code ec;
-        std::filesystem::path resolved = std::filesystem::weakly_canonical(prerequisite, ec);
-
-        if (ec) {
-            resolved.clear();
-        }
-
-        _resolved.emplace(prerequisite, resolved);
-        return resolved;
-    }
-
-    uint64_t of(const std::filesystem::path &header)
-    {
-        const auto known = _digests.find(header);
-
-        if (known != _digests.end()) {
-            return known->second;
-        }
-
-        // **a header that has since been deleted still moves the key**, because its absence folds in as a
-        // different byte than its contents did. Skipping it silently would make removing an include a
-        // no-op for the cache
-        const std::optional<std::string> bytes = Compiler::read_whole_file(header);
-
-        const uint64_t digest = Compiler::fnv1a64(
-            bytes.value_or(std::string("<gone>")), Compiler::k_fnv_offset_basis);
-
-        _digests.emplace(header, digest);
-        return digest;
-    }
-
-private:
-    std::map<std::filesystem::path, std::filesystem::path> _resolved;
-    std::map<std::filesystem::path, uint64_t> _digests;
-};
-
 // and the other half: the source's bytes and every header the last build recorded it reaching.
 //
 // **this one cannot be in a filename**, and that is the whole shape of this cache. The depfile that names
@@ -243,7 +185,7 @@ std::string c_content_key(
     const std::filesystem::path &source,
     uint64_t source_digest,
     const std::filesystem::path &depfile,
-    HeaderDigests &seen
+    Compiler::CHeaderDigests &seen
 )
 {
     uint64_t digest = source_digest;
@@ -513,6 +455,7 @@ bool plan_c_sources(
     const Compiler::CBuildSpec &spec,
     const Compiler::CompilerOptions &options,
     const std::filesystem::path &directory,
+    Compiler::CHeaderDigests &seen,
     std::vector<PlannedSource> &out,
     uint64_t &out_content_digest,
     std::string &out_error
@@ -528,9 +471,6 @@ bool plan_c_sources(
     const uint64_t module_digest = Compiler::fnv1a64(spec.module_name, Compiler::k_fnv_offset_basis);
 
     out_content_digest = module_digest;
-
-    // one per module, so the header set every source in it shares is read once
-    HeaderDigests seen;
 
     out.reserve(spec.sources.size());
 
@@ -566,11 +506,50 @@ bool plan_c_sources(
 
 };
 
+std::filesystem::path Compiler::CHeaderDigests::resolve(const std::filesystem::path &prerequisite)
+{
+    const auto known = _resolved.find(prerequisite.native());
+
+    if (known != _resolved.end()) {
+        return known->second;
+    }
+
+    std::error_code ec;
+    std::filesystem::path resolved = std::filesystem::weakly_canonical(prerequisite, ec);
+
+    if (ec) {
+        resolved.clear();
+    }
+
+    _resolved.emplace(prerequisite.native(), resolved);
+    return resolved;
+}
+
+uint64_t Compiler::CHeaderDigests::of(const std::filesystem::path &header)
+{
+    const auto known = _digests.find(header.native());
+
+    if (known != _digests.end()) {
+        return known->second;
+    }
+
+    // **a header that has since been deleted still moves the key**, because its absence folds in as a
+    // different byte than its contents did. Skipping it silently would make removing an include a
+    // no-op for the cache
+    const std::optional<std::string> bytes = read_whole_file(header);
+
+    const uint64_t digest = fnv1a64(bytes.value_or(std::string("<gone>")), k_fnv_offset_basis);
+
+    _digests.emplace(header.native(), digest);
+    return digest;
+}
+
 bool Compiler::probe_c_content_digest(
     const CBuildSpec &spec,
     const CompilerOptions &options,
     const std::filesystem::path &cache_dir,
     const std::filesystem::path &scratch_dir,
+    CHeaderDigests &headers,
     uint64_t &out_digest,
     std::string &out_error
 )
@@ -592,7 +571,7 @@ bool Compiler::probe_c_content_digest(
 
     std::vector<PlannedSource> planned;
 
-    return plan_c_sources(spec, options, directory, planned, out_digest, out_error);
+    return plan_c_sources(spec, options, directory, headers, planned, out_digest, out_error);
 }
 
 bool Compiler::build_c_sources(
@@ -600,6 +579,7 @@ bool Compiler::build_c_sources(
     const CompilerOptions &options,
     const std::filesystem::path &cache_dir,
     const std::filesystem::path &scratch_dir,
+    CHeaderDigests &headers,
     std::vector<std::string> &out_explain,
     CBuildResult &out,
     std::string &out_error
@@ -626,13 +606,9 @@ bool Compiler::build_c_sources(
 
     std::vector<PlannedSource> planned;
 
-    if (!plan_c_sources(spec, options, directory, planned, out.content_digest, out_error)) {
+    if (!plan_c_sources(spec, options, directory, headers, planned, out.content_digest, out_error)) {
         return false;
     }
-
-    // one per module, so the header set every source in it shares is read once - the same walk the plan
-    // above made, read again only to write the sidecar a miss owes
-    HeaderDigests seen;
 
     for (PlannedSource &job : planned) {
         const std::filesystem::path &source = job.source;
@@ -735,7 +711,7 @@ bool Compiler::build_c_sources(
             // sidecar: the key stored is the one the *next* build will compute, so a fresh store settles after
             // one build rather than compiling every source twice. The source's own bytes are the ones already
             // folded into source_digest - the compile did not change them
-            write_artifact_file(job.sidecar, c_content_key(job.source, job.source_digest, job.depfile, seen));
+            write_artifact_file(job.sidecar, c_content_key(job.source, job.source_digest, job.depfile, headers));
             seal_artifact(job.object);
         }
 
@@ -948,7 +924,9 @@ bool Compiler::compile_embedded_c(
     CBuildResult compiled;
     const std::filesystem::path cache = source_dir / "cc";
 
-    if (!build_c_sources(spec, options, cache, scratch_dir, explain, compiled, out_error)) {
+    CHeaderDigests headers;
+
+    if (!build_c_sources(spec, options, cache, scratch_dir, headers, explain, compiled, out_error)) {
         return false;
     }
 

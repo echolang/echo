@@ -43,6 +43,9 @@ namespace AST
         // node to provide one - the exhaustiveness the monomorphizer relies on
         // implemented in src/AST/ASTClone.cpp
         virtual Node *clone(CloneContext &cc) const = 0;
+
+        // set by NodeCollection::mark_forgotten, so the sweep is a bit test rather than a set lookup
+        mutable bool forgotten = false;
     };
 
     // re-tag a bare Node* into a NodeReference using its runtime kind, so a raw pointer
@@ -71,6 +74,9 @@ namespace AST
             auto &node_ref = *node;
             nodes->push_back(std::move(node));
 
+            // a clone copy-constructs its source, and a new arena entry is never a forgotten one
+            node_ref.forgotten = false;
+
             // store a reference to the node in the node map for the type
             node_map[typeid(T)].push_back(&node_ref);
 
@@ -92,12 +98,14 @@ namespace AST
             return nodes->size();
         }
 
-        // kinds in `gone`, so forget can sweep only those buckets
-        static std::unordered_set<std::type_index> kinds_of(const std::unordered_set<const Node *> &gone) {
+        // flag every node in `gone` and answer their kinds, so forget sweeps only those buckets.
+        // once per batch, however many collections then sweep it
+        static std::unordered_set<std::type_index> mark_forgotten(const std::unordered_set<const Node *> &gone) {
             std::unordered_set<std::type_index> kinds;
 
             for (const Node *node : gone) {
                 if (node != nullptr) {
+                    node->forgotten = true;
                     kinds.insert(std::type_index(typeid(*node)));
                 }
             }
@@ -106,20 +114,14 @@ namespace AST
         }
 
         void forget(const std::unordered_set<const Node *> &gone) {
-            forget(gone, kinds_of(gone));
+            forget(mark_forgotten(gone));
         }
 
-        // stop answering for these nodes. unique_ptrs stay, so live pointers stay valid; `of_type`
-        // is an arena sweep, so a detached subtree stays visible forever without this.
+        // stop answering for the nodes mark_forgotten flagged. unique_ptrs stay, so live pointers stay
+        // valid; `of_type` is an arena sweep, so a detached subtree stays visible forever without this.
         // order-preserving (IR goldens name symbols by position). a caller must release what it
         // keeps first: forgetting a live node is a missing symbol at link time
-        void forget(
-            const std::unordered_set<const Node *> &gone,
-            const std::unordered_set<std::type_index> &kinds) {
-            if (gone.empty()) {
-                return;
-            }
-
+        void forget(const std::unordered_set<std::type_index> &kinds) {
             for (const auto &kind : kinds) {
                 const auto found = node_map.find(kind);
 
@@ -130,8 +132,8 @@ namespace AST
                 auto &bucket = found->second;
 
                 bucket.erase(
-                    std::remove_if(bucket.begin(), bucket.end(), [&gone](Node *node) {
-                        return gone.count(node) > 0;
+                    std::remove_if(bucket.begin(), bucket.end(), [](Node *node) {
+                        return node->forgotten;
                     }),
                     bucket.end());
             }

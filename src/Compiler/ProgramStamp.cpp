@@ -179,6 +179,7 @@ bool compute_program_echo_key(
 bool compute_program_c_key(
     const Compiler::ProgramStampPlan &plan,
     const Compiler::BuildLayout &layout,
+    Compiler::CHeaderDigests &headers,
     uint64_t &out_key,
     std::string &out_error
 )
@@ -197,7 +198,7 @@ bool compute_program_c_key(
 
         if (!Compiler::probe_c_content_digest(
                 contribution.cc, plan.options, layout.module_cc_dir(*manifest), layout.scratch_cc_dir(*manifest),
-                module_digest, out_error)) {
+                headers, module_digest, out_error)) {
             return false;
         }
 
@@ -269,12 +270,15 @@ void write_program_stamp(
 }
 
 std::optional<uint64_t> program_stamp_c_key(
-    const Compiler::ProgramStampPlan &plan, const Compiler::BuildLayout &layout)
+    const Compiler::ProgramStampPlan &plan,
+    const Compiler::BuildLayout &layout,
+    Compiler::CHeaderDigests &headers
+)
 {
     uint64_t c_key = 0;
     std::string error;
 
-    if (!compute_program_c_key(plan, layout, c_key, error)) {
+    if (!compute_program_c_key(plan, layout, headers, c_key, error)) {
         return std::nullopt;
     }
 
@@ -379,16 +383,24 @@ bool Compiler::plan_program_stamp(
     return true;
 }
 
-bool Compiler::program_stamp_is_current(const ProgramStampPlan &plan, const BuildLayout &layout)
+bool Compiler::program_stamp_is_current(
+    const ProgramStampPlan &plan,
+    const BuildLayout &layout,
+    CHeaderDigests &headers
+)
 {
-    const auto c_key = [&]() { return program_stamp_c_key(plan, layout); };
+    const auto c_key = [&]() { return program_stamp_c_key(plan, layout, headers); };
 
     return program_is_current(plan.path, plan.echo_key, c_key, plan.output);
 }
 
-void Compiler::write_built_program_stamp(const ProgramStampPlan &plan, const BuildLayout &layout)
+void Compiler::write_built_program_stamp(
+    const ProgramStampPlan &plan,
+    const BuildLayout &layout,
+    CHeaderDigests &headers
+)
 {
-    if (const std::optional<uint64_t> c_key = program_stamp_c_key(plan, layout)) {
+    if (const std::optional<uint64_t> c_key = program_stamp_c_key(plan, layout, headers)) {
         write_program_stamp(plan.path, plan.echo_key, c_key.value(), plan.output);
     }
 }

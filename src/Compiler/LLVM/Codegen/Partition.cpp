@@ -599,6 +599,8 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
     std::vector<UnitPartition> partitions;
     partitions.reserve(groups.size());
 
+    GlobalDigests digests;
+
     for (Group &group : groups) {
         const std::unordered_set<const llvm::GlobalValue *> needed = reachable_from(group.roots);
         auto kind = [&](const llvm::GlobalValue *global) {
@@ -610,7 +612,7 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
         partition.shared = group.shared;
         partition.clone_inline = clone_inline;
         partition.files = group.files;
-        partition.hex = partition_hex(module, needed, kind, env);
+        partition.hex = partition_hex(module, needed, kind, env, digests);
 
         for (llvm::GlobalValue *root : group.roots) {
             if (root->hasName()) {

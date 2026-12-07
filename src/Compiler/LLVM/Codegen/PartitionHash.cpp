@@ -453,11 +453,48 @@ struct StableHash
 
 };
 
+namespace
+{
+
+// one global in its own StableHash, so its digest does not depend on which partition asked first
+uint64_t global_digest(
+    const llvm::GlobalValue &value,
+    Compiler::LLVM::Definition definition,
+    Compiler::LLVM::GlobalDigests &digests
+)
+{
+    const auto key = std::make_pair(&value, definition);
+    const auto known = digests.find(key);
+
+    if (known != digests.end()) {
+        return known->second;
+    }
+
+    StableHash hash;
+    const bool define = definition != Compiler::LLVM::Definition::t_declared;
+
+    if (auto *function = llvm::dyn_cast<llvm::Function>(&value)) {
+        hash.fold_function(*function, definition);
+    }
+    else if (auto *global = llvm::dyn_cast<llvm::GlobalVariable>(&value)) {
+        hash.fold_global(*global, define);
+    }
+    else if (auto *alias = llvm::dyn_cast<llvm::GlobalAlias>(&value)) {
+        hash.fold_alias(*alias, define);
+    }
+
+    digests.emplace(key, hash.digest);
+    return hash.digest;
+}
+
+};
+
 std::string Compiler::LLVM::partition_hex(
     llvm::Module &module,
     const std::unordered_set<const llvm::GlobalValue *> &needed,
     const std::function<Definition(const llvm::GlobalValue *)> &definition_of,
-    const Compiler::LLVM::PartitionEnv &env
+    const Compiler::LLVM::PartitionEnv &env,
+    GlobalDigests &digests
 )
 {
     StableHash hash;
@@ -495,19 +532,19 @@ std::string Compiler::LLVM::partition_hex(
     hash.fold_u64(functions.size());
 
     for (const llvm::Function *function : functions) {
-        hash.fold_function(*function, definition_of(function));
+        hash.fold_u64(global_digest(*function, definition_of(function), digests));
     }
 
     hash.fold_u64(globals.size());
 
     for (const llvm::GlobalVariable *global : globals) {
-        hash.fold_global(*global, definition_of(global) != Definition::t_declared);
+        hash.fold_u64(global_digest(*global, definition_of(global), digests));
     }
 
     hash.fold_u64(aliases.size());
 
     for (const llvm::GlobalAlias *alias : aliases) {
-        hash.fold_alias(*alias, definition_of(alias) != Definition::t_declared);
+        hash.fold_u64(global_digest(*alias, definition_of(alias), digests));
     }
 
     hash.digest = Compiler::fnv1a64(env.triple, hash.digest);

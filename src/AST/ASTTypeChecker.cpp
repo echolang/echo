@@ -604,7 +604,7 @@ void TypeChecker::check_c_function_type(const ValueType &type, const TokenRefere
 {
     // the walk is AST::c_function_type_refusal's - this pass reports, it does not re-derive where
     // an `extern function<...>` can hide
-    if (auto refusal = c_function_type_refusal(type, _collector.core_types)) {
+    if (auto refusal = c_function_type_refusal(type, _collector.core_types, _c_clean_types)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
             std::move(refusal.value()));

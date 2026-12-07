@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace AST
@@ -40,10 +41,14 @@ namespace AST
     // asked of the type as a whole, including layout properties and statics, with a seen-set so a
     // recursive `S { S& $next }` does not loop. a walk that descended through pointers, weaks,
     // signatures and instantiation *arguments* and then stopped would miss a property of
-    // `Handler<Point>` whose type was `extern function<Point(Point)>`
+    // `Handler<Point>` whose type was `extern function<Point(Point)>`.
+    //
+    // skips the types in `clean`. a walk that answers nullopt adds every type it reached, so one
+    // caller asking of many declarations walks each type once
     std::optional<std::string> c_function_type_refusal(
         const ValueType &type,
-        const CoreTypes &core
+        const CoreTypes &core,
+        std::unordered_set<const ComplexType *> &clean
     );
 
     // **are these one C type?** Echo's `const` on a by-value parameter is a local write-protect
