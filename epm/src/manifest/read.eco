@@ -99,6 +99,10 @@ public struct Manifest
     // patterns, so a `*` means here what it means to `echoc test --workspace`
     array<string> $members;
 
+    // `#[epm::repository:]` as written, in order, `pack` and disabled entries included.
+    // only the root's count; `repositories()` turns them into the list that is asked
+    array<Declared> $repositories;
+
     constructor(string $name, string $version, string $path)
     {
         $this->name = $name;
@@ -112,6 +116,7 @@ public struct Manifest
         $this->hook_requires = array<Requirement>();
         $this->hook_depends = array<string>();
         $this->members = array<string>();
+        $this->repositories = array<Declared>();
     }
 
     const function offers(const string& $target) : bool
@@ -128,6 +133,123 @@ public struct Manifest
 
         return false;
     }
+}
+
+/**
+ * One `#[epm::repository: { name:, url:, disabled: }]` as the root wrote it.
+ */
+public struct Declared
+{
+    string $name;
+    string $url;
+    bool $disabled;
+
+    constructor(string $name, string $url, bool $disabled)
+    {
+        $this->name = $name;
+        $this->url = $url;
+        $this->disabled = $disabled;
+    }
+}
+
+public const PACK_NAME = 'pack';
+public const PACK_URL = 'https://pack.echoc.dev';
+
+/**
+ * pack's address: `EPM_PACK_URL` when it is set, for a local pack, else
+ * https://pack.echoc.dev.
+ */
+public function pack_url() : string
+{
+    string $env = str::from(env::var('EPM_PACK_URL', ''));
+
+    if (!$env->empty()) {
+        return $env;
+    }
+
+    return PACK_URL;
+}
+
+/**
+ * The repositories a resolve asks, in order: the root's own, then `pack`
+ * last unless an entry named `pack` says `disabled: true`. An entry named
+ * `pack` with a url moves pack's address, not its place. A dependency's
+ * `#[epm::repository:]` never counts: pass the root.
+ */
+public function repositories(const Manifest& $root) : result<array<Repository>, string>
+{
+    return repositories($root->repositories);
+}
+
+/**
+ * The same, from the root's `#[epm::repository:]` entries alone. None at
+ * all is pack alone, which is what is asked outside a project.
+ */
+public function repositories(const array<Declared>& $declared) : result<array<Repository>, string>
+{
+    array<Repository> $out = array<Repository>();
+    string $pack = pack_url();
+    bool $pack_on = true;
+
+    array<string> $seen = array<string>();
+
+    foreach ($declared as const &$d) {
+        if (!usable_repository_name($d->name)) {
+            return .error("#[epm::repository:] '{$d->name}' is not a usable repository name (letters, digits, '-', '_', '.')");
+        }
+
+        if (name_seen($seen, $d->name)) {
+            return .error("#[epm::repository:] '{$d->name}' is declared twice");
+        }
+
+        $seen[] = $d->name;
+
+        if ($d->name == PACK_NAME) {
+            if ($d->disabled) {
+                $pack_on = false;
+            }
+
+            if (!$d->url->empty()) {
+                $pack = $d->url;
+            }
+
+            continue;
+        }
+
+        if ($d->disabled) {
+            continue;
+        }
+
+        if ($d->url->empty()) {
+            return .error("#[epm::repository:] '{$d->name}' has no url");
+        }
+
+        $out[] = Repository($d->name, trim_slash($d->url));
+    }
+
+    if ($pack_on) {
+        $out[] = Repository(PACK_NAME, trim_slash($pack));
+    }
+
+    foreach ($out as const &$r) {
+        if (!usable_http_url($r->url)) {
+            return .error("repository '{$r->name}' has url '{$r->url}', which is not https://, http:// or file://");
+        }
+    }
+
+    return .ok($out);
+}
+
+// `https://x/` and `https://x` are one base: `{base}/epm.json` must not gain a `//`
+private function trim_slash(const string& $url) : string
+{
+    string $out = $url;
+
+    while ($out->size() > 0 && $out->ends('/') && !$out->ends('://')) {
+        $out = $out->sub(0, $out->size() - 1);
+    }
+
+    return $out;
 }
 
 /**
@@ -610,6 +732,8 @@ public function load(const string& $path) : result<Manifest, string>
         $mi = $mi + 1;
     }
 
+    take_repositories($root['tools'], $m->repositories);
+
     array<json::Value> $hooks = $root['hooks']->asArray() ?? array<json::Value>();
     usize $hi = 0;
 
@@ -656,11 +780,72 @@ private function take_requires(json::Value $node, array<Requirement>& $into) : v
     }
 }
 
+// `null` (or absent) is no source. an unknown kind is carried, and refused by whoever fetches it
 function origin_from_json(json::Value $node) : Origin
 {
-    string $kind = $node['kind']->asStr() ?? 'git';
-    string $url = $node['url']->asStr() ?? '';
-    return Origin($kind, $url);
+    if (!$node->isObject()) {
+        return Origin::none();
+    }
+
+    string $kind = $node['kind']->asStr() ?? '';
+
+    if ($kind == 'git') {
+        return Origin::git($node['url']->asStr() ?? '');
+    }
+
+    if ($kind == 'repository') {
+        return Origin::repository($node['name']->asStr() ?? '');
+    }
+
+    return Origin($kind, '');
+}
+
+// `{ "url", "sha256", "path", "tree" }`, as a repository lists it and a lock keeps it
+function dist_from_json(json::Value $node) : Dist
+{
+    return Dist(
+        $node['url']->asStr() ?? '',
+        $node['sha256']->asStr() ?? '',
+        $node['path']->asStr() ?? '',
+        $node['tree']->asStr() ?? ''
+    );
+}
+
+/**
+ * `#[epm::repository:]` records off the `tools` echoc carries through. A
+ * field this version does not know is ignored, so a later field does not
+ * break an older epm.
+ */
+private function take_repositories(json::Value $tools, array<Declared>& $into) : void
+{
+    array<json::Value> $items = $tools->asArray() ?? array<json::Value>();
+
+    foreach ($items as &$tool) {
+        if (($tool['namespace']->asStr() ?? '') != 'epm' || ($tool['name']->asStr() ?? '') != 'repository') {
+            continue;
+        }
+
+        string $name = '';
+        string $url = '';
+        bool $disabled = false;
+        array<json::Value> $fields = $tool['value']['fields']->asArray() ?? array<json::Value>();
+
+        foreach ($fields as &$f) {
+            string $key = $f['key']->asStr() ?? '';
+
+            if ($key == 'name') {
+                $name = $f['value']['text']->asStr() ?? '';
+            }
+            else if ($key == 'url') {
+                $url = $f['value']['text']->asStr() ?? '';
+            }
+            else if ($key == 'disabled') {
+                $disabled = $f['value']['boolean']->asBool() ?? false;
+            }
+        }
+
+        $into[] = Declared($name, $url, $disabled);
+    }
 }
 
 public function usable_name(const string& $name) : bool

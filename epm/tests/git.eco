@@ -14,7 +14,7 @@ test ls_tags_on_a_local_repo
     sys::Run $nightly = scratch::git_tag($dir, 'nightly');
     assert($nightly->ok());
 
-    fetch::Source $src = fetch::source_for(manifest::Origin::git($dir));
+    fetch::Source $src = guard fetch::source_for(manifest::Origin::git($dir));
     resolve::Package $cat = guard $src->list_versions();
     assert($cat->releases->count() == 2);
     assert($cat->releases[0]->version->minor == 2);
@@ -34,7 +34,7 @@ test ls_tags_on_a_repo_with_no_semver_tags_is_empty
     sys::Run $gone = scratch::git($dir, $drop);
     assert($gone->ok());
 
-    fetch::Source $src = fetch::source_for(manifest::Origin::git($dir));
+    fetch::Source $src = guard fetch::source_for(manifest::Origin::git($dir));
     resolve::Package $cat = guard $src->list_versions();
     assert($cat->releases->count() == 0);
     scratch::gone($dir);
@@ -46,7 +46,7 @@ test checkout_checks_out_the_tag
     scratch::git_module($src, 'lib', '1.0.0', '');
     string $dest = sys::join(scratch::dir('git-dest'), 'lib');
 
-    fetch::Source $remote = fetch::source_for(manifest::Origin::git($src));
+    fetch::Source $remote = guard fetch::source_for(manifest::Origin::git($src));
     string $rev = guard $remote->checkout('v1.0.0', $dest);
     assert(!$rev->empty());
     assert(sys::is_file(sys::join($dest, 'module.eco')));
@@ -64,7 +64,7 @@ test checkout_writes_the_committed_bytes
     scratch::git_module($src, 'lib', '1.0.0', '');
     string $dest = sys::join(scratch::dir('git-eol-dest'), 'lib');
 
-    fetch::Source $remote = fetch::source_for(manifest::Origin::git($src));
+    fetch::Source $remote = guard fetch::source_for(manifest::Origin::git($src));
     string $rev = guard $remote->checkout('v1.0.0', $dest);
     assert(!$rev->empty());
     string $body = scratch::read(sys::join($dest, 'src/lib.eco'));
@@ -87,7 +87,7 @@ test fill_world_walks_a_local_requires
         "#[requires: \"b\" { version: \"^1.0\", source: git \"{$b}\" }]\n"
     );
 
-    fetch::Source $listed_src = fetch::source_for(manifest::Origin::git($a));
+    fetch::Source $listed_src = guard fetch::source_for(manifest::Origin::git($a));
     resolve::Package $listed = guard $listed_src->list_versions();
     assert($listed->releases->count() == 1);
     util::Version $listed_v = $listed->releases[0]->version;
@@ -117,7 +117,7 @@ test fetch_manifest_loads_a_module_with_a_cc_include
     scratch::file($dir, 'inc/.keep', '');
     scratch::git_module($dir, 'lib', '1.0.0', "#[cc: include \"inc\"]\n");
 
-    fetch::Source $src = fetch::source_for(manifest::Origin::git($dir));
+    fetch::Source $src = guard fetch::source_for(manifest::Origin::git($dir));
     resolve::Package $cat = guard $src->list_versions();
     manifest::Manifest $man = guard $src->fetch_manifest(
         $cat->releases[0]->tag,

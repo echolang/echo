@@ -52,9 +52,14 @@ public function remove_line(const string& $path, const string& $name) : result<b
     return .ok(true);
 }
 
+// no source is written for a requirement the repositories answer for
 private function require_line(const Requirement& $req) : string
 {
-    string $line = "#[requires: \"{$req->name}\" { version: \"{$req->version}\", source: {$req->origin->kind} \"{$req->origin->locator}\"";
+    string $line = "#[requires: \"{$req->name}\" { version: \"{$req->version}\"";
+
+    if ($req->origin->kind != 'none') {
+        $line->append(", source: {$req->origin->kind} \"{$req->origin->locator}\"");
+    }
 
     if (!$req->rev->empty()) {
         $line->append(", rev: \"{$req->rev}\"");

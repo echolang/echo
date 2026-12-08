@@ -1,0 +1,579 @@
+use epm::cmd;
+use epm::fetch;
+use epm::lock;
+use epm::manifest;
+use epm::resolve;
+use epm::scratch;
+use epm::sys;
+
+// a sha256 nobody's archive has
+const NOT_THE_SHA = '0000000000000000000000000000000000000000000000000000000000000000';
+const REV_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const REV_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+test metadata_parses_versions_requires_and_dists
+{
+    string $body = str::join([
+        '{"name": "echopack/calendar", "description": "dates", "abandoned": {"replacement": "echopack/time"}, "source": {"kind": "git", "url": "https://github.com/echopack/calendar"}, "versions": [',
+        '{"version": "0.1.2", "tag": "v0.1.2", "rev": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "echoc": ">=0.14.0", "yanked": false, ',
+        '"requires": [{"name": "echopack/container", "version": "^0.1.0", "source": null}, {"name": "echolang/libjson", "version": "^0.2", "source": {"kind": "git", "url": "https://github.com/echolang/libjson"}}], ',
+        '"dist": {"kind": "tar.gz", "url": "https://pack.echoc.dev/dl/echopack/calendar/0.1.2", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "path": "", "tree": "2222222222222222222222222222222222222222222222222222222222222222"}}, ',
+        '{"version": "0.1.3", "tag": "v0.1.3", "rev": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "yanked": true, "requires": [], ',
+        '"dist": {"kind": "tar.gz", "url": "https://x/a.tgz", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "path": "sub", "tree": "2222222222222222222222222222222222222222222222222222222222222222"}}, ',
+        '{"version": "0.2.0", "tag": "v0.2.0", "rev": "cccccccccccccccccccccccccccccccccccccccc", "requires": [], "dist": {"kind": "zip", "url": "https://x/a.zip"}}, ',
+        '{"version": "nightly", "rev": "dddddddddddddddddddddddddddddddddddddddd"}',
+        ']}'
+    ], '');
+    manifest::Repository $repo = manifest::Repository('pack', 'https://pack.echoc.dev');
+    fetch::Listing $l = guard fetch::parse_listing($body, $repo, 'echopack/calendar');
+
+    assert($l->repository == 'pack');
+    assert($l->base == 'https://pack.echoc.dev');
+    assert($l->upstream == 'https://github.com/echopack/calendar');
+    assert($l->abandoned);
+    assert($l->replacement == 'echopack/time');
+
+    // the zip and the non-semver version are left out
+    assert($l->versions->count() == 2);
+    assert($l->versions[0]->version->spelling() == '0.1.2');
+    assert(!$l->versions[0]->yanked);
+    assert($l->versions[0]->echoc == '>=0.14.0');
+    assert($l->versions[0]->requires->count() == 2);
+    assert($l->versions[0]->requires[0]->origin->kind == 'none');
+    assert($l->versions[0]->requires[1]->origin->kind == 'git');
+    assert($l->versions[0]->dist->url == 'https://pack.echoc.dev/dl/echopack/calendar/0.1.2');
+    assert($l->versions[1]->yanked);
+    assert($l->versions[1]->dist->path == 'sub');
+
+    // newest skips the yanked 0.1.3
+    fetch::Published $newest = guard $l->newest();
+    assert($newest->version->spelling() == '0.1.2');
+
+    resolve::Package $pkg = fetch::package_of($l);
+    assert($pkg->origin->kind == 'repository');
+    assert($pkg->origin->locator == 'pack');
+    assert($pkg->releases[0]->version->spelling() == '0.1.3');
+    assert($pkg->releases[0]->yanked);
+    assert($pkg->releases[1]->dist != null);
+}
+
+test metadata_for_another_name_or_with_a_bad_hash_is_refused
+{
+    manifest::Repository $repo = manifest::Repository('pack', 'https://pack.echoc.dev');
+    assert(fetch::parse_listing('{"name": "x/other", "versions": []}', $repo, 'x/lib')->failed());
+
+    string $bad = str::join([
+        '{"name": "x/lib", "versions": [{"version": "1.0.0", "rev": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "requires": [], ',
+        '"dist": {"kind": "tar.gz", "url": "https://x/a.tgz", "sha256": "nope", "path": "", "tree": "2222222222222222222222222222222222222222222222222222222222222222"}}]}'
+    ], '');
+    assert(fetch::parse_listing($bad, $repo, 'x/lib')->failed());
+
+    string $escape = str::join([
+        '{"name": "x/lib", "versions": [{"version": "1.0.0", "rev": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "requires": [], ',
+        '"dist": {"kind": "tar.gz", "url": "https://x/a.tgz", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "path": "../up", "tree": "2222222222222222222222222222222222222222222222222222222222222222"}}]}'
+    ], '');
+    assert(fetch::parse_listing($escape, $repo, 'x/lib')->failed());
+}
+
+test discovery_refuses_a_protocol_it_does_not_speak
+{
+    assert(fetch::parse_discovery('{"protocol": 2, "packages": "https://x/p/{name}.json"}')->failed());
+    assert(fetch::parse_discovery('{"protocol": 1, "packages": "https://x/p/name.json"}')->failed());
+    fetch::Discovery $d = guard fetch::parse_discovery('{"protocol": 1, "name": "pack", "packages": "https://x/p/{name}.json"}');
+    assert($d->search->empty());
+}
+
+test the_first_repository_that_knows_a_name_answers_for_it
+{
+    string $a_root = scratch::dir('repo-first-a');
+    string $b_root = scratch::dir('repo-first-b');
+    string $a = scratch::repository($a_root, 'a');
+    string $b = scratch::repository($b_root, 'b');
+    string $tree = '2222222222222222222222222222222222222222222222222222222222222222';
+    string $sha = '1111111111111111111111111111111111111111111111111111111111111111';
+
+    array<string> $va = array<string>();
+    $va[] = scratch::version_json('1.0.0', REV_A, '/nowhere.tgz', $sha, '', $tree, '[]', false);
+    scratch::publish($a_root, 'x/both', 'https://example.com/a', $va);
+
+    array<string> $vb = array<string>();
+    $vb[] = scratch::version_json('2.0.0', REV_B, '/nowhere.tgz', $sha, '', $tree, '[]', false);
+    scratch::publish($b_root, 'x/both', 'https://example.com/b', $vb);
+    scratch::publish($b_root, 'x/only-b', 'https://example.com/b', $vb);
+
+    array<manifest::Repository> $repos = array<manifest::Repository>();
+    $repos[] = manifest::Repository('a', $a);
+    $repos[] = manifest::Repository('b', $b);
+
+    // a has it: b is never asked for it
+    fetch::Listing $both = guard fetch::canonical($repos, 'x/both');
+    assert($both->repository == 'a');
+    assert($both->versions[0]->version->spelling() == '1.0.0');
+
+    // a answers 404: b answers
+    fetch::Listing $only = guard fetch::canonical($repos, 'x/only-b');
+    assert($only->repository == 'b');
+
+    // nobody has it
+    assert(fetch::canonical($repos, 'x/ghost')->failed());
+
+    // pinned to b, b answers even though a has it too
+    fetch::Listing $pinned = guard fetch::listing_for(manifest::Origin::repository('b'), $repos, 'x/both');
+    assert($pinned->repository == 'b');
+
+    // pinned to a repository the project does not list
+    assert(fetch::listing_for(manifest::Origin::repository('c'), $repos, 'x/both')->failed());
+
+    scratch::gone($a_root);
+    scratch::gone($b_root);
+}
+
+test a_repository_that_cannot_answer_stops_the_lookup
+{
+    string $b_root = scratch::dir('repo-broken-b');
+    string $b = scratch::repository($b_root, 'b');
+    string $tree = '2222222222222222222222222222222222222222222222222222222222222222';
+    array<string> $vb = array<string>();
+    $vb[] = scratch::version_json('1.0.0', REV_B, '/nowhere.tgz', $tree, '', $tree, '[]', false);
+    scratch::publish($b_root, 'x/lib', 'https://example.com/b', $vb);
+
+    // a has no epm.json at all. that is not "a does not have x/lib"
+    string $a_root = scratch::dir('repo-broken-a');
+    array<manifest::Repository> $repos = array<manifest::Repository>();
+    $repos[] = manifest::Repository('a', "file://{$a_root}");
+    $repos[] = manifest::Repository('b', $b);
+    assert(fetch::canonical($repos, 'x/lib')->failed());
+
+    scratch::gone($a_root);
+    scratch::gone($b_root);
+}
+
+test a_yanked_version_is_skipped_unless_the_lock_holds_it
+{
+    resolve::World $world = resolve::World();
+    resolve::Package $cat = resolve::Package('lib', manifest::Origin::repository('pack'));
+    resolve::Release $newer = scratch::release('1.1.0');
+    $newer->yanked = true;
+    $cat->releases[] = $newer;
+    $cat->releases[] = scratch::release('1.0.0');
+    $world->catalog[] = $cat;
+
+    array<manifest::Requirement> $roots = array<manifest::Requirement>();
+    $roots[] = manifest::Requirement('lib', '^1.0', manifest::Origin::repository('pack'), '');
+    array<resolve::Choice> $plan = guard resolve::solve($roots, $world);
+    assert($plan[0]->version->spelling() == '1.0.0');
+
+    $world->pin('lib', '1.1.0');
+    array<resolve::Choice> $held = guard resolve::solve($roots, $world);
+    assert($held[0]->version->spelling() == '1.1.0');
+}
+
+test only_yanked_versions_in_range_is_no_version
+{
+    resolve::World $world = resolve::World();
+    resolve::Package $cat = resolve::Package('lib', manifest::Origin::repository('pack'));
+    resolve::Release $only = scratch::release('1.0.0');
+    $only->yanked = true;
+    $cat->releases[] = $only;
+    $world->catalog[] = $cat;
+
+    array<manifest::Requirement> $roots = array<manifest::Requirement>();
+    $roots[] = manifest::Requirement('lib', '^1.0', manifest::Origin::repository('pack'), '');
+    assert(resolve::solve($roots, $world)->failed());
+}
+
+test unpack_installs_an_archive_whose_hashes_match
+{
+    string $work = scratch::dir('unpack-ok');
+    string $tree = scratch::release_archive($work, 'lib-1.0.0', 'lib', '1.0.0', '');
+    string $archive = scratch::tarball(sys::join($work, 'lib-1.0.0'), sys::join($work, 'lib.tgz'));
+    string $sha = sys::file_sha256($archive);
+    string $dest = sys::join($work, 'vendor/lib');
+
+    fetch::Unpacked $got = guard fetch::unpack(manifest::Dist("file://{$archive}", $sha, '', $tree), $dest, '');
+    assert($got->warning->empty());
+    assert($got->tree == $tree);
+    assert(sys::is_file(sys::join($dest, 'module.eco')));
+    assert(sys::tree_sha256($dest) == $tree);
+    assert(!sys::exists(sys::join($work, 'vendor/.epm-lib.tmp')));
+
+    // a cache keeps the archive under its sha256 and is used the next time
+    string $cache = sys::join($work, 'cache');
+    assert(sys::mkdir_p($cache));
+    fetch::Unpacked $first = guard fetch::unpack(manifest::Dist("file://{$archive}", $sha, '', $tree), $dest, $cache);
+    assert(sys::is_file(sys::join($cache, "{$sha}.tar.gz")));
+    assert(sys::remove_all($archive));
+    fetch::Unpacked $cached = guard fetch::unpack(manifest::Dist("file://{$archive}", $sha, '', $tree), $dest, $cache);
+    assert($cached->tree == $tree);
+
+    scratch::gone($work);
+}
+
+test unpack_takes_the_path_inside_the_archive
+{
+    string $work = scratch::dir('unpack-path');
+    string $tree = scratch::release_archive($work, 'mono-1.0.0/packages/lib', 'lib', '1.0.0', '');
+    scratch::file($work, 'mono-1.0.0/README', "the repo root\n");
+    string $archive = scratch::tarball(sys::join($work, 'mono-1.0.0'), sys::join($work, 'mono.tgz'));
+    string $sha = sys::file_sha256($archive);
+    string $dest = sys::join($work, 'vendor/lib');
+
+    fetch::Unpacked $got = guard fetch::unpack(manifest::Dist("file://{$archive}", $sha, 'packages/lib', $tree), $dest, '');
+    assert($got->tree == $tree);
+    assert(sys::is_file(sys::join($dest, 'module.eco')));
+    assert(!sys::exists(sys::join($dest, 'README')));
+    scratch::gone($work);
+}
+
+test an_archive_hash_mismatch_with_a_matching_tree_is_a_warning
+{
+    string $work = scratch::dir('unpack-recompressed');
+    string $tree = scratch::release_archive($work, 'lib-1.0.0', 'lib', '1.0.0', '');
+    string $archive = scratch::tarball(sys::join($work, 'lib-1.0.0'), sys::join($work, 'lib.tgz'));
+    string $dest = sys::join($work, 'vendor/lib');
+
+    fetch::Unpacked $got = guard fetch::unpack(manifest::Dist("file://{$archive}", NOT_THE_SHA, '', $tree), $dest, '');
+    assert(!$got->warning->empty());
+    assert($got->warning->contains(NOT_THE_SHA));
+    assert(sys::tree_sha256($dest) == $tree);
+    scratch::gone($work);
+}
+
+test a_tree_mismatch_fails_and_leaves_the_old_tree
+{
+    string $work = scratch::dir('unpack-tampered');
+    string $tree = scratch::release_archive($work, 'lib-1.0.0', 'lib', '1.0.0', '');
+    string $archive = scratch::tarball(sys::join($work, 'lib-1.0.0'), sys::join($work, 'lib.tgz'));
+    string $sha = sys::file_sha256($archive);
+    string $dest = sys::join($work, 'vendor/lib');
+    scratch::file($dest, 'old.txt', "kept\n");
+
+    result<fetch::Unpacked, string> $got = fetch::unpack(manifest::Dist("file://{$archive}", $sha, '', NOT_THE_SHA), $dest, '');
+    assert($got->failed());
+    assert(sys::is_file(sys::join($dest, 'old.txt')));
+    assert(!sys::exists(sys::join($work, 'vendor/.epm-lib.tmp')));
+    scratch::gone($work);
+}
+
+test a_v2_lock_loads_and_v3_round_trips_a_repository_entry
+{
+    string $dir = scratch::dir('lock-v3');
+    string $path = scratch::file(
+        $dir,
+        'epm.lock.json',
+        '{"lockVersion":2,"packages":[{"name":"lib","version":"1.0.0","source":{"kind":"git","url":"https://example.com/lib"},"rev":"abc123","sha256":"","requires":[]}]}'
+    );
+    lock::Lock $old = guard lock::load($path);
+    assert($old->version == 2);
+    assert($old->packages[0]->origin->kind == 'git');
+    assert($old->packages[0]->dist == null);
+
+    lock::Entry $e = lock::Entry('echopack/calendar', '0.1.2', manifest::Origin::repository('pack'), REV_A, '2222222222222222222222222222222222222222222222222222222222222222');
+    $e->base = 'https://pack.echoc.dev';
+    $e->dist = manifest::Dist('https://pack.echoc.dev/dl/echopack/calendar/0.1.2', '1111111111111111111111111111111111111111111111111111111111111111', '', '');
+    $e->requires[] = 'lib';
+    $old->packages[] = $e;
+    bool $saved = guard lock::save($path, $old);
+
+    string $text = scratch::read($path);
+    assert($text->contains('"lockVersion": 3'));
+    assert($text->contains('"kind": "repository"'));
+    assert($text->contains('"name": "pack"'));
+
+    lock::Lock $back = guard lock::load($path);
+    assert($back->version == 3);
+    lock::Entry $git = guard $back->find('lib');
+    assert($git->origin->locator == 'https://example.com/lib');
+    assert($git->dist == null);
+    lock::Entry $repo = guard $back->find('echopack/calendar');
+    assert($repo->origin->kind == 'repository');
+    assert($repo->origin->locator == 'pack');
+    assert($repo->base == 'https://pack.echoc.dev');
+    manifest::Dist $archive = guard $repo->dist;
+    assert($archive->url == 'https://pack.echoc.dev/dl/echopack/calendar/0.1.2');
+    assert($archive->sha256 == '1111111111111111111111111111111111111111111111111111111111111111');
+    assert($archive->path->empty());
+
+    // the tree to check is the locked sha256, never stored twice
+    assert($archive->tree == '2222222222222222222222222222222222222222222222222222222222222222');
+
+    // a sourceless requirement is held by the repository entry
+    assert($back->holding('echopack/calendar', manifest::Origin::none()) != null);
+    assert($back->holding('echopack/calendar', manifest::Origin::repository('acme')) == null);
+    scratch::gone($dir);
+}
+
+test a_lock_repository_entry_without_an_archive_is_refused
+{
+    string $dir = scratch::dir('lock-v3-bad');
+    string $path = scratch::file(
+        $dir,
+        'epm.lock.json',
+        '{"lockVersion":3,"packages":[{"name":"x/lib","version":"1.0.0","source":{"kind":"repository","name":"pack","url":"https://pack.echoc.dev"},"rev":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha256":"2222222222222222222222222222222222222222222222222222222222222222","requires":[]}]}'
+    );
+    assert(lock::load($path)->failed());
+
+    // a repository entry is a version 3 thing
+    scratch::file(
+        $dir,
+        'epm.lock.json',
+        '{"lockVersion":2,"packages":[{"name":"x/lib","version":"1.0.0","source":{"kind":"repository","name":"pack","url":"https://pack.echoc.dev"},"rev":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha256":"2222222222222222222222222222222222222222222222222222222222222222","requires":[],"dist":{"url":"https://x/a.tgz","sha256":"1111111111111111111111111111111111111111111111111111111111111111","path":""}}]}'
+    );
+    assert(lock::load($path)->failed());
+    scratch::gone($dir);
+}
+
+test manifest_reads_sourceless_and_repository_requires
+{
+    string $dir = scratch::dir('manifest-repos');
+    scratch::path_module(
+        $dir,
+        'app',
+        '0.1.0',
+        str::join([
+            "#[epm::repository: \{ name: \"acme\", url: \"https://packages.acme.dev/\" }]\n",
+            "#[epm::repository: \{ name: \"pack\", url: \"http://127.0.0.1:8080\" }]\n",
+            "#[requires: \"echopack/calendar\" \{ version: \"^0.1.2\" }]\n",
+            "#[requires: \"acme/billing\" \{ version: \"^2.0\", source: repository \"acme\" }]\n",
+            "#[requires: \"libcurl\" \{ version: \"^1\", source: git \"https://example.com/libcurl\" }]\n"
+        ], '')
+    );
+
+    manifest::Manifest $m = guard manifest::load(sys::join($dir, 'module.eco'));
+    assert($m->requires->count() == 3);
+    assert($m->requires[0]->origin->kind == 'none');
+    assert($m->requires[0]->origin->empty());
+    assert($m->requires[1]->origin->kind == 'repository');
+    assert($m->requires[1]->origin->locator == 'acme');
+    assert($m->requires[2]->origin->kind == 'git');
+    assert($m->repositories->count() == 2);
+
+    array<manifest::Repository> $repos = guard manifest::repositories($m);
+    assert($repos->count() == 2);
+    assert($repos[0]->name == 'acme');
+    assert($repos[0]->url == 'https://packages.acme.dev');
+
+    // pack stays last; an entry with a url moves its address
+    assert($repos[1]->name == 'pack');
+    assert($repos[1]->url == 'http://127.0.0.1:8080');
+    scratch::gone($dir);
+}
+
+test pack_can_be_turned_off_and_is_otherwise_last
+{
+    string $dir = scratch::dir('manifest-no-pack');
+    scratch::path_module(
+        $dir,
+        'app',
+        '0.1.0',
+        "#[epm::repository: \{ name: \"pack\", disabled: true }]\n#[epm::repository: \{ name: \"acme\", url: \"file:///srv/acme\" }]\n"
+    );
+    manifest::Manifest $m = guard manifest::load(sys::join($dir, 'module.eco'));
+    array<manifest::Repository> $repos = guard manifest::repositories($m);
+    assert($repos->count() == 1);
+    assert($repos[0]->name == 'acme');
+
+    scratch::path_module($dir, 'app', '0.1.0', '');
+    manifest::Manifest $plain = guard manifest::load(sys::join($dir, 'module.eco'));
+    array<manifest::Repository> $only = guard manifest::repositories($plain);
+    assert($only->count() == 1);
+    assert($only[0]->name == 'pack');
+
+    scratch::path_module($dir, 'app', '0.1.0', "#[epm::repository: \{ name: \"acme\" }]\n");
+    manifest::Manifest $no_url = guard manifest::load(sys::join($dir, 'module.eco'));
+    assert(manifest::repositories($no_url)->failed());
+    scratch::gone($dir);
+}
+
+test add_by_name_writes_a_sourceless_line_locks_and_installs_from_the_lock
+{
+    string $repo_root = scratch::dir('add-repo');
+    string $base = scratch::repository($repo_root, 't');
+
+    // echopack/dep lives in the same repository and is required without a source
+    string $dep_tree = scratch::release_archive($repo_root, 'dep-0.3.0', 'echopack/dep', '0.3.0', '');
+    string $dep_tgz = scratch::tarball(sys::join($repo_root, 'dep-0.3.0'), sys::join($repo_root, 'dep.tgz'));
+    array<string> $dep_versions = array<string>();
+    $dep_versions[] = scratch::version_json('0.3.0', REV_B, $dep_tgz, sys::file_sha256($dep_tgz), '', $dep_tree, '[]', false);
+    scratch::publish($repo_root, 'echopack/dep', 'https://example.com/dep', $dep_versions);
+
+    string $requires = '[{"name": "echopack/dep", "version": "^0.3", "source": null}]';
+    string $lib_tree = scratch::release_archive($repo_root, 'lib-0.1.2', 'echopack/lib', '0.1.2', '');
+    string $lib_tgz = scratch::tarball(sys::join($repo_root, 'lib-0.1.2'), sys::join($repo_root, 'lib.tgz'));
+    array<string> $lib_versions = array<string>();
+    $lib_versions[] = scratch::version_json('0.1.2', REV_A, $lib_tgz, sys::file_sha256($lib_tgz), '', $lib_tree, $requires, false);
+    $lib_versions[] = scratch::version_json('0.1.3', REV_B, $lib_tgz, sys::file_sha256($lib_tgz), '', $lib_tree, $requires, true);
+    $lib_versions[] = scratch::version_json('0.3.0-beta.1', REV_B, $lib_tgz, sys::file_sha256($lib_tgz), '', $lib_tree, $requires, false);
+    scratch::publish($repo_root, 'echopack/lib', 'https://example.com/lib', $lib_versions);
+
+    string $app = scratch::dir('add-app');
+    scratch::path_module(
+        $app,
+        'app',
+        '0.1.0',
+        "#[epm::repository: \{ name: \"t\", url: \"{$base}\" }]\n#[epm::repository: \{ name: \"pack\", disabled: true }]\n"
+    );
+
+    assert(cmd::add_from_repositories($app, 'echopack/lib', '') == 0);
+
+    // ^ the newest release that is not yanked: not 0.1.3, not the beta
+    string $mod = scratch::read(sys::join($app, 'module.eco'));
+    assert($mod->contains("#[requires: \"echopack/lib\" \{ version: \"^0.1.2\" }]\n"));
+    assert(sys::is_file(sys::join($app, 'vendor/echopack/lib/module.eco')));
+    assert(sys::is_file(sys::join($app, 'vendor/echopack/dep/module.eco')));
+
+    lock::Lock $lock = guard lock::load(sys::join($app, 'epm.lock.json'));
+    assert($lock->version == 3);
+    lock::Entry $lib = guard $lock->find('echopack/lib');
+    assert($lib->origin->kind == 'repository');
+    assert($lib->origin->locator == 't');
+    assert($lib->base == $base);
+    assert($lib->rev == REV_A);
+    assert($lib->sha256 == $lib_tree);
+    assert($lib->requires[0] == 'echopack/dep');
+    assert($lock->find('echopack/dep') != null);
+    assert(cmd::verify_at($app) == 0);
+
+    // the lock alone installs: no metadata is asked for
+    assert(sys::remove_all(sys::join($repo_root, 'p')));
+    assert(sys::remove_all(sys::join($app, 'vendor')));
+    assert(cmd::install_at($app) == 0);
+    assert(sys::tree_sha256(sys::join($app, 'vendor/echopack/lib')) == $lib_tree);
+    assert(cmd::verify_at($app) == 0);
+
+    // a name no repository has is refused, and the manifest is left alone
+    assert(cmd::add_from_repositories($app, 'echopack/ghost', '') == 1);
+    assert(!scratch::read(sys::join($app, 'module.eco'))->contains('ghost'));
+
+    scratch::gone($repo_root);
+    scratch::gone($app);
+}
+
+test packages_of_one_upstream_at_one_rev_fold_into_one_checkout
+{
+    string $repo_root = scratch::dir('fold-repo');
+    string $base = scratch::repository($repo_root, 't');
+    scratch::release_archive($repo_root, 'kit-1.0.0', 'x/kit', '1.0.0', '');
+    string $inner_tree = scratch::release_archive($repo_root, 'kit-1.0.0/drivers/db', 'x/kit/drivers/db', '1.0.0', '');
+
+    // the outer tree holds the inner package, so it is hashed once both are written
+    string $outer_tree = sys::tree_sha256(sys::join($repo_root, 'kit-1.0.0'));
+    string $tgz = scratch::tarball(sys::join($repo_root, 'kit-1.0.0'), sys::join($repo_root, 'kit.tgz'));
+    string $sha = sys::file_sha256($tgz);
+
+    array<string> $outer = array<string>();
+    $outer[] = scratch::version_json('1.0.0', REV_A, $tgz, $sha, '', $outer_tree, '[]', false);
+    scratch::publish($repo_root, 'x/kit', 'https://example.com/kit', $outer);
+    array<string> $inner = array<string>();
+    $inner[] = scratch::version_json('1.0.0', REV_A, $tgz, $sha, 'drivers/db', $inner_tree, '[]', false);
+    scratch::publish($repo_root, 'x/kit/drivers/db', 'https://example.com/kit', $inner);
+
+    string $app = scratch::dir('fold-app');
+    scratch::path_module(
+        $app,
+        'app',
+        '0.1.0',
+        str::join([
+            "#[epm::repository: \{ name: \"t\", url: \"{$base}\" }]\n#[epm::repository: \{ name: \"pack\", disabled: true }]\n",
+            "#[requires: \"x/kit\" \{ version: \"^1.0\" }]\n#[requires: \"x/kit/drivers/db\" \{ version: \"^1.0\" }]\n"
+        ], '')
+    );
+
+    assert(cmd::install_at($app) == 0);
+    lock::Lock $lock = guard lock::load(sys::join($app, 'epm.lock.json'));
+    assert($lock->packages->count() == 1);
+    assert($lock->packages[0]->name == 'x/kit');
+    assert($lock->packages[0]->paths->count() == 1);
+    assert($lock->packages[0]->paths[0] == 'drivers/db');
+    assert(sys::is_file(sys::join($app, 'vendor/x/kit/drivers/db/module.eco')));
+    assert(cmd::verify_at($app) == 0);
+
+    scratch::gone($repo_root);
+    scratch::gone($app);
+}
+
+test search_reads_the_repository_answer
+{
+    array<fetch::Hit> $hits = guard fetch::parse_search('{"results": [{"name": "echopack/calendar", "description": "dates", "version": "0.1.2", "downloads": 12}, {"description": "no name"}]}');
+    assert($hits->count() == 1);
+    assert($hits[0]->name == 'echopack/calendar');
+    assert($hits[0]->downloads == 12);
+    assert(fetch::parse_search('{"packages": []}')->failed());
+
+    fetch::Discovery $d = fetch::Discovery('t', 'https://x/p/{name}.json', 'https://x/search?q={query}');
+    assert(fetch::search_url($d, 'date time/zone') == 'https://x/search?q=date%20time%2Fzone');
+}
+
+test a_directory_of_a_larger_package_alone_brings_the_larger_one
+{
+    string $repo_root = scratch::dir('implied-repo');
+    string $base = scratch::repository($repo_root, 't');
+    scratch::release_archive($repo_root, 'kit-1.0.0', 'x/kit', '1.0.0', '');
+
+    // built from the whole checkout: it depends on its outer package by path
+    string $inner_tree = scratch::release_archive($repo_root, 'kit-1.0.0/modules/http', 'x/kit/modules/http', '1.0.0', "#[depends: \"../..\"]\n");
+    string $outer_tree = sys::tree_sha256(sys::join($repo_root, 'kit-1.0.0'));
+    string $tgz = scratch::tarball(sys::join($repo_root, 'kit-1.0.0'), sys::join($repo_root, 'kit.tgz'));
+    string $sha = sys::file_sha256($tgz);
+
+    array<string> $outer = array<string>();
+    $outer[] = scratch::version_json('1.0.0', REV_A, $tgz, $sha, '', $outer_tree, '[]', false);
+    scratch::publish($repo_root, 'x/kit', 'https://example.com/kit', $outer);
+    array<string> $inner = array<string>();
+    $inner[] = scratch::version_json('1.0.0', REV_A, $tgz, $sha, 'modules/http', $inner_tree, '[]', false);
+    scratch::publish($repo_root, 'x/kit/modules/http', 'https://example.com/kit', $inner);
+
+    string $app = scratch::dir('implied-app');
+    scratch::path_module(
+        $app,
+        'app',
+        '0.1.0',
+        "#[epm::repository: \{ name: \"t\", url: \"{$base}\" }]\n#[epm::repository: \{ name: \"pack\", disabled: true }]\n"
+    );
+
+    assert(cmd::add_from_repositories($app, 'x/kit/modules/http', '') == 0);
+    string $mod = scratch::read(sys::join($app, 'module.eco'));
+    assert($mod->contains('"x/kit/modules/http"'));
+    assert(!$mod->contains('"x/kit" '));
+
+    // the whole archive at vendor/x/kit, locked once, with the directory listed under it
+    lock::Lock $lock = guard lock::load(sys::join($app, 'epm.lock.json'));
+    assert($lock->packages->count() == 1);
+    assert($lock->packages[0]->name == 'x/kit');
+    assert($lock->packages[0]->sha256 == $outer_tree);
+    assert($lock->packages[0]->paths[0] == 'modules/http');
+    assert(sys::is_file(sys::join($app, 'vendor/x/kit/module.eco')));
+    assert(sys::is_file(sys::join($app, 'vendor/x/kit/modules/http/module.eco')));
+    assert(cmd::verify_at($app) == 0);
+
+    assert(sys::remove_all(sys::join($app, 'vendor')));
+    assert(cmd::install_at($app) == 0);
+    assert(cmd::verify_at($app) == 0);
+    assert(cmd::update_at($app, '') == 0);
+    assert(cmd::verify_at($app) == 0);
+
+    scratch::gone($repo_root);
+    scratch::gone($app);
+}
+
+test a_directory_from_another_upstream_is_not_folded_into_a_namesake
+{
+    string $repo_root = scratch::dir('implied-other');
+    string $base = scratch::repository($repo_root, 't');
+    string $tree = '2222222222222222222222222222222222222222222222222222222222222222';
+    string $sha = '1111111111111111111111111111111111111111111111111111111111111111';
+
+    array<string> $outer = array<string>();
+    $outer[] = scratch::version_json('1.0.0', REV_A, '/nowhere.tgz', $sha, '', $tree, '[]', false);
+    scratch::publish($repo_root, 'x/kit', 'https://example.com/kit', $outer);
+    array<string> $inner = array<string>();
+    $inner[] = scratch::version_json('1.0.0', REV_A, '/nowhere.tgz', $sha, 'modules/http', $tree, '[]', false);
+    scratch::publish($repo_root, 'x/kit/modules/http', 'https://example.com/fork', $inner);
+
+    array<manifest::Repository> $repos = array<manifest::Repository>();
+    $repos[] = manifest::Repository('t', $base);
+    fetch::Listing $listing = guard fetch::canonical($repos, 'x/kit/modules/http');
+    string $none = guard fetch::implied_outer($listing, $repos);
+    assert($none->empty());
+    scratch::gone($repo_root);
+}

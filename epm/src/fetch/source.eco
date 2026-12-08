@@ -1,9 +1,9 @@
 /**
  * How a remote produces versions, a module.eco, and a tree on disk.
  *
- * The concrete type is picked from the URL (`source_for`), so this is a stored
- * interface: GitHub and Git are classes. A later host is another class and
- * does not touch fill or install.
+ * The concrete type is picked from the origin (`source_for`), so this is a
+ * stored interface: GitHub, Git and RepositorySource are classes. A later
+ * host is another class and does not touch fill or install.
  */
 
 namespace epm::fetch;
@@ -29,17 +29,43 @@ public interface Source
     ) : result<string, string>;
 }
 
-public function source_for(const manifest::Origin& $origin) : Source
+/**
+ * The Source for a package with this origin. `$repos` is the root's list of
+ * repositories, which a repository origin is looked up in. A kind this epm
+ * does not know is refused, never guessed at.
+ */
+public function source_for(
+    const manifest::Origin& $origin,
+    const string& $name,
+    const array<manifest::Repository>& $repos
+) : result<Source, string>
 {
+    if ($origin->kind == 'repository') {
+        manifest::Repository $repo = try repository_for($name, $origin->locator, $repos);
+        return .ok(RepositorySource($name, $repo));
+    }
+
+    if ($origin->kind == 'none') {
+        return .error("'{$name}' has no source: it is looked up in the repositories before it is fetched");
+    }
+
     if ($origin->kind != 'git') {
-        return Git($origin->locator);
+        return .error("'{$name}' has source kind '{$origin->kind}', which this epm does not fetch (git, repository)");
     }
 
     GitHub $github = guard GitHub::from_url($origin->locator) else {
-        return Git($origin->locator);
+        return .ok(Git($origin->locator));
     }
 
-    return $github;
+    return .ok($github);
+}
+
+/**
+ * The Source for a git origin, which needs no repositories.
+ */
+public function source_for(const manifest::Origin& $origin) : result<Source, string>
+{
+    return source_for($origin, '', array<manifest::Repository>());
 }
 
 function package_from_tags(
@@ -120,7 +146,7 @@ function cache_dir(const string& $url, const string& $rev) : string
  * `~/.cache/echo/epm`. Empty when none of those are set. Not the shared
  * temporary directory: a manifest found there is loaded as-is.
  */
-private function cache_root() : string
+internal function cache_root() : string
 {
 #[if: os == windows]
     string::view $local = env::var('LOCALAPPDATA', '');
@@ -160,4 +186,43 @@ internal function load_if_readable(const string& $mod) : result<manifest::Manife
     }
 
     return manifest::load($mod);
+}
+
+/**
+ * An empty `.epm-<name>.tmp` beside `$dest`, where a tree is built before it
+ * replaces `$dest`. A stale one from an earlier run is cleared first.
+ */
+internal function stage_dir(const string& $dest) : result<string, string>
+{
+    string $parent = sys::dirname($dest);
+
+    if (!sys::mkdir_p($parent)) {
+        return .error("cannot create {$parent}");
+    }
+
+    string $base = sys::basename($dest);
+    string $tmp = sys::join($parent, ".epm-{$base}.tmp");
+    sys::remove_all($tmp);
+
+    if (!sys::mkdir_p($tmp)) {
+        return .error("cannot create {$tmp}");
+    }
+
+    return .ok($tmp);
+}
+
+/**
+ * Replaces `$dest` with the finished tree at `$tree`.
+ */
+internal function place_staged(const string& $tree, const string& $dest) : result<bool, string>
+{
+    if (!sys::remove_all($dest)) {
+        return .error("cannot remove the old {$dest}");
+    }
+
+    if (!sys::rename($tree, $dest)) {
+        return .error("cannot move {$tree} to {$dest}");
+    }
+
+    return .ok(true);
 }

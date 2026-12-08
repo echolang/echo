@@ -1,6 +1,7 @@
 /**
  * Seed a World with version lists. Manifests are fetched when the solver
- * tries a release, not here.
+ * tries a release, not here. A requirement without a source is listed from
+ * the repository that answers for its name.
  */
 
 namespace epm::resolve;
@@ -9,10 +10,12 @@ use epm::fetch;
 use epm::manifest;
 
 public function fill_world(
-    const array<manifest::Requirement>& $roots,
+    const array<manifest::Requirement>& $given,
     World& $world
 ) : result<bool, string>
 {
+    array<manifest::Requirement> $roots = try placed($given, $world);
+
     // a package inside another is listed as the one it is in
     array<Folded> $folded = fold($roots, $world);
     usize $i = 0;
@@ -51,28 +54,18 @@ private function list_into(
     World& $world
 ) : result<bool, string>
 {
-    if ($req->origin->empty()) {
-        return .error("'{$req->name}' has no source (v1 needs source: git \"...\")");
+    if ($req->origin->kind == 'git' && $req->origin->empty()) {
+        return .error("'{$req->name}' has source git with no url");
     }
 
-    if ($req->origin->kind != 'git') {
-        return .error("'{$req->name}' has source kind '{$req->origin->kind}', which v1 does not fetch");
-    }
-
-    fetch::Source $src = fetch::source_for($req->origin);
+    fetch::Source $src = try fetch::source_for($req->origin, $req->name, $world->repositories);
     epm::resolve::Package $listed = guard $src->list_versions() else ($e) {
         return .error($e);
     }
 
-    Package $out = Package($req->name, $req->origin);
-    usize $v = 0;
-
-    while ($v < $listed->releases->count()) {
-        Release $rel = $listed->releases[$v];
-        $out->releases[] = Release($rel->version, $rel->tag, $rel->rev);
-        $v = $v + 1;
-    }
-
-    $world->catalog[] = $out;
+    // filed under the name and origin it was asked for
+    $listed->name = $req->name;
+    $listed->origin = $req->origin;
+    $world->catalog[] = mv $listed;
     return .ok(true);
 }

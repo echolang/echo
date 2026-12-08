@@ -129,44 +129,22 @@ public class Git : Source
             return .error(unusable_rev($this->url, $rev));
         }
 
-        string $parent = sys::dirname($dest);
-
-        if (!sys::mkdir_p($parent)) {
-            return .error("cannot create {$parent}");
-        }
-
-        string $base = sys::basename($dest);
-        string $tmp = sys::join($parent, ".epm-{$base}.tmp");
-
-        if (sys::exists($tmp)) {
-            sys::remove_all($tmp);
-        }
-
-        if (!sys::mkdir_p($tmp)) {
-            return .error("cannot create {$tmp}");
-        }
-
+        string $tmp = try stage_dir($dest);
         string $failed = fetch_into($this->url, $rev, $tmp);
+
+        // before anything hashes the tree. see sys::remove_build_dirs
+        if ($failed->empty() && !sys::remove_build_dirs($tmp)) {
+            $failed = "cannot clear build directories out of {$tmp}";
+        }
 
         if (!$failed->empty()) {
             sys::remove_all($tmp);
             return .error($failed);
         }
 
-        // before anything hashes the tree. see sys::remove_build_dirs
-        if (!sys::remove_build_dirs($tmp)) {
+        bool $placed = guard place_staged($tmp, $dest) else ($e) {
             sys::remove_all($tmp);
-            return .error("cannot clear build directories out of {$tmp}");
-        }
-
-        if (sys::exists($dest) && !sys::remove_all($dest)) {
-            sys::remove_all($tmp);
-            return .error("cannot remove the old {$dest}");
-        }
-
-        if (!sys::rename($tmp, $dest)) {
-            sys::remove_all($tmp);
-            return .error("cannot move {$tmp} to {$dest}");
+            return .error($e);
         }
 
         return .ok(rev_at($dest));

@@ -54,17 +54,21 @@ namespace Parser
 
     // one `#[requires: "name" { version:, source: git "...", rev: }]`. the compiler reads
     // the name and resolves it against the package directory; version / source / rev are
-    // recorded only. the source *kind* is a closed tag so a later host is another tag
+    // recorded only. the source *kind* is a closed tag so a later host is another tag.
+    // no source at all is `t_none`: the package manager looks the name up in the root's
+    // repositories. `repository "acme"` pins it to one of them, and `source` holds that name
     enum class RequirementSourceKind
     {
-        t_git
+        t_none,
+        t_git,
+        t_repository
     };
 
     struct ModuleRequirement
     {
         std::string name;
         std::string version;
-        RequirementSourceKind source_kind = RequirementSourceKind::t_git;
+        RequirementSourceKind source_kind = RequirementSourceKind::t_none;
         std::string source;
         std::string rev;
         TokenSpan span;

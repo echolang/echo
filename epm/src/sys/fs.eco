@@ -112,21 +112,9 @@ public function remove_all(const string& $path) : bool
 
 public function sha256_hex(const string& $data) : string
 {
-    ptr<uint8> $h = epm_sha256_new();
-
-    if ($h:$ == null) {
-        return '';
-    }
-
-    epm_sha256_update($h, $data->cstr(), $data->size());
-
-    string $raw = '';
-    $raw->reserve(32);
-    ptr<uint8> $out = $raw->spare();
-    epm_sha256_final($h, $out);
-    $raw->commit(32);
-
-    return str::hex($raw);
+    Sha256 $h = Sha256();
+    $h->update($data);
+    return $h->hex();
 }
 
 /**
@@ -418,4 +406,87 @@ private function before(const string& $a, const string& $b) : bool
     }
 
     return $a->size() < $b->size();
+}
+
+/**
+ * A sha256 over bytes that arrive in pieces, as a download does. `hex()`
+ * ends it; a hasher dropped before that frees its state.
+ */
+public class Sha256
+{
+    ptr<uint8> $h;
+
+    constructor()
+    {
+        $this->h = epm_sha256_new();
+    }
+
+    destructor()
+    {
+        if ($this->h:$ != null) {
+            epm_free($this->h);
+        }
+    }
+
+    function update(const string& $bytes) : void
+    {
+        $this->update($bytes->cstr(), $bytes->size());
+    }
+
+    function update(ptr<const uint8> $bytes, usize $size) : void
+    {
+        if ($this->h:$ == null || $size == 0) {
+            return;
+        }
+
+        epm_sha256_update($this->h, $bytes, $size);
+    }
+
+    /**
+     * The digest as 64 lowercase hex digits. A second call answers ''.
+     */
+    function hex() : string
+    {
+        if ($this->h:$ == null) {
+            return '';
+        }
+
+        string $raw = '';
+        $raw->reserve(32);
+        ptr<uint8> $out = $raw->spare();
+        epm_sha256_final($this->h, $out);
+        $raw->commit(32);
+        $this->h:$ = null;
+        return str::hex($raw);
+    }
+}
+
+/**
+ * The sha256 of a file's bytes, read a window at a time. '' when it cannot
+ * be read.
+ */
+public function file_sha256(const string& $path) : string
+{
+    std::io::file $in = guard std::fs::open($path, .read) else {
+        return '';
+    }
+
+    Sha256 $h = Sha256();
+    string $buf = '';
+    $buf->reserve(65536);
+
+    while (true) {
+        ptr<uint8> $slot = $buf->spare();
+        usize $got = guard $in->read($slot, 65536) else {
+            return '';
+        }
+
+        if ($got == 0) {
+            break;
+        }
+
+        $h->update($slot, $got);
+    }
+
+    return $h->hex();
 }

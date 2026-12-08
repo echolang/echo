@@ -6,6 +6,7 @@
 namespace epm::fetch;
 
 use epm::cli;
+use epm::sys;
 
 public struct RemoteTag
 {
@@ -72,12 +73,25 @@ public function remote_tags_from(const string& $body) : result<array<RemoteTag>,
     return .ok($tags);
 }
 
-function fetch_body(const string& $url, const string& $accept) : result<string, string>
+// every GET epm makes: who is asking, and how long it may take
+private function request(const string& $url, int32 $timeout_ms) : curl::Request
 {
     curl::Request $req = .get($url);
     string $ver = cli::VERSION;
     $req->userAgent("epm/{$ver}");
-    $req->timeout(30000);
+    $req->timeout($timeout_ms);
+    return $req;
+}
+
+// a success, or a `file://` read, which answers no status
+private function answered(const string& $url, const curl::Response& $res) : bool
+{
+    return $res->success() || ($url->starts('file://') && $res->status == 0);
+}
+
+function fetch_body(const string& $url, const string& $accept) : result<string, string>
+{
+    curl::Request $req = request($url, 30000);
 
     if (!$accept->empty()) {
         $req->header('Accept', $accept);
@@ -92,4 +106,73 @@ function fetch_body(const string& $url, const string& $accept) : result<string, 
     }
 
     return .ok($res->body);
+}
+
+/**
+ * A GET that follows redirects and tells "not here" from a failure: null is
+ * a 404, or a `file://` path that is not there, "this repository does not
+ * have it". Any other status that is not a success, and any transport error,
+ * is an error.
+ */
+public function http_fetch(const string& $url) : result<string?, string>
+{
+    curl::Request $req = request($url, 30000);
+    $req->follow(true);
+    $req->header('Accept', 'application/json');
+
+    curl::Response $res = guard curl::send($req) else ($e) {
+        if ($url->starts('file://') && $e == curl::Error::fileCouldNotReadFile) {
+            return .ok(null);
+        }
+
+        return .error("GET {$url}: {$e}");
+    }
+
+    if ($res->status == 404) {
+        return .ok(null);
+    }
+
+    if (!answered($url, $res)) {
+        return .error("GET {$url}: HTTP {$res->status}");
+    }
+
+    return .ok($res->body);
+}
+
+/**
+ * Streams `$url` into the file `$dest`, following redirects, and answers
+ * the sha256 of the bytes written. A failed transfer leaves no file.
+ */
+public function download(const string& $url, const string& $dest) : result<string, string>
+{
+    std::io::file $out = guard std::fs::create($dest) else ($e) {
+        return .error("cannot write {$dest}: {$e}");
+    }
+
+    sys::Sha256 $hash = sys::Sha256();
+    curl::Request $req = request($url, 300000);
+    $req->follow(true);
+    $req->onChunk(function(const string& $chunk) : bool {
+        usize $n = guard $out->write($chunk) else {
+            return false;
+        };
+
+        $hash->update($chunk);
+        return true;
+    });
+
+    curl::Response $res = guard curl::send($req) else ($e) {
+        $out->close();
+        sys::remove_all($dest);
+        return .error("download {$url}: {$e}");
+    }
+
+    $out->close();
+
+    if (!answered($url, $res)) {
+        sys::remove_all($dest);
+        return .error("download {$url}: HTTP {$res->status}");
+    }
+
+    return .ok($hash->hex());
 }

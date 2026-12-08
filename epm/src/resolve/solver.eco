@@ -11,12 +11,16 @@
  * Manifests are fetched when a release is tried, not before. A package inside
  * another (nested.eco) is solved as the outer one: its range joins the outer
  * range, and its own module.eco is read at the outer release's rev.
+ *
+ * A repository's listing carries each release's requires and archive, so
+ * no module.eco is fetched for one. A yanked release is never picked by a new
+ * resolve; one the lock already names (`World::pins`) still is.
  */
 
 namespace epm::resolve;
 
 use epm::fetch;
-use epm::manifest::{Requirement, Origin};
+use epm::manifest::{Requirement, Origin, Dist};
 use epm::util::{Version, Range, intersect, satisfies, parse_range};
 
 /**
@@ -49,6 +53,12 @@ public struct Release
     // the packages inside this release read so far
     array<Sub> $subs;
 
+    // withdrawn by its repository: only a lock that already names it installs it
+    bool $yanked;
+
+    // the archive a repository serves it as
+    Dist? $dist;
+
     constructor(Version $version, string $tag, string $rev)
     {
         $this->version = $version;
@@ -58,6 +68,8 @@ public struct Release
         $this->tool_requires = array<Requirement>();
         $this->hydrated = false;
         $this->subs = array<Sub>();
+        $this->yanked = false;
+        $this->dist = null;
     }
 }
 
@@ -67,11 +79,15 @@ public struct Package
     Origin $origin;
     array<Release> $releases;
 
+    // the base url of the repository it was listed from, '' for git
+    string $base;
+
     constructor(string $name, Origin $origin)
     {
         $this->name = $name;
         $this->origin = $origin;
         $this->releases = array<Release>();
+        $this->base = '';
     }
 }
 
@@ -87,6 +103,10 @@ public struct Choice
 
     // directories of this package that are packages someone asked for
     array<string> $paths;
+
+    // a repository package: the repository's base url and the archive it is installed from
+    string $base;
+    Dist? $dist;
 
     constructor(
         string $name,
@@ -105,6 +125,8 @@ public struct Choice
         $this->requires = array<string>();
         $this->why = $why;
         $this->paths = array<string>();
+        $this->base = '';
+        $this->dist = null;
     }
 
     // an independent copy: assign() snapshots the prefix this way, so a failed
@@ -119,6 +141,8 @@ public struct Choice
         $this->requires = $other->requires->clone();
         $this->why = $other->why;
         $this->paths = $other->paths->clone();
+        $this->base = $other->base;
+        $this->dist = $other->dist;
     }
 }
 
@@ -126,9 +150,38 @@ public struct World
 {
     array<Package> $catalog;
 
+    // the root's repositories, in the order a name is looked up in them
+    array<epm::manifest::Repository> $repositories;
+
+    // `name@version` the lock already holds: a yanked release that is one of these is still a candidate
+    array<string> $pins;
+
     constructor()
     {
         $this->catalog = array<Package>();
+        $this->repositories = array<epm::manifest::Repository>();
+        $this->pins = array<string>();
+    }
+
+    constructor(array<epm::manifest::Repository> $repositories)
+    {
+        $this->catalog = array<Package>();
+        $this->repositories = $repositories;
+        $this->pins = array<string>();
+    }
+
+    /**
+     * Lets a yanked release of `$name` at `$version` be picked, because the
+     * lock already installs it.
+     */
+    function pin(const string& $name, const string& $version) : void
+    {
+        $this->pins[] = "{$name}@{$version}";
+    }
+
+    const function pinned(const string& $name, const Version& $version) : bool
+    {
+        return epm::manifest::name_seen($this->pins, "{$name}@{$version->spelling()}");
     }
 
     const function package_of(const string& $name) : Package?
@@ -183,10 +236,11 @@ struct Need
 }
 
 public function solve(
-    const array<Requirement>& $roots,
+    const array<Requirement>& $given,
     World& $world
 ) : result<array<Choice>, string>
 {
+    array<Requirement> $roots = try placed($given, $world);
     array<Need> $pending = array<Need>();
 
     foreach (fold($roots, $world) as const &$f) {
@@ -222,7 +276,7 @@ private function split_package(const array<Choice>& $picked) : string
                 continue;
             }
 
-            if ($outer->origin->same($inner->origin)) {
+            if ($outer->origin->same($inner->origin) && same_upstream($outer->origin, $outer->name, $inner->name)) {
                 return "'{$inner->name}' is inside '{$outer->name}' ({$outer->origin->spelling()}) - require '{$outer->name}' beside it, in the same module.eco";
             }
 
@@ -346,6 +400,11 @@ private function assign_step(
             continue;
         }
 
+        if ($world->catalog[$pkg]->releases[$v]->yanked && !$world->pinned($name, $world->catalog[$pkg]->releases[$v]->version)) {
+            $v = $v + 1;
+            continue;
+        }
+
         $in_range = true;
 
         if (!hydrate($world, $pkg, $v, $err)) {
@@ -379,6 +438,8 @@ private function assign_step(
             $rel->rev,
             $why
         );
+        $choice->base = $world->catalog[$pkg]->base;
+        $choice->dist = $rel->dist;
 
         // a direct package's public tools are runnable by the project, so what they need is part of
         // recorded on the choice like any other requirement, so the lock says why it is there
@@ -465,7 +526,14 @@ private function hydrate(
     }
 
     Origin $origin = $world->catalog[$pkg]->origin;
-    fetch::Source $src = fetch::source_for($origin);
+    string $pkg_name = $world->catalog[$pkg]->name;
+
+    // a repository answers from the listing it already holds: no module.eco is read
+    fetch::Source $src = guard fetch::source_for($origin, $pkg_name, $world->repositories) else ($e) {
+        $err = $e;
+        return false;
+    }
+
     string $tag = $world->catalog[$pkg]->releases[$rel_i]->tag;
     string $rev = $world->catalog[$pkg]->releases[$rel_i]->rev;
     epm::manifest::Manifest $man = guard $src->fetch_manifest($tag, $rev, '') else ($e) {
@@ -473,7 +541,18 @@ private function hydrate(
         return false;
     }
 
-    array<Requirement> $reqs = epm::manifest::library_requires($man);
+    array<Requirement> $written = epm::manifest::library_requires($man);
+    array<Requirement> $tools = epm::manifest::tool_requires($man);
+
+    array<Requirement> $reqs = guard placed($written, $world) else ($e) {
+        $err = $e;
+        return false;
+    }
+
+    array<Requirement> $tool_reqs = guard placed($tools, $world) else ($e) {
+        $err = $e;
+        return false;
+    }
 
     if (!list_all($reqs, $world, $err)) {
         return false;
@@ -481,9 +560,7 @@ private function hydrate(
 
     // recorded, not listed: listing fetches tags, and a transitive package's tools are never in the solve
     $world->catalog[$pkg]->releases[$rel_i]->requires = $reqs;
-    $world->catalog[$pkg]->releases[$rel_i]->tool_requires = epm::manifest::tool_requires($man);
-
-    string $pkg_name = $world->catalog[$pkg]->name;
+    $world->catalog[$pkg]->releases[$rel_i]->tool_requires = $tool_reqs;
 
     foreach (fold($reqs, $world) as const &$f) {
         if ($f->path->empty() || $f->req->name != $pkg_name) {
@@ -549,7 +626,11 @@ private function sub_needs(
         }
     }
 
-    fetch::Source $src = fetch::source_for($world->catalog[$pkg]->origin);
+    fetch::Source $src = guard fetch::source_for($world->catalog[$pkg]->origin, $name, $world->repositories) else ($e) {
+        $err = $e;
+        return null;
+    }
+
     string $tag = $world->catalog[$pkg]->releases[$rel_i]->tag;
     string $rev = $world->catalog[$pkg]->releases[$rel_i]->rev;
     string $ver = $world->catalog[$pkg]->releases[$rel_i]->version->spelling();
@@ -558,7 +639,10 @@ private function sub_needs(
         return null;
     }
 
-    array<Requirement> $reqs = epm::manifest::library_requires($man);
+    array<Requirement> $reqs = guard placed(epm::manifest::library_requires($man), $world) else ($e) {
+        $err = $e;
+        return null;
+    }
 
     if (!list_all($reqs, $world, $err)) {
         return null;
@@ -731,4 +815,73 @@ private function revert(array<Choice>& $picked, const array<Choice>& $had) : voi
         $picked[$i] = Choice($had[$i]);
         $i = $i + 1;
     }
+}
+
+/**
+ * Requirements with every repository lookup done: no source becomes the
+ * repository that answers for the name, and its metadata is fetched now, so
+ * folding can compare upstreams. Git requirements pass through.
+ *
+ * A package the repository says is a directory of a larger one
+ * (`fetch::implied_outer`) brings the larger one along, at its range: it is
+ * built from that whole checkout, so it is vendored inside it and locked as
+ * one of its `packages`.
+ */
+public function placed(const array<Requirement>& $reqs, const World& $world) : result<array<Requirement>, string>
+{
+    array<Requirement> $out = array<Requirement>();
+    array<Requirement> $implied = array<Requirement>();
+
+    foreach ($reqs as const &$r) {
+        if ($r->origin->kind != 'none' && $r->origin->kind != 'repository') {
+            $out[] = $r;
+            continue;
+        }
+
+        // listed already: its metadata is in hand
+        if ($r->origin->kind == 'repository' && $world->index_of($r->name) < $world->catalog->count()) {
+            $out[] = $r;
+            continue;
+        }
+
+        fetch::Listing $listing = try fetch::listing_for($r->origin, $world->repositories, $r->name);
+        $out[] = Requirement($r->name, $r->version, Origin::repository($listing->repository), $r->rev);
+
+        // a directory of a larger package is vendored inside it: require the larger one beside it,
+        // at the same range, so nested.eco folds this one onto it
+        string $outer = try fetch::implied_outer($listing, $world->repositories);
+
+        if (!$outer->empty() && !requires_name($reqs, $outer) && !requires_name($implied, $outer)) {
+            $implied[] = Requirement($outer, $r->version, Origin::repository($listing->repository), '');
+        }
+    }
+
+    $out->extend($implied);
+    return .ok($out);
+}
+
+private function requires_name(const array<Requirement>& $reqs, const string& $name) : bool
+{
+    foreach ($reqs as const &$r) {
+        if ($r->name == $name) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Whether two packages of one origin come from one checkout. Always for git,
+ * whose origin is the checkout; for a repository, when their metadata names
+ * the same upstream.
+ */
+public function same_upstream(const Origin& $origin, const string& $outer, const string& $inner) : bool
+{
+    if ($origin->kind != 'repository') {
+        return true;
+    }
+
+    string $up = fetch::upstream_of($origin->locator, $outer);
+    return !$up->empty() && $up == fetch::upstream_of($origin->locator, $inner);
 }

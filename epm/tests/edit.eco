@@ -52,6 +52,18 @@ test add_line_writes_a_requires
     scratch::gone($dir);
 }
 
+test add_line_writes_no_source_for_the_repositories
+{
+    string $dir = scratch::dir('req-none');
+    string $mod = scratch::file($dir, 'module.eco', "#[module: \"app\"]\n#[version: \"0.1.0\"]\n");
+    bool $ok = guard manifest::add_line($mod, manifest::Requirement('echopack/calendar', '^0.1.2', manifest::Origin::none(), ''));
+    bool $pinned = guard manifest::add_line($mod, manifest::Requirement('acme/billing', '^2.0', manifest::Origin::repository('acme'), ''));
+    string $got = scratch::read($mod);
+    assert($got->contains("#[requires: \"echopack/calendar\" \{ version: \"^0.1.2\" }]\n"));
+    assert($got->contains('#[requires: "acme/billing" { version: "^2.0", source: repository "acme" }]'));
+    scratch::gone($dir);
+}
+
 test add_line_includes_a_rev_when_set
 {
     string $dir = scratch::dir('req-rev');

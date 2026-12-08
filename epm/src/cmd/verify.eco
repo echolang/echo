@@ -142,7 +142,7 @@ public function verify_at(const string& $start, command::CLIContext $ctx) : int3
     $bar->finish();
 
     if ($lock->version < lock::LOCK_VERSION) {
-        $ctx->line('epm.lock.json is lockVersion 1 - run `epm install` to upgrade the lock');
+        $ctx->line("epm.lock.json is lockVersion {$lock->version} - run `epm install` to upgrade the lock");
     }
 
     return 0;

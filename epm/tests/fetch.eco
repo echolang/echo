@@ -42,26 +42,26 @@ test a_non_github_remote_is_not_a_repo
 
 test source_for_a_github_https_url_is_github
 {
-    fetch::Source $src = fetch::source_for(epm::manifest::Origin::git('https://github.com/echolang/libcurl.git'));
+    fetch::Source $src = guard fetch::source_for(epm::manifest::Origin::git('https://github.com/echolang/libcurl.git'));
     assert($src instanceof fetch::GitHub);
 }
 
 test source_for_a_github_ssh_url_is_github
 {
-    fetch::Source $src = fetch::source_for(epm::manifest::Origin::git('git@github.com:echolang/libjson'));
+    fetch::Source $src = guard fetch::source_for(epm::manifest::Origin::git('git@github.com:echolang/libjson'));
     assert($src instanceof fetch::GitHub);
 }
 
 test source_for_a_gitlab_url_is_git
 {
-    fetch::Source $src = fetch::source_for(epm::manifest::Origin::git('https://gitlab.com/foo/bar'));
+    fetch::Source $src = guard fetch::source_for(epm::manifest::Origin::git('https://gitlab.com/foo/bar'));
     assert($src instanceof fetch::Git);
     assert(!($src instanceof fetch::GitHub));
 }
 
 test source_for_a_local_path_is_git
 {
-    fetch::Source $src = fetch::source_for(epm::manifest::Origin::git('/tmp/some-repo'));
+    fetch::Source $src = guard fetch::source_for(epm::manifest::Origin::git('/tmp/some-repo'));
     assert($src instanceof fetch::Git);
 }
 

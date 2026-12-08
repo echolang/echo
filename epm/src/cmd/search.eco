@@ -1,0 +1,131 @@
+/**
+ * `epm search <query>`: every repository of the project that offers a
+ * search, asked in order.
+ */
+
+namespace epm::cmd;
+
+use command;
+use epm::cli::{App, start_from_cli, work_context};
+use epm::fetch;
+use epm::manifest;
+
+public function search(const App& $app, const command::Parsed& $cli) : int32
+{
+    command::CLIContext $err = work_context($app, $cli);
+    command::CLIContext $out = .from($cli, $app->cmd, .stdout);
+    string $query = str::join($cli->positionals, ' ');
+
+    // inside a project its repositories are asked; outside one, what an empty root asks: pack
+    result<string, string> $start = start_from_cli($app, $cli);
+
+    if ($start->failed() && $cli->stated($app->module)) {
+        $err->printError($start->failure());
+        return 1;
+    }
+
+    array<manifest::Declared> $declared = guard declared_at($start->or('')) else ($e) {
+        $err->printError($e);
+        return 1;
+    }
+
+    array<manifest::Repository> $repos = guard manifest::repositories($declared) else ($e) {
+        $err->printError($e);
+        return 1;
+    }
+
+    return search_in($repos, $query, $out, $err);
+}
+
+// the `#[epm::repository:]` entries of the project around `$here`; none outside one
+private function declared_at(const string& $here) : result<array<manifest::Declared>, string>
+{
+    if ($here->empty()) {
+        return .ok(array<manifest::Declared>());
+    }
+
+    string $mod = guard manifest::find_module($here) else {
+        return .ok(array<manifest::Declared>());
+    }
+
+    manifest::Manifest $man = try manifest::load($mod);
+    return .ok($man->repositories);
+}
+
+/**
+ * Prints what each repository's search answers for `$query`, one package a
+ * line. A repository without a search is passed over; one that fails is
+ * reported, and the others are still asked.
+ */
+public function search_in(
+    const array<manifest::Repository>& $repos,
+    const string& $query,
+    command::CLIContext $out,
+    command::CLIContext $err
+) : int32
+{
+    int32 $asked = 0;
+    int32 $failed = 0;
+    int32 $found = 0;
+
+    foreach ($repos as const &$repo) {
+        fetch::Discovery $disc = guard fetch::discover($repo) else ($e) {
+            $err->printError($e);
+            $failed = $failed + 1;
+            continue;
+        }
+
+        string $url = fetch::search_url($disc, $query);
+
+        if ($url->empty()) {
+            continue;
+        }
+
+        $asked = $asked + 1;
+        string? $got = guard fetch::http_fetch($url) else ($e) {
+            $err->printError("repository '{$repo->name}': {$e}");
+            $failed = $failed + 1;
+            continue;
+        }
+
+        array<fetch::Hit> $hits = guard fetch::parse_search($got ?? '') else ($e) {
+            $err->printError("repository '{$repo->name}': {$url}: {$e}");
+            $failed = $failed + 1;
+            continue;
+        }
+
+        foreach ($hits as const &$hit) {
+            string $line = $hit->name;
+
+            if (!$hit->version->empty()) {
+                $line->append("  {$hit->version}");
+            }
+
+            if (!$hit->description->empty()) {
+                $line->append("  {$hit->description}");
+            }
+
+            if ($repos->count() > 1) {
+                $line->append("  ({$repo->name})");
+            }
+
+            $out->line($line);
+            $found = $found + 1;
+        }
+    }
+
+    if ($asked == 0 && $failed == 0) {
+        $err->printError('none of the repositories offers a search');
+        return 1;
+    }
+
+    if ($found == 0 && $failed == 0) {
+        $out->line("nothing matches '{$query}'");
+    }
+
+    if ($failed > 0) {
+        return 1;
+    }
+
+    return 0;
+}

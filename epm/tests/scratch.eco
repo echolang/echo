@@ -150,3 +150,94 @@ public function rev_parse(const string& $dir, const string& $name) : string
     assert($ran->ok());
     return str::trim($ran->out);
 }
+
+/**
+ * A `file://` repository at `$root`: its epm.json, with metadata under
+ * `p/` and a search answer at `search.json`. Answers the base url.
+ */
+public function repository(const string& $root, const string& $name) : string
+{
+    string $base = "file://{$root}";
+    string $packages = $base;
+    $packages->append('/p/{name}.json');
+    string $search = $base;
+    $search->append('/search.json?q={query}');
+    file($root, 'epm.json', "\{\"protocol\": 1, \"name\": \"{$name}\", \"packages\": \"{$packages}\", \"search\": \"{$search}\"}");
+    return $base;
+}
+
+/**
+ * `$dir` as a repository serves it: a tar.gz whose one top-level directory
+ * is `$dir`'s own name. Answers the archive's path.
+ */
+public function tarball(const string& $dir, const string& $archive) : string
+{
+    array<string> $argv = array<string>();
+    $argv[] = 'tar';
+    $argv[] = '-czf';
+    $argv[] = $archive;
+    $argv[] = '-C';
+    $argv[] = sys::dirname($dir);
+    $argv[] = sys::basename($dir);
+    sys::Run $ran = sys::run($argv);
+    assert($ran->ok());
+    return $archive;
+}
+
+/**
+ * One `versions[]` entry. `$requires` is the JSON list as written.
+ */
+public function version_json(
+    const string& $version,
+    const string& $rev,
+    const string& $archive,
+    const string& $sha,
+    const string& $path,
+    const string& $tree,
+    const string& $requires,
+    bool $yanked
+) : string
+{
+    string $y = 'false';
+
+    if ($yanked) {
+        $y = 'true';
+    }
+
+    return "\{\"version\": \"{$version}\", \"tag\": \"v{$version}\", \"rev\": \"{$rev}\", \"echoc\": null, \"yanked\": {$y}, \"requires\": {$requires}, \"dist\": \{\"kind\": \"tar.gz\", \"url\": \"file://{$archive}\", \"sha256\": \"{$sha}\", \"path\": \"{$path}\", \"tree\": \"{$tree}\"}}";
+}
+
+/**
+ * Writes `p/<name>.json` in the repository at `$root`.
+ */
+public function publish(
+    const string& $root,
+    const string& $name,
+    const string& $upstream,
+    const array<string>& $versions
+) : void
+{
+    string $list = str::join($versions, ', ');
+    file(
+        $root,
+        "p/{$name}.json",
+        "\{\"name\": \"{$name}\", \"description\": \"a test package\", \"abandoned\": null, \"source\": \{\"kind\": \"git\", \"url\": \"{$upstream}\"}, \"versions\": [{$list}]}"
+    );
+}
+
+/**
+ * A package directory, archived, and published as one version: answers the
+ * tree hash. `$top` is the archive's top-level directory, made under `$work`.
+ */
+public function release_archive(
+    const string& $work,
+    const string& $top,
+    const string& $name,
+    const string& $version,
+    const string& $extra
+) : string
+{
+    string $dir = sys::join($work, $top);
+    path_module($dir, sys::basename($name), $version, $extra);
+    return sys::tree_sha256($dir);
+}

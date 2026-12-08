@@ -1,0 +1,840 @@
+/**
+ * Packages from a repository: the HTTP protocol in pack's docs/protocol.md.
+ *
+ * `GET {base}/epm.json` says where a package's metadata is, and the metadata
+ * lists every version with what it requires and the archive it installs
+ * from. A name is looked up in one place: the first of the root's
+ * repositories that knows it answers for it, and later ones are never asked,
+ * so a public repository cannot shadow a private package.
+ *
+ * Every answer is kept for the run (`Memo`), so a resolve asks each base for
+ * `epm.json` once and each repository for a name once.
+ */
+
+namespace epm::fetch;
+
+use epm::manifest;
+use epm::resolve;
+use epm::sys;
+use epm::util;
+
+public const PROTOCOL = 1;
+
+/**
+ * What `{base}/epm.json` says.
+ */
+public struct Discovery
+{
+    string $name;
+    string $packages;
+    string $search;
+
+    constructor(string $name, string $packages, string $search)
+    {
+        $this->name = $name;
+        $this->packages = $packages;
+        $this->search = $search;
+    }
+}
+
+/**
+ * One version as a repository lists it.
+ */
+public struct Published
+{
+    util::Version $version;
+    string $tag;
+    string $rev;
+    string $echoc;
+    bool $yanked;
+    array<manifest::Requirement> $requires;
+    manifest::Dist $dist;
+
+    constructor(util::Version $version, string $tag, string $rev, manifest::Dist $dist)
+    {
+        $this->version = $version;
+        $this->tag = $tag;
+        $this->rev = $rev;
+        $this->echoc = '';
+        $this->yanked = false;
+        $this->requires = array<manifest::Requirement>();
+        $this->dist = $dist;
+    }
+}
+
+/**
+ * One package's metadata, as one repository served it.
+ */
+public struct Listing
+{
+    string $name;
+    string $description;
+
+    // the repository that answered, by name and base url
+    string $repository;
+    string $base;
+
+    // the git url the code lives in. packages of one upstream at one rev share a checkout
+    string $upstream;
+    bool $abandoned;
+    string $replacement;
+    array<Published> $versions;
+
+    constructor(string $name, string $repository, string $base)
+    {
+        $this->name = $name;
+        $this->description = '';
+        $this->repository = $repository;
+        $this->base = $base;
+        $this->upstream = '';
+        $this->abandoned = false;
+        $this->replacement = '';
+        $this->versions = array<Published>();
+    }
+
+    /**
+     * The newest version a new `epm add` should start from: not yanked,
+     * and not a pre-release while a release exists.
+     */
+    const function newest() : Published?
+    {
+        Published? $best = null;
+
+        foreach ($this->versions as const &$p) {
+            if ($p->yanked) {
+                continue;
+            }
+
+            Published $have = guard $best else {
+                $best = $p;
+                continue;
+            }
+
+            bool $release = $p->version->pre->empty();
+
+            if ($release != $have->version->pre->empty()) {
+                if ($release) {
+                    $best = $p;
+                }
+
+                continue;
+            }
+
+            if (util::cmp_version($p->version, $have->version) > 0) {
+                $best = $p;
+            }
+        }
+
+        return $best;
+    }
+
+    const function at_rev(const string& $rev) : Published?
+    {
+        foreach ($this->versions as const &$p) {
+            if ($p->rev == $rev) {
+                return $p;
+            }
+        }
+
+        return null;
+    }
+}
+
+/**
+ * What an archive unpacked to. `warning` is set when the archive's own hash
+ * did not match and its tree did, which is a host recompressing, not tampering.
+ */
+public struct Unpacked
+{
+    string $tree;
+    string $warning;
+
+    constructor(string $tree, string $warning)
+    {
+        $this->tree = $tree;
+        $this->warning = $warning;
+    }
+}
+
+// the run's answers. a static, so the const Source methods can fill it. keyed by `memo_key`
+internal class Memo
+{
+    internal static map<string, Discovery> $discovered = map<string, Discovery>();
+    internal static map<string, Listing> $listed = map<string, Listing>();
+    internal static map<string, bool> $missing = map<string, bool>();
+}
+
+// one repository's answer for one name
+private function memo_key(const string& $repository, const string& $name) : string
+{
+    return "{$repository}\n{$name}";
+}
+
+/**
+ * A package that lives in a repository: `repo` is the one that answers for
+ * it, already picked out of the root's list.
+ */
+public class RepositorySource : Source
+{
+    string $name;
+    manifest::Repository $repo;
+
+    constructor(string $name, manifest::Repository $repo)
+    {
+        $this->name = $name;
+        $this->repo = $repo;
+    }
+
+    const function list_versions() : result<resolve::Package, string>
+    {
+        Listing $listing = try listed_in($this->repo, $this->name);
+        return .ok(package_of($listing));
+    }
+
+    /**
+     * No module.eco is read: the metadata carries each version's requires.
+     * `$dir` is a package inside this one, read from its own metadata at
+     * the same rev, which is what folds it onto this checkout.
+     */
+    const function fetch_manifest(
+        const string& $tag,
+        const string& $rev,
+        const string& $dir
+    ) : result<manifest::Manifest, string>
+    {
+        Listing $outer = try listed_in($this->repo, $this->name);
+        Published $at = guard $outer->at_rev($rev) else {
+            return .error("{$this->name} has no version at {$rev} in repository '{$this->repo->name}'");
+        }
+
+        if ($dir->empty()) {
+            return .ok(manifest_of($outer->name, $at));
+        }
+
+        string $inner_name = "{$this->name}/{$dir}";
+        Listing $inner = try listed_in($this->repo, $inner_name);
+
+        if ($inner->upstream->empty() || $inner->upstream != $outer->upstream) {
+            return .error("{$inner_name} does not come from {$this->name}'s source ({$outer->upstream})");
+        }
+
+        Published $mine = guard $inner->at_rev($at->rev) else {
+            return .error("{$inner_name} has no version at {$this->name}'s rev {$at->rev}");
+        }
+
+        string $want = $dir;
+
+        if (!$at->dist->path->empty()) {
+            $want = "{$at->dist->path}/{$dir}";
+        }
+
+        if ($mine->dist->path != $want) {
+            return .error("{$inner_name} is at '{$mine->dist->path}' in its archive, not at '{$want}' inside {$this->name}");
+        }
+
+        return .ok(manifest_of($inner_name, $mine));
+    }
+
+    /**
+     * Never asked: a repository package is installed from the archive its
+     * lock entry or its release names (`unpack`), not by rev.
+     */
+    const function checkout(
+        const string& $rev,
+        const string& $dest
+    ) : result<string, string>
+    {
+        return .error("{$this->name} comes from repository '{$this->repo->name}' and installs from its archive, not from a checkout");
+    }
+}
+
+/**
+ * The repository named `$name` in the root's list, or null when the root
+ * does not list it (or turned it off).
+ */
+public function repository_named(const array<manifest::Repository>& $repos, const string& $name) : manifest::Repository?
+{
+    foreach ($repos as const &$r) {
+        if ($r->name == $name) {
+            return $r;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * The listing a requirement with this origin resolves to. No source asks
+ * the repositories in order (`canonical`); `repository "x"` asks only x.
+ */
+public function listing_for(
+    const manifest::Origin& $origin,
+    const array<manifest::Repository>& $repos,
+    const string& $name
+) : result<Listing, string>
+{
+    if ($origin->kind == 'none') {
+        return canonical($repos, $name);
+    }
+
+    if ($origin->kind != 'repository') {
+        return .error("'{$name}' is from {$origin->spelling()}, not from a repository");
+    }
+
+    manifest::Repository $repo = try repository_for($name, $origin->locator, $repos);
+    return listed_in($repo, $name);
+}
+
+/**
+ * The repository a `repository "x"` origin pins `$name` to, which the root
+ * has to list.
+ */
+public function repository_for(
+    const string& $name,
+    const string& $repository,
+    const array<manifest::Repository>& $repos
+) : result<manifest::Repository, string>
+{
+    manifest::Repository $repo = guard repository_named($repos, $repository) else {
+        return .error("'{$name}' names repository '{$repository}', which this project does not list - add #[epm::repository: \{ name: \"{$repository}\", url: \"...\" }] to the root module.eco");
+    }
+
+    return .ok($repo);
+}
+
+// `$name` from `$repo`, which has to have it
+private function listed_in(const manifest::Repository& $repo, const string& $name) : result<Listing, string>
+{
+    Listing? $found = try listing_in($repo, $name);
+    Listing $listing = guard $found else {
+        return .error("repository '{$repo->name}' ({$repo->url}) has no package '{$name}'");
+    };
+
+    return .ok($listing);
+}
+
+/**
+ * The first repository that knows `$name` answers for it. A 404 asks the
+ * next one; any other failure stops, because a repository that could not
+ * answer may be the one that owns the name.
+ */
+public function canonical(const array<manifest::Repository>& $repos, const string& $name) : result<Listing, string>
+{
+    if ($repos->count() == 0) {
+        return .error("'{$name}' has no source, and this project lists no repository to look it up in");
+    }
+
+    array<string> $asked = array<string>();
+
+    foreach ($repos as const &$r) {
+        Listing? $found = try listing_in($r, $name);
+        Listing $listing = guard $found else {
+            $asked[] = $r->name;
+            continue;
+        };
+
+        return .ok($listing);
+    }
+
+    string $names = str::join($asked, ', ');
+    return .error("no repository has a package named '{$name}' (asked {$names})");
+}
+
+/**
+ * One repository's metadata for `$name`, or null when it does not have it.
+ */
+public function listing_in(const manifest::Repository& $repo, const string& $name) : result<Listing?, string>
+{
+    if (!manifest::usable_name($name)) {
+        return .error("'{$name}' is not a package name a repository can be asked for");
+    }
+
+    string $key = memo_key($repo->name, $name);
+
+    if (Memo::$listed->has($key)) {
+        return .ok(Memo::$listed->get($key));
+    }
+
+    if (Memo::$missing->has($key)) {
+        return .ok(null);
+    }
+
+    Discovery $disc = try discover($repo);
+    string $url = str::replace($disc->packages, '{name}', $name);
+    string? $got = guard http_fetch($url) else ($e) {
+        return .error("repository '{$repo->name}': {$e}");
+    }
+
+    string $body = guard $got else {
+        Memo::$missing[$key] = true;
+        return .ok(null);
+    }
+
+    Listing $listing = guard parse_listing($body, $repo, $name) else ($e) {
+        return .error("repository '{$repo->name}': {$url}: {$e}");
+    }
+
+    Memo::$listed[$key] = $listing;
+    return .ok($listing);
+}
+
+/**
+ * `{base}/epm.json`, once per base for the run.
+ */
+public function discover(const manifest::Repository& $repo) : result<Discovery, string>
+{
+    if (Memo::$discovered->has($repo->url)) {
+        return .ok(Memo::$discovered->get($repo->url));
+    }
+
+    string $url = "{$repo->url}/epm.json";
+    string? $got = guard http_fetch($url) else ($e) {
+        return .error("repository '{$repo->name}': {$e}");
+    }
+
+    string $body = guard $got else {
+        return .error("repository '{$repo->name}': {$url} is not there - is {$repo->url} a repository?");
+    }
+
+    Discovery $disc = guard parse_discovery($body) else ($e) {
+        return .error("repository '{$repo->name}': {$url}: {$e}");
+    }
+
+    Memo::$discovered[$repo->url] = $disc;
+    return .ok($disc);
+}
+
+/**
+ * The package `$inner` is a directory of, when its repository says so: its
+ * archive path is `<path>`, its name ends in `/<path>`, and the same
+ * repository lists the name without that suffix from the same upstream,
+ * with a version at one of the same revs. '' when it stands alone.
+ *
+ * Such a package is built from the whole checkout (a `#[depends: "../.."]`
+ * reaches the outer one), so it is vendored inside the outer package, the
+ * way a package inside another is when both are required.
+ */
+public function implied_outer(const Listing& $inner, const array<manifest::Repository>& $repos) : result<string, string>
+{
+    if ($inner->upstream->empty() || $inner->versions->count() == 0) {
+        return .ok('');
+    }
+
+    string $path = $inner->versions[0]->dist->path;
+
+    foreach ($inner->versions as const &$v) {
+        if ($v->dist->path != $path) {
+            return .ok('');
+        }
+    }
+
+    string $suffix = "/{$path}";
+
+    if ($path->empty() || !$inner->name->ends($suffix) || $inner->name->size() <= $suffix->size()) {
+        return .ok('');
+    }
+
+    string $outer_name = $inner->name->sub(0, $inner->name->size() - $suffix->size());
+    manifest::Repository $repo = guard repository_named($repos, $inner->repository) else {
+        return .ok('');
+    }
+
+    Listing? $found = try listing_in($repo, $outer_name);
+    Listing $outer = guard $found else {
+        return .ok('');
+    };
+
+    if ($outer->upstream != $inner->upstream) {
+        return .ok('');
+    }
+
+    foreach ($inner->versions as const &$v) {
+        Published? $same = $outer->at_rev($v->rev);
+
+        if ($same != null) {
+            return .ok($outer_name);
+        }
+    }
+
+    return .ok('');
+}
+
+/**
+ * The upstream git url of a package already looked up in `$repository` this
+ * run, or '' when it has not been. What folds a nested package.
+ */
+public function upstream_of(const string& $repository, const string& $name) : string
+{
+    string $key = memo_key($repository, $name);
+
+    if (!Memo::$listed->has($key)) {
+        return '';
+    }
+
+    return Memo::$listed->at($key)->upstream;
+}
+
+public function parse_discovery(const string& $body) : result<Discovery, string>
+{
+    json::Value $root = guard json::parse($body) else ($e) {
+        return .error("not JSON: {$e}");
+    }
+
+    int64 $protocol = $root['protocol']->asInt() ?? 0;
+
+    if ($protocol != PROTOCOL) {
+        int64 $mine = PROTOCOL;
+        return .error("speaks protocol {$protocol}, this epm speaks {$mine}");
+    }
+
+    string $packages = $root['packages']->asStr() ?? '';
+
+    if (!$packages->contains('{name}') || !manifest::usable_http_url($packages)) {
+        return .error('\'packages\' is not a url template with {name} in it');
+    }
+
+    string $search = $root['search']->asStr() ?? '';
+
+    if (!$search->empty() && (!$search->contains('{query}') || !manifest::usable_http_url($search))) {
+        return .error('\'search\' is not a url template with {query} in it');
+    }
+
+    return .ok(Discovery($root['name']->asStr() ?? '', $packages, $search));
+}
+
+/**
+ * A package's metadata. A version whose archive is not a kind this epm
+ * unpacks, or whose version is not semver, is left out; a malformed hash,
+ * url, path, rev or requirement is an error, because a repository that
+ * says it wrong may say anything.
+ */
+public function parse_listing(
+    const string& $body,
+    const manifest::Repository& $repo,
+    const string& $name
+) : result<Listing, string>
+{
+    json::Value $root = guard json::parse($body) else ($e) {
+        return .error("not JSON: {$e}");
+    }
+
+    if (!$root->isObject()) {
+        return .error('not a JSON object');
+    }
+
+    string $said = $root['name']->asStr() ?? '';
+
+    if ($said != $name) {
+        return .error("answered for '{$said}', not '{$name}'");
+    }
+
+    Listing $out = Listing($name, $repo->name, $repo->url);
+    $out->description = $root['description']->asStr() ?? '';
+
+    json::Value $abandoned = $root['abandoned'];
+
+    if ($abandoned->isObject()) {
+        $out->abandoned = true;
+        $out->replacement = $abandoned['replacement']->asStr() ?? '';
+    }
+    else if ($abandoned->asBool() ?? false) {
+        $out->abandoned = true;
+    }
+
+    if (($root['source']['kind']->asStr() ?? '') == 'git') {
+        $out->upstream = $root['source']['url']->asStr() ?? '';
+    }
+
+    array<json::Value> $versions = $root['versions']->asArray() ?? array<json::Value>();
+
+    foreach ($versions as &$v) {
+        string $spelled = $v['version']->asStr() ?? '';
+        util::Version $ver = guard util::parse_version($spelled) else {
+            continue;
+        }
+
+        json::Value $d = $v['dist'];
+
+        if (($d['kind']->asStr() ?? '') != 'tar.gz') {
+            continue;
+        }
+
+        manifest::Dist $dist = manifest::dist_from_json($d);
+        string $bad = $dist->refusal();
+
+        if (!$bad->empty()) {
+            return .error("{$spelled}: {$bad}");
+        }
+
+        string $rev = $v['rev']->asStr() ?? '';
+
+        if ($rev->empty() || !manifest::usable_rev($rev)) {
+            return .error("{$spelled}: '{$rev}' is not a rev");
+        }
+
+        Published $p = Published($ver, $v['tag']->asStr() ?? '', $rev, $dist);
+        $p->echoc = $v['echoc']->asStr() ?? '';
+        $p->yanked = $v['yanked']->asBool() ?? false;
+
+        array<json::Value> $reqs = $v['requires']->asArray() ?? array<json::Value>();
+
+        foreach ($reqs as &$r) {
+            string $rname = $r['name']->asStr() ?? '';
+
+            if (!manifest::usable_name($rname)) {
+                return .error("{$spelled} requires '{$rname}', which is not a package name");
+            }
+
+            manifest::Origin $origin = manifest::origin_from_json($r['source']);
+            bool $git = $origin->kind == 'git' && manifest::usable_url($origin->locator);
+
+            if ($origin->kind != 'none' && !$git) {
+                return .error("{$spelled} requires '{$rname}' from a source epm does not take from a repository (null or git)");
+            }
+
+            $p->requires[] = manifest::Requirement($rname, $r['version']->asStr() ?? '*', $origin, '');
+        }
+
+        $out->versions[] = mv $p;
+    }
+
+    return .ok($out);
+}
+
+/**
+ * A listing as the solver's catalog: newest first, each release carrying
+ * its archive. Its requires are read when it is tried (`fetch_manifest`).
+ */
+public function package_of(const Listing& $listing) : resolve::Package
+{
+    resolve::Package $out = resolve::Package($listing->name, manifest::Origin::repository($listing->repository));
+    $out->base = $listing->base;
+
+    foreach ($listing->versions as const &$p) {
+        resolve::Release $rel = resolve::Release($p->version, $p->tag, $p->rev);
+        $rel->yanked = $p->yanked;
+        $rel->dist = $p->dist;
+        $out->releases[] = mv $rel;
+    }
+
+    sort_releases($out);
+    return $out;
+}
+
+/**
+ * `~/.cache/echo/epm/dist` (or the XDG / LOCALAPPDATA equivalent), where an
+ * archive is kept by its sha256. '' when there is no user cache.
+ */
+public function dist_cache_dir() : string
+{
+    string $root = cache_root();
+
+    if ($root->empty()) {
+        return '';
+    }
+
+    string $dir = sys::join($root, 'dist');
+
+    if (!sys::mkdir_p($dir)) {
+        return '';
+    }
+
+    return $dir;
+}
+
+/**
+ * Puts the archive `$dist` names at `$dest`: download it (or take it from
+ * `$cache`, '' for none), check its sha256, extract it with its one
+ * top-level directory stripped, take `path`, and check the tree against
+ * `tree` before anything is moved into place.
+ *
+ * The tree is what counts. An archive whose bytes differ but whose tree
+ * matches is a warning; a tree that differs is a failure and leaves `$dest`
+ * as it was.
+ */
+public function unpack(const manifest::Dist& $dist, const string& $dest, const string& $cache) : result<Unpacked, string>
+{
+    string $bad = $dist->refusal();
+
+    if (!$bad->empty()) {
+        return .error($bad);
+    }
+
+    string $parent = sys::dirname($dest);
+
+    if (!sys::mkdir_p($parent)) {
+        return .error("cannot create {$parent}");
+    }
+
+    string $warning = '';
+    string $archive = '';
+    string $kept = '';
+
+    if (!$cache->empty()) {
+        $kept = sys::join($cache, "{$dist->sha256}.tar.gz");
+
+        // a cache hit is checked like a download, so a damaged file is fetched again
+        if (sys::file_sha256($kept) == $dist->sha256) {
+            $archive = $kept;
+        }
+    }
+
+    if ($archive->empty()) {
+        string $base = sys::basename($dest);
+        string $part = sys::join($parent, ".epm-{$base}.tar.gz");
+
+        if (!$kept->empty()) {
+            $part = sys::join($cache, ".{$dist->sha256}.part");
+        }
+
+        string $got = try download($dist->url, $part);
+        $archive = $part;
+
+        if ($got == $dist->sha256 && !$kept->empty() && sys::rename($part, $kept)) {
+            $archive = $kept;
+        }
+
+        if ($got != $dist->sha256) {
+            $warning = "the archive at {$dist->url} hashes to {$got}, the repository says {$dist->sha256}; its tree is checked instead";
+        }
+    }
+
+    string $tmp = guard stage_dir($dest) else ($e) {
+        if ($archive != $kept) {
+            sys::remove_all($archive);
+        }
+
+        return .error($e);
+    }
+
+    result<string, string> $placed = extract_checked($archive, $dist, $tmp, $dest);
+    sys::remove_all($tmp);
+
+    // anything but the kept cache file was fetched for this unpack alone
+    if ($archive != $kept) {
+        sys::remove_all($archive);
+    }
+
+    string $tree = try $placed;
+    return .ok(Unpacked($tree, $warning));
+}
+
+// extracts into `$tmp`, checks `path`'s tree against the dist, and moves it to `$dest`: the tree hash
+private function extract_checked(
+    const string& $archive,
+    const manifest::Dist& $dist,
+    const string& $tmp,
+    const string& $dest
+) : result<string, string>
+{
+    array<string> $argv = array<string>();
+    $argv[] = 'tar';
+    $argv[] = '-xzf';
+    $argv[] = $archive;
+    $argv[] = '--strip-components=1';
+    $argv[] = '--no-same-owner';
+    $argv[] = '-C';
+    $argv[] = $tmp;
+    sys::Run $ran = sys::run($argv);
+
+    if (!$ran->ok()) {
+        return .error("cannot unpack the archive from {$dist->url}:\n{$ran->err}");
+    }
+
+    string $sub = $tmp;
+
+    if (!$dist->path->empty()) {
+        $sub = sys::join($tmp, $dist->path);
+    }
+
+    if (sys::is_link($sub) || !sys::is_dir($sub)) {
+        return .error("the archive from {$dist->url} has no directory '{$dist->path}'");
+    }
+
+    // before anything hashes the tree. see sys::remove_build_dirs
+    if (!sys::remove_build_dirs($sub)) {
+        return .error("cannot clear build directories out of {$sub}");
+    }
+
+    string $tree = sys::tree_sha256($sub);
+
+    if ($tree != $dist->tree) {
+        return .error("the archive from {$dist->url} unpacks to tree {$tree}, the repository says {$dist->tree} - nothing was installed");
+    }
+
+    bool $placed = try place_staged($sub, $dest);
+    return .ok($tree);
+}
+
+/**
+ * The search url of a repository for `$query`, or '' when it offers none.
+ */
+public function search_url(const Discovery& $disc, const string& $query) : string
+{
+    if ($disc->search->empty()) {
+        return '';
+    }
+
+    return str::replace($disc->search, '{query}', curl::escape($query));
+}
+
+// what the solver reads off a manifest, built from the metadata instead of a module.eco
+private function manifest_of(const string& $name, const Published& $p) : manifest::Manifest
+{
+    manifest::Manifest $m = manifest::Manifest($name, $p->version->spelling(), '');
+    $m->requires->extend($p->requires);
+    return $m;
+}
+
+/**
+ * One package a repository's search answered with.
+ */
+public struct Hit
+{
+    string $name;
+    string $description;
+    string $version;
+    int64 $downloads;
+
+    constructor(string $name, string $description, string $version, int64 $downloads)
+    {
+        $this->name = $name;
+        $this->description = $description;
+        $this->version = $version;
+        $this->downloads = $downloads;
+    }
+}
+
+/**
+ * A search answer: `{ "results": [{ "name", "description", "version", "downloads" }] }`.
+ * Every field but `name` may be missing.
+ */
+public function parse_search(const string& $body) : result<array<Hit>, string>
+{
+    json::Value $root = guard json::parse($body) else ($e) {
+        return .error("not JSON: {$e}");
+    }
+
+    array<json::Value> $items = guard $root['results']->asArray() else {
+        return .error("has no 'results' list");
+    }
+
+    array<Hit> $out = array<Hit>();
+
+    foreach ($items as &$item) {
+        string $name = $item['name']->asStr() ?? '';
+
+        if ($name->empty()) {
+            continue;
+        }
+
+        $out[] = Hit(
+            $name,
+            $item['description']->asStr() ?? '',
+            $item['version']->asStr() ?? '',
+            $item['downloads']->asInt() ?? 0
+        );
+    }
+
+    return .ok($out);
+}

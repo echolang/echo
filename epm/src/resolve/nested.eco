@@ -4,6 +4,10 @@
  * of the other's checkout: `echopack/carbon/drivers/mysql` is
  * `vendor/echopack/carbon/drivers/mysql`. The repo is solved, locked and
  * vendored once, at the outer name, so the two are always one release.
+ *
+ * From a repository, "the same source" is the same repository whose
+ * metadata names the same upstream; the inner one is read at the outer
+ * one's rev.
  */
 
 namespace epm::resolve;
@@ -79,6 +83,7 @@ public function fold(const array<Requirement>& $reqs, const World& $world) : arr
     return $out;
 }
 
+// for a repository, one origin is one repository, not one checkout: the upstreams must match too
 private function holds(
     const string& $outer,
     const epm::manifest::Origin& $origin,
@@ -87,5 +92,6 @@ private function holds(
 {
     return !$origin->empty()
         && $origin->same($req->origin)
-        && !manifest::inner_path($outer, $req->name)->empty();
+        && !manifest::inner_path($outer, $req->name)->empty()
+        && same_upstream($origin, $outer, $req->name);
 }

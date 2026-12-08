@@ -121,10 +121,21 @@ public function update_at(
         return $code;
     }
 
+    array<manifest::Repository> $repos = guard manifest::repositories($man) else ($e) {
+        $ctx->printError($e);
+        return 1;
+    }
+
     element::Spinner $spin = $ctx->create<element::Spinner>();
     $spin->start('resolving');
 
-    resolve::World $world = resolve::World();
+    resolve::World $world = resolve::World($repos);
+
+    // what the lock installs stays installable, yanked or not
+    foreach ($old->packages as const &$held) {
+        $world->pin($held->name, $held->version);
+    }
+
     bool $filled = guard resolve::fill_world($need, $world) else ($e) {
         $spin->fail($e);
         return 1;
@@ -218,6 +229,7 @@ private function apply_lock(
     $bar->start('installing', $total);
 
     bool $dirty = false;
+    array<string> $warnings = array<string>();
     int32 $kept = 0;
     int32 $fetched = 0;
     usize $i = 0;
@@ -240,7 +252,7 @@ private function apply_lock(
             return 1;
         }
 
-        Placed $got = guard materialize($dest, $e->origin, $e->rev, $e->sha256, $lock->version) else ($err) {
+        Placed $got = guard materialize($dest, $e->origin, $e->rev, $e->sha256, $lock->version, $e->dist) else ($err) {
             $bar->fail();
             $ctx->printError($err);
             return 1;
@@ -262,7 +274,7 @@ private function apply_lock(
         if (!$got->kept && !$e->sha256->empty() && lock::tree_is_checkable($dest, $lock->version)) {
             string $check = $got->sha256;
 
-            if ($lock->version < lock::LOCK_VERSION) {
+            if (lock::hashes_v1($lock->version)) {
                 $check = lock::tree_hash($dest, $lock->version);
             }
 
@@ -292,6 +304,10 @@ private function apply_lock(
             $dirty = true;
         }
 
+        if (!$got->warning->empty()) {
+            $warnings[] = "{$e->name}@{$e->version}: {$got->warning}";
+        }
+
         $bar->advance(1, "{$e->name}@{$e->version}");
         $i = $i + 1;
     }
@@ -306,7 +322,15 @@ private function apply_lock(
 
     $bar->set($total, "{$kept} kept, {$fetched} vendored");
     $bar->finish();
+    print_warnings($warnings, $ctx);
     return 0;
+}
+
+private function print_warnings(const array<string>& $warnings, command::CLIContext $ctx) : void
+{
+    foreach ($warnings as const &$w) {
+        $ctx->line("warning: {$w}");
+    }
 }
 
 private function apply_plan(
@@ -328,6 +352,7 @@ private function apply_plan(
     $bar->start('vendoring', $total);
 
     lock::Lock $lock = lock::Lock();
+    array<string> $warnings = array<string>();
     int32 $kept = 0;
     int32 $fetched = 0;
     usize $i = 0;
@@ -344,7 +369,13 @@ private function apply_plan(
         string $expect = expected_sha($old, $c->name, $want);
         string $ver = $c->version->spelling();
 
-        Placed $got = guard materialize($dest, $c->origin, $want, $expect, $old->version) else ($e) {
+        // a repository release names its tree, so a vendor/ already holding it is kept without a lock
+        if ($expect->empty() && $c->dist != null) {
+            manifest::Dist $d = guard $c->dist;
+            $expect = $d->tree;
+        }
+
+        Placed $got = guard materialize($dest, $c->origin, $want, $expect, $old->version, $c->dist) else ($e) {
             $bar->fail();
             $ctx->printError($e);
             return 1;
@@ -373,6 +404,12 @@ private function apply_plan(
         }
 
         $entry->paths = $c->paths;
+        $entry->base = $c->base;
+        $entry->dist = $c->dist;
+
+        if (!$got->warning->empty()) {
+            $warnings[] = "{$c->name}@{$ver}: {$got->warning}";
+        }
 
         string $leaves = manifest::leaving_checkout($dest, $c->name, $c->paths);
 
@@ -394,6 +431,7 @@ private function apply_plan(
 
     $bar->set($total, "{$kept} kept, {$fetched} vendored");
     $bar->finish();
+    print_warnings($warnings, $ctx);
     return 0;
 }
 
@@ -420,27 +458,38 @@ struct Placed
     string $sha256;
     bool $kept;
 
+    // said once the tree is in place: an archive whose bytes differ but whose tree matched
+    string $warning;
+
     constructor(string $rev, string $sha256, bool $kept)
     {
         $this->rev = $rev;
         $this->sha256 = $sha256;
         $this->kept = $kept;
+        $this->warning = '';
     }
 }
 
+/**
+ * Puts one package at `$dest`. A tree already there that hashes to
+ * `$expected_sha` is kept. A repository package installs from `$dist`, the
+ * archive the lock or the metadata named, and never asks the repository
+ * anything else; everything else checks out through its Source.
+ */
 function materialize(
     const string& $dest,
     const manifest::Origin& $origin,
     const string& $rev,
     const string& $expected_sha,
-    int64 $hash_version
+    int64 $hash_version,
+    manifest::Dist? $dist
 ) : result<Placed, string>
 {
     if (!$rev->empty() && sys::is_dir($dest) && !$expected_sha->empty()) {
         string $have = lock::tree_hash($dest, $hash_version);
 
         if ($have == $expected_sha) {
-            if ($hash_version >= lock::LOCK_VERSION) {
+            if (!lock::hashes_v1($hash_version)) {
                 return .ok(Placed($rev, $have, true));
             }
 
@@ -452,7 +501,21 @@ function materialize(
         return .error("lock entry has no rev - run `epm update`");
     }
 
-    fetch::Source $src = fetch::source_for($origin);
+    if ($origin->kind == 'repository') {
+        manifest::Dist $archive = guard $dist else {
+            return .error("{$dest} comes from repository '{$origin->locator}' with no archive to install - run `epm update`");
+        }
+
+        fetch::Unpacked $got = guard fetch::unpack($archive, $dest, fetch::dist_cache_dir()) else ($e) {
+            return .error($e);
+        }
+
+        Placed $placed = Placed($rev, $got->tree, false);
+        $placed->warning = $got->warning;
+        return .ok($placed);
+    }
+
+    fetch::Source $src = try fetch::source_for($origin);
     string $got = guard $src->checkout($rev, $dest) else ($e) {
         return .error($e);
     }

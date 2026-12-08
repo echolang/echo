@@ -58,7 +58,7 @@ public function leaving_checkout(
 
         foreach ($spelled as const &$d) {
             if (climbs_out($dir, $d)) {
-                return "'{$label}' depends on '{$d}', which is outside its checkout vendor/{$name} - a package can only depend by path on its own directories; anything else is a #[requires:]";
+                return "'{$label}' depends on '{$d}', which is outside its checkout vendor/{$name} - a package can only depend by path on its own directories; anything else is a #[requires:]. If it is a directory of a larger package, require that package beside it";
             }
         }
     }

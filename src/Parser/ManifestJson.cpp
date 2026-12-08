@@ -121,13 +121,24 @@ void json_attribute_value(std::ostream &out, const AST::AttributeValue &value)
     out << " }";
 }
 
-const char *requirement_source_kind_name(Parser::RequirementSourceKind kind)
+// `null` for no source, so a reader tells "look it up" from a source it does not know
+void json_requirement_source(std::ostream &out, const Parser::ModuleRequirement &requirement)
 {
-    switch (kind) {
-    case Parser::RequirementSourceKind::t_git: return "git";
+    switch (requirement.source_kind) {
+    case Parser::RequirementSourceKind::t_none:
+        out << "null";
+        return;
+    case Parser::RequirementSourceKind::t_git:
+        out << "{ \"kind\": \"git\", \"url\": ";
+        json_escape(out, requirement.source);
+        out << " }";
+        return;
+    case Parser::RequirementSourceKind::t_repository:
+        out << "{ \"kind\": \"repository\", \"name\": ";
+        json_escape(out, requirement.source);
+        out << " }";
+        return;
     }
-
-    return "git";
 }
 
 void json_requirements(std::ostream &out, const std::vector<Parser::ModuleRequirement> &requirements)
@@ -144,11 +155,9 @@ void json_requirements(std::ostream &out, const std::vector<Parser::ModuleRequir
         json_escape(out, requirement.name);
         out << ", \"version\": ";
         json_escape(out, requirement.version);
-        out << ", \"source\": { \"kind\": ";
-        json_escape(out, requirement_source_kind_name(requirement.source_kind));
-        out << ", \"url\": ";
-        json_escape(out, requirement.source);
-        out << " }, \"rev\": ";
+        out << ", \"source\": ";
+        json_requirement_source(out, requirement);
+        out << ", \"rev\": ";
         json_optional_string(out, requirement.rev);
         out << " }";
     }

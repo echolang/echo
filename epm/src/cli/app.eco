@@ -15,6 +15,7 @@ public struct App
     command::Subcommand $init;
     command::Subcommand $install;
     command::Subcommand $add;
+    command::Subcommand $search;
     command::Subcommand $remove;
     command::Subcommand $update;
     command::Subcommand $verify;
@@ -60,15 +61,30 @@ public struct App
         command::Subcommand $add = $cmd->command(
             'add',
             'require a package, or depend on a path',
-            'Add a package to this module. --git writes a #[requires:] line and resolves it.\n--path writes #[depends:] and stops there: a library that is already on disk is a path, not a package.\nThey are alternatives, not a pair.'
+            'Add a package to this module.\nA bare name is looked up in this project\'s repositories: the root module\'s #[epm::repository:] entries in order, then pack (https://pack.echoc.dev, or EPM_PACK_URL). The first that knows the name answers for it. epm writes #[requires:] with no source and resolves. The range defaults to ^ the newest version that is not yanked:\n  epm add echopack/calendar\n  epm add echopack/calendar@^0.1\n--git writes a #[requires:] line with that source and resolves it.\n--path writes #[depends:] and stops there: a library that is already on disk is a path, not a package.\nThey are alternatives, not a pair.'
         );
         $cmd->positional(
             $add,
-            '[<name>]',
+            '[<name>[@<range>]]',
             'the package name, or omitted when --path names a module',
-            'With --git the name is required and becomes the vendor/ directory.\nWith --path it is optional: the module.eco at that path already has a name, and a written one must match.',
+            'Alone or with --git the name is required and becomes the vendor/ directory. Alone, an @ may follow it with a range, as --range takes one.\nWith --path it is optional: the module.eco at that path already has a name, and a written one must match.',
             0,
             1,
+            'What it works on'
+        );
+
+        command::Subcommand $search = $cmd->command(
+            'search',
+            'find packages in the repositories',
+            'Ask each of this project\'s repositories that offers a search, in order. Outside a project, pack is asked.\n  epm search calendar'
+        );
+        $cmd->positional(
+            $search,
+            '<query>',
+            'what to look for',
+            'Words, sent as the repository\'s search query.',
+            1,
+            8,
             'What it works on'
         );
 
@@ -140,6 +156,7 @@ public struct App
         $cmd->category($module, 'What it works on');
         $cmd->accept($module, $install);
         $cmd->accept($module, $add);
+        $cmd->accept($module, $search);
         $cmd->accept($module, $remove);
         $cmd->accept($module, $update);
         $cmd->accept($module, $verify);
@@ -189,7 +206,7 @@ public struct App
         $cmd->fallback($range, '*');
         $cmd->describe(
             $range,
-            'A semver range. Defaults to *, every release:\n  epm add lib --git https://example.com/lib.git --range ^0.2\nv1 understands 1.2.3, ^1, ^1.2.3, ~1.2.3, >=1.2.3 and *.\n--version is epm\'s own version, the way echoc --version is. This is the package range.'
+            'A semver range. With --git it defaults to *, every release; for a name from the repositories, to ^ the newest version that is not yanked:\n  epm add lib --git https://example.com/lib.git --range ^0.2\nv1 understands 1.2.3, ^1, ^1.2.3, ~1.2.3, >=1.2.3 and *.\n--version is epm\'s own version, the way echoc --version is. This is the package range.'
         );
 
         command::Flag $yes = $cmd->flag(
@@ -218,6 +235,7 @@ public struct App
         $this->init = $init;
         $this->install = $install;
         $this->add = $add;
+        $this->search = $search;
         $this->remove = $remove;
         $this->update = $update;
         $this->verify = $verify;

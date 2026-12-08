@@ -27,6 +27,10 @@ public function dispatch(const cli::App& $app, const command::Parsed& $cli) : in
         return add($app, $cli);
     }
 
+    if ($cli->command->id == $app->search->id) {
+        return search($app, $cli);
+    }
+
     if ($cli->command->id == $app->remove->id) {
         return remove($app, $cli);
     }

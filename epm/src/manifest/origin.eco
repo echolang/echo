@@ -1,6 +1,11 @@
 /**
- * Where a package comes from. The kind is a closed tag (`git` in v1) so a
- * later host is another tag, not a field named after today's transport.
+ * Where a package comes from. The kind is a closed tag so a later host is
+ * another tag, not a field named after today's transport:
+ *
+ * - `git`: the locator is the remote's url
+ * - `repository`: the locator is the name of one of the root's repositories
+ * - `none`: no source was written, so the root's repositories are asked in
+ *   order and the first that knows the name answers for it
  */
 
 namespace epm::manifest;
@@ -21,6 +26,22 @@ public struct Origin
         return Origin('git', $url);
     }
 
+    /**
+     * Pinned to one repository of the root's, by its name.
+     */
+    static function repository(const string& $name) : Origin
+    {
+        return Origin('repository', $name);
+    }
+
+    /**
+     * No source written: looked up through the root's repositories.
+     */
+    static function none() : Origin
+    {
+        return Origin('none', '');
+    }
+
     const function empty() : bool
     {
         return $this->locator->empty();
@@ -31,10 +52,158 @@ public struct Origin
         return $this->kind == $other->kind && $this->locator == $other->locator;
     }
 
+    /**
+     * Whether a package from `$other` satisfies a requirement written with
+     * this origin. A requirement that names no source takes whatever the
+     * repositories answered; anything else has to be the same.
+     */
+    const function admits(const Origin& $other) : bool
+    {
+        return $this->empty() || $this->same($other);
+    }
+
     const function spelling() : string
     {
+        if ($this->kind == 'none') {
+            return 'the repositories';
+        }
+
         return "{$this->kind} {$this->locator}";
     }
+}
+
+/**
+ * One repository the root module lists, in the order it is asked. `pack`
+ * is always there unless the root turns it off.
+ */
+public struct Repository
+{
+    string $name;
+    string $url;
+
+    constructor(string $name, string $url)
+    {
+        $this->name = $name;
+        $this->url = $url;
+    }
+}
+
+/**
+ * The archive a repository serves for one version. `tree` is the tree hash
+ * the unpacked `path` must have, and it is what counts: `sha256` is the
+ * archive's, checked first, and a mismatch there alone is a warning.
+ */
+public struct Dist
+{
+    string $url;
+    string $sha256;
+    string $path;
+    string $tree;
+
+    constructor(string $url, string $sha256, string $path, string $tree)
+    {
+        $this->url = $url;
+        $this->sha256 = $sha256;
+        $this->path = $path;
+        $this->tree = $tree;
+    }
+
+    /**
+     * Why this archive cannot be installed from, or '' when it can.
+     */
+    const function refusal() : string
+    {
+        if (!usable_http_url($this->url)) {
+            return "archive url '{$this->url}' is not https://, http:// or file://";
+        }
+
+        if (!is_sha256($this->sha256)) {
+            return "archive sha256 '{$this->sha256}' is not a sha256";
+        }
+
+        if (!is_sha256($this->tree)) {
+            return "tree hash '{$this->tree}' is not a sha256";
+        }
+
+        if (!$this->path->empty() && !usable_name($this->path)) {
+            return "path '{$this->path}' is not a directory below the archive's root";
+        }
+
+        return '';
+    }
+}
+
+/**
+ * 64 lowercase hex digits.
+ */
+public function is_sha256(const string& $text) : bool
+{
+    if ($text->size() != 64) {
+        return false;
+    }
+
+    usize $i = 0;
+
+    while ($i < $text->size()) {
+        uint8 $b = $text->byte($i);
+
+        if (!(($b >= 48 && $b <= 57) || ($b >= 97 && $b <= 102))) {
+            return false;
+        }
+
+        $i = $i + 1;
+    }
+
+    return true;
+}
+
+/**
+ * A repository name epm will print, compare and put in a lock: letters,
+ * digits, `-`, `_` and `.`, not starting with `-` or `.`.
+ */
+public function usable_repository_name(const string& $name) : bool
+{
+    if ($name->empty() || $name->starts('-') || $name->starts('.')) {
+        return false;
+    }
+
+    usize $i = 0;
+
+    while ($i < $name->size()) {
+        uint8 $b = $name->byte($i);
+        bool $alnum = ($b >= 48 && $b <= 57) || ($b >= 65 && $b <= 90) || ($b >= 97 && $b <= 122);
+
+        if (!$alnum && $b != 45 && $b != 95 && $b != 46) {
+            return false;
+        }
+
+        $i = $i + 1;
+    }
+
+    return true;
+}
+
+/**
+ * A url epm fetches over HTTP: `https://`, `http://`, or `file://` for a
+ * repository on this machine. Never a control byte, and never an option.
+ */
+public function usable_http_url(const string& $url) : bool
+{
+    if ($url->empty() || has_control_byte($url) || $url->contains(' ')) {
+        return false;
+    }
+
+    if ($url->starts('file://')) {
+        return true;
+    }
+
+    if (!$url->starts('https://') && !$url->starts('http://')) {
+        return false;
+    }
+
+    usize $scheme = $url->find('://');
+    string $rest = $url->sub($scheme + 3, $url->size() - $scheme - 3);
+    return !$rest->empty() && !$rest->starts('-') && !$rest->starts('/');
 }
 
 /**

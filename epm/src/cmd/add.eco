@@ -21,9 +21,36 @@ public function add(const App& $app, const command::Parsed& $cli) : int32
         return add_path($name, $cli->value($app->path), $app, $cli, $ctx);
     }
 
-    if ($name->empty() || !$cli->stated($app->git)) {
-        $ctx->printError("'add' needs a name and '--git', or '--path'");
+    if ($name->empty()) {
+        $ctx->printError("'add' needs a name, a name and '--git', or '--path'");
         return 1;
+    }
+
+    // a bare name is looked up in the repositories, `name@range` or --range narrowing it
+    if (!$cli->stated($app->git)) {
+        string $at = guard start_from_cli($app, $cli) else ($e) {
+            $ctx->printError($e);
+            return 1;
+        }
+
+        string $range = '';
+        usize $mark = $name->find('@');
+
+        if ($mark < $name->size()) {
+            $range = $name->sub($mark + 1, $name->size() - $mark - 1);
+            $name = $name->sub(0, $mark);
+        }
+
+        if ($cli->stated($app->range)) {
+            if (!$range->empty()) {
+                $ctx->printError('give the range once: after an @ or with --range');
+                return 1;
+            }
+
+            $range = $cli->value($app->range);
+        }
+
+        return add_from_repositories($at, $name, $range, $ctx);
     }
 
     if (!manifest::usable_name($name)) {
@@ -63,6 +90,14 @@ public function add(const App& $app, const command::Parsed& $cli) : int32
     }
 
     $ctx->line("added {$name} to {$mod}");
+    return update_or_restore($mod, $before, $ctx);
+}
+
+/**
+ * Resolves after `$mod` was edited, and puts `$before` back when that fails.
+ */
+function update_or_restore(const string& $mod, const string& $before, command::CLIContext $ctx) : int32
+{
     int32 $code = update_at(sys::dirname($mod), '', $ctx);
 
     if ($code != 0) {
@@ -158,17 +193,7 @@ public function remove(const App& $app, const command::Parsed& $cli) : int32
 
     if (!manifest::remove_line($mod, $name)->failed()) {
         $ctx->line("removed {$name}");
-        int32 $code = update_at(sys::dirname($mod), '', $ctx);
-
-        if ($code != 0) {
-            result<usize, io::ioerror> $restored = std::fs::writefile($mod, $before);
-
-            if ($restored->failed()) {
-                $ctx->printError("update failed, and the original {$mod} could not be restored");
-            }
-        }
-
-        return $code;
+        return update_or_restore($mod, $before, $ctx);
     }
 
     if (!manifest::remove_depend_line($mod, $name)->failed()) {

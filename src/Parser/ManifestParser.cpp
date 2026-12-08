@@ -120,6 +120,112 @@ std::optional<std::vector<std::filesystem::path>> expand_directory_pattern(
     return matches;
 }
 
+// `*` and `?` against one path component, the way glob reads them: `*` is any run, `?` one character.
+// iterative with one backtrack point, so a long name cannot blow up the way a regex can
+bool component_matches(std::string_view pattern, std::string_view name)
+{
+    size_t p = 0;
+    size_t n = 0;
+    size_t star = std::string_view::npos;
+    size_t resume = 0;
+
+    while (n < name.size()) {
+        if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == name[n])) {
+            p += 1;
+            n += 1;
+        } else if (p < pattern.size() && pattern[p] == '*') {
+            star = p;
+            p += 1;
+            resume = n;
+        } else if (star != std::string_view::npos) {
+            p = star + 1;
+            resume += 1;
+            n = resume;
+        } else {
+            return false;
+        }
+    }
+
+    while (p < pattern.size() && pattern[p] == '*') {
+        p += 1;
+    }
+
+    return p == pattern.size();
+}
+
+// any pattern whose wildcards are `*` and `?` inside single components - `modules/*/*/module.eco`, which is
+// what `#[workspace:]` writes - walked one component at a time. Nullopt for `**` and for a `[` class, which
+// stay glob's. The vendored glob tests every candidate's *whole path* against a backtracking regex to find
+// dotfiles, and on a deep enough path (a package unpacked under a project's vendor/) that regex exceeds the
+// standard library's complexity limit and throws, so a manifest that reads fine in one place failed in another.
+//
+// a wildcard component does not match a name with a leading dot, as with glob
+std::optional<std::vector<std::filesystem::path>> expand_component_pattern(const std::filesystem::path &absolute_pattern)
+{
+    const std::string spelled = absolute_pattern.string();
+
+    if (spelled.find("**") != std::string::npos || spelled.find('[') != std::string::npos) {
+        return std::nullopt;
+    }
+
+    std::vector<std::filesystem::path> frontier = { absolute_pattern.root_path() };
+    std::vector<std::string> components;
+
+    for (const std::filesystem::path &part : absolute_pattern.relative_path()) {
+        components.push_back(part.string());
+    }
+
+    std::error_code ec;
+
+    for (size_t i = 0; i < components.size(); i++) {
+        const std::string &component = components[i];
+        const bool last = i + 1 == components.size();
+        std::vector<std::filesystem::path> next;
+
+        for (const std::filesystem::path &directory : frontier) {
+            if (!has_wildcard(component)) {
+                const std::filesystem::path candidate = directory / component;
+
+                if (last ? std::filesystem::exists(candidate, ec) : std::filesystem::is_directory(candidate, ec)) {
+                    next.push_back(candidate);
+                }
+                continue;
+            }
+
+            // a relative pattern (a command line wildcard) walks the working directory and stays relative
+            const std::filesystem::path listed = directory.empty() ? std::filesystem::path(".") : directory;
+
+            if (!std::filesystem::is_directory(listed, ec)) {
+                continue;
+            }
+
+            for (std::filesystem::directory_iterator it(listed, ec), end; !ec && it != end; it.increment(ec)) {
+                const std::string name = it->path().filename().string();
+
+                if (name.empty() || name[0] == '.' || !component_matches(component, name)) {
+                    continue;
+                }
+
+                const std::filesystem::path candidate = directory / name;
+
+                if (last || it->is_directory(ec)) {
+                    next.push_back(candidate);
+                }
+            }
+
+            ec.clear();
+        }
+
+        frontier = std::move(next);
+
+        if (frontier.empty()) {
+            break;
+        }
+    }
+
+    return frontier;
+}
+
 };
 
 std::optional<std::filesystem::path> Parser::manifest_at(const std::filesystem::path &target)
@@ -143,6 +249,10 @@ std::vector<std::filesystem::path> Parser::expand_source_pattern(const std::file
 
     if (std::optional<std::vector<std::filesystem::path>> walked =
             expand_directory_pattern(pattern, recursive)) {
+        return std::move(walked.value());
+    }
+
+    if (std::optional<std::vector<std::filesystem::path>> walked = expand_component_pattern(pattern)) {
         return std::move(walked.value());
     }
 

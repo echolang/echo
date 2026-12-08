@@ -1,0 +1,14 @@
+flags: -p manifest
+modules: packages/print_repositories
+
+--- OUT --->
+{
+  "name": "repositories",
+  "version": "0.1.0",
+  "depends": [],
+  "requires": [{ "name": "echopack/calendar", "version": "^0.1.2", "source": null, "rev": null }, { "name": "acme/billing", "version": "^2.0", "source": { "kind": "repository", "name": "acme" }, "rev": null }, { "name": "libcurl", "version": "^0.1", "source": { "kind": "git", "url": "https://x" }, "rev": null }],
+  "sources": ["src/*.eco"],
+  "targets": [],
+  "hooks": [],
+  "tools": [{ "namespace": "epm", "name": "repository", "value": { "kind": "record", "fields": [{ "key": "name", "value": { "kind": "string", "text": "acme" } }, { "key": "url", "value": { "kind": "string", "text": "https://packages.acme.dev" } }] } }, { "namespace": "epm", "name": "repository", "value": { "kind": "record", "fields": [{ "key": "name", "value": { "kind": "string", "text": "pack" } }, { "key": "disabled", "value": { "kind": "bool", "boolean": true } }] } }]
+}

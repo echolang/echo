@@ -87,7 +87,7 @@ test lock_without_packages_is_empty
 test an_unknown_lock_version_is_refused
 {
     string $dir = scratch::dir('lock-ver');
-    string $path = scratch::file($dir, 'epm.lock.json', '{"lockVersion":3,"packages":[]}');
+    string $path = scratch::file($dir, 'epm.lock.json', '{"lockVersion":4,"packages":[]}');
     assert(lock::load($path)->failed());
     scratch::gone($dir);
 }

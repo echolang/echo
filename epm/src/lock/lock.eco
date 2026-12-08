@@ -1,6 +1,11 @@
 /**
  * epm.lock.json. JSON, so libjson is the only serializer epm links.
- * No absolute paths. lockVersion 1 loads and is rewritten as 2; anything else is refused.
+ * No absolute paths. lockVersion 1 and 2 load and are rewritten as 3; anything else is refused.
+ *
+ * Version 3 adds repository packages: `source` is
+ * `{ "kind": "repository", "name", "url" }` and `dist` is the archive
+ * `{ "url", "sha256", "path" }` the package installs from. `sha256` is the
+ * tree hash for every kind, the one `epm verify` checks.
  */
 
 namespace epm::lock;
@@ -10,7 +15,21 @@ use epm::manifest::Origin;
 use epm::sys;
 use std::io;
 
-public const LOCK_VERSION = 2;
+public const LOCK_VERSION = 3;
+
+// the first lock version whose `sha256` is the type-tagged tree hash (sys::tree_sha256)
+private const TREE_V2_SINCE = 2;
+
+// the first lock version that holds repository packages
+private const REPOSITORY_SINCE = 3;
+
+/**
+ * Whether a lock of this version stored the version 1 tree hash.
+ */
+public function hashes_v1(int64 $version) : bool
+{
+    return $version < TREE_V2_SINCE;
+}
 
 public struct Entry
 {
@@ -24,6 +43,11 @@ public struct Entry
     // directories of this checkout that are packages of their own: `packages` in the JSON
     array<string> $paths;
 
+    // a repository package: the repository's base url, and the archive it installs from.
+    // `dist->tree` is `sha256`: the JSON stores it once
+    string $base;
+    manifest::Dist? $dist;
+
     constructor(string $name, string $version, Origin $origin, string $rev, string $sha256)
     {
         $this->name = $name;
@@ -33,6 +57,8 @@ public struct Entry
         $this->sha256 = $sha256;
         $this->requires = array<string>();
         $this->paths = array<string>();
+        $this->base = '';
+        $this->dist = null;
     }
 
     /**
@@ -42,7 +68,7 @@ public struct Entry
      */
     const function inner(const string& $name, const Origin& $origin) : string?
     {
-        if (!$this->origin->same($origin)) {
+        if (!$origin->admits($this->origin)) {
             return null;
         }
 
@@ -130,7 +156,7 @@ public function path_beside(const string& $manifest) : string
  */
 public function tree_hash(const string& $root, int64 $version) : string
 {
-    if ($version < LOCK_VERSION) {
+    if (hashes_v1($version)) {
         return sys::tree_sha256_v1($root);
     }
 
@@ -144,7 +170,7 @@ public function tree_hash(const string& $root, int64 $version) : string
  */
 public function tree_is_checkable(const string& $root, int64 $version) : bool
 {
-    if ($version >= LOCK_VERSION) {
+    if (!hashes_v1($version)) {
         return true;
     }
 
@@ -168,7 +194,8 @@ public function load(const string& $path) : result<Lock, string>
     int64 $ver = $root['lockVersion']->asInt() ?? 0;
 
     if ($ver < 1 || $ver > LOCK_VERSION) {
-        return .error("{$path} has lockVersion {$ver}, expected 1 or 2");
+        int64 $newest = LOCK_VERSION;
+        return .error("{$path} has lockVersion {$ver}, expected 1 to {$newest}");
     }
 
     Lock $lock = Lock();
@@ -190,28 +217,43 @@ public function load(const string& $path) : result<Lock, string>
             continue;
         }
 
-        if ($kind != 'git') {
-            return .error("{$path}: package '{$name}' has source kind '{$kind}', expected git");
-        }
-
         string $rev = $one['rev']->asStr() ?? '';
         string $sha = $one['sha256']->asStr() ?? '';
+        Entry $e = Entry($name, $one['version']->asStr() ?? '', Origin::git(''), $rev, $sha);
 
         // **a lock is input like any other file in a repository.** the name becomes vendor/<name>,
-        // the url and rev go to git. a lock that names `/` or `../x`, or hands git an option, is refused first
-        string $refused = refusal_of($name, $url, $rev, $sha);
+        // the url and rev go to git or curl. a lock that names `/` or `../x`, or hands git an option, is refused first
+        if ($kind == 'git') {
+            string $refused = refusal_of($name, $url, $rev, $sha);
 
-        if (!$refused->empty()) {
-            return .error("{$path}: package '{$name}' {$refused}");
+            if (!$refused->empty()) {
+                return .error("{$path}: package '{$name}' {$refused}");
+            }
+
+            $e->origin = Origin::git($url);
         }
+        else if ($kind == 'repository' && $ver >= REPOSITORY_SINCE) {
+            string $repo = $one['source']['name']->asStr() ?? '';
+            // the tree is the entry's sha256, never stored twice
+            manifest::Dist $dist = manifest::dist_from_json($one['dist']);
+            $dist->tree = $sha;
+            string $refused = refusal_of($name, '', $rev, $sha);
 
-        Entry $e = Entry(
-            $name,
-            $one['version']->asStr() ?? '',
-            Origin::git($url),
-            $rev,
-            $sha
-        );
+            if ($refused->empty()) {
+                $refused = repository_refusal($repo, $url, $dist);
+            }
+
+            if (!$refused->empty()) {
+                return .error("{$path}: package '{$name}' {$refused}");
+            }
+
+            $e->origin = Origin::repository($repo);
+            $e->base = $url;
+            $e->dist = $dist;
+        }
+        else {
+            return .error("{$path}: package '{$name}' has source kind '{$kind}', expected git or repository");
+        }
 
         array<json::Value> $reqs = $one['requires']->asArray() ?? array<json::Value>();
 
@@ -263,10 +305,27 @@ public function save(const string& $path, const Lock& $lock) : result<bool, stri
 
         json::Value $src = json::object();
         $src['kind'] = json::str($e->origin->kind);
-        $src['url'] = json::str($e->origin->locator);
+
+        if ($e->origin->kind == 'repository') {
+            $src['name'] = json::str($e->origin->locator);
+            $src['url'] = json::str($e->base);
+        }
+        else {
+            $src['url'] = json::str($e->origin->locator);
+        }
+
         $one['source'] = $src;
         $one['rev'] = json::str($e->rev);
         $one['sha256'] = json::str($e->sha256);
+
+        if ($e->dist != null) {
+            manifest::Dist $d = guard $e->dist;
+            json::Value $dist = json::object();
+            $dist['url'] = json::str($d->url);
+            $dist['sha256'] = json::str($d->sha256);
+            $dist['path'] = json::str($d->path);
+            $one['dist'] = $dist;
+        }
 
         json::Value $reqs = json::arr();
         usize $j = 0;
@@ -329,28 +388,35 @@ private function refusal_of(
     return '';
 }
 
+/**
+ * Why a repository entry cannot be installed from, or ''. Its tree hash is
+ * required: an archive is only ever installed against one.
+ */
+private function repository_refusal(const string& $repo, const string& $base, const manifest::Dist& $dist) : string
+{
+    if (!manifest::usable_repository_name($repo)) {
+        return "names repository '{$repo}', which is not a repository name";
+    }
+
+    if (!manifest::usable_http_url($base)) {
+        return "has repository url '{$base}', which is not https://, http:// or file://";
+    }
+
+    if ($dist->tree->empty()) {
+        return 'has no sha256 - run `epm update`';
+    }
+
+    string $bad = $dist->refusal();
+
+    if (!$bad->empty()) {
+        return "has an archive epm will not install: {$bad}";
+    }
+
+    return '';
+}
+
 // empty, for an entry nothing has hashed yet, or 64 lowercase hex digits
 private function is_sha256_hex(const string& $sha) : bool
 {
-    if ($sha->empty()) {
-        return true;
-    }
-
-    if ($sha->size() != 64) {
-        return false;
-    }
-
-    usize $i = 0;
-
-    while ($i < $sha->size()) {
-        uint8 $b = $sha->byte($i);
-
-        if (!(($b >= 48 && $b <= 57) || ($b >= 97 && $b <= 102))) {
-            return false;
-        }
-
-        $i = $i + 1;
-    }
-
-    return true;
+    return $sha->empty() || manifest::is_sha256($sha);
 }

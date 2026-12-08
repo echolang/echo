@@ -1,0 +1,3 @@
+#[module: "badsource"]
+#[requires: "libhello" { version: "^1", source: svn "https://x" }]
+#[sources: "src/*.eco"]

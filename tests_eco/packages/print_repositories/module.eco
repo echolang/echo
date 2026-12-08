@@ -1,0 +1,11 @@
+#[module: "repositories"]
+#[version: "0.1.0"]
+
+#[epm::repository: { name: "acme", url: "https://packages.acme.dev" }]
+#[epm::repository: { name: "pack", disabled: true }]
+
+#[requires: "echopack/calendar" { version: "^0.1.2" }]
+#[requires: "acme/billing" { version: "^2.0", source: repository "acme" }]
+#[requires: "libcurl" { version: "^0.1", source: git "https://x" }]
+
+#[sources: "src/*.eco"]

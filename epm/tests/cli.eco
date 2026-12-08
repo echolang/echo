@@ -408,3 +408,29 @@ test run_still_reads_its_own_flags_before_the_tool
     assert($got->parsed->positionals[0] == 'restgen');
     assert($got->parsed->tail->count() == 1);
 }
+
+test add_takes_a_name_with_a_range
+{
+    Got $got = parse_ok(words2('add', 'echopack/calendar@^0.1'));
+    assert($got->parsed->command->id == $got->app->add->id);
+    assert($got->parsed->positionals[0] == 'echopack/calendar@^0.1');
+}
+
+test there_is_no_require_command
+{
+    string $err = parse_err(words2('require', 'echopack/calendar'));
+    assert(!$err->empty());
+}
+
+test search_takes_words
+{
+    Got $got = parse_ok(words3('search', 'date', 'time'));
+    assert($got->parsed->command->id == $got->app->search->id);
+    assert($got->parsed->positionals->count() == 2);
+}
+
+test add_takes_a_bare_name
+{
+    Got $got = parse_ok(words2('add', 'echopack/calendar'));
+    assert($got->parsed->command->id == $got->app->add->id);
+}

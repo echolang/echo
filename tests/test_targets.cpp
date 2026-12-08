@@ -690,6 +690,35 @@ TEST_CASE("a workspace member finds its packages at the workspace root", "[test_
     }
 }
 
+// **a workspace pattern is walked, not matched as a regex.** the vendored glob tested every candidate's whole
+// path against a backtracking regex, and on a deep enough path - a package unpacked under a project's vendor/ -
+// that regex threw "complexity exceeded", so one manifest read fine in one directory and crashed in another
+TEST_CASE("a workspace pattern with several wildcards expands under a deep path", "[test_targets][workspace]")
+{
+    ScopedProject project("workspace_deep");
+
+    std::filesystem::path deep = project.root();
+
+    for (int i = 0; i < 16; i++) {
+        deep /= "level-" + std::to_string(i);
+    }
+
+    write_file(deep / "module.eco",
+        "#[module: \"root\"]\n"
+        "#[sources: \"src/*.eco\"]\n"
+        "#[workspace: [\"modules/*\", \"modules/*/*\"]]\n");
+    write_file(deep / "src/root.eco", "namespace root;\n");
+    write_file(deep / "modules/core/module.eco", "#[module: \"core\"]\n#[sources: \"*.eco\"]\n");
+    write_file(deep / "modules/auth/carbon/module.eco", "#[module: \"carbon\"]\n#[sources: \"*.eco\"]\n");
+    write_file(deep / "modules/.hidden/module.eco", "#[module: \"hidden\"]\n#[sources: \"*.eco\"]\n");
+
+    const ProcessResult dumped = project.echoc("build -p manifest -m " + EchoTests::quoted(deep));
+    INFO(dumped.output);
+
+    REQUIRE(dumped.exit_code == 0);
+    REQUIRE(dumped.output.find("\"members\": [\"modules/core\", \"modules/auth/carbon\"]") != std::string::npos);
+}
+
 // **a test run pointed at several modules is one build and one runner.** none of them is "the program", so
 // the question several roots cannot answer for `build` is not asked: each contributes its tests
 TEST_CASE("a test run over several modules runs the tests of each", "[test_targets]")

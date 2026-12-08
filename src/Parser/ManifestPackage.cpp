@@ -50,7 +50,7 @@ void Parser::read_manifest_requires(
 {
     for (const AST::AttributeValue *entry : AST::AttributeReader::each(written)) {
         if (!entry->has_tag() || !entry->is(AST::AttributeValueKind::t_record)) {
-            reader.refuse(entry->span, "a requirement is '\"name\" { version:, source: git \"...\", rev: }'.");
+            reader.refuse(entry->span, "a requirement is '\"name\" { version:, source: git \"...\" | repository \"...\", rev: }', where source is optional.");
             continue;
         }
 
@@ -86,10 +86,10 @@ void Parser::read_manifest_requires(
         }
 
         const AST::AttributeValue *version = reader.require_field(*entry, "version");
-        const AST::AttributeValue *source = reader.require_field(*entry, "source");
+        const AST::AttributeValue *source = reader.field(*entry, "source");
         reader.reject_unknown_fields(*entry, { "version", "source", "rev" });
 
-        if (reader.has_refusals() || version == nullptr || source == nullptr) {
+        if (reader.has_refusals() || version == nullptr) {
             continue;
         }
 
@@ -101,12 +101,14 @@ void Parser::read_manifest_requires(
             requirement.version = value.value();
         }
 
-        Parser::RequirementSourceKind kind = Parser::RequirementSourceKind::t_git;
+        // no source is the package manager's to answer, through the root's repositories
+        Parser::RequirementSourceKind kind = Parser::RequirementSourceKind::t_none;
         static const std::vector<std::pair<std::string, Parser::RequirementSourceKind>> kinds = {
-            { "git", Parser::RequirementSourceKind::t_git }
+            { "git", Parser::RequirementSourceKind::t_git },
+            { "repository", Parser::RequirementSourceKind::t_repository }
         };
 
-        if (reader.tag(*source, kinds, "source", "git", kind)) {
+        if (source != nullptr && reader.tag(*source, kinds, "source", "git, repository", kind)) {
             requirement.source_kind = kind;
 
             if (std::optional<std::string> value = reader.string(*source)) {
