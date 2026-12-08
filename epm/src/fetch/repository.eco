@@ -48,6 +48,8 @@ public struct Published
     string $echoc;
     bool $yanked;
     array<manifest::Requirement> $requires;
+    // what each public target (a tool `epm run` starts) requires, by target
+    array<manifest::ScopedRequirement> $tools;
     manifest::Dist $dist;
 
     constructor(util::Version $version, string $tag, string $rev, manifest::Dist $dist)
@@ -58,6 +60,7 @@ public struct Published
         $this->echoc = '';
         $this->yanked = false;
         $this->requires = array<manifest::Requirement>();
+        $this->tools = array<manifest::ScopedRequirement>();
         $this->dist = $dist;
     }
 }
@@ -576,29 +579,68 @@ public function parse_listing(
         $p->echoc = $v['echoc']->asStr() ?? '';
         $p->yanked = $v['yanked']->asBool() ?? false;
 
-        array<json::Value> $reqs = $v['requires']->asArray() ?? array<json::Value>();
+        string $bad_req = requirements_of($spelled, $v['requires'], $p->requires);
 
-        foreach ($reqs as &$r) {
-            string $rname = $r['name']->asStr() ?? '';
+        if (!$bad_req->empty()) {
+            return .error($bad_req);
+        }
 
-            if (!manifest::usable_name($rname)) {
-                return .error("{$spelled} requires '{$rname}', which is not a package name");
+        array<json::Value> $tools = $v['tools']->asArray() ?? array<json::Value>();
+
+        foreach ($tools as &$t) {
+            string $target = $t['name']->asStr() ?? '';
+
+            if ($target->empty()) {
+                return .error("{$spelled} lists a tool without a name");
             }
 
-            manifest::Origin $origin = manifest::origin_from_json($r['source']);
-            bool $git = $origin->kind == 'git' && manifest::usable_url($origin->locator);
+            array<manifest::Requirement> $needs = array<manifest::Requirement>();
+            string $bad_tool = requirements_of($spelled, $t['requires'], $needs);
 
-            if ($origin->kind != 'none' && !$git) {
-                return .error("{$spelled} requires '{$rname}' from a source epm does not take from a repository (null or git)");
+            if (!$bad_tool->empty()) {
+                return .error($bad_tool);
             }
 
-            $p->requires[] = manifest::Requirement($rname, $r['version']->asStr() ?? '*', $origin, '');
+            foreach ($needs as const &$n) {
+                $p->tools[] = manifest::ScopedRequirement($target, manifest::TargetKind::exe, $n);
+            }
         }
 
         $out->versions[] = mv $p;
     }
 
     return .ok($out);
+}
+
+/**
+ * `$list`, a version's `requires` (or a tool's), into `$out`; the reason when one is malformed.
+ */
+private function requirements_of(
+    const string& $spelled,
+    const json::Value& $list,
+    array<manifest::Requirement>& $out
+) : string
+{
+    array<json::Value> $reqs = $list->asArray() ?? array<json::Value>();
+
+    foreach ($reqs as &$r) {
+        string $rname = $r['name']->asStr() ?? '';
+
+        if (!manifest::usable_name($rname)) {
+            return "{$spelled} requires '{$rname}', which is not a package name";
+        }
+
+        manifest::Origin $origin = manifest::origin_from_json($r['source']);
+        bool $git = $origin->kind == 'git' && manifest::usable_url($origin->locator);
+
+        if ($origin->kind != 'none' && !$git) {
+            return "{$spelled} requires '{$rname}' from a source epm does not take from a repository (null or git)";
+        }
+
+        $out[] = manifest::Requirement($rname, $r['version']->asStr() ?? '*', $origin, '');
+    }
+
+    return '';
 }
 
 /**
@@ -783,6 +825,15 @@ private function manifest_of(const string& $name, const Published& $p) : manifes
 {
     manifest::Manifest $m = manifest::Manifest($name, $p->version->spelling(), '');
     $m->requires->extend($p->requires);
+
+    // a tool's requires sit in its target's scope, as `#[target: exe { public: true }]` puts them
+    foreach ($p->tools as const &$t) {
+        if (!$m->offers($t->target)) {
+            $m->public_targets[] = $t->target;
+        }
+        $m->scoped[] = $t;
+    }
+
     return $m;
 }
 

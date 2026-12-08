@@ -17,6 +17,7 @@ test metadata_parses_versions_requires_and_dists
         '{"name": "echopack/calendar", "description": "dates", "abandoned": {"replacement": "echopack/time"}, "source": {"kind": "git", "url": "https://github.com/echopack/calendar"}, "versions": [',
         '{"version": "0.1.2", "tag": "v0.1.2", "rev": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "echoc": ">=0.14.0", "yanked": false, ',
         '"requires": [{"name": "echopack/container", "version": "^0.1.0", "source": null}, {"name": "echolang/libjson", "version": "^0.2", "source": {"kind": "git", "url": "https://github.com/echolang/libjson"}}], ',
+        '"tools": [{"name": "cal", "requires": [{"name": "echolang/libcommand", "version": "^0.1", "source": null}]}], ',
         '"dist": {"kind": "tar.gz", "url": "https://pack.echoc.dev/dl/echopack/calendar/0.1.2", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "path": "", "tree": "2222222222222222222222222222222222222222222222222222222222222222"}}, ',
         '{"version": "0.1.3", "tag": "v0.1.3", "rev": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "yanked": true, "requires": [], ',
         '"dist": {"kind": "tar.gz", "url": "https://x/a.tgz", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "path": "sub", "tree": "2222222222222222222222222222222222222222222222222222222222222222"}}, ',
@@ -41,6 +42,10 @@ test metadata_parses_versions_requires_and_dists
     assert($l->versions[0]->requires->count() == 2);
     assert($l->versions[0]->requires[0]->origin->kind == 'none');
     assert($l->versions[0]->requires[1]->origin->kind == 'git');
+    assert($l->versions[0]->tools->count() == 1);
+    assert($l->versions[0]->tools[0]->target == 'cal');
+    assert($l->versions[0]->tools[0]->req->name == 'echolang/libcommand');
+    assert($l->versions[1]->tools->count() == 0);
     assert($l->versions[0]->dist->url == 'https://pack.echoc.dev/dl/echopack/calendar/0.1.2');
     assert($l->versions[1]->yanked);
     assert($l->versions[1]->dist->path == 'sub');
@@ -444,6 +449,50 @@ test add_by_name_writes_a_sourceless_line_locks_and_installs_from_the_lock
     // a name no repository has is refused, and the manifest is left alone
     assert(cmd::add_from_repositories($app, 'echopack/ghost', '') == 1);
     assert(!scratch::read(sys::join($app, 'module.eco'))->contains('ghost'));
+
+    scratch::gone($repo_root);
+    scratch::gone($app);
+}
+
+test a_direct_packages_tool_brings_what_the_tool_requires
+{
+    string $repo_root = scratch::dir('tool-repo');
+    string $base = scratch::repository($repo_root, 't');
+
+    // echopack/cli is what lib's public tool needs; lib itself needs nothing
+    string $cli_tree = scratch::release_archive($repo_root, 'cli-0.1.0', 'echopack/cli', '0.1.0', '');
+    string $cli_tgz = scratch::tarball(sys::join($repo_root, 'cli-0.1.0'), sys::join($repo_root, 'cli.tgz'));
+    array<string> $cli_versions = array<string>();
+    $cli_versions[] = scratch::version_json('0.1.0', REV_B, $cli_tgz, sys::file_sha256($cli_tgz), '', $cli_tree, '[]', false);
+    scratch::publish($repo_root, 'echopack/cli', 'https://example.com/cli', $cli_versions);
+
+    string $lib_tree = scratch::release_archive($repo_root, 'lib-0.1.0', 'echopack/lib', '0.1.0', '');
+    string $lib_tgz = scratch::tarball(sys::join($repo_root, 'lib-0.1.0'), sys::join($repo_root, 'lib.tgz'));
+    string $lib_version = scratch::version_json('0.1.0', REV_A, $lib_tgz, sys::file_sha256($lib_tgz), '', $lib_tree, '[]', false);
+    array<string> $lib_versions = array<string>();
+    $lib_versions[] = str::replace(
+        $lib_version,
+        '"requires": []',
+        '"requires": [], "tools": [{"name": "lib", "requires": [{"name": "echopack/cli", "version": "^0.1", "source": null}]}]'
+    );
+    scratch::publish($repo_root, 'echopack/lib', 'https://example.com/lib', $lib_versions);
+
+    string $app = scratch::dir('tool-app');
+    scratch::path_module(
+        $app,
+        'app',
+        '0.1.0',
+        "#[epm::repository: \{ name: \"t\", url: \"{$base}\" }]\n#[epm::repository: \{ name: \"pack\", disabled: true }]\n"
+    );
+
+    assert(cmd::add_from_repositories($app, 'echopack/lib', '') == 0);
+
+    // as from a git source: `epm run lib` needs cli, so a project that requires lib gets it
+    assert(sys::is_file(sys::join($app, 'vendor/echopack/lib/module.eco')));
+    assert(sys::is_file(sys::join($app, 'vendor/echopack/cli/module.eco')));
+    lock::Lock $lock = guard lock::load(sys::join($app, 'epm.lock.json'));
+    assert($lock->find('echopack/cli') != null);
+    assert(cmd::verify_at($app) == 0);
 
     scratch::gone($repo_root);
     scratch::gone($app);
