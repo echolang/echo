@@ -39,7 +39,7 @@ namespace AST
         // count is an OOM backstop. a program may instantiate array for every type
         // it names. MAX_ROUNDS is the fixpoint itself not converging
         constexpr size_t MAX_TYPE_DEPTH = 32;
-        constexpr size_t MAX_INSTANCES = 50'000;
+        constexpr size_t MAX_INSTANCES = 1'000'000;
         constexpr size_t MAX_ROUNDS = 256;
 
     }
