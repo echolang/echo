@@ -380,61 +380,33 @@ void keep_module_flags_only(llvm::Module &module)
     }
 }
 
-std::unordered_map<const llvm::Function *, AST::File *> function_homes(
-    Compiler::LLVM::CmpUnit &unit,
-    llvm::Module &module,
-    const Compiler::LLVM::CodegenContext &ctx
+// every defined function's home, read off the unit's settled homes by symbol: its file, else its
+// `__shared` bucket past the files. a body the optimizer minted is in no table and hashes its name
+std::unordered_map<const llvm::Function *, uint32_t> function_homes(
+    const Compiler::LLVM::CmpUnit &unit,
+    llvm::Module &module
 )
 {
-    std::unordered_map<const llvm::Function *, AST::File *> home_of;
-
-    if (unit.ast_module == nullptr) {
-        return home_of;
-    }
-
-    const Compiler::LLVM::FunctionTable &table = unit.function_table;
-
-    AST::File *entry_home = nullptr;
-
-    for (AST::File &file : unit.ast_module->files()) {
-        if (!ctx.entry_file.empty() && file.get_path() == ctx.entry_file) {
-            entry_home = &file;
-            break;
-        }
-    }
-
-    if (entry_home == nullptr) {
-        entry_home = unit.ast_module->files().first();
-    }
+    std::unordered_map<const llvm::Function *, uint32_t> home_of;
+    const uint32_t files = static_cast<uint32_t>(unit.homes.files.size());
 
     for (llvm::Function &function : module) {
         if (function.isDeclaration()) {
             continue;
         }
 
-        const auto entry_symbol = ctx.options.codegen.entry_symbol();
-        if (entry_home != nullptr && entry_symbol.has_value()
-            && function.getName() == *entry_symbol) {
-            home_of[&function] = entry_home;
+        const std::string name(function.getName());
+
+        auto file = unit.homes.file_of.find(name);
+        if (file != unit.homes.file_of.end()) {
+            home_of[&function] = file->second;
             continue;
         }
 
-        const Compiler::LLVM::function_id_t id = table.get_function_id_by_name(std::string(function.getName()));
-        if (id == 0) {
-            continue;
-        }
-
-        const AST::FunctionDeclNode *decl = table.get_function(id).ast_funcdecl;
-        if (decl == nullptr) {
-            continue;
-        }
-
-        AST::File *file = ctx.file_of(decl);
-        if (file == nullptr || file->module != unit.ast_module) {
-            continue;
-        }
-
-        home_of[&function] = file;
+        auto bucket = unit.homes.bucket_of.find(name);
+        home_of[&function] = files + (bucket != unit.homes.bucket_of.end()
+            ? bucket->second
+            : Compiler::LLVM::shared_bucket_for(name));
     }
 
     return home_of;
@@ -445,8 +417,8 @@ using Compiler::LLVM::Definition;
 Definition definition_of(
     const llvm::GlobalValue *global,
     const std::unordered_set<const llvm::GlobalValue *> &needed,
-    const std::unordered_map<const llvm::Function *, AST::File *> &home_of,
-    const std::vector<AST::File *> &group_files,
+    const std::unordered_map<const llvm::Function *, uint32_t> &home_of,
+    const std::vector<uint32_t> &group_files,
     bool group_shared,
     bool clone_inline
 )
@@ -460,7 +432,7 @@ Definition definition_of(
     }
 
     auto *function = llvm::dyn_cast<llvm::Function>(global);
-    AST::File *home = nullptr;
+    std::optional<uint32_t> home;
 
     if (function != nullptr) {
         auto found = home_of.find(function);
@@ -469,9 +441,9 @@ Definition definition_of(
         }
     }
 
-    const bool home_is_here = home == nullptr
+    const bool home_is_here = !home.has_value()
         ? group_shared
-        : std::find(group_files.begin(), group_files.end(), home) != group_files.end();
+        : std::find(group_files.begin(), group_files.end(), *home) != group_files.end();
 
     if (home_is_here) {
         return Definition::t_defined;
@@ -510,8 +482,8 @@ std::vector<llvm::GlobalValue *> roots_from_names(
 // reference, as a leaf. the same set partition_unit hashes and materialize_partition clones
 std::unordered_set<const llvm::GlobalValue *> needed_by(
     const std::vector<llvm::GlobalValue *> &roots,
-    const std::unordered_map<const llvm::Function *, AST::File *> &home_of,
-    const std::vector<AST::File *> &files,
+    const std::unordered_map<const llvm::Function *, uint32_t> &home_of,
+    const std::vector<uint32_t> &files,
     bool shared,
     bool clone_inline
 )
@@ -731,7 +703,7 @@ std::unique_ptr<llvm::Module> clone_needed(
 struct Group
 {
     std::string label;
-    std::vector<AST::File *> files;
+    std::vector<uint32_t> files;
     std::vector<llvm::GlobalValue *> roots;
     bool shared = false;
 };
@@ -791,6 +763,79 @@ void pack_groups(std::vector<Group> &groups, size_t max_groups)
 
 };
 
+uint32_t Compiler::LLVM::shared_bucket_for(const std::string &family)
+{
+    return static_cast<uint32_t>(Compiler::fnv1a64(family, Compiler::k_fnv_offset_basis) % k_shared_buckets);
+}
+
+void Compiler::LLVM::settle_unit_homes(CmpUnit &unit, const CodegenContext &ctx)
+{
+    UnitHomes &homes = unit.homes;
+    homes = UnitHomes();
+
+    if (unit.ast_module == nullptr) {
+        return;
+    }
+
+    homes.settled = true;
+    homes.module_name = unit.ast_module->name;
+
+    std::unordered_map<const AST::File *, uint32_t> index_of;
+    std::optional<uint32_t> entry_home;
+
+    for (AST::File &file : unit.ast_module->files()) {
+        const uint32_t index = static_cast<uint32_t>(homes.files.size());
+        index_of[&file] = index;
+        homes.files.push_back(file.get_path());
+
+        if (!entry_home && !ctx.entry_file.empty() && file.get_path() == ctx.entry_file) {
+            entry_home = index;
+        }
+    }
+
+    if (!entry_home && !homes.files.empty()) {
+        entry_home = 0;
+    }
+
+    const FunctionTable &table = unit.function_table;
+
+    for (function_id_t id = 1; id < table.size(); id++) {
+        const std::string &name = table.get_function_name(id);
+
+        // a later push of one name replaces the earlier one, as get_function_id_by_name answers
+        if (table.get_function_id_by_name(name) != id) {
+            continue;
+        }
+
+        const AST::FunctionDeclNode *decl = table.get_function(id).ast_funcdecl;
+        if (decl == nullptr) {
+            continue;
+        }
+
+        AST::File *file = ctx.file_of(decl);
+        if (file != nullptr && file->module == unit.ast_module) {
+            homes.file_of[name] = index_of.at(file);
+            continue;
+        }
+
+        // a member of an instance stays beside the instance's other members, and a generic free
+        // function beside the others stamped for its first argument: `stable<Item, L>` calls
+        // `stable_rec<Item, L>`, which the inliner loses across buckets
+        if (decl->owner_type != nullptr) {
+            homes.bucket_of[name] = shared_bucket_for(decl->owner_type->mangled_token());
+        }
+        else if (decl->template_ref != nullptr && !decl->instantiation_args.empty()) {
+            homes.bucket_of[name] = shared_bucket_for(decl->instantiation_args.front().get_mangled_name());
+        }
+    }
+
+    // the entry point is written in the entry file, whatever the table says
+    const auto entry_symbol = ctx.options.codegen.entry_symbol();
+    if (entry_home && entry_symbol.has_value()) {
+        homes.file_of[*entry_symbol] = *entry_home;
+    }
+}
+
 std::unordered_set<const llvm::GlobalValue *> Compiler::LLVM::reachable_from(
     const std::vector<llvm::GlobalValue *> &roots
 )
@@ -799,36 +844,30 @@ std::unordered_set<const llvm::GlobalValue *> Compiler::LLVM::reachable_from(
 }
 
 std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
-    CmpUnit &unit,
+    const CmpUnit &unit,
     llvm::Module &module,
-    const CodegenContext &ctx,
     const PartitionEnv &env,
     size_t max_groups,
     bool clone_inline
 )
 {
-    if (unit.ast_module == nullptr) {
+    if (!unit.homes.settled) {
         return {};
     }
 
-    const std::unordered_map<const llvm::Function *, AST::File *> home_of =
-        function_homes(unit, module, ctx);
+    const std::unordered_map<const llvm::Function *, uint32_t> home_of = function_homes(unit, module);
+    const uint32_t files = static_cast<uint32_t>(unit.homes.files.size());
 
-    std::unordered_map<AST::File *, std::vector<llvm::GlobalValue *>> roots_of;
-    std::vector<llvm::GlobalValue *> shared_roots;
+    // a defined function always has a home; what is left goes to bucket 0
+    std::unordered_map<uint32_t, std::vector<llvm::GlobalValue *>> roots_of;
+    std::vector<llvm::GlobalValue *> &shared_roots = roots_of[files];
 
     for (llvm::Function &function : module) {
         if (function.isDeclaration()) {
             continue;
         }
 
-        auto found = home_of.find(&function);
-        if (found != home_of.end() && found->second != nullptr) {
-            roots_of[found->second].push_back(&function);
-        }
-        else {
-            shared_roots.push_back(&function);
-        }
+        roots_of[home_of.at(&function)].push_back(&function);
     }
 
     for (llvm::GlobalVariable &global : module.globals()) {
@@ -858,22 +897,20 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
 
     std::vector<Group> groups;
 
-    for (AST::File &file : unit.ast_module->files()) {
-        auto found = roots_of.find(&file);
+    for (uint32_t home = 0; home < files + k_shared_buckets; home++) {
+        auto found = roots_of.find(home);
         if (found == roots_of.end() || found->second.empty()) {
             continue;
         }
 
+        const bool shared = home >= files;
         groups.push_back(Group{
-            file.get_path().filename().string(),
-            { &file },
+            shared ? fmt::format("__shared.{}", home - files) : unit.homes.files[home].filename().string(),
+            { home },
             found->second,
-            false,
+            // bucket 0 defines what no function owns: globals, aliases, the ctor lists
+            home == files,
         });
-    }
-
-    if (!shared_roots.empty()) {
-        groups.push_back(Group{ "__shared", {}, shared_roots, true });
     }
 
     pack_groups(groups, max_groups);
@@ -900,6 +937,7 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
         partition.clone_inline = clone_inline;
         partition.files = group.files;
         partition.hex = partition_hex(needed, kind, env, digests);
+        partition.weight = group_weight(group);
 
         for (llvm::GlobalValue *root : group.roots) {
             if (root->hasName()) {
@@ -913,14 +951,10 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
     return partitions;
 }
 
-Compiler::LLVM::PartitionIndex Compiler::LLVM::index_partitions(
-    CmpUnit &unit,
-    llvm::Module &module,
-    const CodegenContext &ctx
-)
+Compiler::LLVM::PartitionIndex Compiler::LLVM::index_partitions(const CmpUnit &unit, llvm::Module &module)
 {
     PartitionIndex index;
-    index.home_of = function_homes(unit, module, ctx);
+    index.home_of = function_homes(unit, module);
 
     size_t position = 0;
     for (const llvm::GlobalVariable &global : module.globals()) {
@@ -945,7 +979,7 @@ std::string Compiler::LLVM::materialize_partition(
     const PartitionIndex &index
 )
 {
-    const std::unordered_map<const llvm::Function *, AST::File *> &home_of = index.home_of;
+    const std::unordered_map<const llvm::Function *, uint32_t> &home_of = index.home_of;
 
     const std::vector<llvm::GlobalValue *> roots = roots_from_names(module, part.root_names);
     const std::unordered_set<const llvm::GlobalValue *> needed =

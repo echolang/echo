@@ -17,9 +17,15 @@
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
+#include <llvm/Support/ThreadPool.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Target/TargetMachine.h>
 
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <unordered_set>
 
@@ -64,45 +70,146 @@ static IsolatedEmitRequest make_isolated_request(
     return request;
 }
 
-// one object a split unit is made of
-struct PartitionPiece
+// every isolated job of one emit, started as soon as it is known: a library is optimized while the
+// entry unit is still being split, and a piece compiles while the next one is materialized. jobs <= 1
+// runs each one on this thread as it arrives
+class EmitQueue
 {
-    std::filesystem::path object_path;
-    // empty when the object is already there
-    std::string bitcode;
+public:
+    explicit EmitQueue(unsigned jobs) : _jobs(jobs)
+    {
+        if (jobs > 1) {
+            _pool.emplace(llvm::hardware_concurrency(jobs));
+        }
+    }
+
+    // a piece to compile. `bounded` holds this thread while 2 * jobs pieces wait for a worker, so the
+    // bitcode not yet compiled stays bounded. never from a worker: a worker waiting on its own pool
+    // could wait forever
+    void emit(IsolatedEmitRequest request, bool bounded)
+    {
+        if (!_pool) {
+            finished(emit_isolated_unit(request));
+            return;
+        }
+
+        {
+            std::unique_lock<std::mutex> lock(_mutex);
+            if (bounded) {
+                _started.wait(lock, [&] { return _waiting < 2 * static_cast<size_t>(_jobs); });
+            }
+            _waiting++;
+        }
+
+        auto shared = std::make_shared<IsolatedEmitRequest>(std::move(request));
+        _pool->async([this, shared] {
+            {
+                std::lock_guard<std::mutex> lock(_mutex);
+                _waiting--;
+            }
+            _started.notify_all();
+
+            IsolatedEmitResult result = emit_isolated_unit(*shared);
+            // the bitcode goes with the job, not with the emit
+            shared->bitcode = std::string();
+            finished(std::move(result));
+        });
+    }
+
+    // any other job: a library's split, which emits its own pieces
+    void run(std::function<void()> work)
+    {
+        if (!_pool) {
+            work();
+            return;
+        }
+
+        _pool->async(std::move(work));
+    }
+
+    // a job that did not compile anything but was timed
+    void finished(IsolatedEmitResult result)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _results.push_back(std::move(result));
+    }
+
+    // waits for every job, then times them. false when one failed, with its error printed
+    bool finish()
+    {
+        if (_pool) {
+            _pool->wait();
+        }
+
+        Compiler::PhaseTimings &clock = Compiler::PhaseTimings::instance();
+
+        for (const IsolatedEmitResult &result : _results) {
+            if (!result.ok) {
+                Compiler::ProgressReporter::instance().suspend();
+                llvm::errs() << result.error << "\n";
+                return false;
+            }
+
+            clock.record("optimize", result.optimize_ms);
+            clock.record("machine code", result.isel_ms);
+
+            clock.record_slowest("optimize", result.slowest_optimize);
+            clock.record_slowest("machine code", result.slowest_isel);
+        }
+
+        return true;
+    }
+
+private:
+    unsigned _jobs = 1;
+    std::mutex _mutex;
+    std::condition_variable _started;
+    size_t _waiting = 0;
+    std::vector<IsolatedEmitResult> _results;
+    // last, so it is joined before anything its jobs touch goes
+    std::optional<llvm::DefaultThreadPool> _pool;
 };
 
-// the pieces of `parts`, one per distinct hash, each materialized unless its object is a hit
-static std::vector<PartitionPiece> partition_pieces(
-    CmpUnit &unit,
+// the object paths of `parts`, one per distinct hash, in partition order. each miss is materialized
+// and handed to `emit`, the largest first, so the longest compile is not the last one to start
+static std::vector<std::filesystem::path> partition_pieces(
+    const CmpUnit &unit,
     llvm::Module &module,
     const std::vector<UnitPartition> &parts,
     const std::filesystem::path &dest,
-    const CodegenContext &ctx
+    const std::function<void(std::filesystem::path, std::string)> &emit
 )
 {
-    std::vector<PartitionPiece> pieces;
+    std::vector<std::filesystem::path> pieces;
+    std::vector<const UnitPartition *> misses;
     std::unordered_set<std::string> seen;
-    // built on the first miss: a warm build reads none of it
-    std::optional<PartitionIndex> index;
 
     for (const UnitPartition &part : parts) {
         if (!seen.insert(part.hex).second) {
             continue;
         }
 
-        PartitionPiece piece;
-        piece.object_path = dest.parent_path() / ("p." + part.hex + ".o");
-
-        if (!Compiler::cached_object_is_hit(piece.object_path)) {
-            if (!index) {
-                index = index_partitions(unit, module, ctx);
-            }
-
-            piece.bitcode = materialize_partition(module, part, *index);
+        std::filesystem::path object = dest.parent_path() / ("p." + part.hex + ".o");
+        if (!Compiler::cached_object_is_hit(object)) {
+            misses.push_back(&part);
         }
 
-        pieces.push_back(std::move(piece));
+        pieces.push_back(std::move(object));
+    }
+
+    if (misses.empty()) {
+        return pieces;
+    }
+
+    std::stable_sort(misses.begin(), misses.end(), [](const UnitPartition *a, const UnitPartition *b) {
+        return a->weight > b->weight;
+    });
+
+    // a warm build with no miss reads none of it
+    const PartitionIndex index = index_partitions(unit, module);
+
+    for (const UnitPartition *part : misses) {
+        emit(dest.parent_path() / ("p." + part->hex + ".o"), materialize_partition(module, *part, index));
     }
 
     return pieces;
@@ -119,71 +226,49 @@ struct LibrarySplitRequest
     size_t output = 0;
 };
 
-struct LibrarySplitResult
-{
-    IsolatedEmitResult prepared;
-    std::vector<PartitionPiece> pieces;
-};
-
-// reads `request.unit` and `ctx` and writes neither: Partition's function_homes asks the unit's
-// function table by name and the AST where a declaration was written
-static LibrarySplitResult split_library_unit(
-    const LibrarySplitRequest &request,
-    const CodegenContext &ctx,
-    const PartitionEnv &env
+// reads `request.unit` and writes nothing beside another worker: Partition reads the unit's
+// settled homes by name, never its AST. answers the library's object paths; its misses go to `queue`
+static std::vector<std::filesystem::path> split_library_unit(
+    LibrarySplitRequest &request,
+    const PartitionEnv &env,
+    EmitQueue &queue
 )
 {
-    LibrarySplitResult result;
+    IsolatedEmitResult prepared;
     llvm::LLVMContext context;
     IsolatedModule loaded;
 
-    if (!load_isolated_module(request.whole, context, loaded, result.prepared)) {
-        return result;
+    const bool ok = load_isolated_module(request.whole, context, loaded, prepared);
+    // the unit's IR is in `loaded` now
+    request.whole.bitcode = std::string();
+
+    if (!ok) {
+        queue.finished(std::move(prepared));
+        return {};
     }
+
+    // compiled already, and only timed here
+    prepared.isel_ms = 0.0;
+    queue.finished(prepared);
 
     // nothing optimizes a piece after this, so no piece carries a copy for an inliner
     const std::vector<UnitPartition> parts =
-        partition_unit(*request.unit, *loaded.module, ctx, env, k_library_partitions, false);
+        partition_unit(*request.unit, *loaded.module, env, k_library_partitions, false);
+
+    auto emit = [&](std::filesystem::path object, std::string bitcode) {
+        IsolatedEmitRequest piece = request.whole;
+        piece.bitcode = std::move(bitcode);
+        piece.object_path = std::move(object);
+        piece.already_optimized = true;
+        queue.emit(std::move(piece), false);
+    };
 
     if (parts.size() < 2) {
-        result.pieces.push_back({ request.whole.object_path, bitcode_of(*loaded.module) });
-        return result;
+        emit(request.whole.object_path, bitcode_of(*loaded.module));
+        return { request.whole.object_path };
     }
 
-    result.pieces = partition_pieces(*request.unit, *loaded.module, parts, request.whole.object_path, ctx);
-    return result;
-}
-
-static bool run_isolated_emits(std::vector<IsolatedEmitRequest> &requests, unsigned jobs)
-{
-    if (requests.empty()) {
-        return true;
-    }
-
-    Compiler::PhaseTimings &clock = Compiler::PhaseTimings::instance();
-    std::vector<IsolatedEmitResult> results(requests.size());
-
-    // isolated workers parse their own bitcode and never write this stream, so the live row stays
-    // drawn through ISel. a failed unit suspends below before the dump
-    Compiler::run_jobs(jobs, requests.size(), [&](size_t i) {
-        results[i] = emit_isolated_unit(requests[i]);
-    });
-
-    for (size_t i = 0; i < results.size(); i++) {
-        if (!results[i].ok) {
-            Compiler::ProgressReporter::instance().suspend();
-            llvm::errs() << results[i].error << "\n";
-            return false;
-        }
-
-        clock.record("optimize", results[i].optimize_ms);
-        clock.record("machine code", results[i].isel_ms);
-
-        clock.record_slowest("optimize", results[i].slowest_optimize);
-        clock.record_slowest("machine code", results[i].slowest_isel);
-    }
-
-    return true;
+    return partition_pieces(*request.unit, *loaded.module, parts, request.whole.object_path, emit);
 }
 
 bool emit_unit_objects(
@@ -223,21 +308,11 @@ bool emit_unit_objects(
     };
 
     std::vector<Output> outputs;
-    std::vector<IsolatedEmitRequest> isolated;
+    EmitQueue queue(jobs);
 
-    std::vector<LibrarySplitRequest> libraries;
-
-    // a split unit's pieces join its output, and the ones not already there are queued for ISel
-    auto queue_pieces = [&](Output &output, std::vector<PartitionPiece> &pieces, bool already_optimized) {
-        for (PartitionPiece &piece : pieces) {
-            output.pieces.push_back(piece.object_path);
-
-            if (!piece.bitcode.empty()) {
-                isolated.push_back(make_isolated_request(
-                    std::move(piece.bitcode), piece.object_path, ctx, sub, already_optimized, timings));
-            }
-        }
-    };
+    // a split library's object paths, filled by its job. a deque so a job's slot never moves
+    std::deque<LibrarySplitRequest> libraries;
+    std::deque<std::vector<std::filesystem::path>> library_pieces;
 
     for (auto &cmp_unit : ctx.cmp_units) {
         if (!cmp_unit->llvm_module) {
@@ -245,18 +320,19 @@ bool emit_unit_objects(
         }
 
         Output output;
-        output.dest = object_for(cmp_unit->ast_module->name);
+        output.dest = object_for(cmp_unit->homes.module_name);
 
         const bool can_split = can_join_relocatable(env)
-            && cmp_unit->ast_module != nullptr
+            && cmp_unit->homes.settled
             && !cmp_unit->optimized
             && !cmp_unit->merged
             && !ctx.options.debug_info;
 
         // a library is optimized whole, then only ISel fans out: split earlier and you lose inlining.
-        // both happen in split_library_unit, beside every other library's
-        if (can_split && cmp_unit->ast_module->name != ctx.entry_module_name) {
-            LibrarySplitRequest request;
+        // both happen in split_library_unit, on a worker, while this thread goes on to the next unit
+        if (can_split && cmp_unit->homes.module_name != ctx.entry_module_name) {
+            LibrarySplitRequest &request = libraries.emplace_back();
+            std::vector<std::filesystem::path> &pieces = library_pieces.emplace_back();
             request.unit = cmp_unit.get();
             request.whole = make_isolated_request(
                 bitcode_of(*cmp_unit->llvm_module), output.dest, ctx, sub, false, timings);
@@ -265,21 +341,29 @@ bool emit_unit_objects(
             cmp_unit->llvm_module.reset();
             cmp_unit->optimized = true;
 
-            libraries.push_back(std::move(request));
+            queue.run([&request, &pieces, &env, &queue] {
+                pieces = split_library_unit(request, env, queue);
+            });
+
             outputs.push_back(std::move(output));
             continue;
         }
 
+        // wall time, on this thread. the workers compile what it hands them as it goes
+        std::optional<Compiler::ScopedPhase> split_phase;
         std::vector<UnitPartition> parts;
         if (can_split) {
+            split_phase.emplace("split entry");
             // the entry unit's pieces are optimized after the split, unless nothing is. see partition_unit
-            parts = partition_unit(*cmp_unit, *cmp_unit->llvm_module, ctx, env, 0, !env.no_optimize);
+            parts = partition_unit(*cmp_unit, *cmp_unit->llvm_module, env, 0, !env.no_optimize);
         }
 
         if (parts.size() >= 2) {
-            std::vector<PartitionPiece> pieces =
-                partition_pieces(*cmp_unit, *cmp_unit->llvm_module, parts, output.dest, ctx);
-            queue_pieces(output, pieces, false);
+            output.pieces = partition_pieces(
+                *cmp_unit, *cmp_unit->llvm_module, parts, output.dest,
+                [&](std::filesystem::path object, std::string bitcode) {
+                    queue.emit(make_isolated_request(std::move(bitcode), std::move(object), ctx, sub, false, timings), true);
+                });
 
             cmp_unit->llvm_module.reset();
             cmp_unit->optimized = true;
@@ -292,30 +376,6 @@ bool emit_unit_objects(
         outputs.push_back(std::move(output));
     }
 
-    if (!libraries.empty()) {
-        Compiler::PhaseTimings &clock = Compiler::PhaseTimings::instance();
-        std::vector<LibrarySplitResult> splits(libraries.size());
-
-        Compiler::run_jobs(jobs, libraries.size(), [&](size_t i) {
-            splits[i] = split_library_unit(libraries[i], ctx, env);
-            // the unit's IR is in its pieces now
-            libraries[i].whole.bitcode = std::string();
-        });
-
-        for (size_t i = 0; i < splits.size(); i++) {
-            if (!splits[i].prepared.ok) {
-                Compiler::ProgressReporter::instance().suspend();
-                llvm::errs() << splits[i].prepared.error << "\n";
-                return false;
-            }
-
-            clock.record("optimize", splits[i].prepared.optimize_ms);
-            clock.record_slowest("optimize", splits[i].prepared.slowest_optimize);
-
-            queue_pieces(outputs[libraries[i].output], splits[i].pieces, true);
-        }
-    }
-
     std::vector<Output *> live;
     for (Output &output : outputs) {
         if (output.whole != nullptr) {
@@ -324,7 +384,7 @@ bool emit_unit_objects(
     }
 
     // a single live module, or `ECO_JOBS=1`, stays in this LLVMContext. the bitcode
-    // round-trip is the cost; run_jobs would keep one item on this thread either way.
+    // round-trip is the cost; a queue would keep one item on this thread either way.
     // the row says whether the target snapshots; the host check is this process's LLVM
     const bool in_memory =
         !host_bitcode_round_trip_works()
@@ -343,6 +403,7 @@ bool emit_unit_objects(
                 Compiler::ScopedPhase machine_code("machine code");
 
                 if (!backend.emit_object(*output->whole, output->dest)) {
+                    queue.finish();
                     return false;
                 }
             }
@@ -350,18 +411,27 @@ bool emit_unit_objects(
     }
     else {
         for (Output *output : live) {
-            isolated.push_back(make_isolated_request(
+            queue.emit(make_isolated_request(
                 bitcode_of(*output->whole->llvm_module), output->dest, ctx, sub,
-                output->whole->optimized, timings));
+                output->whole->optimized, timings), true);
             output->whole->llvm_module.reset();
             output->whole->optimized = true;
         }
     }
 
-    if (!run_isolated_emits(isolated, jobs)) {
-        return false;
+    {
+        // what is left of the workers' compile once this thread has nothing more to hand them
+        Compiler::ScopedPhase compile_phase("compile wait");
+        if (!queue.finish()) {
+            return false;
+        }
     }
 
+    for (size_t i = 0; i < libraries.size(); i++) {
+        outputs[libraries[i].output].pieces = std::move(library_pieces[i]);
+    }
+
+    Compiler::ScopedPhase join_phase("join");
     for (Output &output : outputs) {
         if (output.pieces.size() != 1 || output.pieces[0] != output.dest) {
             std::string error;

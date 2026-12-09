@@ -177,6 +177,9 @@ public:
     // because it consumes them
     void link_into_main();
 
+    // the AST is about to go: no unit points into it from here on
+    void forget_ast();
+
     void optimize();
 
     void printIR(bool toFile);

@@ -212,6 +212,14 @@ namespace AST
 
         bool has_module(const std::string &name);
 
+        // every module, handed over for teardown. the collection is empty after
+        std::vector<std::unique_ptr<Module>> take_modules() {
+            _module_map.clear();
+            std::vector<std::unique_ptr<Module>> taken;
+            taken.swap(_modules);
+            return taken;
+        }
+
         // iterator
         typedef std::vector<std::unique_ptr<Module>>::iterator iterator;
         typedef std::vector<std::unique_ptr<Module>>::const_iterator const_iterator;

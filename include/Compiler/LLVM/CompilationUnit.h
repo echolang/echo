@@ -11,13 +11,31 @@
 
 #include <llvm/IR/Module.h>
 
+#include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace Compiler::LLVM
 {
+    // what emission asks of a unit's AST, answered by settle_unit_homes once codegen is done, so the
+    // AST can be freed before ISel
+    struct UnitHomes
+    {
+        bool settled = false;
+        std::string module_name;
+        // the module's files in order. a partition names them by index
+        std::vector<std::filesystem::path> files;
+        // the file a function was written in, by symbol. absent: one of the `__shared` buckets
+        std::unordered_map<std::string, uint32_t> file_of;
+        // the `__shared` bucket of a function some other module wrote, by symbol, for the ones whose
+        // family (the type it is a member of) is known. absent: the symbol's own hash picks
+        std::unordered_map<std::string, uint32_t> bucket_of;
+    };
+
     struct CmpUnit
     {
         AST::Module *ast_module = nullptr;
@@ -55,6 +73,8 @@ namespace Compiler::LLVM
         // another unit's IR was folded in. splitting by this module's files would put everything
         // else in `__shared`, and the bitcode round-trip of that blob fails (`Invalid record`)
         bool merged = false;
+
+        UnitHomes homes;
 
         CmpUnit() {
             function_table = FunctionTable();

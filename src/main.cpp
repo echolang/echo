@@ -69,6 +69,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <cstdlib>
@@ -76,6 +77,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <thread>
 #include <unordered_set>
 
 // the files an argument names, expanding wildcards. `missing` counts the paths that were named
@@ -785,7 +787,7 @@ static bool emit_and_link_modules(
 static void store_module_records(
     const ModulePlan &plan,
     const std::map<std::string, Compiler::ModuleCacheKey> &keys,
-    AST::Bundle &bundle,
+    const std::map<std::string, std::vector<std::filesystem::path>> &embedded_paths,
     const Compiler::BuildLayout &layout,
     const std::vector<const Parser::ModuleManifest *> &manifests
 )
@@ -802,8 +804,8 @@ static void store_module_records(
             Compiler::write_inputs_record(artifact->second.record, found->second);
         }
 
-        AST::Module *module = bundle.modules.find_module_ptr(manifest.name);
-        if (module == nullptr) {
+        auto embedded = embedded_paths.find(manifest.name);
+        if (embedded == embedded_paths.end()) {
             continue;
         }
 
@@ -817,7 +819,7 @@ static void store_module_records(
                 manifest.name,
                 found->second.embed_identity
             ),
-            module->embedded_paths);
+            embedded->second);
     }
 }
 
@@ -857,6 +859,71 @@ static int report_compiler_exception(
 // one function for the same reason build_bundle and run_semantic_passes are one each: a phase added to one
 // entry point and forgotten in the other is a silent behaviour difference, and the two tails below are all
 // that legitimately differ - `run` merges and JITs, `build` emits objects and links.
+// a sanitizer build frees what the others leak on the way out, so a leak report means a leak
+static bool sanitizer_frees_at_exit()
+{
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+    return true;
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+    return true;
+#endif
+    return false;
+}
+
+// `build` and `install` free one bundle per target. the others leave it to the process exit
+static bool abandons_ast_at_exit(const Compiler::DriverOptions &driver)
+{
+    if (sanitizer_frees_at_exit()) {
+        return false;
+    }
+
+    return driver.subcommand != Compiler::Subcommand::t_build
+        && driver.subcommand != Compiler::Subcommand::t_install;
+}
+
+// the AST's teardown, started once codegen stops reading it, on its own thread so its memory is
+// gone while ISel peaks. `abandon` is run's and test's exit: finish() lets the module being freed end
+// and leaks the rest, as those subcommands always did with all of it
+class AstRelease
+{
+public:
+    AstRelease(std::vector<std::unique_ptr<AST::Module>> modules, bool abandon) :
+        _modules(std::move(modules)), _abandon(abandon)
+    {
+        _thread = std::thread([this] {
+            for (std::unique_ptr<AST::Module> &module : _modules) {
+                if (_stop.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                module.reset();
+            }
+        });
+    }
+
+    AstRelease(const AstRelease &) = delete;
+    AstRelease &operator=(const AstRelease &) = delete;
+
+    ~AstRelease() {
+        _stop.store(_abandon, std::memory_order_relaxed);
+        _thread.join();
+
+        if (_abandon) {
+            for (std::unique_ptr<AST::Module> &module : _modules) {
+                (void)module.release();
+            }
+        }
+    }
+
+private:
+    std::vector<std::unique_ptr<AST::Module>> _modules;
+    bool _abandon = false;
+    std::atomic<bool> _stop = false;
+    std::thread _thread;
+};
+
 struct FrontEnd
 {
     // **borrowed, not copied.** Which modules there are, what platform they were read for and where
@@ -894,6 +961,9 @@ struct FrontEnd
 
     // every law this front end checked, for the command that reports them
     std::vector<Compiler::LawResult> laws;
+
+    // set once codegen is done with the AST. declared after everything above so it is joined first
+    std::unique_ptr<AstRelease> released_ast;
 
     // spellings over the two above, so a reader says what it wants rather than which carrier holds it
     const std::vector<const Parser::ModuleManifest *> &manifests() const { return compiled; }
@@ -2206,6 +2276,17 @@ static std::optional<int> compile_and_link_program(
         }
     }
 
+    // what store_module_records reads of the AST, taken before it goes
+    std::map<std::string, std::vector<std::filesystem::path>> embedded_paths;
+    for (const auto &module : bundle.modules) {
+        embedded_paths[module->name] = module->embedded_paths;
+    }
+
+    // nothing from here on reads the AST: emission asks each unit's settled homes
+    compiler.forget_ast();
+    front.released_ast = std::make_unique<AstRelease>(
+        bundle.modules.take_modules(), abandons_ast_at_exit(driver));
+
     {
         Compiler::ScopedPhase phase("emit + link");
         Compiler::ProgressStep step(
@@ -2227,7 +2308,7 @@ static std::optional<int> compile_and_link_program(
     // describe a build that may still have failed
     if (!whole_program) {
         store_module_records(
-            plan, front.cache_keys, bundle, front.layout(), front.manifests());
+            plan, front.cache_keys, embedded_paths, front.layout(), front.manifests());
     }
 
     return std::nullopt;
@@ -2316,16 +2397,7 @@ static std::optional<int> prepare_jit(
 // a sanitizer still frees it. `build` owns one bundle per target and always destroys it
 static void abandon_bundle_at_exit(std::unique_ptr<AST::Bundle> &bundle)
 {
-    bool keep = false;
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-    keep = true;
-#endif
-#endif
-#if defined(__SANITIZE_ADDRESS__)
-    keep = true;
-#endif
-    if (!keep) {
+    if (!sanitizer_frees_at_exit()) {
         bundle.release();
     }
 }

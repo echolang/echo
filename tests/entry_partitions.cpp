@@ -346,6 +346,99 @@ TEST_CASE("a body every file calls is in one partition object", "[cache][partiti
     }
 }
 
+TEST_CASE("a dependency's instances share a bucket with their own family", "[cache][partition]")
+{
+    // an instance's members, and a generic function and the one it calls for the same type: apart,
+    // the inliner of an optimized build cannot see across them
+    ScopedProject project("entry_partition_families");
+
+    write_file(project.root() / "lib" / "module.eco",
+        "#[module: \"familylib\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+
+    write_file(project.root() / "lib" / "src" / "gen.eco",
+        "public struct Crate<T> {\n"
+        "    T $value;\n"
+        "\n"
+        "    public constructor(T $v) {\n"
+        "        $this->value = $v;\n"
+        "    }\n"
+        "\n"
+        "    public function crate_get() : T {\n"
+        "        return $this->value;\n"
+        "    }\n"
+        "\n"
+        "    public function crate_twice() : T {\n"
+        "        return $this->crate_get();\n"
+        "    }\n"
+        "}\n"
+        "\n"
+        "public function stride_inner<T>(T $v) : T\n"
+        "{\n"
+        "    return $v;\n"
+        "}\n"
+        "\n"
+        "public function stride_outer<T>(T $v) : T\n"
+        "{\n"
+        "    return stride_inner<T>($v);\n"
+        "}\n");
+
+    write_file(project.root() / "app" / "module.eco",
+        "#[module: \"familyapp\"]\n"
+        "#[depends: \"../lib\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+
+    write_file(project.root() / "app" / "src" / "main.eco",
+        "struct Item {\n"
+        "    int32 $n;\n"
+        "\n"
+        "    constructor(int32 $n) {\n"
+        "        $this->n = $n;\n"
+        "    }\n"
+        "}\n"
+        "\n"
+        "Crate<Item> $c = Crate<Item>(Item(4));\n"
+        "Item $a = $c->crate_twice();\n"
+        "Item $b = stride_outer<Item>(Item(5));\n"
+        "echo $a->n + $b->n;\n");
+
+    const fs::path cache = project.root() / "cache";
+    const ProcessResult built = project.echoc(
+        "build -o out --optimize none --build-dir " + quoted(cache), project.root() / "app");
+    INFO(built.output);
+    REQUIRE(built.exit_code == 0);
+
+    const ProcessResult ran = EchoTests::run_binary(project.root() / "app" / "out");
+    REQUIRE(ran.output.find("9") != std::string::npos);
+
+    const fs::path scratch = cache / "familyapp" / "scratch";
+    std::map<std::string, std::string> piece_of;
+
+    for (const std::string &piece : partition_object_names(scratch)) {
+        const ProcessResult nm = EchoTests::run_process({ "llvm-nm", "--defined-only", (scratch / piece).string() });
+
+        if (nm.exit_code != 0) {
+            SKIP("no tool to list an object's symbols");
+        }
+
+        std::istringstream lines(nm.output);
+        std::string address, kind, symbol;
+
+        while (lines >> address >> kind >> symbol) {
+            for (const std::string &name : { "crate_get", "crate_twice", "stride_inner", "stride_outer" }) {
+                if (symbol.find(name) != std::string::npos && (kind == "T" || kind == "W")) {
+                    piece_of[name] = piece;
+                }
+            }
+        }
+    }
+
+    INFO(built.output);
+    REQUIRE(piece_of.size() == 4);
+    REQUIRE(piece_of["crate_get"] == piece_of["crate_twice"]);
+    REQUIRE(piece_of["stride_inner"] == piece_of["stride_outer"]);
+}
+
 TEST_CASE("printing IR of a partitioned entry still emits", "[cache][partition]")
 {
     // `--print ir` merges without marking the unit optimized. splitting that blob by

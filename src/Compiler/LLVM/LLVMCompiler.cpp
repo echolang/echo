@@ -1,5 +1,7 @@
 #include "Compiler/LLVM/LLVMCompiler.h"
 
+#include "Compiler/LLVM/Codegen/Partition.h"
+
 #include "Compiler/LLVM/Codegen/AttrCollectCodegen.h"
 #include "Compiler/LLVM/Codegen/Emit.h"
 #include "Compiler/LLVM/OdrComparison.h"
@@ -528,6 +530,9 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
         ));
     }
 
+    for (auto &cmp_unit : _ctx.cmp_units) {
+        Compiler::LLVM::settle_unit_homes(*cmp_unit, _ctx);
+    }
 }
 
 // folds every unit into the main module, leaving one llvm::Module for the whole program.
@@ -536,6 +541,15 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
 // that can only look at one need - the O3 pipeline, the IR dump, the JIT - and it is exactly what a
 // per-module object cache cannot have, since after this runs the per-unit modules are gone. So the caller
 // decides, and `build` without `-O` does not call it at all
+void LLVMCompiler::forget_ast()
+{
+    for (auto &cmp_unit : _ctx.cmp_units) {
+        cmp_unit->ast_module = nullptr;
+    }
+
+    _ctx.current_file = nullptr;
+}
+
 void LLVMCompiler::link_into_main()
 {
     Compiler::ScopedPhase merge_phase("merge");

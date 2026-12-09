@@ -630,7 +630,7 @@ bool Backend::emit_object(Compiler::LLVM::CmpUnit &cmp_unit, const std::filesyst
     }
 
     if (!cmp_unit.llvm_module) {
-        llvm::errs() << "Module for unit '" << cmp_unit.ast_module->name
+        llvm::errs() << "Module for unit '" << cmp_unit.homes.module_name
                      << "' has already been consumed - nothing to emit\n";
         return false;
     }

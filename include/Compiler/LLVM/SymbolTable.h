@@ -190,6 +190,10 @@ namespace Compiler::LLVM
             return 0;
         }
 
+        const std::string &get_function_name(function_id_t id) const {
+            return _function_names[id];
+        }
+
         // includes the dummy at index 0. walk from 1
         size_t size() const {
             return _functions.size();

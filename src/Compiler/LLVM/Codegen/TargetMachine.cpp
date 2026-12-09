@@ -72,7 +72,12 @@ std::unique_ptr<llvm::TargetMachine> Compiler::LLVM::make_target_machine(
 
     if (!machine) {
         error = fmt::format("Could not create a target machine for '{}'", triple);
+        return machine;
     }
+
+    // arm64 turns it on in its constructor: it outlines only minsize bodies, which echoc never
+    // marks, yet keeps every MachineFunction of the module alive until the module ends
+    machine->setMachineOutliner(false);
 
     return machine;
 }

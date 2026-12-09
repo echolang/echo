@@ -386,7 +386,7 @@ jobs:
             bin: echo-linux-arm64
             epm: epm-linux-arm64
             wasi: arm64
-          - runner: macos-15
+          - runner: macos-26
             bin: echo-macos-arm64
             epm: epm-macos-arm64
     runs-on: ${{ matrix.runner }}
