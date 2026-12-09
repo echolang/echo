@@ -9,13 +9,13 @@ interface ordered<T>
 
 struct Named : ordered<Named>
 {
-    public string $name;
+    public float64 $weight;
     public int32 $x;
 }
 
 operator (const Named& $a) < (const Named& $b) : bool
 {
-    return $a->name->size() < $b->name->size();
+    return $a->x < $b->x;
 }
 
 struct Box<T> : ordered<Box<T>>

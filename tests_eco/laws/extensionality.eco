@@ -1,0 +1,37 @@
+// two sequences are one where they have one length and agree at every index: a law about what an
+// array or a string holds after a write proves through the index where they would first differ
+
+function replaced(array<int32> $a, usize $i, int32 $x) : array<int32>
+{
+    $a[$i] = $x;
+    return $a;
+}
+
+function three() : array<int32>
+{
+    array<int32> $a = [1, 2, 3];
+    return $a;
+}
+
+law replace_with_itself(array<int32> $a, usize $i) where $i < $a->count() => replaced($a, $i, $a[$i]) === $a;
+law replace_twice(array<int32> $a, usize $i, int32 $x, int32 $y) where $i < $a->count()
+    => replaced(replaced($a, $i, $x), $i, $y) === replaced($a, $i, $y);
+law replaces_commute(array<int32> $a, usize $i, usize $j, int32 $x, int32 $y)
+    where $i < $a->count(), $j < $a->count(), $i != $j
+    => replaced(replaced($a, $i, $x), $j, $y) === replaced(replaced($a, $j, $y), $i, $x);
+law split_rejoins(string $s, usize $n) where $n <= $s->size()
+    => $s->sub(0, $n)->concat($s->sub($n, $s->size() - $n)) === $s;
+law joining_is_associative(string $a, string $b, string $c)
+    => $a->concat($b)->concat($c) === $a->concat($b->concat($c));
+
+// the same values the program computes, pinned twice: by the kernel's evaluator here, by the
+// compiled program in the test below
+law values_agree() => replaced(three(), 1, 7)[1] == 7 && replaced(three(), 1, 7)[2] == 3
+    && replaced(replaced(three(), 0, 5), 2, 6)[0] == 5 && 'ab'->concat('cd') == 'abcd';
+
+test values_agree_at_run_time {
+    assert(replaced(three(), 1, 7)[1] == 7);
+    assert(replaced(three(), 1, 7)[2] == 3);
+    assert(replaced(replaced(three(), 0, 5), 2, 6)[0] == 5);
+    assert('ab'->concat('cd') == 'abcd');
+}

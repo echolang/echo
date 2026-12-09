@@ -328,12 +328,11 @@ private function map_title(uint32 $cp) : mapped
  */
 private function cased_after(const string& $text, usize $from) : bool
 {
-    ptr<const uint8> $bytes = $text->data();
-    usize $n = $text->size();
+    string::view $view = $text->view();
     usize $i = $from;
 
-    while ($i < $n) {
-        utf8_step $step = decode_at_ptr($bytes, $n, $i);
+    while ($i < $view->size) {
+        utf8_step $step = decode_at($view, $i);
 
         if ($step->len == 0) {
             return false;
@@ -565,6 +564,7 @@ private function apply_unicode(const string& $text, bool $to_upper) : string
 
     usize $n = $text->size();
     ptr<const uint8> $src = $text->data();
+    string::view $view = $text->view();
     usize $i = 0;
 
     while ($i < $n) {
@@ -578,7 +578,7 @@ private function apply_unicode(const string& $text, bool $to_upper) : string
             $i = $i + 1;
         }
         else {
-            utf8_step $step = decode_at_ptr($src, $n, $i);
+            utf8_step $step = decode_at($view, $i);
 
             if ($step->raw) {
                 $i = $i + $step->len;
@@ -633,7 +633,7 @@ private function apply_unicode(const string& $text, bool $to_upper) : string
             $i = $i + 1;
         }
         else {
-            utf8_step $step = decode_at_ptr($src, $n, $i);
+            utf8_step $step = decode_at($view, $i);
 
             if ($step->raw) {
                 if ($left < $step->len) {

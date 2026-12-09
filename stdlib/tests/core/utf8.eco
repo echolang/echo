@@ -2,6 +2,42 @@ law utf8_width_bounded(uint8 $lead) => str::utf8_width($lead) <= 4;
 law continuation_starts_nothing(uint8 $b) where $b >= 128, $b < 192 => str::utf8_width($b) == 0;
 law ascii_is_one_byte(uint32 $cp) where $cp < 128 => str::utf8_encoded_width($cp) == 1;
 law encoded_width_bounded(uint32 $cp) => str::utf8_encoded_width($cp) >= 1 && str::utf8_encoded_width($cp) <= 4;
+law decode_steps(string::view $s, usize $i) where $i < $s->size => str::decode_at($s, $i)->len >= 1;
+law decode_in_bounds(string::view $s, usize $i) where $i < $s->size => str::decode_at($s, $i)->len <= $s->size - $i;
+law decode_is_scalar(string::view $s, usize $i) where $i < $s->size, !str::decode_at($s, $i)->raw => is_scalar(str::decode_at($s, $i)->cp);
+law decode_literal() => str::decode_at('é', 0)->cp == 233 && str::decode_at('é', 0)->len == 2 && str::decode_at('a€', 1)->cp == 8364 && str::decode_at('😀', 0)->cp == 128512;
+
+// one Unicode scalar value: at most U+10FFFF and no surrogate half
+function is_scalar(uint32 $cp) : bool
+{
+    return $cp <= 1114111 && ($cp < 55296 || $cp > 57343);
+}
+
+law encode_width(uint32 $cp) => str::utf8_encode($cp)->len == str::utf8_encoded_width($cp);
+law ascii_round_trip(uint32 $cp) where $cp < 128 => str::decode_at(encoded_text($cp), 0) === str::utf8_step($cp, 1, false);
+law two_byte_round_trip(uint32 $cp) where $cp >= 128, $cp < 2048 => str::decode_at(encoded_text($cp), 0) === str::utf8_step($cp, 2, false);
+
+// the bytes `write_cp` writes for `$cp`, as a string
+function encoded_text(uint32 $cp) : string
+{
+    str::utf8_bytes $e = str::utf8_encode($cp);
+    string $s = '';
+    $s->push($e->b0);
+
+    if ($e->len > 1) {
+        $s->push($e->b1);
+    }
+
+    if ($e->len > 2) {
+        $s->push($e->b2);
+    }
+
+    if ($e->len > 3) {
+        $s->push($e->b3);
+    }
+
+    return $s;
+}
 
 #[group: "core"]
 test ascii_is_utf8

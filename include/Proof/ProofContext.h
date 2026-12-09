@@ -53,16 +53,10 @@ namespace Proof
         // a context that reads definedness only
         Reading read(term_id_t ground);
 
-        // the assumed facts that still branch on something undecided, as they read now
-        std::vector<term_id_t> open_facts();
-
         // the assumptions cannot all hold, so anything follows
         bool inconsistent() const { return _inconsistent; }
 
         bool out_of_fuel() const { return _fuel == 0 || _too_deep; }
-
-        // what a caller assumed, as `assume` and `assume_equal` received it. nothing derived
-        const std::vector<std::pair<term_id_t, term_id_t>> &assumed() const { return _assumed; }
 
     private:
         enum class Reach : uint8_t
@@ -154,9 +148,7 @@ namespace Proof
         std::unordered_map<term_id_t, term_id_t> _normal;
         std::unordered_map<term_id_t, std::optional<bool>> _defined;
         std::vector<std::pair<term_id_t, term_id_t>> _facts;
-        std::vector<std::pair<term_id_t, term_id_t>> _assumed;
         std::vector<std::pair<term_id_t, bool>> _order_facts;
-        std::vector<std::pair<term_id_t, bool>> _shapes;
         std::vector<std::pair<term_id_t, term_id_t>> _distinct;
         bool _inconsistent = false;
         bool _too_deep = false;

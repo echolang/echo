@@ -5,6 +5,8 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -16,6 +18,22 @@ namespace Compiler
 
     // `echo-checker`: ECHO_CHECKER when set, else beside this echoc. empty when there is none
     std::filesystem::path law_kernel_path();
+
+    // the hash of that binary's bytes, what a search it ran out of is recorded under. empty when there is none
+    const std::string &law_kernel_identity();
+
+    // where the kernel's search of a law it did not prove stopped: the continuation it took at each step of
+    // the law's hint, and what it did not show at the step that reached. never a verdict
+    struct KernelStop
+    {
+        std::vector<size_t> path;
+
+        // goal, premise, smaller, defined, shown, split, blocked or read
+        std::string what;
+
+        // which premise, or which of the law's definedness conditions
+        size_t index = 0;
+    };
 
     // what the kernel said of each law of a statement, in the statement's order
     struct KernelAnswer
@@ -34,8 +52,17 @@ namespace Compiler
         // why a certificate offered from outside was refused, empty for every other law
         std::vector<std::string> reasons;
 
-        // the certificate each lemma the kernel took was taken with, by its function's index, when asked for
+        // where the search of each law it did not prove stopped, when it said
+        std::vector<std::optional<KernelStop>> stops;
+
+        // the laws whose premises it showed never all hold
+        std::vector<bool> vacuous;
+
+        // the certificate each lemma the kernel took was taken with, by its line's position, when asked for
         std::map<size_t, std::string> lemmas;
+
+        // the lemmas whose search ended without one, by position, when asked for
+        std::set<size_t> unproven_lemmas;
     };
 
     // **the one place a law becomes proven, or refuted.** the statement goes to `echo-checker check`,

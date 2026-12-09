@@ -2,7 +2,7 @@ mode: prove
 expect: fail
 
 --- OUT --->
-[error] LawNotProven  law_stuck_names_the_splits.eco:19:5
+[error] LawNotProven  law_stuck_names_the_goal.eco:19:5
 
   The law 'one_or_other' could not be proven.
 
@@ -11,7 +11,7 @@ expect: fail
      :     ^^^^^^^^^^^^
   20 | 
 
-  note: stuck on: false where even($n) and odd($n)
+  note: stuck on: !(even($n) == odd($n))
   help: a proof body can split the cases this is stuck on, or apply another law
 
 1 error, nothing was compiled.

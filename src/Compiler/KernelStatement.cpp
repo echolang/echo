@@ -95,11 +95,13 @@ void Compiler::KernelStatement::reach_term(Proof::term_id_t term, Numbering &num
         reach_term(arg, numbering);
     }
 
-    if (node.kind != TermKind::t_app) {
-        return;
+    if (node.kind == TermKind::t_app) {
+        reach_function(static_cast<Proof::function_id_t>(node.value), numbering);
     }
+}
 
-    const auto id = static_cast<Proof::function_id_t>(node.value);
+void Compiler::KernelStatement::reach_function(Proof::function_id_t id, Numbering &numbering) const
+{
     const Proof::Function &function = _store->function(id);
 
     if (function.stops || numbering.function_index.contains(id)) {
@@ -475,9 +477,41 @@ void Compiler::KernelStatement::add_witness(size_t position, const std::string &
     _extras.push_back(fmt::format("(witness {} {})\n", position, values));
 }
 
-void Compiler::KernelStatement::add_cached_lemma(size_t function, const std::string &proof)
+void Compiler::KernelStatement::add_cached_lemma(size_t lemma, const std::string &proof)
 {
-    _extras.push_back(fmt::format("(cached-lemma {} {})\n", function, proof));
+    _extras.push_back(fmt::format("(cached-lemma {} {})\n", lemma, proof));
+}
+
+void Compiler::KernelStatement::add_unproven_lemma(size_t lemma)
+{
+    _extras.push_back(fmt::format("(unproven-lemma {})\n", lemma));
+}
+
+void Compiler::KernelStatement::add_vacuous(size_t position)
+{
+    _extras.push_back(fmt::format("(vacuous {})\n", position));
+}
+
+bool Compiler::KernelStatement::renders(term_id_t id, const Scope &scope, const Numbering &numbering) const
+{
+    const Proof::Term &node = _store->at(id);
+
+    if (node.kind == TermKind::t_var && !scope.contains(id)) {
+        return false;
+    }
+
+    if (node.kind == TermKind::t_app && !_store->function(static_cast<Proof::function_id_t>(node.value)).stops
+        && !numbering.function_index.contains(static_cast<Proof::function_id_t>(node.value))) {
+        return false;
+    }
+
+    if (node.sort.is_data() && !numbering.datatype_index.contains(node.sort.datatype)) {
+        return false;
+    }
+
+    return std::all_of(node.args.begin(), node.args.end(), [&](term_id_t part) {
+        return renders(part, scope, numbering);
+    });
 }
 
 std::string Compiler::KernelStatement::extras_text() const
@@ -494,6 +528,11 @@ std::string Compiler::KernelStatement::extras_text() const
 void Compiler::KernelStatement::add_domain(Proof::function_id_t function, std::vector<Proof::term_id_t> premises)
 {
     _domains.push_back(Domain { function, std::move(premises) });
+}
+
+void Compiler::KernelStatement::add_sequence(Sequence sequence)
+{
+    _sequences.push_back(std::move(sequence));
 }
 
 void Compiler::KernelStatement::add_loop_lemma(
@@ -537,7 +576,37 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
         }
     }
 
+    // the theory's facts about one of a sequence's functions may speak of the others
+    std::vector<const Sequence *> sequences;
+
+    for (const Sequence &sequence : _sequences) {
+        const bool reached = std::any_of(sequence.roles.begin(), sequence.roles.end(), [&](const auto &role) {
+            return numbering.function_index.contains(role.second);
+        });
+
+        if (reached) {
+            for (const auto &role : sequence.roles) {
+                reach_function(role.second, numbering);
+            }
+
+            sequences.push_back(&sequence);
+        }
+    }
+
     rendered.head = fmt::format("({})\n", k_core_semantics) + definitions(numbering);
+
+    for (const Sequence *sequence : sequences) {
+        std::string roles;
+
+        for (const auto &[role, function] : sequence->roles) {
+            roles += fmt::format(" ({} {})", role, numbering.function_index.at(function));
+        }
+
+        rendered.head += fmt::format(
+            "(sequence ({} {} {}{}))\n",
+            numbering.datatype_index.at(sequence->datatype), sort(sequence->element, numbering), sequence->length.bits, roles
+        );
+    }
 
     for (const Axiom &axiom : _axioms) {
         rendered.head += law_line("axiom", axiom.name, *axiom.terms, numbering) + ")\n";
@@ -570,6 +639,19 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
         }
 
         lines.push_back(law_line("law", law.name, *law.terms, numbering) + " " + hint(law.hint, scope, numbering) + ")\n");
+
+        // a condition that reaches what the statement does not stands in as one always shown
+        for (size_t line = 0; line < law.conditions.size(); line++) {
+            std::string conditions;
+
+            for (term_id_t condition : law.conditions[line]) {
+                conditions += (conditions.empty() ? "" : " ")
+                    + (renders(condition, scope, numbering) ? term(condition, scope, numbering) : std::string("true"));
+            }
+
+            const size_t position = lines.size() - law.terms->premises.size() - 1 + line;
+            rendered.explains += fmt::format("(explain {} ({}))\n", position, conditions);
+        }
     }
 
     // only a function some law reaches has a number
@@ -593,7 +675,7 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
             premises += (k == 0 ? "" : " ") + term(domain.premises[k], scope, numbering);
         }
 
-        rendered.lemmas.emplace_back(index->second, fmt::format("(domain {} ({}))\n", index->second, premises));
+        rendered.lemmas.push_back(fmt::format("(domain {} ({}))\n", index->second, premises));
     }
 
     for (const LoopLemma &lemma : _loop_lemmas) {
@@ -621,7 +703,7 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
             measures += (k == 0 ? "" : " ") + term(lemma.measures[k], scope, numbering);
         }
 
-        rendered.lemmas.emplace_back(index->second, fmt::format(
+        rendered.lemmas.push_back(fmt::format(
             "(invariant {} ({}) {} ({}))\n",
             index->second, premises, term(lemma.claim, scope, numbering), measures)
         );
@@ -638,21 +720,37 @@ std::string Compiler::KernelStatement::Rendered::text() const
         out += line;
     }
 
-    for (const auto &[function, line] : lemmas) {
+    for (const std::string &line : lemmas) {
         out += line;
     }
 
     return out;
 }
 
-std::vector<std::pair<size_t, std::string>> Compiler::KernelStatement::lemma_keys(const Rendered &rendered)
+std::vector<std::string> Compiler::KernelStatement::lemma_keys(const Rendered &rendered)
 {
     // the definitions it is checked against and its own line: a certificate names functions by index
     const std::string definitions = Compiler::blake3_hex(rendered.head);
-    std::vector<std::pair<size_t, std::string>> keys;
+    std::vector<std::string> keys;
 
-    for (const auto &[function, line] : rendered.lemmas) {
-        keys.emplace_back(function, Compiler::blake3_hex(fmt::format("{}\n{}", definitions, line)));
+    for (const std::string &line : rendered.lemmas) {
+        keys.push_back(Compiler::blake3_hex(fmt::format("{}\n{}", definitions, line)));
+    }
+
+    return keys;
+}
+
+std::vector<std::string> Compiler::KernelStatement::unproven_lemma_keys(
+    const Rendered &rendered,
+    const std::string &checker
+)
+{
+    std::string seen = fmt::format("{}\n{}", checker, rendered.head);
+    std::vector<std::string> keys;
+
+    for (const std::string &line : rendered.lemmas) {
+        seen += line;
+        keys.push_back(Compiler::blake3_hex(seen));
     }
 
     return keys;

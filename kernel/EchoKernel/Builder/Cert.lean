@@ -14,6 +14,14 @@ def atomOut : Atom → SExp
 def natOut (n : Nat) : SExp := .atom (toString n)
 def natsOut (ns : List Nat) : SExp := .list (ns.map natOut)
 
+def comboOut (c : LinCombo) : SExp := .list [natsOut c.lams, natOut c.mu]
+def sideOut (s : LinSide) : SExp := .list [comboOut s.lo, comboOut s.hi]
+
+def linCertOut : LinCert → SExp
+  | .close goal refutations => .list [.atom "close", .list (goal.map sideOut), .list (refutations.map natsOut)]
+  | .take t a b next => .list [.atom "take", natOut t, sideOut a, sideOut b, linCertOut next]
+  | .split t a b l r => .list [.atom "split", natOut t, sideOut a, sideOut b, linCertOut l, linCertOut r]
+
 partial def derivOut : Deriv → SExp
   | .hyp i => .list [.atom "hyp", natOut i]
   | .lemma k args defs prems =>
@@ -42,6 +50,9 @@ partial def derivOut : Deriv → SExp
     .list [.atom "iteDefined", termOut c, termOut t, termOut e, derivOut dc, derivOut dt, derivOut de]
   | .remBelow t d dPos => .list [.atom "remBelow", termOut t, derivOut d, derivOut dPos]
   | .bvDecide hs goal d cert => .list [.atom "bvDecide", natsOut hs, termOut goal, derivOut d, .str cert]
+  | .linAtoms prems zs atoms dAtoms templates goal d cert =>
+    .list [.atom "linAtoms", .list (prems.map derivOut), natsOut zs, .list (atoms.map termOut), .list (dAtoms.map derivOut),
+      .list (templates.map termOut), termOut goal, derivOut d, linCertOut cert]
   | .bvAtoms prems zs atoms dAtoms templates goal d cert =>
     .list [.atom "bvAtoms", .list (prems.map derivOut), natsOut zs, .list (atoms.map termOut), .list (dAtoms.map derivOut),
       .list (templates.map termOut), termOut goal, derivOut d, .str cert]
@@ -51,6 +62,26 @@ partial def derivOut : Deriv → SExp
     .list [.atom "matchDefined", tyOut t, termOut s, .list (arms.map termOut), derivOut d, .list (defs.map derivOut)]
   | .andElim d right => .list [.atom "andElim", derivOut d, .atom (if right then "true" else "false")]
 
+-- a sequence shape: its datatype, element sort and width, then each function it names by its role
+def shapeOut (sh : SeqShape) : SExp :=
+  let roles := [("count", sh.count), ("fits", sh.fits), ("get", sh.get), ("set", sh.set), ("take", sh.take),
+    ("drop", sh.drop), ("cat", sh.cat), ("less", sh.less), ("mismatch", sh.mismatch)]
+  .list ([natOut sh.d, tyOut sh.elem, natOut sh.w] ++
+    roles.filterMap fun (role, fn) => fn.map fun f => .list [.atom role, natOut f])
+
+def shapeIn : SExp → Except String SeqShape
+  | .list (d :: elem :: w :: roles) => do
+    let named ← roles.mapM fun e => match e with
+      | .list [.atom role, f] => do return (role, ← nat f)
+      | e => .error s!"not a role: {e.render.take 80}"
+    let byRole := fun (role : String) => named.lookup role
+    let d' ← nat d
+    let elem' ← ty elem
+    let w' ← nat w
+    return SeqShape.mk d' elem' w' (byRole "count") (byRole "fits") (byRole "get") (byRole "set") (byRole "take")
+      (byRole "drop") (byRole "cat") (byRole "less") (byRole "mismatch")
+  | e => .error s!"not a sequence shape: {e.render.take 80}"
+
 partial def proofOut : Proof → SExp
   | .close d => .list [.atom "close", derivOut d]
   | .cut a d p => .list [.atom "cut", atomOut a, derivOut d, proofOut p]
@@ -58,6 +89,48 @@ partial def proofOut : Proof → SExp
     .list [.atom "split", natOut x, natsOut gen, .list (fresh.map natsOut), .list (cases.map proofOut)]
   | .boolCases t d pt pf => .list [.atom "boolCases", termOut t, derivOut d, proofOut pt, proofOut pf]
   | .induct m k gen d body => .list [.atom "induct", termOut m, natOut k, natsOut gen, derivOut d, proofOut body]
+  | .theory k sh => .list [.atom "theory", natOut k, shapeOut sh]
+
+-- a subtree as it is keyed for sharing: each list child by the number it was given
+inductive ShareKey where
+  | atom (s : String)
+  | str (s : String)
+  | node (i : Nat)
+  deriving BEq, Hashable, Inhabited
+
+structure ShareState where
+  ids : Std.HashMap (Array ShareKey) Nat := {}
+  nodes : Array (Array ShareKey) := #[]
+  uses : Array Nat := #[]
+
+-- every distinct list numbered, its children before it, with how often it appears
+partial def shareIndex : SExp → StateM ShareState ShareKey
+  | .atom s => pure (.atom s)
+  | .str s => pure (.str s)
+  | .list xs => do
+    let kids ← xs.toArray.mapM shareIndex
+    match (← get).ids[kids]? with
+    | some i =>
+      modify fun st => { st with uses := st.uses.modify i (· + 1) }
+      pure (.node i)
+    | none => modifyGet fun st =>
+      (.node st.nodes.size, { st with ids := st.ids.insert kids st.nodes.size, nodes := st.nodes.push kids, uses := st.uses.push 1 })
+
+-- the text with each repeated subtree written once: `(shared (DEF...) BODY)`, `(@ i)` the i-th DEF.
+-- a list of atoms alone is shorter than its reference and stays in place
+def SExp.shared (e : SExp) : SExp :=
+  let (root, st) := (shareIndex e).run {}
+  let back := fun (outs : Array SExp) (k : ShareKey) => match k with
+    | .atom s => SExp.atom s
+    | .str s => .str s
+    | .node j => outs[j]!
+  let (outs, defs) := st.nodes.zipIdx.foldl (fun (outs, defs) (kids, i) =>
+    let inline := SExp.list (kids.toList.map (back outs))
+    let nested := kids.any fun k => k matches .node _
+    if st.uses[i]! > 1 && nested then (outs.push (.list [.atom "@", .atom (toString defs.size)]), defs.push inline)
+    else (outs.push inline, defs)) ((#[] : Array SExp), (#[] : Array SExp))
+  let body := back outs root
+  if defs.isEmpty then body else .list [.atom "shared", .list defs.toList, body]
 
 def atomIn : SExp → Except String Atom
   | .list [.atom "defined", t] => return .defined (← term t)
@@ -65,6 +138,22 @@ def atomIn : SExp → Except String Atom
   | e => .error s!"not an atom: {e.render.take 80}"
 
 def natsIn (e : SExp) : Except String (List Nat) := do (← list e).mapM nat
+
+def comboIn : SExp → Except String LinCombo
+  | .list [lams, mu] => return ⟨← natsIn lams, ← nat mu⟩
+  | e => .error s!"not a combination: {e.render.take 80}"
+
+def sideIn : SExp → Except String LinSide
+  | .list [lo, hi] => return ⟨← comboIn lo, ← comboIn hi⟩
+  | e => .error s!"not a side: {e.render.take 80}"
+
+partial def linCertIn : SExp → Except String LinCert
+  | .list [.atom "close", goal, refutations] =>
+    return .close (← (← list goal).mapM sideIn) (← (← list refutations).mapM natsIn)
+  | .list [.atom "take", t, a, b, next] => return .take (← nat t) (← sideIn a) (← sideIn b) (← linCertIn next)
+  | .list [.atom "split", t, a, b, l, r] =>
+    return .split (← nat t) (← sideIn a) (← sideIn b) (← linCertIn l) (← linCertIn r)
+  | e => .error s!"not a linear certificate: {e.render.take 80}"
 
 partial def derivIn : SExp → Except String Deriv
   | .list [.atom "hyp", i] => return .hyp (← nat i)
@@ -99,6 +188,9 @@ partial def derivIn : SExp → Except String Deriv
   | .list [.atom "bvAtoms", prems, zs, atoms, dAtoms, templates, goal, d, cert] =>
     return .bvAtoms (← (← list prems).mapM derivIn) (← natsIn zs) (← (← list atoms).mapM term) (← (← list dAtoms).mapM derivIn)
       (← (← list templates).mapM term) (← term goal) (← derivIn d) (← str cert)
+  | .list [.atom "linAtoms", prems, zs, atoms, dAtoms, templates, goal, d, cert] =>
+    return .linAtoms (← (← list prems).mapM derivIn) (← natsIn zs) (← (← list atoms).mapM term) (← (← list dAtoms).mapM derivIn)
+      (← (← list templates).mapM term) (← term goal) (← derivIn d) (← linCertIn cert)
   | .list [.atom "ring", w, t, u, dt, du] => return .ring (← nat w) (← term t) (← term u) (← derivIn dt) (← derivIn du)
   | .list [.atom "fieldDefined", d, i] => return .fieldDefined (← derivIn d) (← nat i)
   | .list [.atom "matchDefined", t, s, arms, d, defs] =>
@@ -107,7 +199,20 @@ partial def derivIn : SExp → Except String Deriv
   | .list [.atom "andElim", d, .atom "false"] => return .andElim (← derivIn d) false
   | e => .error s!"not a derivation: {e.render.take 80}"
 
+-- `(shared (DEF...) BODY)` read back: `(@ i)` is the i-th definition, which comes before its uses
+partial def unshare (defs : Array SExp) : SExp → Except String SExp
+  | .list [.atom "@", i] => do
+    let i ← nat i
+    match defs[i]? with
+    | some d => pure d
+    | none => throw s!"a shared subtree read before it is defined: {i}"
+  | .list xs => return .list (← xs.mapM (unshare defs))
+  | e => pure e
+
 partial def proofIn : SExp → Except String Proof
+  | .list [.atom "shared", .list defs, body] => do
+    let defs ← defs.foldlM (fun acc d => return acc.push (← unshare acc d)) #[]
+    proofIn (← unshare defs body)
   | .list [.atom "close", d] => return .close (← derivIn d)
   | .list [.atom "cut", a, d, p] => return .cut (← atomIn a) (← derivIn d) (← proofIn p)
   | .list [.atom "split", x, gen, fresh, cases] =>
@@ -115,6 +220,7 @@ partial def proofIn : SExp → Except String Proof
   | .list [.atom "boolCases", t, d, pt, pf] => return .boolCases (← term t) (← derivIn d) (← proofIn pt) (← proofIn pf)
   | .list [.atom "induct", m, k, gen, d, body] =>
     return .induct (← term m) (← nat k) (← natsIn gen) (← derivIn d) (← proofIn body)
+  | .list [.atom "theory", k, sh] => return .theory (← nat k) (← shapeIn sh)
   | e => .error s!"not a proof: {e.render.take 80}"
 
 end EchoKernel.Wire

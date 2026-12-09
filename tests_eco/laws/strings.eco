@@ -1,0 +1,47 @@
+// a string and a view are read as their bytes, a sequence of `uint8`: a literal is its bytes, `==` is
+// byte equality, and `sub`, `concat`, `push` and `append` are what they do to the bytes. a law reasons
+// about what the program computes without reading the pointer code behind any of them
+
+function greeting(string $name) : string
+{
+    string $s = 'hi, ';
+    $s->append($name);
+    $s->push(33);
+    return $s;
+}
+
+function middle(string $s) : string
+{
+    return $s->sub(1, $s->size() - 2);
+}
+
+function same_ends(string::view $v) : bool
+{
+    return $v->size >= 1 && $v->byte(0) == $v->byte($v->size - 1);
+}
+
+law greeting_grows(string $name) where $name->size() < 1000 => greeting($name)->size() == $name->size() + 5;
+law greeting_ends_loud(string $name) where $name->size() < 1000 => greeting($name)->byte($name->size() + 4) == 33;
+law middle_drops_two(string $s) where $s->size() >= 2 => middle($s)->size() == $s->size() - 2;
+law concat_then_sub(string $a, string $b) where $b->size() <= ~(0 as usize) - $a->size()
+    => $a->concat($b)->sub($a->size(), $b->size()) == $b;
+
+// the same values the program computes, pinned twice: by the kernel's evaluator here, by the
+// compiled program in the test below
+law values_agree() => greeting('bo') == 'hi, bo!' && middle('[abc]') == 'abc' && same_ends('abca')
+    && !same_ends('ab') && 'ab'->concat('cd')->byte(2) == 99 && 'abc' < 'abd' && 'ab' < 'abc' && !('b' < 'ab');
+
+// `<` is byte by byte, the shorter first where one is the start of the other: an order
+law before_is_transitive(string $a, string $b, string $c) where $a < $b, $b < $c => $a < $c;
+law before_one_way(string $a, string $b) where $a < $b => !($b < $a);
+
+test values_agree_at_run_time {
+    assert(greeting('bo') == 'hi, bo!');
+    assert(middle('[abc]') == 'abc');
+    assert(same_ends('abca'));
+    assert(!same_ends('ab'));
+    assert('ab'->concat('cd')->byte(2) == 99);
+    assert('abc' < 'abd');
+    assert('ab' < 'abc');
+    assert(!('b' < 'ab'));
+}

@@ -77,11 +77,43 @@ public function remote_tags_from(const string& $body) : result<array<RemoteTag>,
 private function request(const string& $url, int32 $timeout_ms) : curl::Request
 {
     curl::Request $req = .get($url);
-    string $ver = cli::VERSION;
-    $req->userAgent("epm/{$ver}");
+    $req->userAgent(agent());
     $req->timeout($timeout_ms);
     return $req;
 }
+
+// the User-Agent pack's protocol spells, `epm/0.18.0 echoc/0.18.0 (darwin; arm64)`, so a
+// repository may count downloads by compiler and platform. epm ships with echoc and carries its
+// version; `; ci` follows the processor when CI is set, as CI services do
+private function agent() : string
+{
+    string $ver = cli::VERSION;
+    string $ci = '';
+    if (std::env::has('CI')) {
+        $ci = '; ci';
+    }
+    string $os = platform_os();
+    string $arch = platform_arch();
+    return "epm/{$ver} echoc/{$ver} ({$os}; {$arch}{$ci})";
+}
+
+#[if: os == darwin]
+private function platform_os() : string { return 'darwin'; }
+#[elif: os == linux]
+private function platform_os() : string { return 'linux'; }
+#[elif: os == windows]
+private function platform_os() : string { return 'windows'; }
+#[else]
+private function platform_os() : string { return 'other'; }
+#[end]
+
+#[if: arch == arm64]
+private function platform_arch() : string { return 'arm64'; }
+#[elif: arch == x86_64]
+private function platform_arch() : string { return 'x86_64'; }
+#[else]
+private function platform_arch() : string { return 'other'; }
+#[end]
 
 // a success, or a `file://` read, which answers no status
 private function answered(const string& $url, const curl::Response& $res) : bool

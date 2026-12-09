@@ -2,6 +2,8 @@ import EchoKernel.Logic.Sequent
 import EchoKernel.Core.Interpreter
 import EchoKernel.Logic.BV
 import EchoKernel.Logic.Ring
+import EchoKernel.Logic.Linear
+import EchoKernel.Logic.Seq
 
 /-
 the checker. it finds nothing: a certificate names every step, and each step is checked against the
@@ -89,6 +91,10 @@ inductive Deriv where
   -- what `prems` show true and the goal are the templates with the atoms put back
   | bvAtoms (prems : List Deriv) (zs : List Nat) (atoms : List Term) (dAtoms : List Deriv)
       (templates : List Term) (goal : Term) (dDef : Deriv) (cert : String)
+  -- the same atoms and templates, the goal shown by integer linear arithmetic over the unsigned
+  -- variables, each comparison taken in only once its sides are shown inside the sort
+  | linAtoms (prems : List Deriv) (zs : List Nat) (atoms : List Term) (dAtoms : List Deriv)
+      (templates : List Term) (goal : Term) (dDef : Deriv) (cert : LinCert)
   -- two defined terms with one polynomial normal form at width w
   | ring (w : Nat) (t u : Term) (dt du : Deriv)
   -- field i of a defined value whose datatype has one constructor, which it is made with
@@ -109,6 +115,8 @@ inductive Proof where
   -- induction on the value of an unsigned measure `m`, held in the fresh variable `k`: the body has
   -- `k == m`, and the sequent itself over the `generalize` variables wherever `m < k`
   | induct (m : Term) (k : Nat) (generalize : List Nat) (d : Deriv) (body : Proof)
+  -- fact `k` of the sequence theory, over functions that have the theory's bodies
+  | theory (k : Nat) (shape : SeqShape)
   deriving Repr, Inhabited
 
 structure DCtx where
@@ -329,6 +337,19 @@ mutual
           | _, _ => none
         else none
       | _, _, _, _ => none
+    | .linAtoms prems zs atoms dAtoms templates goal dDef cert =>
+      let σ := substOfList zs atoms
+      match checkDerivs C prems, atoms.mapM (typeOf C.P (paramCtx C.vars) []),
+          checkDerivs C dAtoms, checkDeriv C dDef with
+      | some qs, some τs, some ds, some got =>
+        let vars' := C.vars ++ zs.zip τs
+        if zs.Nodup && zs.all (fun z => !(namesOf C.vars).contains z) && zs.length == atoms.length &&
+            atoms.all (·.scoped 0) && Atom.beqList ds (atoms.map .defined) &&
+            Atom.beqList qs (templates.map fun p => Atom.truth (p.subst σ)) && got.beq (.defined (goal.subst σ)) &&
+            linCheck (paramCtx vars') (linVars vars') templates goal cert then
+          some (Atom.truth (goal.subst σ))
+        else none
+      | _, _, _, _ => none
     | .ring w t u dt du =>
       match ringExpr (paramCtx C.vars) w t, ringExpr (paramCtx C.vars) w u, checkDeriv C dt, checkDeriv C du with
       | some e₁, some e₂, some a₁, some a₂ =>
@@ -401,6 +422,72 @@ def inductHyp (s : Sequent) (m : Term) (k : Nat) (τ : Ty) (gen : List Nat) : Se
     hyps := s.hyps ++ [Atom.truth (.bin .lt .bool τ m (.var k τ))]
     goal := s.goal }
 
+-- a function with these parameter sorts and this result, whose body is the one `body` builds over
+-- its own parameters
+def fnShaped (P : Program) (fn : Nat) (sorts : List Ty) (result : Ty) (body : List Nat → Term) : Bool :=
+  match P.functions[fn]? with
+  | some F =>
+    F.params.map (·.2) == sorts && F.result == result && decide (F.params.map (·.1)).Nodup &&
+      match F.body with
+      | some b => b.beq (body (F.params.map (·.1)))
+      | none => false
+  | none => false
+
+def optShaped (fn : Option Nat) (ok : Nat → Bool) : Bool :=
+  match fn with
+  | some f => ok f
+  | none => true
+
+-- the datatype is `empty | push(init, last)` and every function the shape names has the theory's body
+def seqShapeOk (P : Program) (sh : SeqShape) : Bool :=
+  open SeqBody in
+  let D := Ty.data sh.d
+  let L := lenTy sh.w
+  let E := sh.elem
+  let d := sh.d
+  let w := sh.w
+  -- every body but `cat`'s reads a length
+  let withCount := fun (ok : Nat → Bool) => match sh.count with
+    | some c => ok c
+    | none => false
+  (match P.datatypes[d]? with
+   | some T => T.ctors.map (·.fields) == [[], [D, E]]
+   | none => false) &&
+  optShaped sh.count (fun c => fnShaped P c [D] L fun
+    | [s] => countBody d w c s
+    | _ => .bool false) &&
+  optShaped sh.fits (fun f => withCount fun c => fnShaped P f [D] .bool fun
+    | [s] => fitsBody d w c f s
+    | _ => .bool false) &&
+  optShaped sh.get (fun g => withCount fun c => fnShaped P g [D, L] E fun
+    | [s, i] => getBody d w c g E s i
+    | _ => .bool false) &&
+  optShaped sh.set (fun f => withCount fun c => fnShaped P f [D, L, E] D fun
+    | [s, i, x] => setBody d w c f E s i x
+    | _ => .bool false) &&
+  optShaped sh.take (fun f => withCount fun c => fnShaped P f [D, L] D fun
+    | [s, n] => takeBody d w c f s n
+    | _ => .bool false) &&
+  optShaped sh.drop (fun f => withCount fun c => fnShaped P f [D, L] D fun
+    | [s, k] => dropBody d w c f E s k
+    | _ => .bool false) &&
+  optShaped sh.cat (fun f => fnShaped P f [D, D] D fun
+    | [a, b] => catBody d f E a b
+    | _ => .bool false) &&
+  -- an order needs elements that are unsigned integers, and reads them with `get`
+  optShaped sh.less (fun f => withCount fun c =>
+    match sh.get, E with
+    | some g, .int ew false => fnShaped P f [D, D, L] .bool fun
+      | [a, b, i] => lessBody d w c g f ew a b i
+      | _ => .bool false
+    | _, _ => false) &&
+  optShaped sh.mismatch (fun f => withCount fun c =>
+    match sh.get with
+    | some g => fnShaped P f [D, D, L] L fun
+      | [a, b, i] => mismatchBody d w c g f E a b i
+      | _ => .bool false
+    | none => false)
+
 mutual
   def checkProof (P : Program) (laws : List Sequent) : List Sequent → Sequent → Proof → Bool
     | locals, s, .close d =>
@@ -442,6 +529,11 @@ mutual
            | none => false) &&
           checkProof P laws (kept ++ [inductHyp s m k (.int w false) gen]) (inductBody s m k (.int w false)) body
       | _ => false
+    | _, s, .theory k sh =>
+      seqShapeOk P sh &&
+        match sh.fact k with
+        | some L => L.params == s.vars && Atom.beqList L.sequent.hyps s.hyps && L.sequent.goal.beq s.goal
+        | none => false
 
   def checkCases (P : Program) (laws : List Sequent) (locals : List Sequent) (s : Sequent) (x d : Nat)
       (gen : List Nat) : Nat → List Constructor → List (List Nat) → List Proof → Bool

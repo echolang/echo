@@ -325,6 +325,12 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
             }
 
             if (_models.model_of(base_type.get_complex_type()) != ContainerModel::t_none) {
+                // a view's length is a field the string layout names, and it is the count of its bytes
+                if (_models.is_length_field(base_type.get_complex_type(), access.get_member_name().value())) {
+                    const term_id_t bytes = value(base_expr, env);
+                    return _store->app(sequence_model(Sort::integer(8, false)).count, { bytes });
+                }
+
                 refuse(fmt::format("a field of '{}', which a law reads only through its operations", base_type.get_type_desciption()), expr);
             }
 
@@ -523,9 +529,26 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
         case NodeType::n_literal_float:
             refuse("a floating-point value", expr);
 
-        case NodeType::n_literal_string:
+        // its bytes, one push at a time
+        case NodeType::n_literal_string: {
+            const Sort sort = sort_of(expr->result_type(), expr);
+
+            if (!sort.is_data() || sort.datatype != text_model().datatype) {
+                refuse("a string with no text type to be", expr);
+            }
+
+            const Sort byte = Sort::integer(8, false);
+            term_id_t bytes = _store->ctor(sort.datatype, 0, {});
+
+            for (const char c : static_cast<LiteralStringExprNode &>(*expr).decoded_value) {
+                bytes = _store->ctor(sort.datatype, 1, { bytes, _store->integer(static_cast<uint8_t>(c), byte) });
+            }
+
+            return bytes;
+        }
+
         case NodeType::n_string_interpolation:
-            refuse("a string", expr);
+            refuse("an interpolated string", expr);
 
         // a container's element is what its element operator answers
         case NodeType::n_expr_index: {

@@ -13,3 +13,4 @@ the checker's soundness may rest on the three standard axioms and nothing else: 
 #print axioms EchoKernel.witnesses_sound
 #print axioms EchoKernel.Progress.steps_eq
 #print axioms EchoKernel.rule_bvAtoms
+#print axioms EchoKernel.rule_linAtoms

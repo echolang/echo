@@ -137,17 +137,18 @@ theorem getElem?_some_of_length {α β : Type} {xs : List α} {ys : List β} {j 
     have h2 : xs[j]? = none := List.getElem?_eq_none_iff.mpr (by omega)
     rw [h2] at h; cases h
 
-theorem rule_bvAtoms (hP : P.wellTyped = true) (hI : I.WellTyped P)
+-- a rule over templates holds of the atoms put back: each atom's variable holds its value in an
+-- environment the templates are read in, which is where the substitution puts the atoms back
+theorem rule_atoms (hP : P.wellTyped = true) (hI : I.WellTyped P)
     {vars : List (Nat × Ty)} {ρ : Env} (hρ : Env.wellSorted P ρ vars)
     {zs : List Nat} {atoms : List Term} {τs : List Ty}
     (hnd : zs.Nodup) (hfresh : ∀ z ∈ zs, (namesOf vars).contains z = false) (hlen : zs.length = atoms.length)
     (hsc : ∀ a ∈ atoms, a.scoped 0 = true)
     (hτ : atoms.mapM (typeOf P (paramCtx vars) []) = some τs)
     (hdefs : ∀ a ∈ atoms, ∃ v, Eval P I ρ [] a v)
-    {templates : List Term} {Ps : List BVLogicalExpr} {goal : Term} {G : BVLogicalExpr} {cert : String}
-    (hPs : templates.mapM (bvForm P (paramCtx (vars ++ zs.zip τs))) = some Ps)
-    (hG : bvForm P (paramCtx (vars ++ zs.zip τs)) goal = some G)
-    (hcert : Reflect.verifyBVExpr (bvQuery P (vars ++ zs.zip τs) Ps G) cert = true)
+    {templates : List Term} {goal : Term}
+    (core : ∀ ρ' : Env, Env.wellSorted P ρ' (vars ++ zs.zip τs) → (∀ p ∈ templates, Eval P I ρ' [] p (.bool true)) →
+      (∃ v, Eval P I ρ' [] goal v) → Eval P I ρ' [] goal (.bool true))
     (hps : ∀ p ∈ templates, Eval P I ρ [] (p.subst (substOfList zs atoms)) (.bool true))
     (hdef : ∃ v, Eval P I ρ [] (goal.subst (substOfList zs atoms)) v) :
     Eval P I ρ [] (goal.subst (substOfList zs atoms)) (.bool true) := by
@@ -188,6 +189,23 @@ theorem rule_bvAtoms (hP : P.wellTyped = true) (hI : I.WellTyped P)
   have hdef' : ∃ v, Eval P I ρ' [] goal v := by
     obtain ⟨v, hv⟩ := hdef
     exact ⟨v, (Eval.subst_iff hσ hn).mp hv⟩
-  exact (Eval.subst_iff hσ hn).mpr (rule_bvDecide hρ' hPs hG hcert hps' hdef')
+  exact (Eval.subst_iff hσ hn).mpr (core ρ' hρ' hps' hdef')
+
+theorem rule_bvAtoms (hP : P.wellTyped = true) (hI : I.WellTyped P)
+    {vars : List (Nat × Ty)} {ρ : Env} (hρ : Env.wellSorted P ρ vars)
+    {zs : List Nat} {atoms : List Term} {τs : List Ty}
+    (hnd : zs.Nodup) (hfresh : ∀ z ∈ zs, (namesOf vars).contains z = false) (hlen : zs.length = atoms.length)
+    (hsc : ∀ a ∈ atoms, a.scoped 0 = true)
+    (hτ : atoms.mapM (typeOf P (paramCtx vars) []) = some τs)
+    (hdefs : ∀ a ∈ atoms, ∃ v, Eval P I ρ [] a v)
+    {templates : List Term} {Ps : List BVLogicalExpr} {goal : Term} {G : BVLogicalExpr} {cert : String}
+    (hPs : templates.mapM (bvForm P (paramCtx (vars ++ zs.zip τs))) = some Ps)
+    (hG : bvForm P (paramCtx (vars ++ zs.zip τs)) goal = some G)
+    (hcert : Reflect.verifyBVExpr (bvQuery P (vars ++ zs.zip τs) Ps G) cert = true)
+    (hps : ∀ p ∈ templates, Eval P I ρ [] (p.subst (substOfList zs atoms)) (.bool true))
+    (hdef : ∃ v, Eval P I ρ [] (goal.subst (substOfList zs atoms)) v) :
+    Eval P I ρ [] (goal.subst (substOfList zs atoms)) (.bool true) :=
+  rule_atoms hP hI hρ hnd hfresh hlen hsc hτ hdefs
+    (fun _ hρ' hps' hdef' => rule_bvDecide hρ' hPs hG hcert hps' hdef') hps hdef
 
 end EchoKernel

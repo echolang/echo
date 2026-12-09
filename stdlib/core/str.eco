@@ -367,6 +367,8 @@ public function ltrim(string::view $text) : string::view
     usize $i = 0;
 
     while ($i < $n) {
+        law::invariant($i <= $n);
+
         if (!space($text->byte($i))) {
             break;
         }
@@ -390,6 +392,8 @@ public function rtrim(string::view $text) : string::view
     usize $n = $text->size;
 
     while ($n > 0) {
+        law::invariant($n <= $text->size);
+
         if (!space($text->byte($n - 1))) {
             break;
         }

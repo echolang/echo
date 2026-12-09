@@ -1,0 +1,28 @@
+// a proof that applies another law is the kernel's to check like any: once the kernel proves the
+// first, the second may use it
+
+function lt(string::view $text) : string::view
+{
+    usize $n = $text->size;
+    usize $i = 0;
+
+    while ($i < $n) {
+        law::invariant($i <= $n);
+
+        if ($text->byte($i) != 32) {
+            break;
+        }
+
+        $i = $i + 1;
+    }
+
+    return $text->sub($i, $n - $i);
+}
+
+law lt_first(string::view $s) => lt($s)->size == 0 || lt($s)->byte(0) != 32;
+law lt_keeps(string::view $r) where $r->size == 0 || $r->byte(0) != 32 => lt($r) === $r;
+law lt_settles(string::view $s) => lt(lt($s)) === lt($s)
+{
+    lt_first($s);
+    lt_keeps(lt($s));
+}

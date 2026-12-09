@@ -101,6 +101,43 @@ internal interface const_window<V>
 }
 
 /**
+ * What a law reads a borrowed run of bytes as: the bytes it shows, a sequence of `uint8`.
+ *
+ * Not a window like a slice: a law only reads text, so two views holding the same bytes are one
+ * value wherever they point. The length is the view's own `$size`, which the string layout names.
+ * `less` is the order: byte by byte, then the shorter first.
+ */
+#[echoc::core: law_text]
+internal interface text
+{
+    const function empty() : bool;
+    const function byte(usize $index) : uint8;
+    const function sub(usize $from, usize $len) : string::view;
+    const function equals(string::view $other) : bool;
+    const function less(string::view $other) : bool;
+}
+
+/**
+ * The same for text that owns its bytes and may grow: still the bytes, and nothing about where
+ * they live. `view()` is the same value, `concat` and `append` put two runs together, `push` adds
+ * one byte.
+ */
+#[echoc::core: law_owned_text]
+internal interface owned_text
+{
+    const function size() : usize;
+    const function empty() : bool;
+    const function byte(usize $index) : uint8;
+    const function sub(usize $from, usize $len) : string;
+    const function equals(const string& $other) : bool;
+    const function view() : string::view;
+    const function concat(string $other) : string;
+    function append(string $other) : void;
+    function push(uint8 $byte) : void;
+    function clear() : void;
+}
+
+/**
  * What a law reads a `foreach` cursor as: a window and how far along it the loop has stepped.
  * Its operations are the `contract::iterator` and `contract::keyed` it already declares.
  */

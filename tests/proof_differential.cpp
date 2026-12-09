@@ -400,6 +400,90 @@ TEST_CASE("the model of a container answers what the compiled program does", "[p
     agrees_with_the_kernel(rows, count, "containers");
 }
 
+// text is read as its bytes: every row starts from a literal, runs pushes, appends, concatenations,
+// substrings and clears, and reads one value back, a byte, the size, `==` or `<`, which the kernel has
+// to prove the program prints
+TEST_CASE("the model of text answers what the compiled program does", "[proof][differential]")
+{
+    std::mt19937 random(20261208);
+    const auto pick = [&](size_t below) { return static_cast<size_t>(random() % below); };
+    const auto word = [&]() {
+        std::string text;
+
+        for (size_t i = 0, n = pick(4); i < n; i++) {
+            text += static_cast<char>('a' + pick(6));
+        }
+
+        return text;
+    };
+
+    std::string rows;
+    size_t count = 0;
+
+    for (size_t row = 0; row < 24; row++) {
+        std::string bytes = word();
+        std::string body = fmt::format("    string $s = '{}';\n", bytes);
+
+        for (size_t step = 0, steps = 2 + pick(5); step < steps; step++) {
+            switch (pick(6)) {
+                case 0: {
+                    const char b = static_cast<char>('a' + pick(6));
+                    body += fmt::format("    $s->push({});\n", static_cast<int>(b));
+                    bytes += b;
+                    break;
+                }
+                case 1: {
+                    const std::string tail = word();
+                    body += fmt::format("    $s->append('{}');\n", tail);
+                    bytes += tail;
+                    break;
+                }
+                case 2: {
+                    const std::string tail = word();
+                    body += fmt::format("    $s = $s->concat('{}');\n", tail);
+                    bytes += tail;
+                    break;
+                }
+                case 3:
+                case 4: {
+                    const size_t from = pick(bytes.size() + 1);
+                    const size_t n = pick(bytes.size() - from + 1);
+                    body += fmt::format("    $s = $s->sub({}, {});\n", from, n);
+                    bytes = bytes.substr(from, n);
+                    break;
+                }
+                default:
+                    if (pick(4) == 0) {
+                        body += "    $s->clear();\n";
+                        bytes.clear();
+                    }
+                    break;
+            }
+        }
+
+        switch (bytes.empty() ? 1 + pick(3) : pick(4)) {
+            case 0: body += fmt::format("    return $s->byte({}) as int32;\n", pick(bytes.size())); break;
+            case 1: body += "    return $s->size() as int32;\n"; break;
+            case 2: {
+                const std::string against = pick(2) == 0 ? bytes : word();
+                body += fmt::format("    if ($s == '{}') {{\n        return 1;\n    }}\n    return 0;\n", against);
+                break;
+            }
+            default: {
+                // the order, from either side: the same bytes, a prefix or another word
+                const std::string against = pick(3) == 0 ? bytes : pick(2) == 0 ? bytes.substr(0, pick(bytes.size() + 1)) : word();
+                const std::string test = pick(2) == 0 ? fmt::format("$s < '{}'", against) : fmt::format("'{}' < $s", against);
+                body += fmt::format("    if ({}) {{\n        return 1;\n    }}\n    return 0;\n", test);
+                break;
+            }
+        }
+
+        rows += fmt::format("function row_{}() : int32\n{{\n{}}}\n\n", count++, body);
+    }
+
+    agrees_with_the_kernel(rows, count, "text");
+}
+
 TEST_CASE("the reading of a loop answers what the compiled program does", "[proof][differential]")
 {
     std::mt19937 random(20261203);

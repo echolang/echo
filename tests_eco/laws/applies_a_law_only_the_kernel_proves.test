@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/applies_a_law_only_the_kernel_proves.eco::lt_first
+proven  main/applies_a_law_only_the_kernel_proves.eco::lt_keeps
+proven  main/applies_a_law_only_the_kernel_proves.eco::lt_settles
+3 laws proven

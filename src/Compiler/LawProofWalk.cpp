@@ -21,21 +21,6 @@ namespace
     typedef Proof::term_id_t term_id_t;
 };
 
-const char *Compiler::advice_for(Proof::StuckReason reason)
-{
-    switch (reason) {
-        case Proof::StuckReason::t_split_limit:
-            return "the search gave up after too many case splits - a proof body can make the splits that matter";
-        case Proof::StuckReason::t_fuel:
-            return "unfolding the functions it calls did not finish";
-        case Proof::StuckReason::t_goal:
-        case Proof::StuckReason::t_none:
-            return "a proof body can split the cases this is stuck on, or apply another law";
-    }
-
-    return "";
-}
-
 std::string Compiler::LawChecker::refusal_sentence() const
 {
     const AST::LawRefusal &refusal = _translator.refusal();
@@ -80,11 +65,38 @@ void Compiler::LawChecker::report_undefined(
     );
 }
 
+std::function<void()> Compiler::LawChecker::undefined_at(const Run &run, std::vector<AST::DefinednessCondition> own)
+{
+    std::vector<AST::DefinednessCondition> conditions = own.empty() ? run.locals : std::move(own);
+
+    return [this, module = _module, name = run.name, token = run.name_token, conditions = std::move(conditions)] {
+        _module = module;
+
+        for (const AST::DefinednessCondition &condition : conditions) {
+            report_undefined(name, token, condition);
+        }
+
+        if (conditions.empty()) {
+            unshown_step(name, at(token), "that a value this step reads has one");
+        }
+    };
+}
+
+void Compiler::LawChecker::unshown_step(const std::string &name, const AST::CodeRef &where, const std::string &goal)
+{
+    _bundle.collector.collect_issue<AST::Issue::LawNotProven>(
+        where,
+        name,
+        goal,
+        "a proof body can split the cases this is stuck on, or apply another law"
+    );
+}
+
 std::optional<term_id_t> Compiler::LawChecker::term(
     AST::ExprNode *expr,
     LawTranslator::Bindings &env,
-    const Proof::Context &context,
-    Run &run
+    Run &run,
+    std::vector<AST::DefinednessCondition> &conditions
 )
 {
     std::optional<term_id_t> read = _translator.term_of(expr, env);
@@ -94,42 +106,40 @@ std::optional<term_id_t> Compiler::LawChecker::term(
         return read;
     }
 
-    // a step of a proof is defined where it stands, or it is no step
-    for (const AST::DefinednessCondition &condition : _translator.take_conditions()) {
-        if (_prover.prove(context, condition.holds).verdict != Proof::Verdict::t_proven) {
-            report_undefined(run.name, run.name_token, condition);
-            return std::nullopt;
-        }
+    // a step of a proof is defined where it stands, or it is no step: the kernel shows it there
+    for (AST::DefinednessCondition &condition : _translator.take_conditions()) {
+        conditions.push_back(std::move(condition));
     }
 
     return read;
 }
 
-bool Compiler::LawChecker::close(const Proof::Context &context, Run &run, const TokenReference &branch)
+void Compiler::LawChecker::close(
+    const Proof::Context &context,
+    Run &run,
+    const TokenReference &branch,
+    const Compiler::KernelHint *node
+)
 {
-    const Proof::Outcome outcome = _prover.prove(context, run.terms->claim);
+    // the claim, as the facts of this branch read it. one they read as true is short of a value
+    const term_id_t read = Proof::Context(context).normalize(run.terms->claim);
+    const std::string goal = read == _store.true_term()
+        ? fmt::format("that {} has a value", _store.render(run.terms->claim))
+        : _store.render(read);
+    const std::vector<AST::DefinednessCondition> &claim = run.entry->conditions.back();
 
-    // only the search is stuck here: the kernel's builder may still find the certificate
-    if (outcome.verdict != Proof::Verdict::t_proven) {
-        defer(run.law, [this, where = at(branch), name = run.name, detail = outcome.detail, reason = outcome.reason] {
-            _bundle.collector.collect_issue<AST::Issue::LawNotProven>(where, name, detail, advice_for(reason));
-        });
+    run.entry->steps[node] = [this, module = _module, where = at(branch), goal, claim, name = run.name, token = run.name_token](
+        const Compiler::KernelStop &stop
+    ) {
+        _module = module;
 
-        return false;
-    }
-
-    // what keeps the claim defined is shown where the claim is, with this branch's facts
-    for (const AST::DefinednessCondition &condition : run.terms->conditions) {
-        if (condition.premises >= run.terms->premises.size()
-            && _prover.prove(context, condition.holds).verdict != Proof::Verdict::t_proven) {
-            defer(run.law, [this, name = run.name, token = run.name_token, condition] {
-                report_undefined(name, token, condition);
-            });
-            return false;
+        if (stop.what == "defined" && stop.index < claim.size()) {
+            report_undefined(name, token, claim[stop.index]);
+            return;
         }
-    }
 
-    return true;
+        unshown_step(name, where, goal);
+    };
 }
 
 bool Compiler::LawChecker::apply(
@@ -137,7 +147,8 @@ bool Compiler::LawChecker::apply(
     Proof::Context &context,
     LawTranslator::Bindings &env,
     Run &run,
-    std::vector<term_id_t> &arguments
+    std::vector<term_id_t> &arguments,
+    const Compiler::KernelHint *node
 )
 {
     const AST::FunctionDeclNode *applied = call.decl;
@@ -155,21 +166,27 @@ bool Compiler::LawChecker::apply(
 
         // a module boundary is not crossed yet: a law of another module was never checked here
         const AST::Module *applying = _module;
-        const LawVerdict verdict = applied->body != nullptr ? check(*applied) : LawVerdict::t_not_proven;
+        const LawVerdict verdict = applied->body != nullptr ? check(*applied) : LawVerdict::t_unprovable;
         _module = applying;
 
-        if (verdict != LawVerdict::t_proven && verdict != LawVerdict::t_assumed) {
+        // one the kernel decides is applied as the kernel decides it: a law it does not take blocks the step there
+        const auto target = _entries.find(applied);
+        const bool decided_later = target != _entries.end()
+            && (target->second.for_kernel || verdict == LawVerdict::t_refuted);
+
+        if (!decided_later && verdict != LawVerdict::t_assumed) {
             _bundle.collector.collect_issue<AST::Issue::LawBlockedBy>(at(here), run.name, applied_name);
             return false;
         }
 
-        terms = &_entries.at(applied).terms.value();
+        terms = &target->second.terms.value();
     }
 
     Proof::Substitution replace;
+    std::vector<AST::DefinednessCondition> conditions;
 
     for (size_t i = 0; i < call.arguments.size() && i < terms->parameters.size(); i++) {
-        const std::optional<term_id_t> argument = term(call.arguments[i], env, context, run);
+        const std::optional<term_id_t> argument = term(call.arguments[i], env, run, conditions);
 
         if (!argument.has_value()) {
             return false;
@@ -179,43 +196,46 @@ bool Compiler::LawChecker::apply(
         replace.emplace(terms->parameters[i], *argument);
     }
 
-    if (applied == run.law) {
-        run.self_applications.push_back(arguments);
+    // each premise as the facts here read it, for the step that does not show one
+    std::vector<std::string> premises;
 
-        if (!run.first_self_application.has_value()) {
-            run.first_self_application.emplace(here);
-        }
-
-        if (run.measure.has_value()) {
-            const term_id_t smaller = _store.op(
-                Proof::Op::t_lt,
-                Proof::Sort::boolean(),
-                { _store.substitute(*run.measure, replace), *run.measure }
-            );
-
-            // arithmetic the search cannot do is the kernel's bit-blasting, so only the kernel's no counts
-            if (_prover.prove(context, smaller).verdict != Proof::Verdict::t_proven) {
-                defer(run.law, [this, where = at(here), name = run.name, shown = _store.render(smaller)] {
-                    _bundle.collector.collect_issue<AST::Issue::LawMeasureNotSmaller>(where, name, shown);
-                });
-                run.deferred_step = true;
-            }
-        }
-    }
-
-    // a law holds where its premises do, so each is owed before the claim may be used
     for (term_id_t premise : terms->premises) {
-        const term_id_t owed = _store.substitute(premise, replace);
-
-        if (_prover.prove(context, owed).verdict != Proof::Verdict::t_proven) {
-            _bundle.collector.collect_issue<AST::Issue::LawPremiseNotShown>(
-                at(here),
-                applied_name,
-                _store.render(context.normalize(owed))
-            );
-            return false;
-        }
+        premises.push_back(_store.render(context.normalize(_store.substitute(premise, replace))));
     }
+
+    std::optional<std::string> smaller;
+
+    if (applied == run.law && run.measure.has_value()) {
+        smaller = _store.render(_store.op(
+            Proof::Op::t_lt,
+            Proof::Sort::boolean(),
+            { _store.substitute(*run.measure, replace), *run.measure }
+        ));
+    }
+
+    run.entry->steps[node] = [this, module = _module, where = at(here), applied_name, premises, smaller, itself = applied == run.law,
+                              undefined = undefined_at(run, std::move(conditions)), name = run.name](const Compiler::KernelStop &stop) {
+        _module = module;
+
+        if (stop.what == "premise" && stop.index < premises.size()) {
+            _bundle.collector.collect_issue<AST::Issue::LawPremiseNotShown>(where, applied_name, premises[stop.index]);
+        }
+        else if (stop.what == "smaller" && smaller.has_value()) {
+            _bundle.collector.collect_issue<AST::Issue::LawMeasureNotSmaller>(where, name, *smaller);
+        }
+        else if (stop.what == "smaller" && itself) {
+            _bundle.collector.collect_issue<AST::Issue::LawApplicationNotSmaller>(where, name);
+        }
+        else if (stop.what == "blocked") {
+            _bundle.collector.collect_issue<AST::Issue::LawBlockedBy>(where, name, applied_name);
+        }
+        else if (stop.what == "defined") {
+            undefined();
+        }
+        else {
+            unshown_step(name, where, fmt::format("applying '{}'", applied_name));
+        }
+    };
 
     context.assume(_store.substitute(terms->claim, replace));
 
@@ -247,6 +267,7 @@ bool Compiler::LawChecker::walk(
 
         AST::Node *node = list[index].node();
         const Continuation after { &list, index + 1, rest };
+        std::vector<AST::DefinednessCondition> conditions;
 
         switch (node->get_node_type()) {
             case AST::NodeType::n_vardecl: {
@@ -262,7 +283,7 @@ bool Compiler::LawChecker::walk(
                     return false;
                 }
 
-                const std::optional<term_id_t> value = term(local.init_expr, env, context, run);
+                const std::optional<term_id_t> value = term(local.init_expr, env, run, run.locals);
 
                 if (!value.has_value()) {
                     return false;
@@ -280,7 +301,7 @@ bool Compiler::LawChecker::walk(
                     return false;
                 }
 
-                const std::optional<term_id_t> subject = term(match.subject->init_expr, env, context, run);
+                const std::optional<term_id_t> subject = term(match.subject->init_expr, env, run, conditions);
 
                 if (!subject.has_value()) {
                     return false;
@@ -298,6 +319,16 @@ bool Compiler::LawChecker::walk(
                 out->kind = Compiler::KernelHint::Kind::t_match;
                 out->terms = { *subject };
                 out->next.resize(cases);
+
+                run.entry->steps[out] = [this, name = run.name, where = at(token_of(node, run)), shown = _store.render(*subject),
+                                         undefined = undefined_at(run, conditions)](const Compiler::KernelStop &stop) {
+                    if (stop.what == "defined") {
+                        undefined();
+                        return;
+                    }
+
+                    unshown_step(name, where, fmt::format("a split on {}", shown));
+                };
 
                 for (size_t ordinal = 0; ordinal < cases; ordinal++) {
                     const AST::MatchExprNode::Arm *chosen = nullptr;
@@ -375,7 +406,7 @@ bool Compiler::LawChecker::walk(
 
             case AST::NodeType::n_if_statement: {
                 auto &split = static_cast<AST::IfStatementNode &>(*node);
-                const std::optional<term_id_t> condition = term(split.condition, env, context, run);
+                const std::optional<term_id_t> condition = term(split.condition, env, run, conditions);
 
                 if (!condition.has_value()) {
                     return false;
@@ -386,6 +417,16 @@ bool Compiler::LawChecker::walk(
                 out->kind = Compiler::KernelHint::Kind::t_if;
                 out->terms = { *condition };
                 out->next.resize(2);
+
+                run.entry->steps[out] = [this, name = run.name, where = at(here), shown = _store.render(*condition),
+                                         undefined = undefined_at(run, conditions)](const Compiler::KernelStop &stop) {
+                    if (stop.what == "defined") {
+                        undefined();
+                        return;
+                    }
+
+                    unshown_step(name, where, fmt::format("a split on {}", shown));
+                };
 
                 Proof::Context holds = context;
                 holds.assume(*condition, true);
@@ -436,7 +477,7 @@ bool Compiler::LawChecker::walk(
                 if (call.decl != nullptr && call.decl->is_law()) {
                     std::vector<term_id_t> arguments;
 
-                    if (!apply(call, context, env, run, arguments)) {
+                    if (!apply(call, context, env, run, arguments, out)) {
                         return false;
                     }
 
@@ -453,7 +494,7 @@ bool Compiler::LawChecker::walk(
                 if (call.decl != nullptr && call.decl->is_builtin()
                     && AST::builtin_kind_for(call.decl->builtin.value()) == AST::BuiltinKind::t_law_decreases) {
                     const std::optional<term_id_t> measured = call.arguments.size() == 1
-                        ? term(call.arguments[0], env, context, run)
+                        ? term(call.arguments[0], env, run, conditions)
                         : std::nullopt;
 
                     if (call.arguments.size() == 1 && !measured.has_value()) {
@@ -474,57 +515,46 @@ bool Compiler::LawChecker::walk(
                     out->kind = Compiler::KernelHint::Kind::t_induct;
                     out->terms = { *run.measure };
                     out->next.resize(1);
+
+                    run.entry->steps[out] = [this, name = run.name, where = at(token_of(node, run)), shown = _store.render(*run.measure),
+                                             undefined = undefined_at(run, conditions)](const Compiler::KernelStop &stop) {
+                        if (stop.what == "defined") {
+                            undefined();
+                            return;
+                        }
+
+                        unshown_step(name, where, fmt::format("an induction on {}", shown));
+                    };
+
                     out = &out->next[0];
                     continue;
                 }
 
                 if (AST::is_assert_call(call) && !call.arguments.empty()) {
-                    const std::optional<term_id_t> stated = term(call.arguments[0], env, context, run);
+                    const std::optional<term_id_t> stated = term(call.arguments[0], env, run, conditions);
 
                     if (!stated.has_value()) {
                         return false;
                     }
 
-                    Proof::Outcome outcome = _prover.prove(context, *stated);
-
-                    // values that break the step under everything assumed here are an answer
-                    if (outcome.verdict != Proof::Verdict::t_proven) {
-                        std::vector<term_id_t> known;
-
-                        for (const auto &[left, right] : context.assumed()) {
-                            known.push_back(right == _store.true_term() ? left
-                                : right == _store.false_term() ? _store.negate(left)
-                                : _store.eq(left, right));
-                        }
-
-                        const Proof::Outcome decided = _prover.discharge(known, *stated);
-
-                        if (decided.verdict == Proof::Verdict::t_refuted) {
-                            outcome = decided;
-                        }
-                    }
-
-                    if (outcome.verdict == Proof::Verdict::t_refuted) {
-                        _bundle.collector.collect_issue<AST::Issue::ProofStepNotShown>(
-                            at(token_of(node, run)),
-                            outcome.detail
-                        );
-                        return false;
-                    }
-
-                    // a step the search is only stuck on is the kernel's to show
-                    if (outcome.verdict != Proof::Verdict::t_proven) {
-                        defer(run.law, [this, where = at(token_of(node, run)), detail = outcome.detail] {
-                            _bundle.collector.collect_issue<AST::Issue::ProofStepNotShown>(where, detail);
-                        });
-                        run.deferred_step = true;
-                    }
-
-                    context.assume(*stated);
-
                     out->kind = Compiler::KernelHint::Kind::t_assert;
                     out->terms = { *stated };
                     out->next.resize(1);
+
+                    run.entry->steps[out] = [this, module = _module, where = at(token_of(node, run)),
+                                             shown = _store.render(context.normalize(*stated)),
+                                             undefined = undefined_at(run, conditions)](const Compiler::KernelStop &stop) {
+                        _module = module;
+
+                        if (stop.what == "defined") {
+                            undefined();
+                            return;
+                        }
+
+                        _bundle.collector.collect_issue<AST::Issue::ProofStepNotShown>(where, shown);
+                    };
+
+                    context.assume(*stated);
                     out = &out->next[0];
                     continue;
                 }
@@ -542,7 +572,8 @@ bool Compiler::LawChecker::walk(
                 continue;
 
             case AST::NodeType::n_func_return:
-                return close(context, run, token_of(node, run));
+                close(context, run, token_of(node, run), out);
+                return true;
 
             default:
                 _bundle.collector.collect_issue<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
@@ -554,5 +585,6 @@ bool Compiler::LawChecker::walk(
         return walk(*rest->list, rest->index, rest->next, std::move(context), std::move(env), run, branch, out);
     }
 
-    return close(context, run, branch);
+    close(context, run, branch, out);
+    return true;
 }

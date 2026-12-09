@@ -121,87 +121,78 @@ Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &la
     }
 
     entry.targets.assign(targets.decls.begin(), targets.decls.end());
-    const bool has_proof = law.proof_decl != nullptr && law.proof_decl->body != nullptr;
 
-    // every operation the statement reaches is defined where the premises before it hold. the
-    // claim's, with a proof, are shown per branch instead
-    bool definedness_deferred = false;
+    // what keeps each premise and the claim defined, by the line of the kernel's statement that owes it
+    entry.conditions = std::vector<std::vector<AST::DefinednessCondition>>(terms.premises.size() + 1);
 
     for (const AST::DefinednessCondition &condition : terms.conditions) {
-        const size_t given = std::min(condition.premises, terms.premises.size());
-
-        if (has_proof && given == terms.premises.size()) {
-            continue;
-        }
-
-        const std::vector<term_id_t> hypotheses(terms.premises.begin(), terms.premises.begin() + given);
-        const Proof::Verdict shown = _prover.discharge(hypotheses, condition.holds).verdict;
-
-        if (shown == Proof::Verdict::t_proven) {
-            continue;
-        }
-
-        // values where it fails are an answer. a search that is only stuck leaves it to the kernel,
-        // whose claim is defined wherever it holds; an axiom is never asked
-        if (shown == Proof::Verdict::t_refuted || AST::law_is_axiom(law)) {
-            report_undefined(name, name_token, condition);
-            return finish(LawVerdict::t_not_proven);
-        }
-
-        defer(&law, [this, module, name, name_token, condition] {
-            _module = module;
-            report_undefined(name, name_token, condition);
-        });
-        definedness_deferred = true;
+        entry.conditions[std::min(condition.premises, terms.premises.size())].push_back(condition);
     }
 
-    // read, so a proof can apply it, and never proven
+    // read, so a proof can apply it, and never proven. what it says has to read as defined as written
     if (AST::law_is_axiom(law)) {
+        for (const AST::DefinednessCondition &condition : terms.conditions) {
+            Proof::Context given(_store);
+
+            for (size_t k = 0; k < condition.premises && k < terms.premises.size(); k++) {
+                given.assume(terms.premises[k]);
+            }
+
+            if (given.normalize(condition.holds) != _store.true_term()) {
+                report_undefined(name, name_token, condition);
+                return finish(LawVerdict::t_not_proven);
+            }
+        }
+
         return finish(LawVerdict::t_assumed);
     }
 
     if (law.proof_decl == nullptr || law.proof_decl->body == nullptr) {
-        const Proof::Outcome outcome = _prover.discharge(terms.premises, terms.claim);
+        // values that break it, for the kernel to confirm. whether it holds is the kernel's alone
+        const Proof::Outcome outcome = _prover.refute(terms.premises, terms.claim);
+        entry.suspect_vacuous = outcome.vacuous;
 
-        switch (outcome.verdict) {
-            case Proof::Verdict::t_proven:
-                if (outcome.vacuous) {
-                    _bundle.collector.collect_issue<AST::Issue::LawPremisesUnsatisfiable>(at(name_token), name);
-                    entry.vacuity = "vacuous";
-                }
-
-                // the claim follows, and only the kernel can say it is defined
-                if (definedness_deferred) {
-                    entry.kernel_may_try = true;
-                    return finish(LawVerdict::t_not_proven);
-                }
-
-                return finish(LawVerdict::t_proven);
-
-            // false only once the kernel has evaluated it so
-            case Proof::Verdict::t_refuted:
-                entry.counterexample = outcome.counterexample;
-                entry.counterexample_text = outcome.detail;
-                defer(&law, [this, where = at(name_token), name, detail = outcome.detail] {
-                    _bundle.collector.collect_issue<AST::Issue::LawRefuted>(where, name, detail);
-                });
-                return finish(LawVerdict::t_refuted);
-
-            case Proof::Verdict::t_stuck: {
-                const std::string advice = inherited
-                    ? fmt::format(
-                        "write `law {} {{ }}` in the type's body to split the cases this is "
-                        "stuck on, or to apply another law",
-                        AST::law_display_name(law))
-                    : advice_for(outcome.reason);
-
-                defer(&law, [this, where = at(name_token), name, detail = outcome.detail, advice] {
-                    _bundle.collector.collect_issue<AST::Issue::LawNotProven>(where, name, detail, advice);
-                });
-                entry.kernel_may_try = true;
-                return finish(LawVerdict::t_not_proven);
-            }
+        if (outcome.refuted) {
+            entry.counterexample = outcome.counterexample;
+            entry.counterexample_text = outcome.detail;
+            return finish(LawVerdict::t_refuted);
         }
+
+        Proof::Context context(_store);
+
+        for (term_id_t premise : terms.premises) {
+            context.assume(premise);
+        }
+
+        const std::string advice = inherited
+            ? fmt::format(
+                "write `law {} {{ }}` in the type's body to split the cases this is stuck on, or to apply another law",
+                AST::law_display_name(law))
+            : "a proof body can split the cases this is stuck on, or apply another law";
+
+        const std::vector<AST::DefinednessCondition> &claim = entry.conditions.back();
+
+        // the claim, as the premises read it. one they read as true is short of a value
+        const term_id_t read = context.normalize(terms.claim);
+        const std::string goal = read == _store.true_term()
+            ? fmt::format("that {} has a value", _store.render(terms.claim))
+            : _store.render(read);
+
+        entry.steps[&entry.hint] = [this, module, where = at(name_token), name, name_token, advice, claim, goal](
+            const Compiler::KernelStop &stop
+        ) {
+            _module = module;
+
+            if (stop.what == "defined" && stop.index < claim.size()) {
+                report_undefined(name, name_token, claim[stop.index]);
+                return;
+            }
+
+            _bundle.collector.collect_issue<AST::Issue::LawNotProven>(where, name, goal, advice);
+        };
+
+        entry.for_kernel = true;
+        return finish(LawVerdict::t_not_proven);
     }
 
     const AST::FunctionDeclNode &proof = *law.proof_decl;
@@ -234,10 +225,7 @@ Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &la
         context.assume(premise);
     }
 
-    if (context.inconsistent()) {
-        _bundle.collector.collect_issue<AST::Issue::LawPremisesUnsatisfiable>(at(name_token), name);
-        entry.vacuity = "vacuous";
-    }
+    entry.suspect_vacuous = context.inconsistent();
 
     LawTranslator::Bindings env;
 
@@ -245,38 +233,15 @@ Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &la
         env.emplace(proof.args[i], terms.parameters[i]);
     }
 
-    Run run { &law, name, &terms, name_token, {}, std::nullopt };
+    Run run { &law, name, &terms, name_token, &entry, std::nullopt, {} };
 
+    // a proof in shape is the kernel's to check, step by step
     const size_t errors = _bundle.collector.error_count();
-    bool proven = walk(proof.body->children, 0, nullptr, context, env, run, name_token, &entry.hint)
-        && !run.deferred_step && !definedness_deferred;
-
-    // nothing but the search being stuck stopped it, so the kernel may still find a certificate
-    entry.kernel_may_try = !proven && _bundle.collector.error_count() == errors
-        && _deferred.contains(&law);
+    const bool walked = walk(proof.body->children, 0, nullptr, context, env, run, name_token, &entry.hint);
+    entry.for_kernel = walked && _bundle.collector.error_count() == errors;
     _module = module;
 
-    // one parameter has to shrink at every application of the law to itself, or the argument is circular
-    if (proven && !run.self_applications.empty() && !run.measure.has_value()) {
-        bool descends = false;
-
-        for (size_t index = 0; index < terms.parameters.size() && !descends; index++) {
-            descends = std::all_of(run.self_applications.begin(), run.self_applications.end(), [&](const auto &arguments) {
-                return index < arguments.size()
-                    && _store.descends_into(arguments[index], terms.parameters[index]);
-            });
-        }
-
-        if (!descends) {
-            _bundle.collector.collect_issue<AST::Issue::LawApplicationNotSmaller>(
-                at(run.first_self_application.value()),
-                name
-            );
-            proven = false;
-        }
-    }
-
-    return finish(proven ? LawVerdict::t_proven : LawVerdict::t_not_proven);
+    return finish(LawVerdict::t_not_proven);
 }
 
 // what `--emit-obligations` writes beside the statement, for whoever writes a certificate by hand
@@ -289,6 +254,8 @@ then the proof. the statement it proves is statement.core, never the certificate
                                           one PROOF per constructor of VAR, by induction
      (boolCases TERM DERIV PROOF PROOF)   TERM is true, then false; DERIV shows it defined
      (induct TERM N (GEN...) DERIV PROOF)  induction on TERM's value, held in N
+     (shared (SEXP...) PROOF)              PROOF with each (@ I) read as the Ith SEXP, which may
+                                          name an earlier one the same way
   ATOM   (defined TERM) | (same TERM TERM)
   DERIV  (hyp N) | (lemma K (TERM...) (DERIV...) (DERIV...)) | (refl TERM) | (symm DERIV)
      | (trans DERIV DERIV) | (definedOfSame DERIV DERIV) | (rewrite N ATOM DERIV DERIV)
@@ -356,36 +323,6 @@ void Compiler::LawChecker::certify(
     const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities
 )
 {
-    ask_kernel(verdicts, run, identities);
-
-    // what the kernel did not rescue is reported as the search found it, in the order laws finished
-    for (const AST::FunctionDeclNode *law : _finished) {
-        const auto deferred = _deferred.find(law);
-
-        if (deferred == _deferred.end()) {
-            continue;
-        }
-
-        // a waiver accepts what is not proven, never a counterexample the kernel confirmed
-        if (waiver_of(law) != nullptr && _entries.at(law).verdict != LawVerdict::t_refuted) {
-            settle(verdicts, law, LawVerdict::t_waived);
-            continue;
-        }
-
-        for (const std::function<void()> &report : deferred->second) {
-            report();
-        }
-    }
-
-    _deferred.clear();
-}
-
-void Compiler::LawChecker::ask_kernel(
-    std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,
-    const Compiler::LawRun &run,
-    const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities
-)
-{
     Compiler::KernelStatement statement(_store);
     std::vector<const AST::FunctionDeclNode *> laws;
 
@@ -405,8 +342,20 @@ void Compiler::LawChecker::ask_kernel(
     for (const AST::FunctionDeclNode *law : _finished) {
         const Entry &entry = _entries.at(law);
 
-        if (entry.verdict == LawVerdict::t_proven || entry.kernel_may_try || refuting(law)) {
-            statement.add_law(Compiler::KernelLaw { entry.name, law, &entry.terms.value(), entry.hint, target_ids(entry) });
+        if (entry.for_kernel || refuting(law)) {
+            std::vector<std::vector<term_id_t>> conditions;
+
+            for (const std::vector<AST::DefinednessCondition> &line : entry.conditions) {
+                conditions.emplace_back();
+
+                for (const AST::DefinednessCondition &condition : line) {
+                    conditions.back().push_back(kernel_condition(condition.holds));
+                }
+            }
+
+            statement.add_law(Compiler::KernelLaw {
+                entry.name, law, &entry.terms.value(), entry.hint, target_ids(entry), std::move(conditions)
+            });
             laws.push_back(law);
         }
     }
@@ -433,7 +382,7 @@ void Compiler::LawChecker::ask_kernel(
                     entry.name,
                     target->func_name()
                 );
-                _entries.at(laws[i]).kernel_may_try = false;
+                _entries.at(laws[i]).for_kernel = false;
                 _entries.at(laws[i]).verdict = LawVerdict::t_not_proven;
                 verdicts[laws[i]] = LawVerdict::t_not_proven;
             }
@@ -444,8 +393,67 @@ void Compiler::LawChecker::ask_kernel(
         statement.add_domain(domain.function, std::move(domain.premises));
     }
 
+    for (const AST::LawTranslator::SequenceShape &shape : _translator.sequence_shapes()) {
+        Compiler::KernelStatement::Sequence sequence;
+        sequence.datatype = shape.datatype;
+        sequence.element = shape.element;
+        sequence.length = shape.length;
+        sequence.roles = {
+            { "count", shape.count }, { "fits", shape.fits }, { "get", shape.at }, { "set", shape.set }, { "mismatch", shape.mismatch }
+        };
+
+        const std::pair<const char *, std::optional<Proof::function_id_t>> text[] = {
+            { "take", shape.take },
+            { "drop", shape.drop },
+            { "cat", shape.cat },
+            { "less", shape.less },
+        };
+
+        for (const auto &[role, function] : text) {
+            if (function.has_value()) {
+                sequence.roles.emplace_back(role, *function);
+            }
+        }
+
+        statement.add_sequence(std::move(sequence));
+    }
+
     for (const AST::LawTranslator::LoopLemma &lemma : _translator.loop_lemmas()) {
-        statement.add_loop_lemma(lemma.function, lemma.premises, lemma.claim, lemma.measures);
+        std::vector<Proof::term_id_t> premises = lemma.premises;
+        premises.insert(premises.end(), lemma.entry.begin(), lemma.entry.end());
+        statement.add_loop_lemma(lemma.function, std::move(premises), lemma.claim, lemma.measures);
+    }
+
+    for (const auto &[function, order] : related_loop_calls(laws)) {
+        const AST::LawTranslator::LoopLemma &loop = *std::find_if(
+            _translator.loop_lemmas().begin(), _translator.loop_lemmas().end(), [&](const auto &lemma) {
+                return lemma.function == function;
+            });
+
+        const std::vector<term_id_t> params = _store.function(function).params;
+        std::vector<term_id_t> permuted;
+        Proof::Substitution permute;
+
+        for (size_t p = 0; p < params.size(); p++) {
+            permuted.push_back(params[order[p]]);
+            permute.emplace(params[p], params[order[p]]);
+        }
+
+        // what the loop holds of where it starts, at both orders of its arguments
+        std::vector<term_id_t> premises = loop.premises;
+        premises.insert(premises.end(), loop.entry.begin(), loop.entry.end());
+        const size_t given = premises.size();
+
+        for (size_t k = 0; k < given; k++) {
+            premises.push_back(_store.substitute(premises[k], permute));
+        }
+
+        statement.add_loop_lemma(
+            function,
+            std::move(premises),
+            _store.eq(_store.app(function, params), _store.app(function, permuted)),
+            loop.measures
+        );
     }
 
     // a certificate written beside the module is offered in place of the one the builder would find
@@ -499,13 +507,20 @@ void Compiler::LawChecker::ask_kernel(
                 statement.add_refute(statement.position_of(i), *values);
             }
         }
-        else if (run.witnesses && !entry.terms->premises.empty() && entry.vacuity.empty()) {
+        else if (run.witnesses && !entry.terms->premises.empty() && !entry.suspect_vacuous) {
             const std::optional<Proof::Assignment> found = _prover.witness(entry.terms->premises);
             const std::optional<std::string> values = found.has_value() ? values_of(entry, *found) : std::nullopt;
 
             if (values.has_value()) {
                 statement.add_witness(statement.position_of(i), *values);
             }
+        }
+    }
+
+    // premises the search found never all hold are a warning once the kernel shows they cannot
+    for (size_t i = 0; i < laws.size(); i++) {
+        if (_entries.at(laws[i]).suspect_vacuous && !refuting(laws[i])) {
+            statement.add_vacuous(statement.position_of(i));
         }
     }
 
@@ -536,17 +551,31 @@ void Compiler::LawChecker::ask_kernel(
         }
     }
 
-    // a domain or loop lemma a past run proved is offered the same way, by its function's index here
-    std::vector<std::pair<size_t, std::filesystem::path>> lemma_files;
+    // a domain, model or loop lemma a past run proved is offered the same way, by its line's position here
+    std::vector<std::filesystem::path> lemma_files;
+
+    // and one this checker searched for in vain is not searched for again
+    std::vector<std::filesystem::path> unproven_files;
+    const std::string &checker = Compiler::law_kernel_identity();
 
     if (caching) {
-        for (const auto &[function, key] : Compiler::KernelStatement::lemma_keys(rendered)) {
-            lemma_files.emplace_back(function, run.certificate_cache / (key + ".lemma"));
-            const std::filesystem::path &file = lemma_files.back().second;
+        for (const std::string &key : Compiler::KernelStatement::lemma_keys(rendered)) {
+            lemma_files.push_back(run.certificate_cache / (key + ".lemma"));
+            const std::filesystem::path &file = lemma_files.back();
 
             if (Compiler::artifact_is_sealed(file, k_certificate_seal)) {
                 if (const std::optional<std::string> proof = Compiler::read_whole_file(file)) {
-                    statement.add_cached_lemma(function, *proof);
+                    statement.add_cached_lemma(lemma_files.size() - 1, *proof);
+                }
+            }
+        }
+
+        if (!checker.empty()) {
+            for (const std::string &key : Compiler::KernelStatement::unproven_lemma_keys(rendered, checker)) {
+                unproven_files.push_back(run.certificate_cache / (key + ".unproven"));
+
+                if (Compiler::artifact_is_sealed(unproven_files.back(), k_certificate_seal)) {
+                    statement.add_unproven_lemma(unproven_files.size() - 1);
                 }
             }
         }
@@ -554,7 +583,7 @@ void Compiler::LawChecker::ask_kernel(
 
     const bool emitting = !run.emit_obligations.empty();
     const std::vector<size_t> owners = statement.kernel_owners();
-    const std::string text = statement_text + statement.extras_text();
+    const std::string text = statement_text + rendered.explains + statement.extras_text();
     const Compiler::KernelAnswer raw = Compiler::run_law_kernel(text, owners.size(), emitting || caching);
 
     if (caching && raw.failure.empty()) {
@@ -570,9 +599,10 @@ void Compiler::LawChecker::ask_kernel(
 
         std::set<std::filesystem::path> current(cached.begin(), cached.end());
 
-        for (const auto &[function, file] : lemma_files) {
+        for (size_t lemma = 0; lemma < lemma_files.size(); lemma++) {
+            const std::filesystem::path &file = lemma_files[lemma];
             current.insert(file);
-            const auto taken = raw.lemmas.find(function);
+            const auto taken = raw.lemmas.find(lemma);
 
             if (taken != raw.lemmas.end() && !taken->second.empty()
                 && Compiler::read_whole_file(file) != taken->second
@@ -581,11 +611,22 @@ void Compiler::LawChecker::ask_kernel(
             }
         }
 
+        for (size_t lemma = 0; lemma < unproven_files.size(); lemma++) {
+            const std::filesystem::path &file = unproven_files[lemma];
+            current.insert(file);
+
+            if (raw.unproven_lemmas.contains(lemma) && !Compiler::artifact_is_sealed(file, k_certificate_seal)
+                && Compiler::write_artifact_file(file, "")) {
+                Compiler::seal_artifact(file, k_certificate_seal);
+            }
+        }
+
         // what no law of this run reads is gone, so the cache holds one run's certificates at most
         for (const auto &file : std::filesystem::directory_iterator(run.certificate_cache, error)) {
             const std::filesystem::path extension = file.path().extension();
 
-            if ((extension == ".cert" || extension == ".lemma") && !current.contains(file.path())) {
+            if ((extension == ".cert" || extension == ".lemma" || extension == ".unproven")
+                && !current.contains(file.path())) {
                 std::filesystem::remove(file.path(), error);
                 std::filesystem::remove(Compiler::seal_path_of(file.path()), error);
             }
@@ -596,21 +637,27 @@ void Compiler::LawChecker::ask_kernel(
     Compiler::KernelAnswer answer;
     answer.failure = raw.failure;
 
+    // where the search stopped on each line a law owns, its premises' first and its own last
+    std::vector<std::vector<std::optional<Compiler::KernelStop>>> stops(laws.size());
+
     if (raw.failure.empty()) {
         answer.proven.assign(laws.size(), true);
         answer.certificates.assign(laws.size(), "");
         answer.refuted.assign(laws.size(), false);
         answer.witnessed.assign(laws.size(), false);
+        answer.vacuous.assign(laws.size(), false);
         answer.reasons.assign(laws.size(), "");
 
         for (size_t k = 0; k < owners.size(); k++) {
             answer.proven[owners[k]] = answer.proven[owners[k]] && raw.proven[k];
+            stops[owners[k]].push_back(raw.stops[k]);
         }
 
         for (size_t i = 0; i < laws.size(); i++) {
             answer.certificates[i] = raw.certificates[statement.position_of(i)];
             answer.refuted[i] = raw.refuted[statement.position_of(i)];
             answer.witnessed[i] = raw.witnessed[statement.position_of(i)];
+            answer.vacuous[i] = raw.vacuous[statement.position_of(i)];
             answer.reasons[i] = raw.reasons[statement.position_of(i)];
         }
     }
@@ -636,9 +683,7 @@ void Compiler::LawChecker::ask_kernel(
     // the search's counterexample stands only once the kernel has evaluated it
     const auto unconfirmed = [&](const AST::FunctionDeclNode *law) {
         const Entry &entry = _entries.at(law);
-        _deferred[law] = { [this, where = entry.site(), name = entry.name, detail = entry.counterexample_text] {
-            _bundle.collector.collect_issue<AST::Issue::LawRefutationUnconfirmed>(where, name, detail);
-        } };
+        _bundle.collector.collect_issue<AST::Issue::LawRefutationUnconfirmed>(entry.site(), entry.name, entry.counterexample_text);
     };
 
     if (!answer.failure.empty()) {
@@ -659,11 +704,19 @@ void Compiler::LawChecker::ask_kernel(
         return;
     }
 
+    // in the order laws finished, as `check` would have reported them
     for (size_t i = 0; i < laws.size(); i++) {
         Entry &tried = _entries.at(laws[i]);
 
+        // a counterexample the kernel confirmed is reported whatever a waiver says
         if (refuting(laws[i])) {
-            if (!answer.refuted[i]) {
+            if (answer.refuted[i]) {
+                _bundle.collector.collect_issue<AST::Issue::LawRefuted>(tried.site(), tried.name, tried.counterexample_text);
+            }
+            else if (waiver_of(laws[i]) != nullptr) {
+                settle(verdicts, laws[i], LawVerdict::t_waived);
+            }
+            else {
                 unconfirmed(laws[i]);
                 settle(verdicts, laws[i], LawVerdict::t_not_proven);
             }
@@ -671,40 +724,217 @@ void Compiler::LawChecker::ask_kernel(
             continue;
         }
 
-        if (run.witnesses && !tried.terms->premises.empty() && tried.vacuity.empty()) {
+        // one whose target it never reaches was reported already
+        if (!tried.for_kernel) {
+            continue;
+        }
+
+        if (answer.vacuous[i]) {
+            _bundle.collector.collect_issue<AST::Issue::LawPremisesUnsatisfiable>(tried.site(), tried.name);
+            tried.vacuity = "vacuous";
+        }
+        else if (run.witnesses && !tried.terms->premises.empty()) {
             tried.vacuity = answer.witnessed[i] ? "satisfiable" : "unknown";
         }
 
-        // the search was stuck and the kernel was not: its certificate is the proof
-        if (tried.kernel_may_try) {
-            if (answer.proven[i]) {
-                settle(verdicts, laws[i], LawVerdict::t_proven);
-                _deferred.erase(laws[i]);
+        if (answer.proven[i]) {
+            settle(verdicts, laws[i], LawVerdict::t_proven);
+            continue;
+        }
+
+        if (offered[i].has_value()) {
+            const auto identity = identities.find(laws[i]);
+            const bool stale = identity != identities.end() && offered[i]->verification != identity->second.verification;
+            _bundle.collector.collect_issue<AST::Issue::LawCertificateRejected>(tried.site(), tried.name, stale, answer.reasons[i]);
+            tried.rejection = answer.reasons[i];
+            settle(verdicts, laws[i], stale ? LawVerdict::t_stale : LawVerdict::t_rejected);
+            continue;
+        }
+
+        // a waiver accepts what is not proven, never a counterexample the kernel confirmed
+        settle(verdicts, laws[i], waiver_of(laws[i]) != nullptr ? LawVerdict::t_waived : LawVerdict::t_not_proven);
+
+        if (waiver_of(laws[i]) == nullptr) {
+            report_stops(laws[i], stops[i]);
+        }
+    }
+}
+
+std::set<std::pair<Proof::function_id_t, std::vector<size_t>>> Compiler::LawChecker::related_loop_calls(
+    const std::vector<const AST::FunctionDeclNode *> &laws
+)
+{
+    std::set<Proof::function_id_t> loops;
+
+    for (const AST::LawTranslator::LoopLemma &lemma : _translator.loop_lemmas()) {
+        loops.insert(lemma.function);
+    }
+
+    std::set<std::pair<Proof::function_id_t, std::vector<size_t>>> related;
+
+    if (loops.empty()) {
+        return related;
+    }
+
+    for (const AST::FunctionDeclNode *law : laws) {
+        const Entry &entry = _entries.at(law);
+
+        if (!entry.for_kernel) {
+            continue;
+        }
+
+        // the calls the claim makes once what it calls that is not a loop is unfolded
+        std::vector<term_id_t> calls;
+        std::set<term_id_t> seen;
+        std::vector<term_id_t> pending { Proof::Context(_store).normalize(entry.terms->claim) };
+
+        while (!pending.empty()) {
+            const term_id_t term = pending.back();
+            pending.pop_back();
+
+            if (!seen.insert(term).second) {
+                continue;
+            }
+
+            const Proof::Term &node = _store.at(term);
+
+            if (node.kind == Proof::TermKind::t_app && loops.contains(static_cast<Proof::function_id_t>(node.value))) {
+                calls.push_back(term);
+            }
+
+            pending.insert(pending.end(), node.args.begin(), node.args.end());
+        }
+
+        // two calls of one loop whose arguments are each other's in another order
+        for (size_t i = 0; i < calls.size(); i++) {
+            for (size_t j = i + 1; j < calls.size(); j++) {
+                const Proof::Term &first = _store.at(calls[i]);
+                const Proof::Term &second = _store.at(calls[j]);
+
+                if (first.value != second.value || first.args.size() != second.args.size()) {
+                    continue;
+                }
+
+                std::vector<size_t> order;
+                std::vector<bool> taken(first.args.size(), false);
+
+                for (term_id_t argument : second.args) {
+                    for (size_t q = 0; q < first.args.size(); q++) {
+                        if (!taken[q] && first.args[q] == argument) {
+                            taken[q] = true;
+                            order.push_back(q);
+                            break;
+                        }
+                    }
+                }
+
+                bool moves = false;
+
+                for (size_t p = 0; p < order.size(); p++) {
+                    moves = moves || order[p] != p;
+                }
+
+                if (order.size() == first.args.size() && moves) {
+                    related.emplace(static_cast<Proof::function_id_t>(first.value), std::move(order));
+                }
+            }
+        }
+    }
+
+    return related;
+}
+
+Proof::term_id_t Compiler::LawChecker::kernel_condition(term_id_t condition)
+{
+    const Proof::Term node = _store.at(condition);
+
+    if (node.kind == Proof::TermKind::t_app) {
+        if (const std::optional<Proof::function_id_t> function = _translator.defines(static_cast<Proof::function_id_t>(node.value))) {
+            // `x == x` has a value exactly where x does
+            const term_id_t call = _store.app(*function, node.args);
+            return _store.eq(call, call);
+        }
+    }
+
+    if (node.kind == Proof::TermKind::t_op
+        && (node.is_op(Proof::Op::t_and) || node.is_op(Proof::Op::t_or) || node.is_op(Proof::Op::t_not))) {
+        std::vector<term_id_t> args;
+
+        for (term_id_t part : node.args) {
+            args.push_back(kernel_condition(part));
+        }
+
+        return _store.op(static_cast<Proof::Op>(node.value), node.sort, std::move(args));
+    }
+
+    return condition;
+}
+
+void Compiler::LawChecker::report_stops(
+    const AST::FunctionDeclNode *law,
+    const std::vector<std::optional<Compiler::KernelStop>> &lines
+)
+{
+    Entry &entry = _entries.at(law);
+    const size_t premises = entry.terms->premises.size();
+    bool said = false;
+
+    for (size_t line = 0; line < lines.size(); line++) {
+        if (!lines[line].has_value()) {
+            continue;
+        }
+
+        const Compiler::KernelStop &stop = *lines[line];
+        said = true;
+        _module = entry.module;
+
+        // a premise not shown defined: the condition the kernel named, else every one it owes
+        if (line < premises) {
+            const std::vector<AST::DefinednessCondition> &owed = entry.conditions[line];
+
+            if (stop.what == "defined" && stop.index < owed.size()) {
+                report_undefined(entry.name, *entry.name_token, owed[stop.index]);
+            }
+            else if (!owed.empty()) {
+                for (const AST::DefinednessCondition &condition : owed) {
+                    report_undefined(entry.name, *entry.name_token, condition);
+                }
+            }
+            else {
+                unshown_step(
+                    entry.name,
+                    entry.site(),
+                    fmt::format("that {} has a value", _store.render(entry.terms->premises[line]))
+                );
             }
 
             continue;
         }
 
-        if (answer.proven[i] || tried.verdict != LawVerdict::t_proven) {
-            continue;
+        // the step of the hint the search stopped at, by the continuations it took
+        const Compiler::KernelHint *node = &entry.hint;
+
+        for (size_t taken : stop.path) {
+            if (taken >= node->next.size()) {
+                break;
+            }
+
+            node = &node->next[taken];
         }
 
-        const AST::CodeRef here { tried.module, tried.name_token->make_slice() };
+        const auto step = entry.steps.find(node);
 
-        if (offered[i].has_value()) {
-            const auto identity = identities.find(laws[i]);
-            const bool stale = identity != identities.end() && offered[i]->verification != identity->second.verification;
-            _bundle.collector.collect_issue<AST::Issue::LawCertificateRejected>(here, tried.name, stale, answer.reasons[i]);
-            tried.rejection = answer.reasons[i];
-            settle(verdicts, laws[i], stale ? LawVerdict::t_stale : LawVerdict::t_rejected);
-        }
-        else if (waiver_of(laws[i]) != nullptr) {
-            settle(verdicts, laws[i], LawVerdict::t_waived);
+        if (step != entry.steps.end()) {
+            step->second(stop);
         }
         else {
-            _bundle.collector.collect_issue<AST::Issue::LawNotCertified>(here, tried.name);
-            settle(verdicts, laws[i], LawVerdict::t_not_proven);
+            _bundle.collector.collect_issue<AST::Issue::LawNotCertified>(entry.site(), entry.name);
         }
+    }
+
+    // the search ended without saying where, at the deadline
+    if (!said) {
+        _bundle.collector.collect_issue<AST::Issue::LawNotCertified>(entry.site(), entry.name);
     }
 }
 
@@ -726,7 +956,7 @@ std::unordered_map<const AST::FunctionDeclNode *, Compiler::LawChecker::Identity
         const Entry &entry = _entries.at(law);
 
         if (entry.terms.has_value()) {
-            statement.add_law(Compiler::KernelLaw { entry.name, law, &entry.terms.value(), {}, target_ids(entry) });
+            statement.add_law(Compiler::KernelLaw { entry.name, law, &entry.terms.value(), {}, target_ids(entry), {} });
             laws.push_back(law);
         }
     }

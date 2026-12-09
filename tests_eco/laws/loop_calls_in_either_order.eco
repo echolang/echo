@@ -1,0 +1,23 @@
+// two calls of one loop whose arguments are each other's in another order agree: a lemma by induction
+// on the loop, one round of each at a time, which echoc offers the kernel for every call of it
+
+function same(string::view $a, string::view $b) : bool
+{
+    if ($a->size != $b->size) {
+        return false;
+    }
+
+    usize $i = 0;
+
+    while ($i < $a->size) {
+        if ($a->byte($i) != $b->byte($i)) {
+            return false;
+        }
+
+        $i = $i + 1;
+    }
+
+    return true;
+}
+
+law same::symmetric(string::view $a, string::view $b) => same($a, $b) == same($b, $a);

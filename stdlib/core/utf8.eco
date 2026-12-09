@@ -48,6 +48,12 @@ internal function utf8_width(uint8 $lead) : usize
     return 0;
 }
 
+#[inline]
+private function utf8_continues(uint8 $b) : bool
+{
+    return ($b & 192) == 128;
+}
+
 /**
  * How many bytes `write_cp` will emit for `$cp`. A well-formed scalar is 1..4.
  */
@@ -75,103 +81,102 @@ internal function utf8_encoded_width(uint32 $cp) : usize
  * Overlong encodings, surrogate halves, values above U+10FFFF and stray continuation bytes are
  * raw: the walk copies that one byte and moves on.
  */
-internal function decode_at_ptr(ptr<const uint8> $bytes, usize $n, usize $from) : utf8_step
+internal function decode_at(string::view $text, usize $from) : utf8_step
 {
-    if ($from >= $n) {
+    if ($from >= $text->size) {
         return utf8_step(0, 0, true);
     }
 
-    uint8 $lead = $bytes:$[$from];
-    usize $width = utf8_width($lead);
+    uint8 $lead = $text->byte($from);
 
-    if ($width == 0) {
-        return utf8_step($lead, 1, true);
-    }
-
-    if ($width == 1) {
+    if ($lead < 128) {
         return utf8_step($lead, 1, false);
     }
 
-    if ($from + $width > $n) {
+    // ordered tests rather than equalities, so each read below follows from the one before it
+    usize $width = utf8_width($lead);
+
+    if ($width < 2) {
         return utf8_step($lead, 1, true);
     }
 
-    uint32 $cp = $lead;
+    if ($width > $text->size - $from) {
+        return utf8_step($lead, 1, true);
+    }
+
+    // at most three continuation bytes, each checked before it is read into the scalar
+    uint8 $b1 = $text->byte($from + 1);
+
+    if (!utf8_continues($b1)) {
+        return utf8_step($lead, 1, true);
+    }
+
+    // widened before any shift: a shift of a byte stays a byte
+    uint32 $head = $lead;
+    uint32 $c1 = $b1 & 63;
+    uint32 $cp = 0;
     uint32 $min = 0;
 
-    if ($width == 2) {
-        $cp = $lead & 31;
+    if ($width < 3) {
+        $cp = (($head & 31) << 6) | $c1;
         $min = 128;
     }
-    else if ($width == 3) {
-        $cp = $lead & 15;
-        $min = 2048;
-    }
     else {
-        $cp = $lead & 7;
-        $min = 65536;
-    }
+        uint8 $b2 = $text->byte($from + 2);
 
-    usize $k = 1;
-
-    while ($k < $width) {
-        uint8 $cont = $bytes:$[$from + $k];
-
-        if (($cont & 192) != 128) {
+        if (!utf8_continues($b2)) {
             return utf8_step($lead, 1, true);
         }
 
-        $cp = ($cp << 6) | ($cont & 63);
-        $k = $k + 1;
-    }
+        uint32 $c2 = $b2 & 63;
 
-    if ($cp < $min) {
-        return utf8_step($lead, 1, true);
-    }
-
-    if ($cp > 1114111) {
-        return utf8_step($lead, 1, true);
-    }
-
-    if ($cp >= 55296) {
-        if ($cp <= 57343) {
-            return utf8_step($lead, 1, true);
+        if ($width < 4) {
+            $cp = (($head & 15) << 12) | ($c1 << 6) | $c2;
+            $min = 2048;
         }
+        else {
+            uint8 $b3 = $text->byte($from + 3);
+
+            if (!utf8_continues($b3)) {
+                return utf8_step($lead, 1, true);
+            }
+
+            uint32 $c3 = $b3 & 63;
+            $cp = (($head & 7) << 18) | ($c1 << 12) | ($c2 << 6) | $c3;
+            $min = 65536;
+        }
+    }
+
+    // an overlong form, a surrogate half, or past U+10FFFF is no scalar
+    if ($cp < $min || $cp > 1114111 || ($cp >= 55296 && $cp <= 57343)) {
+        return utf8_step($lead, 1, true);
     }
 
     return utf8_step($cp, $width, false);
 }
 
-internal function decode_at(const string& $text, usize $from) : utf8_step
-{
-    return decode_at_ptr($text->data(), $text->size(), $from);
-}
-
 /**
  * The scalar that ends at `$end`, for a backward walk.
  */
-internal function decode_before(const string& $text, usize $end) : utf8_step
+internal function decode_before(string::view $text, usize $end) : utf8_step
 {
     if ($end == 0) {
         return utf8_step(0, 0, true);
     }
 
-    ptr<const uint8> $bytes = $text->data();
-    usize $n = $text->size();
-
-    return decode_at_ptr($bytes, $n, utf8_lead_index($bytes, $n, $end - 1));
+    return decode_at($text, utf8_lead_index($text, $end - 1));
 }
 
-private function utf8_lead_index(ptr<const uint8> $bytes, usize $n, usize $at) : usize
+private function utf8_lead_index(string::view $text, usize $at) : usize
 {
-    if ($at >= $n) {
-        return $n;
+    if ($at >= $text->size) {
+        return $text->size;
     }
 
     usize $i = $at;
     usize $steps = 0;
 
-    while ($i > 0 && ($bytes:$[$i] & 192) == 128) {
+    while ($i > 0 && ($text->byte($i) & 192) == 128) {
         if ($steps >= 3) {
             break;
         }
@@ -183,16 +188,25 @@ private function utf8_lead_index(ptr<const uint8> $bytes, usize $n, usize $at) :
     return $i;
 }
 
+// `$cp` as UTF-8: up to four bytes, the first `$len` of them used
+internal struct utf8_bytes
+{
+    uint8 $b0;
+    uint8 $b1;
+    uint8 $b2;
+    uint8 $b3;
+    usize $len;
+}
+
 /**
- * Encodes `$cp` at `$dst[$used]`. Caller has reserved enough room. Answers the new used count.
+ * The bytes that spell `$cp`. A value rather than a write, so a law can read what `write_cp` writes.
  */
 #[inline]
-internal function write_cp(ptr<uint8> $dst, usize $used, uint32 $cp) : usize
+internal function utf8_encode(uint32 $cp) : utf8_bytes
 {
     if ($cp < 128) {
-        uint8 $b = $cp;
-        $dst:$[$used] = $b;
-        return $used + 1;
+        uint8 $u0 = $cp;
+        return utf8_bytes($u0, 0, 0, 0, 1);
     }
 
     if ($cp < 2048) {
@@ -200,9 +214,7 @@ internal function write_cp(ptr<uint8> $dst, usize $used, uint32 $cp) : usize
         uint32 $b1 = 128 | ($cp & 63);
         uint8 $u0 = $b0;
         uint8 $u1 = $b1;
-        $dst:$[$used] = $u0;
-        $dst:$[$used + 1] = $u1;
-        return $used + 2;
+        return utf8_bytes($u0, $u1, 0, 0, 2);
     }
 
     if ($cp < 65536) {
@@ -212,10 +224,7 @@ internal function write_cp(ptr<uint8> $dst, usize $used, uint32 $cp) : usize
         uint8 $u0 = $b0;
         uint8 $u1 = $b1;
         uint8 $u2 = $b2;
-        $dst:$[$used] = $u0;
-        $dst:$[$used + 1] = $u1;
-        $dst:$[$used + 2] = $u2;
-        return $used + 3;
+        return utf8_bytes($u0, $u1, $u2, 0, 3);
     }
 
     uint32 $b0 = 240 | ($cp >> 18);
@@ -226,11 +235,31 @@ internal function write_cp(ptr<uint8> $dst, usize $used, uint32 $cp) : usize
     uint8 $u1 = $b1;
     uint8 $u2 = $b2;
     uint8 $u3 = $b3;
-    $dst:$[$used] = $u0;
-    $dst:$[$used + 1] = $u1;
-    $dst:$[$used + 2] = $u2;
-    $dst:$[$used + 3] = $u3;
-    return $used + 4;
+    return utf8_bytes($u0, $u1, $u2, $u3, 4);
+}
+
+/**
+ * Encodes `$cp` at `$dst[$used]`. Caller has reserved enough room. Answers the new used count.
+ */
+#[inline]
+internal function write_cp(ptr<uint8> $dst, usize $used, uint32 $cp) : usize
+{
+    utf8_bytes $e = utf8_encode($cp);
+    $dst:$[$used] = $e->b0;
+
+    if ($e->len > 1) {
+        $dst:$[$used + 1] = $e->b1;
+    }
+
+    if ($e->len > 2) {
+        $dst:$[$used + 2] = $e->b2;
+    }
+
+    if ($e->len > 3) {
+        $dst:$[$used + 3] = $e->b3;
+    }
+
+    return $used + $e->len;
 }
 
 /**
@@ -242,7 +271,7 @@ internal function write_cp(ptr<uint8> $dst, usize $used, uint32 $cp) : usize
  */
 public function boundary(const string& $text, usize $at) : usize
 {
-    return utf8_lead_index($text->data(), $text->size(), $at);
+    return utf8_lead_index($text, $at);
 }
 
 /**

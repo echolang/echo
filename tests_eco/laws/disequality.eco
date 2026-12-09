@@ -1,0 +1,21 @@
+// a fact that two sizes differ holds two ways, one below the other or above it. the kernel's
+// linear rule takes it in as two branches and shows the claim in each
+
+function next_index(string::view $s, usize $i) : usize
+{
+    if ($i + 1 == $s->size) {
+        return $i;
+    }
+    return $i + 1;
+}
+
+law next_stays_inside(string::view $s, usize $i) where $i < $s->size => next_index($s, $i) < $s->size;
+law two_more_fit(string::view $s, usize $i) where $i < $s->size, $i + 1 != $s->size => $i + 2 <= $s->size;
+law shorter_by_one(string::view $a, string::view $b) where $a->size != $b->size, $a->size <= $b->size
+    => $a->size + 1 <= $b->size;
+
+test steps_inside
+{
+    assert(next_index('abc', 0) == 1);
+    assert(next_index('abc', 2) == 2);
+}

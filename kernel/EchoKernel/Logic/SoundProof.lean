@@ -1,4 +1,5 @@
 import EchoKernel.Logic.SoundDeriv
+import EchoKernel.Logic.SoundSeq
 
 /-
 a checked proof closes its sequent. the one rule with real content is the split: it is an induction
@@ -512,6 +513,19 @@ mutual
           exact this
         · cases hd
       · cases h
+    | .theory k sh, locals, s, h => by
+      intro ρ hρ _ hh
+      simp only [checkProof, Bool.and_eq_true] at h
+      obtain ⟨hsh, hfact⟩ := h
+      split at hfact
+      · rename_i L hL
+        simp only [Bool.and_eq_true, beq_iff_eq] at hfact
+        obtain ⟨⟨hv, hhyps⟩, hgoal⟩ := hfact
+        have hvalid := Law.valid_of_holds (SeqSound.fact_holds (I := I) hsh k L hL)
+        rw [← Atom.eq_of_beq hgoal]
+        refine hvalid ρ (by rw [Law.sequent, hv]; exact hρ) (fun a ha => hh a ?_)
+        rw [← Atom.eq_of_beqList hhyps]; exact ha
+      · cases hfact
 
   theorem checkCases_sound (hP : P.wellTyped = true) (hI : I.WellTyped P) {laws : List Sequent}
       (hlaws : ∀ L ∈ laws, L.Valid P I) :

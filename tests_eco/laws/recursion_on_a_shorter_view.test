@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/recursion_on_a_shorter_view.eco::orders_bytes
+1 test passed

@@ -37,15 +37,15 @@ expect: fail
   17 | law squares(int32 $n) => squared($n) >= 0;
   18 | law real(float64 $x) => true;
      :     ^^^^
-  19 | law text(string $s) => true;
+  19 | law table(map<int32, int32> $m) => true;
 
 [error] LawReachesUnprovable  law_reaches_unprovable.eco:19:5
 
-  The law 'text' cannot be checked: it reaches the type 'string'.
+  The law 'table' cannot be checked: it reaches the type 'map<int32,int32>', whose destructor runs code a value does not show.
 
   18 | law real(float64 $x) => true;
-  19 | law text(string $s) => true;
-     :     ^^^^
+  19 | law table(map<int32, int32> $m) => true;
+     :     ^^^^^
   20 | 
 
 4 errors, nothing was compiled.

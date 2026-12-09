@@ -291,7 +291,22 @@ Proof::term_id_t AST::LawTranslator::loop(
         refuse("a loop with no body", &statement);
     }
 
-    const Loop &shape = loop_function(statement, condition, body, step, env);
+    Loop &shape = loop_function(statement, condition, body, step, env);
+    std::vector<term_id_t> facts = entry_facts_at(shape, env);
+
+    // a loop is reached once per path to it, and what its lemma assumes has to hold on every one
+    if (!shape.entered) {
+        shape.entry_facts = std::move(facts);
+        shape.entered = true;
+    }
+    else {
+        std::erase_if(shape.entry_facts, [&](term_id_t held) { return std::find(facts.begin(), facts.end(), held) == facts.end(); });
+    }
+
+    if (shape.lemma.has_value()) {
+        _loop_lemmas[*shape.lemma].entry = shape.entry_facts;
+    }
+
     std::vector<term_id_t> args;
 
     for (const auto *group : { &shape.reads, &shape.carried }) {
@@ -600,7 +615,21 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
                 post = _store->ite(_store->eq(how, _store->integer(Loop::k_ended, how_sort)), ended_well, otherwise);
             }
 
-            const term_id_t claim = _store->op(Op::t_and, Sort::boolean(), { _store->eq(whole, whole), post });
+            // every way out but a `break` that changed what it hands out leaves the values a round began
+            // with, so the invariants hold there whichever way it left
+            term_id_t claim = _store->eq(whole, whole);
+
+            if (!loop.invariants.empty() && !(loop.breaks && loop.broke_changed)) {
+                term_id_t kept = loop.invariants.front();
+
+                for (size_t i = 1; i < loop.invariants.size(); i++) {
+                    kept = _store->op(Op::t_and, Sort::boolean(), { kept, loop.invariants[i] });
+                }
+
+                claim = _store->op(Op::t_and, Sort::boolean(), { claim, _store->substitute(kept, at_end) });
+            }
+
+            claim = _store->op(Op::t_and, Sort::boolean(), { claim, post });
             const std::vector<term_id_t> measures = loop.measures.empty() ? measure_candidates(test) : loop.measures;
 
             // a slice or a cursor it is handed is one the program built, as a law's parameter is
@@ -613,7 +642,8 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
             }
 
             premises.insert(premises.end(), loop.invariants.begin(), loop.invariants.end());
-            _loop_lemmas.push_back(LoopLemma { loop.function, std::move(premises), claim, measures });
+            loop.lemma = _loop_lemmas.size();
+            _loop_lemmas.push_back(LoopLemma { loop.function, std::move(premises), claim, measures, {} });
         }
     }
     catch (...) {
@@ -720,4 +750,88 @@ std::vector<Proof::term_id_t> AST::LawTranslator::measure_candidates(Proof::term
     }
 
     return unique;
+}
+
+// what holds where the loop starts of the values it reads, over its own parameters: a read that is a
+// term over the others, as `$n = $text->size`, and what the path to it says of them. every round keeps
+// it, since a read is handed on as it came
+std::vector<Proof::term_id_t> AST::LawTranslator::entry_facts_at(const Loop &loop, const Bindings &env) const
+{
+    std::set<term_id_t> entry_vars;
+    Proof::Substitution to_params;
+
+    for (size_t i = 0; i < loop.reads.size(); i++) {
+        const term_id_t entry = env.at(loop.reads[i]);
+
+        if (_store->at(entry).kind == Proof::TermKind::t_var) {
+            entry_vars.insert(entry);
+            to_params.emplace(entry, loop.params[i]);
+        }
+    }
+
+    std::vector<term_id_t> facts;
+
+    for (size_t i = 0; i < loop.reads.size(); i++) {
+        const term_id_t entry = env.at(loop.reads[i]);
+
+        if (_store->at(entry).kind != Proof::TermKind::t_var && total_over(entry, entry_vars)) {
+            facts.push_back(_store->eq(loop.params[i], _store->substitute(entry, to_params)));
+        }
+    }
+
+    for (const term_id_t holds : _path) {
+        if (total_over(holds, entry_vars)) {
+            facts.push_back(_store->substitute(holds, to_params));
+        }
+    }
+
+    return facts;
+}
+
+// a term with a value wherever its variables, all among `vars`, have one: no division or shift, no
+// call but a sequence's count, no field but of a record with one constructor
+bool AST::LawTranslator::total_over(Proof::term_id_t term, const std::set<Proof::term_id_t> &vars) const
+{
+    const Proof::Term &node = _store->at(term);
+
+    switch (node.kind) {
+        case Proof::TermKind::t_var:
+            return vars.contains(term);
+        case Proof::TermKind::t_int:
+        case Proof::TermKind::t_bool:
+            return true;
+        case Proof::TermKind::t_op: {
+            const auto op = static_cast<Op>(node.value);
+
+            if (op == Op::t_div || op == Op::t_rem || op == Op::t_shl || op == Op::t_shr) {
+                return false;
+            }
+
+            break;
+        }
+        case Proof::TermKind::t_app: {
+            const auto counted = [&](const SequenceModel &model) { return model.count == node.value; };
+
+            if (!std::any_of(_sequences.begin(), _sequences.end(), counted)) {
+                return false;
+            }
+
+            break;
+        }
+        case Proof::TermKind::t_proj: {
+            const Proof::Sort &held = _store->at(node.args[0]).sort;
+
+            if (!held.is_data() || _store->datatype(held.datatype).constructors.size() != 1) {
+                return false;
+            }
+
+            break;
+        }
+        case Proof::TermKind::t_ctor:
+            break;
+        default:
+            return false;
+    }
+
+    return std::all_of(node.args.begin(), node.args.end(), [&](term_id_t arg) { return total_over(arg, vars); });
 }

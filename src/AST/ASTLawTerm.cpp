@@ -61,6 +61,31 @@ void AST::LawTranslator::refuse(const std::string &what, const AST::Node *at)
     throw Refused { std::move(refusal) };
 }
 
+void AST::LawTranslator::refuse_unmodelled(AST::FunctionDeclNode &decl, const AST::Node *at)
+{
+    const ComplexType *owner = _models.modelled_owner(decl);
+
+    if (owner == nullptr) {
+        return;
+    }
+
+    // a method that is no operation is read like any function: its body reaches the container only
+    // through operations, since a field of one is refused
+    try {
+        function_of(&decl, at);
+    }
+    catch (Refused &) {
+        refuse_unread(decl, at);
+    }
+}
+
+void AST::LawTranslator::refuse_unread(const AST::FunctionDeclNode &decl, const AST::Node *at)
+{
+    if (const ComplexType *owner = _models.modelled_owner(decl)) {
+        refuse(fmt::format("'{}' of '{}', which a law does not read", decl.func_name(), owner->namespaced_name()), at);
+    }
+}
+
 bool AST::LawTranslator::is_planted_teardown(const AST::FunctionDeclNode *decl)
 {
     return decl != nullptr && decl->is_implicitly_generated && decl->get_return_type().is_void()
@@ -386,6 +411,30 @@ void AST::LawTranslator::close_frame(
     const bool recursive = !frame.self_calls.empty() || frame.in_cycle;
     _store->define_function(frame.id, frame.params, body, recursive, frame.in_cycle ? Proof::k_no_structural : structural);
 
+    // one that recurses on a shorter sequence it did not take apart, `$s->sub(1, ...)`, returns by induction
+    // on a sequence's length: the lemma a loop gets, stating only that a call has a value
+    if (!frame.self_calls.empty() && !frame.in_cycle && frame.loop == nullptr && structural == Proof::k_no_structural) {
+        std::vector<term_id_t> measures;
+        std::vector<term_id_t> premises;
+
+        for (const term_id_t param : frame.params) {
+            for (const SequenceModel &known : _sequences) {
+                if (_store->at(param).sort.is_data() && known.datatype == _store->at(param).sort.datatype) {
+                    measures.push_back(_store->app(known.count, { param }));
+                }
+            }
+
+            for (const term_id_t holds : window_invariant(param)) {
+                premises.push_back(holds);
+            }
+        }
+
+        if (!measures.empty()) {
+            const term_id_t call = _store->app(frame.id, frame.params);
+            _loop_lemmas.push_back(LoopLemma { frame.id, std::move(premises), _store->eq(call, call), std::move(measures) });
+        }
+    }
+
     // a recursive function is defined where every call it makes, to any depth, is: a predicate
     // that recurses as the function does
     if (frame.self_calls.empty() || conditions.empty()) {
@@ -409,6 +458,7 @@ void AST::LawTranslator::close_frame(
     }
 
     _store->define_function(defined, frame.params, all, true, structural);
+    _definedness.emplace(defined, frame.id);
 
     DefinednessCondition whole = conditions.front();
     whole.holds = _store->app(defined, frame.params);

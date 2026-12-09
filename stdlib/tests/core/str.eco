@@ -1,5 +1,44 @@
 law digit_in_range(uint8 $b) => str::digit($b) >= -1 && str::digit($b) <= 9;
 law digit_is_a_digit(uint8 $b) where $b >= 48, $b <= 57 => str::digit($b) == ($b as int32) - 48;
+law str_not_equals_negates(string $a, string $b) => ($a != $b) == !($a == $b);
+law str_starts_itself(string $a) => $a->starts($a);
+law str_starts_concat(string $a, string $b) where $b->size() <= ~(0 as usize) - $a->size() => $a->concat($b)->starts($a);
+law str_uint_reads() => (str::uint('123') ?? 0) == 123 && (str::uint('0x1F') ?? 0) == 31 && str::uint('12a') == null;
+law iequals_itself(string::view $s) => str::iequals($s, $s);
+law count_within_size(string::view $s) => $s->count() <= $s->size;
+
+// ASCII whitespace, as the trims read it
+function blank(uint8 $b) : bool
+{
+    return $b == 32 || $b == 9 || $b == 10 || $b == 13;
+}
+
+law ltrim_starts(string::view $s) => str::ltrim($s)->size == 0 || !blank(str::ltrim($s)->byte(0));
+law ltrim_keeps(string::view $s) where $s->size == 0 || !blank($s->byte(0)) => str::ltrim($s) === $s;
+law ltrim_settles(string::view $s) => str::ltrim(str::ltrim($s)) === str::ltrim($s)
+{
+    ltrim_starts($s);
+    ltrim_keeps(str::ltrim($s));
+}
+
+law rtrim_ends(string::view $s) => str::rtrim($s)->size == 0 || !blank(str::rtrim($s)->byte(str::rtrim($s)->size - 1));
+law rtrim_keeps(string::view $s) where $s->size == 0 || !blank($s->byte($s->size - 1)) => str::rtrim($s) === $s;
+law rtrim_settles(string::view $s) => str::rtrim(str::rtrim($s)) === str::rtrim($s)
+{
+    rtrim_ends($s);
+    rtrim_keeps(str::rtrim($s));
+}
+
+law ltrim_ends(string::view $s) where $s->size == 0 || !blank($s->byte($s->size - 1))
+    => str::ltrim($s)->size == 0 || !blank(str::ltrim($s)->byte(str::ltrim($s)->size - 1));
+law trim_settles(string::view $s) => str::trim(str::trim($s)) === str::trim($s)
+{
+    rtrim_ends($s);
+    ltrim_ends(str::rtrim($s));
+    ltrim_starts(str::rtrim($s));
+    rtrim_keeps(str::trim($s));
+    ltrim_keeps(str::trim($s));
+}
 
 #[group: "core"]
 test from_a_c_string

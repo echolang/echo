@@ -11,6 +11,7 @@
 #include "AST/ReturnNode.h"
 #include "AST/ScopeNode.h"
 #include "AST/VarDeclNode.h"
+#include "AST/TypeDeclNode.h"
 #include "AST/VarRefNode.h"
 
 #include <array>
@@ -28,6 +29,19 @@ namespace
     constexpr std::array k_iterable_slots { Op::t_iterate };
     constexpr std::array k_iterator_slots { Op::t_advance, Op::t_current };
     constexpr std::array k_keyed_slots { Op::t_key };
+    constexpr std::array k_text_slots { Op::t_empty, Op::t_get, Op::t_sub, Op::t_equals, Op::t_less };
+    constexpr std::array k_owned_text_slots {
+        Op::t_count,
+        Op::t_empty,
+        Op::t_get,
+        Op::t_sub,
+        Op::t_equals,
+        Op::t_identity,
+        Op::t_concat,
+        Op::t_append,
+        Op::t_push,
+        Op::t_clear,
+    };
 
     // a `law::` row names a model; a `contract::` row only lends its slots to a type a `law::` row modelled
     struct ModelTable
@@ -42,6 +56,8 @@ namespace
         ModelTable { AST::CoreTypeKind::t_law_fixed_sequence, AST::ContainerModel::t_fixed_sequence, k_fixed_sequence_slots },
         ModelTable { AST::CoreTypeKind::t_law_window, AST::ContainerModel::t_window, k_window_slots },
         ModelTable { AST::CoreTypeKind::t_law_cursor, AST::ContainerModel::t_cursor, {} },
+        ModelTable { AST::CoreTypeKind::t_law_text, AST::ContainerModel::t_text, k_text_slots },
+        ModelTable { AST::CoreTypeKind::t_law_owned_text, AST::ContainerModel::t_text, k_owned_text_slots },
         ModelTable { AST::CoreTypeKind::t_law_const_window, AST::ContainerModel::t_none, k_const_window_slots },
         ModelTable { AST::CoreTypeKind::t_iterable, AST::ContainerModel::t_none, k_iterable_slots },
         ModelTable { AST::CoreTypeKind::t_const_iterable, AST::ContainerModel::t_none, k_iterable_slots },
@@ -195,6 +211,25 @@ const AST::ComplexType *AST::ContainerModels::modelled_owner(const AST::Function
     return decl.declared_in.same_module(owner->template_or_self()->declared_in) ? owner : nullptr;
 }
 
+bool AST::ContainerModels::is_length_field(const AST::ComplexType *owner, const std::string &field) const
+{
+    if (owner == nullptr || model_of(owner) != ContainerModel::t_text) {
+        return false;
+    }
+
+    const TypeDeclNode *view = _core->declaration(CoreTypeKind::t_string_view);
+
+    if (view == nullptr || &view->complex_type() != owner->template_or_self()) {
+        return false;
+    }
+
+    std::string error;
+    const std::optional<CoreStringLayout> layout = resolve_core_string_layout(*_core, error);
+    const ComplexType::Property *property = owner->find_property(field);
+
+    return layout.has_value() && property != nullptr && property->index == layout->size_index;
+}
+
 AST::ModelOperation AST::ContainerModels::operation_of(const AST::FunctionDeclNode *decl) const
 {
     if (decl == nullptr) {
@@ -226,7 +261,20 @@ AST::ModelOperation AST::ContainerModels::derive(const AST::FunctionDeclNode &de
             return ModelOperation::t_new;
         }
 
-        return is_copy_function(&decl) ? ModelOperation::t_copy : ModelOperation::t_none;
+        if (is_copy_function(&decl)) {
+            return ModelOperation::t_copy;
+        }
+
+        // text built from the other text type is the same bytes
+        if (decl.args.size() == 1 && decl.args[0] != nullptr && model_of(&owner) == ContainerModel::t_text) {
+            const ValueType from = value_type_of(decl.args[0]->type());
+
+            if (from.is_struct() && model_of(from.get_complex_type()) == ContainerModel::t_text) {
+                return ModelOperation::t_identity;
+            }
+        }
+
+        return ModelOperation::t_none;
     }
 
     if (decl.is_operator()) {
@@ -239,7 +287,7 @@ AST::ModelOperation AST::ContainerModels::derive(const AST::FunctionDeclNode &de
             return ModelOperation::t_push;
         }
 
-        return ModelOperation::t_none;
+        return forwarded(decl);
     }
 
     if (!decl.has_receiver()) {
@@ -334,6 +382,7 @@ bool AST::model_operation_writes(AST::ModelOperation operation)
         case ModelOperation::t_pop:
         case ModelOperation::t_clear:
         case ModelOperation::t_advance:
+        case ModelOperation::t_append:
             return true;
 
         case ModelOperation::t_none:
@@ -346,6 +395,10 @@ bool AST::model_operation_writes(AST::ModelOperation operation)
         case ModelOperation::t_key:
         case ModelOperation::t_get:
         case ModelOperation::t_sub:
+        case ModelOperation::t_equals:
+        case ModelOperation::t_less:
+        case ModelOperation::t_identity:
+        case ModelOperation::t_concat:
             return false;
     }
 

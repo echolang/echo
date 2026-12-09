@@ -31,6 +31,8 @@ namespace
             { "law_window", AST::CoreTypeKind::t_law_window },
             { "law_const_window", AST::CoreTypeKind::t_law_const_window },
             { "law_cursor", AST::CoreTypeKind::t_law_cursor },
+            { "law_text", AST::CoreTypeKind::t_law_text },
+            { "law_owned_text", AST::CoreTypeKind::t_law_owned_text },
             { "variadic_args", AST::CoreTypeKind::t_variadic_args },
             { "crash_info", AST::CoreTypeKind::t_crash_info },
             { "type_id", AST::CoreTypeKind::t_type_id },

@@ -5,15 +5,14 @@
 #include <Proof/ProofTerm.h>
 
 #include <stdexcept>
+#include <vector>
 
 using Proof::Context;
 using Proof::Op;
 using Proof::Outcome;
 using Proof::Prover;
 using Proof::Sort;
-using Proof::StuckReason;
 using Proof::TermStore;
-using Proof::Verdict;
 using Proof::term_id_t;
 
 namespace
@@ -21,6 +20,24 @@ namespace
     const Sort k_i32 = Sort::integer(32, true);
     const Sort k_u64 = Sort::integer(64, false);
     const Sort k_i8 = Sort::integer(8, true);
+
+    // the normalizer alone reads the goal as true under what the context holds. never a verdict: only the
+    // kernel says a law holds, and these pin what the counterexample search and a report read terms as
+    bool reads_true(TermStore &store, Context context, term_id_t goal)
+    {
+        return context.normalize(goal) == store.true_term();
+    }
+
+    bool reads_true(TermStore &store, const std::vector<term_id_t> &facts, term_id_t goal)
+    {
+        Context context(store);
+
+        for (term_id_t fact : facts) {
+            context.assume(fact);
+        }
+
+        return reads_true(store, context, goal);
+    }
 
     term_id_t binary(TermStore &store, Op op, term_id_t a, term_id_t b)
     {
@@ -102,7 +119,7 @@ TEST_CASE("ring identities over a wrapping integer need no proof", "[proof]")
     const term_id_t b = store.var("$b", k_i32);
 
     const term_id_t commutes = store.eq(binary(store, Op::t_add, a, b), binary(store, Op::t_add, b, a));
-    REQUIRE(prover.discharge({}, commutes).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, commutes));
 
     const term_id_t x = store.var("$x", k_u64);
     const term_id_t y = store.var("$y", k_u64);
@@ -112,15 +129,15 @@ TEST_CASE("ring identities over a wrapping integer need no proof", "[proof]")
         binary(store, Op::t_mul, x, binary(store, Op::t_add, y, z)),
         binary(store, Op::t_add, binary(store, Op::t_mul, x, y), binary(store, Op::t_mul, x, z))
     );
-    REQUIRE(prover.discharge({}, distributes).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, distributes));
 
     const term_id_t negation = store.eq(
         store.op(Op::t_neg, k_i32, { a }), binary(store, Op::t_sub, store.integer(0, k_i32), a));
-    REQUIRE(prover.discharge({}, negation).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, negation));
 
     const term_id_t doubled = store.eq(
         binary(store, Op::t_add, a, a), binary(store, Op::t_mul, a, store.integer(2, k_i32)));
-    REQUIRE(prover.discharge({}, doubled).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, doubled));
 }
 
 TEST_CASE("a known sum rewrites a polynomial that contains it", "[proof]")
@@ -142,9 +159,8 @@ TEST_CASE("a known sum rewrites a polynomial that contains it", "[proof]")
     // the inner `a + b` never appears as a subterm
     REQUIRE(context.normalize(binary(store, Op::t_add, a, binary(store, Op::t_add, b, one))) == six);
 
-    REQUIRE(prover.discharge(
-        { store.eq(sum, five) }, store.eq(binary(store, Op::t_add, a, binary(store, Op::t_add, b, one)), six)).verdict
-        == Verdict::t_proven);
+    const term_id_t shifted = store.eq(binary(store, Op::t_add, a, binary(store, Op::t_add, b, one)), six);
+    REQUIRE(reads_true(store, { store.eq(sum, five) }, shifted));
 
     // wrapping: the next value after the top of the range is 0
     Context wrapped(store);
@@ -154,9 +170,9 @@ TEST_CASE("a known sum rewrites a polynomial that contains it", "[proof]")
 
     // `2a = 2` does not give `a = 1`: `a = 2^{31} + 1` satisfies the premise too
     const term_id_t two = store.integer(2, k_i32);
-    const Outcome halved = prover.discharge(
+    const Outcome halved = prover.refute(
         { store.eq(binary(store, Op::t_mul, a, two), two) }, store.eq(a, one));
-    REQUIRE(halved.verdict != Verdict::t_proven);
+    REQUIRE(!halved.refuted);
 }
 
 TEST_CASE("a false law is refuted with the values that break it", "[proof]")
@@ -167,15 +183,15 @@ TEST_CASE("a false law is refuted with the values that break it", "[proof]")
     const term_id_t a = store.var("$a", k_i32);
     const term_id_t b = store.var("$b", k_i32);
 
-    const Outcome swapped = prover.discharge(
+    const Outcome swapped = prover.refute(
         {}, store.eq(binary(store, Op::t_sub, a, b), binary(store, Op::t_sub, b, a)));
-    REQUIRE(swapped.verdict == Verdict::t_refuted);
+    REQUIRE(swapped.refuted);
     REQUIRE(swapped.detail == "$a = 1, $b = 0");
 
     // the sum wraps at the top of the range
-    const Outcome next = prover.discharge(
+    const Outcome next = prover.refute(
         {}, binary(store, Op::t_lt, a, binary(store, Op::t_add, a, store.integer(1, k_i32))));
-    REQUIRE(next.verdict == Verdict::t_refuted);
+    REQUIRE(next.refuted);
     REQUIRE(next.detail == "$a = 2147483647");
 }
 
@@ -205,21 +221,21 @@ TEST_CASE("the order of integers is transitive, total and unrelated to arithmeti
     const term_id_t b_le_c = binary(store, Op::t_le, b, c);
     const term_id_t a_lt_c = binary(store, Op::t_lt, a, c);
 
-    REQUIRE(prover.discharge({ a_lt_b, b_lt_c }, a_lt_c).verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge({ a_lt_b, b_le_c }, a_lt_c).verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge({}, store.negate(binary(store, Op::t_lt, a, a))).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, { a_lt_b, b_lt_c }, a_lt_c));
+    REQUIRE(reads_true(store, { a_lt_b, b_le_c }, a_lt_c));
+    REQUIRE(reads_true(store, {}, store.negate(binary(store, Op::t_lt, a, a))));
 
     // neither below the other is equal
     const term_id_t neither = binary(
         store, Op::t_and, store.negate(a_lt_b), store.negate(binary(store, Op::t_lt, b, a)));
-    REQUIRE(prover.discharge({ neither }, store.eq(a, b)).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, { neither }, store.eq(a, b)));
 
     // `a < b` says nothing about `a + 1 <= b` once the sum may wrap, and here it does not wrap
     const term_id_t stepped = binary(store, Op::t_le, binary(store, Op::t_add, a, store.integer(1, k_i32)), b);
-    REQUIRE(prover.discharge({ a_lt_b }, stepped).verdict == Verdict::t_stuck);
+    REQUIRE(!reads_true(store, { a_lt_b }, stepped));
 
-    const Outcome reversed = prover.discharge({ a_lt_b }, binary(store, Op::t_lt, b, a));
-    REQUIRE(reversed.verdict == Verdict::t_refuted);
+    const Outcome reversed = prover.refute({ a_lt_b }, binary(store, Op::t_lt, b, a));
+    REQUIRE(reversed.refuted);
 }
 
 TEST_CASE("order through arithmetic that cannot wrap", "[proof]")
@@ -240,39 +256,31 @@ TEST_CASE("order through arithmetic that cannot wrap", "[proof]")
     const term_id_t positive_b = binary(store, Op::t_lt, zero, b);
     const term_id_t non_negative_c = binary(store, Op::t_le, zero, c);
 
-    REQUIRE(prover.discharge({ non_negative }, binary(store, Op::t_le, binary(store, Op::t_div, x, two), x)).verdict
-        == Verdict::t_proven);
+    REQUIRE(reads_true(store, { non_negative }, binary(store, Op::t_le, binary(store, Op::t_div, x, two), x)));
 
     const term_id_t u = store.var("$u", u32);
     const term_id_t u_two = store.integer(2, u32);
-    REQUIRE(prover.discharge({}, binary(store, Op::t_le, binary(store, Op::t_div, u, u_two), u)).verdict
-        == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, binary(store, Op::t_le, binary(store, Op::t_div, u, u_two), u)));
 
-    REQUIRE(prover.discharge({ positive_b }, binary(store, Op::t_lt, binary(store, Op::t_rem, x, b), b)).verdict
-        == Verdict::t_proven);
+    REQUIRE(reads_true(store, { positive_b }, binary(store, Op::t_lt, binary(store, Op::t_rem, x, b), b)));
 
-    REQUIRE(prover.discharge(
-        { negative }, binary(store, Op::t_lt, binary(store, Op::t_add, x, five), five)).verdict
-        == Verdict::t_proven);
-    REQUIRE(prover.discharge(
-        { negative, non_negative_c },
-        binary(store, Op::t_lt, binary(store, Op::t_add, x, c), c)).verdict
-        == Verdict::t_proven);
+    REQUIRE(reads_true(store, { negative }, binary(store, Op::t_lt, binary(store, Op::t_add, x, five), five)));
+    REQUIRE(reads_true(store, { negative, non_negative_c }, binary(store, Op::t_lt, binary(store, Op::t_add, x, c), c)));
 
     // a negative dividend, towards zero, makes the quotient larger
-    const Outcome half = prover.discharge({}, binary(store, Op::t_le, binary(store, Op::t_div, x, two), x));
-    REQUIRE(half.verdict == Verdict::t_refuted);
+    const Outcome half = prover.refute({}, binary(store, Op::t_le, binary(store, Op::t_div, x, two), x));
+    REQUIRE(half.refuted);
     REQUIRE(half.detail == "$x = -1");
 
     // a signed divisor may be negative, and then the remainder is not below it
-    const Outcome remainder = prover.discharge({}, binary(store, Op::t_lt, binary(store, Op::t_rem, x, b), b));
-    REQUIRE(remainder.verdict == Verdict::t_refuted);
+    const Outcome remainder = prover.refute({}, binary(store, Op::t_lt, binary(store, Op::t_rem, x, b), b));
+    REQUIRE(remainder.refuted);
 
     // `x + (-1) < -1` from `x < 0` wraps at the bottom of the range
     const term_id_t minus_one = store.integer(static_cast<uint64_t>(-1), k_i32);
-    const Outcome wrapped = prover.discharge(
+    const Outcome wrapped = prover.refute(
         { negative }, binary(store, Op::t_lt, binary(store, Op::t_add, x, minus_one), minus_one));
-    REQUIRE(wrapped.verdict == Verdict::t_refuted);
+    REQUIRE(wrapped.refuted);
     REQUIRE(wrapped.detail == "$x = -2147483648");
 }
 
@@ -311,7 +319,7 @@ TEST_CASE("signed and unsigned comparisons read the same bits differently", "[pr
         == store.integer(0xff, Sort::integer(64, true)));
 }
 
-TEST_CASE("a law over a few values is decided by trying them all", "[proof]")
+TEST_CASE("a law over a few values is searched for a counterexample by trying them all", "[proof]")
 {
     TermStore store;
     Prover prover(store);
@@ -330,10 +338,10 @@ TEST_CASE("a law over a few values is decided by trying them all", "[proof]")
     const term_id_t d = store.var("$d", Sort::data(dir));
     const auto turned = [&](term_id_t value) { return store.app(turn, { value }); };
 
-    REQUIRE(prover.discharge({}, store.eq(turned(turned(turned(turned(d)))), d)).verdict == Verdict::t_proven);
+    REQUIRE(!prover.refute({}, store.eq(turned(turned(turned(turned(d)))), d)).refuted);
 
-    const Outcome twice = prover.discharge({}, store.eq(turned(turned(d)), d));
-    REQUIRE(twice.verdict == Verdict::t_refuted);
+    const Outcome twice = prover.refute({}, store.eq(turned(turned(d)), d));
+    REQUIRE(twice.refuted);
     REQUIRE(twice.detail == "$d = Dir::north");
 
     // an eight-bit integer is few enough too
@@ -342,7 +350,7 @@ TEST_CASE("a law over a few values is decided by trying them all", "[proof]")
         binary(store, Op::t_bit_and, a, store.integer(0x0f, k_i8)),
         binary(store, Op::t_bit_and, binary(store, Op::t_bit_or, a, store.integer(0xf0, k_i8)), store.integer(0x0f, k_i8))
     );
-    REQUIRE(prover.discharge({}, masked).verdict == Verdict::t_proven);
+    REQUIRE(!prover.refute({}, masked).refuted);
 }
 
 TEST_CASE("a recursive function unfolds only on a constructor", "[proof]")
@@ -368,20 +376,19 @@ TEST_CASE("induction is a case split plus the law at a smaller value", "[proof]"
     const term_id_t x = n.variable("$x");
     const term_id_t goal = n.store.eq(n.sum(x, n.zero()), x);
 
-    // no split on a recursive type is ever searched for
-    const Outcome unaided = prover.discharge({}, goal);
-    REQUIRE(unaided.verdict == Verdict::t_stuck);
-    REQUIRE(unaided.reason == StuckReason::t_goal);
+    // no split on a recursive type is ever made by the normalizer, and no value breaks it
+    REQUIRE(!reads_true(n.store, {}, goal));
+    REQUIRE(!prover.refute({}, goal).refuted);
 
-    REQUIRE(prover.prove(n.in_zero_arm(x), goal).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(n.store, n.in_zero_arm(x), goal));
 
     Context step = n.in_succ_arm(x);
     const term_id_t pred = n.store.proj(x, 1, 0);
 
-    REQUIRE(prover.prove(step, goal).verdict == Verdict::t_stuck);
+    REQUIRE(!reads_true(n.store, step, goal));
 
     step.assume(n.store.eq(n.sum(pred, n.zero()), pred));
-    REQUIRE(prover.prove(step, goal).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(n.store, step, goal));
 }
 
 TEST_CASE("a law proven from two lemmas", "[proof]")
@@ -396,17 +403,17 @@ TEST_CASE("a law proven from two lemmas", "[proof]")
     // zero arm: add_zero($b)
     Context base = n.in_zero_arm(a);
     base.assume(n.store.eq(n.sum(b, n.zero()), b));
-    REQUIRE(prover.prove(base, goal).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(n.store, base, goal));
 
     // succ arm: add_succ($b, $p) then add_comm($p, $b)
     Context step = n.in_succ_arm(a);
     const term_id_t p = n.store.proj(a, 1, 0);
 
     step.assume(n.store.eq(n.sum(b, n.succ(p)), n.succ(n.sum(b, p))));
-    REQUIRE(prover.prove(step, goal).verdict == Verdict::t_stuck);
+    REQUIRE(!reads_true(n.store, step, goal));
 
     step.assume(n.store.eq(n.sum(p, b), n.sum(b, p)));
-    REQUIRE(prover.prove(step, goal).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(n.store, step, goal));
 }
 
 TEST_CASE("constructors are injective and distinct", "[proof]")
@@ -456,14 +463,12 @@ TEST_CASE("a lexicographic order is strict", "[proof]")
     const term_id_t c = store.var("$c", Sort::data(version));
     const auto below = [&](term_id_t x, term_id_t y) { return store.app(less, { x, y }); };
 
-    REQUIRE(prover.discharge({}, store.negate(below(a, a))).verdict == Verdict::t_proven);
-    const Outcome transitive = prover.discharge({ below(a, b), below(b, c) }, below(a, c));
-    INFO(transitive.detail);
-    REQUIRE(transitive.verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge({ below(a, b) }, store.negate(below(b, a))).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, store.negate(below(a, a))));
+    REQUIRE(!prover.refute({ below(a, b), below(b, c) }, below(a, c)).refuted);
+    REQUIRE(!prover.refute({ below(a, b) }, store.negate(below(b, a))).refuted);
 
-    const Outcome symmetric = prover.discharge({ below(a, b) }, below(b, a));
-    REQUIRE(symmetric.verdict == Verdict::t_refuted);
+    const Outcome symmetric = prover.refute({ below(a, b) }, below(b, a));
+    REQUIRE(symmetric.refuted);
 }
 
 TEST_CASE("a struct rebuilt from its own fields is that struct", "[proof]")
@@ -483,7 +488,7 @@ TEST_CASE("a struct rebuilt from its own fields is that struct", "[proof]")
     REQUIRE(context.normalize(swapped) != p);
 }
 
-TEST_CASE("premises that cannot all hold are reported as such", "[proof]")
+TEST_CASE("premises that cannot all hold are suspected as such", "[proof]")
 {
     TermStore store;
     Prover prover(store);
@@ -491,14 +496,14 @@ TEST_CASE("premises that cannot all hold are reported as such", "[proof]")
     const term_id_t a = store.var("$a", k_i32);
     const term_id_t b = store.var("$b", k_i32);
 
-    const Outcome outcome = prover.discharge(
+    const Outcome outcome = prover.refute(
         { binary(store, Op::t_lt, a, b), binary(store, Op::t_lt, b, a) }, store.false_term());
 
-    REQUIRE(outcome.verdict == Verdict::t_proven);
+    REQUIRE(!outcome.refuted);
     REQUIRE(outcome.vacuous);
 
-    const Outcome honest = prover.discharge({ binary(store, Op::t_lt, a, b) }, binary(store, Op::t_le, a, b));
-    REQUIRE(honest.verdict == Verdict::t_proven);
+    const Outcome honest = prover.refute({ binary(store, Op::t_lt, a, b) }, binary(store, Op::t_le, a, b));
+    REQUIRE(!honest.refuted);
     REQUIRE_FALSE(honest.vacuous);
 }
 
@@ -512,9 +517,9 @@ TEST_CASE("a function with no body is equal only to itself", "[proof]")
     const term_id_t b = store.var("$b", k_i32);
     const auto call = [&](term_id_t x) { return store.app(opaque, { x }); };
 
-    REQUIRE(prover.discharge({}, store.eq(call(a), call(a))).verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge({ store.eq(a, b) }, store.eq(call(a), call(b))).verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge({}, store.eq(call(a), call(b))).verdict == Verdict::t_stuck);
+    REQUIRE(reads_true(store, {}, store.eq(call(a), call(a))));
+    REQUIRE(reads_true(store, { store.eq(a, b) }, store.eq(call(a), call(b))));
+    REQUIRE(!reads_true(store, {}, store.eq(call(a), call(b))));
 }
 
 TEST_CASE("two values known to differ are strictly ordered once one is not below the other", "[proof]")
@@ -531,11 +536,10 @@ TEST_CASE("two values known to differ are strictly ordered once one is not below
         binary(store, Op::t_lt, b, a)
     );
 
-    REQUIRE(prover.discharge({}, total).verdict == Verdict::t_proven);
+    REQUIRE(!prover.refute({}, total).refuted);
 
     const term_id_t differ = store.negate(store.eq(a, b));
-    REQUIRE(prover.discharge({ binary(store, Op::t_le, a, b), differ }, binary(store, Op::t_lt, a, b)).verdict
-        == Verdict::t_proven);
+    REQUIRE(reads_true(store, { binary(store, Op::t_le, a, b), differ }, binary(store, Op::t_lt, a, b)));
 }
 
 TEST_CASE("keeping the low bits commutes with the ring operations", "[proof]")
@@ -575,20 +579,20 @@ TEST_CASE("a division or shift by a constant answers what the identities say", "
     const term_id_t ten = store.integer(10, k_i32);
     const term_id_t zero = store.integer(0, k_i32);
 
-    REQUIRE(prover.discharge({}, store.eq(binary(store, Op::t_div, x, one), x)).verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge({}, store.eq(binary(store, Op::t_rem, x, one), zero)).verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge({}, store.eq(binary(store, Op::t_shl, x, zero), x)).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, store.eq(binary(store, Op::t_div, x, one), x)));
+    REQUIRE(reads_true(store, {}, store.eq(binary(store, Op::t_rem, x, one), zero)));
+    REQUIRE(reads_true(store, {}, store.eq(binary(store, Op::t_shl, x, zero), x)));
 
     // a quotient and its remainder are one division
     const term_id_t quotient = binary(store, Op::t_mul, binary(store, Op::t_div, x, ten), ten);
     const term_id_t rebuilt = binary(store, Op::t_add, quotient, binary(store, Op::t_rem, x, ten));
-    REQUIRE(prover.discharge({}, store.eq(rebuilt, x)).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, store.eq(rebuilt, x)));
 
     // a value already below the divisor is its own remainder
     const std::vector<term_id_t> below = {
         binary(store, Op::t_le, zero, x), binary(store, Op::t_lt, x, ten) };
-    REQUIRE(prover.discharge(below, store.eq(binary(store, Op::t_rem, x, ten), x)).verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge(below, store.eq(binary(store, Op::t_div, x, ten), zero)).verdict == Verdict::t_proven);
+    REQUIRE(reads_true(store, below, store.eq(binary(store, Op::t_rem, x, ten), x)));
+    REQUIRE(reads_true(store, below, store.eq(binary(store, Op::t_div, x, ten), zero)));
 }
 
 TEST_CASE("a remainder and a right shift are bounded by their constant", "[proof]")
@@ -600,15 +604,13 @@ TEST_CASE("a remainder and a right shift are bounded by their constant", "[proof
     const term_id_t ten = store.integer(10, k_i32);
     const term_id_t remainder = binary(store, Op::t_rem, x, ten);
 
-    REQUIRE(prover.discharge({}, binary(store, Op::t_lt, remainder, ten)).verdict == Verdict::t_proven);
-    REQUIRE(prover.discharge(
-        {}, binary(store, Op::t_lt, store.integer(static_cast<uint64_t>(-10), k_i32), remainder)).verdict
-        == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, binary(store, Op::t_lt, remainder, ten)));
+    const term_id_t lowest = store.integer(static_cast<uint64_t>(-10), k_i32);
+    REQUIRE(reads_true(store, {}, binary(store, Op::t_lt, lowest, remainder)));
 
     const term_id_t y = store.var("$y", k_u64);
     const term_id_t shifted = binary(store, Op::t_shr, y, store.integer(60, k_u64));
-    REQUIRE(prover.discharge({}, binary(store, Op::t_lt, shifted, store.integer(16, k_u64))).verdict
-        == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, binary(store, Op::t_lt, shifted, store.integer(16, k_u64))));
 }
 
 TEST_CASE("bitwise identities and non-negative bounds", "[proof]")
@@ -636,30 +638,24 @@ TEST_CASE("bitwise identities and non-negative bounds", "[proof]")
     REQUIRE(context.normalize(binary(store, Op::t_bit_xor, x, x)) == zero);
     REQUIRE(context.normalize(binary(store, Op::t_bit_and, x, x)) == x);
 
-    REQUIRE(prover.discharge({}, binary(store, Op::t_le, binary(store, Op::t_bit_and, u, v), u)).verdict
-        == Verdict::t_proven);
-    REQUIRE(prover.discharge({}, binary(store, Op::t_le, u, binary(store, Op::t_bit_or, u, v))).verdict
-        == Verdict::t_proven);
+    REQUIRE(reads_true(store, {}, binary(store, Op::t_le, binary(store, Op::t_bit_and, u, v), u)));
+    REQUIRE(reads_true(store, {}, binary(store, Op::t_le, u, binary(store, Op::t_bit_or, u, v))));
 
     const term_id_t non_negative = binary(store, Op::t_le, zero, x);
     const term_id_t y_non_negative = binary(store, Op::t_le, zero, y);
-    REQUIRE(prover.discharge(
-        { non_negative, y_non_negative },
-        binary(store, Op::t_le, binary(store, Op::t_bit_and, x, y), x)).verdict
-        == Verdict::t_proven);
+    const term_id_t masked = binary(store, Op::t_le, binary(store, Op::t_bit_and, x, y), x);
+    REQUIRE(reads_true(store, { non_negative, y_non_negative }, masked));
 
     // `-1 & 0` is 0, which is not below `-1`
-    const Outcome signed_and = prover.discharge({}, binary(store, Op::t_le, binary(store, Op::t_bit_and, x, y), x));
-    REQUIRE(signed_and.verdict == Verdict::t_refuted);
+    const Outcome signed_and = prover.refute({}, binary(store, Op::t_le, binary(store, Op::t_bit_and, x, y), x));
+    REQUIRE(signed_and.refuted);
 
     const term_id_t p = store.var("$p", Sort::boolean());
     const term_id_t q = store.var("$q", Sort::boolean());
-    REQUIRE(prover.discharge(
-        {},
-        store.eq(
-            store.negate(store.op(Op::t_and, Sort::boolean(), { p, q })),
-            store.op(Op::t_or, Sort::boolean(), { store.negate(p), store.negate(q) }))).verdict
-        == Verdict::t_proven);
+    const term_id_t de_morgan = store.eq(
+        store.negate(store.op(Op::t_and, Sort::boolean(), { p, q })),
+        store.op(Op::t_or, Sort::boolean(), { store.negate(p), store.negate(q) }));
+    REQUIRE(reads_true(store, {}, de_morgan));
 }
 
 TEST_CASE("an undefined division of constants is left alone", "[proof]")
@@ -703,7 +699,7 @@ TEST_CASE("a case split keeps two subjects that render alike apart", "[proof]")
     const term_id_t first = store.match(n, { some(1), some(2) }, Sort::data(option));
     const term_id_t second = store.match(n, { some(2), some(1) }, Sort::data(option));
 
-    REQUIRE(prover.discharge({}, payloads_equal(first, second)).verdict != Verdict::t_proven);
+    REQUIRE(!reads_true(store, {}, payloads_equal(first, second)));
 
     // both render `find(1)`, as two overloads of one name do
     const Proof::function_id_t narrow = store.declare_function("find", Sort::data(option));
@@ -711,8 +707,8 @@ TEST_CASE("a case split keeps two subjects that render alike apart", "[proof]")
     const term_id_t by_narrow = store.app(narrow, { store.integer(1, k_i8) });
     const term_id_t by_wide = store.app(wide, { store.integer(1, Sort::integer(16, true)) });
 
-    REQUIRE(prover.discharge({}, payloads_equal(by_narrow, by_wide)).verdict != Verdict::t_proven);
-    REQUIRE(prover.discharge({}, payloads_equal(by_narrow, by_narrow)).verdict == Verdict::t_proven);
+    REQUIRE(!reads_true(store, {}, payloads_equal(by_narrow, by_wide)));
+    REQUIRE(reads_true(store, {}, payloads_equal(by_narrow, by_narrow)));
 }
 
 TEST_CASE("a value at which an operation is undefined refutes nothing", "[proof]")
@@ -725,7 +721,7 @@ TEST_CASE("a value at which an operation is undefined refutes nothing", "[proof]
 
     // `0 % 0` is undefined, so `$x = 0` is no counterexample
     const term_id_t remainder = binary(store, Op::t_lt, binary(store, Op::t_rem, x, x), x);
-    REQUIRE(prover.discharge({}, remainder).verdict == Verdict::t_proven);
+    REQUIRE(!prover.refute({}, remainder).refuted);
 
     // `0 << $x` folds to 0 for any count, but a count past the width is still undefined
     const term_id_t y = store.var("$y", k_u64);
@@ -733,10 +729,10 @@ TEST_CASE("a value at which an operation is undefined refutes nothing", "[proof]
     const term_id_t shifted = binary(store, Op::t_shl, store.integer(0, k_u64), y);
     const term_id_t premise = binary(store, Op::t_le, binary(store, Op::t_add, top, y), shifted);
 
-    REQUIRE(prover.discharge({ premise }, store.false_term()).verdict != Verdict::t_refuted);
+    REQUIRE(!prover.refute({ premise }, store.false_term()).refuted);
 
     // a defined counterexample still refutes
-    REQUIRE(prover.discharge({}, binary(store, Op::t_lt, x, store.integer(200, u8))).verdict == Verdict::t_refuted);
+    REQUIRE(prover.refute({}, binary(store, Op::t_lt, x, store.integer(200, u8))).refuted);
 }
 
 TEST_CASE("an ill-sorted term is refused where it is built", "[proof]")

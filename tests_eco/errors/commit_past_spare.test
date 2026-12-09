@@ -5,4 +5,4 @@ expect: fail
 
 --- OUT --->
 assertion failed: commit past the end of the spare
-  at core/string.eco:971
+  at core/string.eco:996

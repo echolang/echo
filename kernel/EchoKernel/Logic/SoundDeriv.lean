@@ -1,5 +1,6 @@
 import EchoKernel.Logic.SoundRing
 import EchoKernel.Logic.SoundBVAtoms
+import EchoKernel.Logic.SoundLinear
 
 /-
 every derivation rule, sound on its own: if its premises hold at ρ, so does what it concludes. the
@@ -834,6 +835,33 @@ mutual
               exact Atom.truth_holds.mpr (rule_bvAtoms hP hI hρ hnd hfresh' hlen hsc' hτ hdefs hPs hG hcert hps' hd)
             · cases h
           · cases h
+        · cases h
+      · cases h
+    | .linAtoms prems zs atoms dAtoms templates goal dDef cert, A, h => by
+      simp only [checkDeriv] at h
+      split at h
+      · rename_i qs τs ds got hqs hτ hds hgot
+        split at h
+        · rename_i hcond
+          cases h
+          simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+          obtain ⟨⟨⟨⟨⟨⟨⟨hnd, hfresh⟩, hlen⟩, hsc⟩, hdb⟩, hqb⟩, hgb⟩, hlin⟩ := hcond
+          have hd := checkDeriv_sound hP hI hρ hh hl dDef hgot
+          rw [Atom.eq_of_beq hgb] at hd
+          have hall := checkDerivs_sound hP hI hρ hh hl dAtoms hds
+          rw [Atom.eq_of_beqList hdb] at hall
+          have hdefs : ∀ a ∈ atoms, ∃ v, Eval C.P I ρ [] a v :=
+            fun a ha => hall (.defined a) (List.mem_map.mpr ⟨a, ha, rfl⟩)
+          have hfresh' : ∀ z ∈ zs, (namesOf C.vars).contains z = false := by
+            intro z hz
+            have := List.all_eq_true.mp hfresh z hz
+            simpa using this
+          have hsc' : ∀ a ∈ atoms, a.scoped 0 = true := fun a ha => List.all_eq_true.mp hsc a ha
+          have hshown := checkDerivs_sound hP hI hρ hh hl prems hqs
+          rw [Atom.eq_of_beqList hqb] at hshown
+          have hps' : ∀ p ∈ templates, Eval C.P I ρ [] (p.subst (substOfList zs atoms)) (.bool true) :=
+            fun p hp => Atom.truth_holds.mp (hshown _ (List.mem_map.mpr ⟨p, hp, rfl⟩))
+          exact Atom.truth_holds.mpr (rule_linAtoms hP hI hρ hnd hfresh' hlen hsc' hτ hdefs hlin hps' hd)
         · cases h
       · cases h
     | .ring w t u dt du, A, h => by

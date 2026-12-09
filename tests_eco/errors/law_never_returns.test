@@ -2,17 +2,17 @@ mode: prove
 expect: fail
 
 --- OUT --->
-[error] LawNotCertified  law_never_returns.eco:16:5
+[error] LawNotProven  law_never_returns.eco:16:5
 
-  The law 'spins' could not be certified.
+  The law 'spins' could not be proven.
 
   15 | // a call that never returns has no value, so neither law holds
   16 | law spins(uint32 $n) => spin($n) == spin($n);
      :     ^^^^^
   17 | law spin_is_zero() => spin(1) == 0;
 
-  note: the checker accepted no certificate for it, and only the checker decides that a law is proven
-  help: a proof body can make the case splits and apply the laws a certificate needs
+  note: stuck on: that (spin($n) == spin($n)) has a value
+  help: a proof body can split the cases this is stuck on, or apply another law
 
 [error] LawNotProven  law_never_returns.eco:17:5
 
@@ -23,8 +23,8 @@ expect: fail
      :     ^^^^^^^^^^^^
   18 | 
 
-  note: stuck on: (spin(1) == 0)
-  help: unfolding the functions it calls did not finish
+  note: stuck on: (0 == spin(1))
+  help: a proof body can split the cases this is stuck on, or apply another law
 
 [error] LawMeasureNotSmaller  law_never_returns.eco:23:5
 

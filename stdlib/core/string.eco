@@ -45,11 +45,8 @@
  * `str::buf?` so that null is a value of the type, not a zero word the constructor forgot.
  */
 #[echoc::core: string]
-public struct string : contract::comparable<string>
+public struct string : contract::comparable<string>, law::owned_text
 {
-    unsafe law irreflexive 'a string is bytes on the heap, which a law cannot read';
-    unsafe law transitive 'a string is bytes on the heap, which a law cannot read';
-
     /**
      * A window over bytes someone else owns.
      *
@@ -65,13 +62,11 @@ public struct string : contract::comparable<string>
      * method because its count lives one level down, in the window.
      */
     #[echoc::core: string_view]
-    struct view : contract::comparable<string::view>
+    struct view : contract::comparable<string::view>, law::text
     {
         ptr<const uint8> $bytes;
         usize $size;
 
-        unsafe law irreflexive 'its bytes sit behind a pointer, which a law cannot read';
-        unsafe law transitive 'its bytes sit behind a pointer, which a law cannot read';
 
         /**
          * True when the window covers no bytes.
@@ -128,6 +123,34 @@ public struct string : contract::comparable<string>
             }
 
             return mem::compare_bytes($this->bytes, $other->bytes, $this->size) == 0;
+        }
+
+        /**
+         * True when these bytes sort before `$other`'s: the first byte that differs decides, and
+         * where one run is the start of the other, the shorter comes first.
+         *
+         * One `memcmp` of the shared prefix, then the lengths. `<` is this.
+         */
+        #[inline]
+        const function less(string::view $other) : bool
+        {
+            usize $n = $this->size;
+
+            if ($other->size < $n) {
+                $n = $other->size;
+            }
+
+            if ($n == 0) {
+                return $this->size < $other->size;
+            }
+
+            int32 $c = mem::compare_bytes($this->bytes, $other->bytes, $n);
+
+            if ($c != 0) {
+                return $c < 0;
+            }
+
+            return $this->size < $other->size;
         }
 
         /**
@@ -253,7 +276,9 @@ public struct string : contract::comparable<string>
             usize $i = 0;
 
             while ($i < $this->size) {
-                if (($this->bytes:$[$i] & 192) != 128) {
+                law::invariant($n <= $i && $i <= $this->size);
+
+                if (($this->byte($i) & 192) != 128) {
                     $n = $n + 1;
                 }
 
@@ -1100,23 +1125,7 @@ operator (const string::view& $a) != (const string::view& $b) : bool
  */
 operator (const string::view& $a) < (const string::view& $b) : bool
 {
-    usize $n = $a->size;
-
-    if ($b->size < $n) {
-        $n = $b->size;
-    }
-
-    if ($n == 0) {
-        return $a->size < $b->size;
-    }
-
-    int32 $c = mem::compare_bytes($a->bytes, $b->bytes, $n);
-
-    if ($c != 0) {
-        return $c < 0;
-    }
-
-    return $a->size < $b->size;
+    return $a->less($b);
 }
 
 /**

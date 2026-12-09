@@ -290,14 +290,12 @@ namespace
 void Proof::Context::assume(Proof::term_id_t fact, bool holds)
 {
     _facts.emplace_back(fact, _store->boolean(holds));
-    _assumed.push_back(_facts.back());
     settle();
 }
 
 void Proof::Context::assume_equal(Proof::term_id_t a, Proof::term_id_t b)
 {
     _facts.emplace_back(a, b);
-    _assumed.emplace_back(a, b);
     settle();
 }
 
@@ -479,24 +477,6 @@ std::optional<Proof::Context::Reading> Proof::Context::finish(Proof::term_id_t v
     _frames.pop_back();
 
     return Reading { value, running };
-}
-
-std::vector<Proof::term_id_t> Proof::Context::open_facts()
-{
-    std::vector<term_id_t> open;
-
-    for (size_t i = 0; i < _shapes.size(); i++) {
-        const auto [fact, holds] = _shapes[i];
-
-        // reduced without its own fact applied, which would answer the constant it was assumed to be
-        const term_id_t shape = reduce(fact);
-
-        if (!_store->is_constant(shape)) {
-            open.push_back(holds ? shape : _store->negate(shape));
-        }
-    }
-
-    return open;
 }
 
 Proof::term_id_t Proof::Context::reduce(Proof::term_id_t term)
@@ -1180,9 +1160,6 @@ bool Proof::Context::merge(Proof::term_id_t a, Proof::term_id_t b)
         }
         else if (shape.is_op(Op::t_eq) && _store->at(shape.args[0]).sort.is_int()) {
             _distinct.emplace_back(shape.args[0], shape.args[1]);
-        }
-        else {
-            _shapes.emplace_back(fact, holds);
         }
 
         _parent[fact] = truth;

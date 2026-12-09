@@ -184,6 +184,61 @@ TEST_CASE("what the kernel accepted is kept for the next run, and only that", "[
     REQUIRE(now == 1);
 }
 
+TEST_CASE("a loop lemma the checker could not prove is recorded, and the verdicts stay", "[law_certificates]")
+{
+    ScopedProject project("unproven_lemma");
+    write_file(
+        project.root() / "module.eco",
+        "#[module: \"certified\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+
+    // nothing shows this loop ends, so its lemma has no proof; one call of it unrolls
+    write_file(
+        project.root() / "src/laws.eco",
+        "public function settle(uint32 $x) : uint32\n"
+        "{\n"
+        "    uint32 $n = $x;\n\n"
+        "    while ($n > 1) {\n"
+        "        if ($n % 2 == 0) {\n"
+        "            $n = $n / 2;\n"
+        "        }\n"
+        "        else {\n"
+        "            $n = 3 * $n + 1;\n"
+        "        }\n"
+        "    }\n\n"
+        "    return $n;\n"
+        "}\n\n"
+        "law settle::one() => settle(1) == 1;\n");
+
+    const ProcessResult first = project.echoc("prove");
+    INFO(first.output);
+    REQUIRE(first.exit_code == 0);
+
+    const fs::path store = project.root() / "ecobuild" / "law-certificates";
+    fs::path recorded;
+
+    for (const auto &file : fs::directory_iterator(store)) {
+        if (file.path().extension() == ".unproven") {
+            recorded = file.path();
+        }
+    }
+
+    REQUIRE(!recorded.empty());
+
+    // read back, the record skips the search and changes no verdict
+    const ProcessResult again = project.echoc("prove");
+    INFO(again.output);
+    REQUIRE(again.exit_code == 0);
+    REQUIRE(again.output == first.output);
+    REQUIRE(fs::exists(recorded));
+
+    // one whose seal no longer matches is searched for again
+    write_file(recorded, "forged\n");
+    const ProcessResult forged = project.echoc("prove");
+    INFO(forged.output);
+    REQUIRE(forged.output == first.output);
+}
+
 TEST_CASE("#[proofs:] moves where certificates are read from, inside the module", "[law_certificates]")
 {
     ScopedProject project("proofs_attribute");

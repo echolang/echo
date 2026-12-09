@@ -11,11 +11,6 @@ namespace
     typedef Proof::Term Term;
     typedef Proof::TermKind TermKind;
 
-    bool is_connective(const Term &term)
-    {
-        return term.is_op(Op::t_and) || term.is_op(Op::t_or) || term.is_op(Op::t_not);
-    }
-
 };
 
 std::optional<uint64_t> Proof::Prover::cardinality(
@@ -65,27 +60,6 @@ std::optional<uint64_t> Proof::Prover::cardinality(
     visiting.pop_back();
 
     return finite && total <= _limits.enumeration ? std::optional<uint64_t>(total) : std::nullopt;
-}
-
-bool Proof::Prover::is_recursive(Proof::datatype_id_t datatype, std::vector<Proof::datatype_id_t> &visiting) const
-{
-    if (std::find(visiting.begin(), visiting.end(), datatype) != visiting.end()) {
-        return true;
-    }
-
-    visiting.push_back(datatype);
-
-    for (const Constructor &constructor : _store->datatype(datatype).constructors) {
-        for (const Sort &field : constructor.fields) {
-            if (field.is_data() && is_recursive(field.datatype, visiting)) {
-                return true;
-            }
-        }
-    }
-
-    visiting.pop_back();
-
-    return false;
 }
 
 std::vector<Proof::term_id_t> Proof::Prover::values_of(Proof::Sort sort)
@@ -254,223 +228,7 @@ std::optional<bool> Proof::Prover::evaluate(
     return reading.value == _store->true_term();
 }
 
-bool Proof::Prover::find_control_split(
-    Proof::term_id_t term,
-    std::vector<Proof::term_id_t> &seen,
-    Proof::Prover::Split &out
-)
-{
-    if (std::find(seen.begin(), seen.end(), term) != seen.end()) {
-        return false;
-    }
-
-    seen.push_back(term);
-
-    const Term node = _store->at(term);
-
-    // what a branch is stuck on comes first, the deepest one first
-    for (term_id_t arg : node.args) {
-        if (find_control_split(arg, seen, out)) {
-            return true;
-        }
-    }
-
-    if (node.kind == TermKind::t_ite) {
-        term_id_t condition = node.args[0];
-
-        while (is_connective(_store->at(condition))) {
-            condition = _store->at(condition).args[0];
-        }
-
-        out = Split { Split::Kind::t_bool, condition };
-        return true;
-    }
-
-    if (node.kind == TermKind::t_match) {
-        std::vector<datatype_id_t> visiting;
-
-        // a recursive type is split by a proof's own `match`, never by search
-        if (!is_recursive(_store->at(node.args[0]).sort.datatype, visiting)) {
-            out = Split { Split::Kind::t_data, node.args[0] };
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool Proof::Prover::find_atom_split(
-    Proof::Context &context,
-    Proof::term_id_t term,
-    bool is_root,
-    Proof::Prover::Split &out
-)
-{
-    const Term node = _store->at(term);
-
-    if (_store->is_constant(term) || !node.sort.is_bool()) {
-        return false;
-    }
-
-    if (is_connective(node) || (node.is_op(Op::t_eq) && _store->at(node.args[0]).sort.is_bool())) {
-        for (term_id_t arg : node.args) {
-            if (find_atom_split(context, arg, false, out)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // splitting on the goal itself proves nothing, and neither does splitting on what is already known
-    if (is_root || _store->is_constant(context.normalize(term))) {
-        return false;
-    }
-
-    out = Split { Split::Kind::t_bool, term };
-    return true;
-}
-
-Proof::Prover::Split Proof::Prover::find_split(Proof::Context &context, Proof::term_id_t goal)
-{
-    Split split;
-    std::vector<term_id_t> seen;
-    const std::vector<term_id_t> facts = context.open_facts();
-
-    if (find_control_split(goal, seen, split)) {
-        return split;
-    }
-
-    for (term_id_t fact : facts) {
-        if (find_control_split(fact, seen, split)) {
-            return split;
-        }
-    }
-
-    if (find_atom_split(context, goal, true, split)) {
-        return split;
-    }
-
-    for (term_id_t fact : facts) {
-        if (find_atom_split(context, fact, true, split)) {
-            return split;
-        }
-    }
-
-    return split;
-}
-
-bool Proof::Prover::prove_under(Proof::Context context, Proof::term_id_t goal, size_t depth, Proof::Outcome &stuck)
-{
-    if (context.inconsistent()) {
-        return true;
-    }
-
-    const term_id_t reduced = context.normalize(goal);
-
-    if (reduced == _store->true_term()) {
-        return true;
-    }
-
-    const auto give_up = [&](StuckReason reason) {
-        if (stuck.reason == StuckReason::t_none) {
-            stuck.reason = reason;
-            stuck.detail = _store->render(reduced);
-
-            // a leaf that reduced to false is the splits that led there, none of which are contradicted
-            if (reduced == _store->false_term() && !_path.empty()) {
-                std::string assumed;
-
-                for (term_id_t step : _path) {
-                    assumed += (assumed.empty() ? "" : " and ") + _store->render(step);
-                }
-
-                stuck.detail = fmt::format("false where {}", assumed);
-            }
-        }
-
-        return false;
-    };
-
-    if (context.out_of_fuel()) {
-        return give_up(StuckReason::t_fuel);
-    }
-
-    if (depth >= _limits.split_depth || ++_leaves > _limits.leaves) {
-        return give_up(StuckReason::t_split_limit);
-    }
-
-    const Split split = find_split(context, reduced);
-
-    if (split.kind == Split::Kind::t_none) {
-        return give_up(StuckReason::t_goal);
-    }
-
-    if (split.kind == Split::Kind::t_bool) {
-        for (bool holds : { true, false }) {
-            Context branch = context;
-            branch.assume(split.term, holds);
-
-            _path.push_back(holds ? split.term : _store->negate(split.term));
-            const bool closed = prove_under(std::move(branch), reduced, depth + 1, stuck);
-            _path.pop_back();
-
-            if (!closed) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    const datatype_id_t datatype = _store->at(split.term).sort.datatype;
-    const size_t constructors = _store->datatype(datatype).constructors.size();
-
-    for (size_t index = 0; index < constructors; index++) {
-        const size_t fields = _store->datatype(datatype).constructors[index].fields.size();
-        std::vector<term_id_t> parts;
-
-        for (size_t field = 0; field < fields; field++) {
-            parts.push_back(_store->field_variable(split.term, static_cast<uint32_t>(index), static_cast<uint32_t>(field)));
-        }
-
-        const term_id_t shape = _store->ctor(datatype, static_cast<uint32_t>(index), std::move(parts));
-
-        Context branch = context;
-        branch.assume_equal(split.term, shape);
-
-        _path.push_back(_store->eq(split.term, shape));
-        const bool closed = prove_under(std::move(branch), reduced, depth + 1, stuck);
-        _path.pop_back();
-
-        if (!closed) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-Proof::Outcome Proof::Prover::prove(const Proof::Context &context, Proof::term_id_t goal)
-{
-    Outcome outcome;
-    _leaves = 0;
-    _path.clear();
-
-    if (prove_under(context, goal, 0, outcome)) {
-        outcome = Outcome {};
-        outcome.verdict = Verdict::t_proven;
-    }
-
-    return outcome;
-}
-
-Proof::Outcome Proof::Prover::discharge(const std::vector<Proof::term_id_t> &hypotheses, Proof::term_id_t goal)
-{
-    return decide(hypotheses, goal);
-}
-
-Proof::Outcome Proof::Prover::decide(const std::vector<Proof::term_id_t> &hypotheses, Proof::term_id_t goal)
+Proof::Outcome Proof::Prover::refute(const std::vector<Proof::term_id_t> &hypotheses, Proof::term_id_t goal)
 {
     std::vector<term_id_t> variables;
 
@@ -480,7 +238,7 @@ Proof::Outcome Proof::Prover::decide(const std::vector<Proof::term_id_t> &hypoth
 
     _store->collect_variables(goal, variables);
 
-    // few enough values to try them all, which is an answer either way
+    // few enough values to try them all: a counterexample, if there is one, is among them
     uint64_t space = 1;
     bool enumerable = true;
 
@@ -504,7 +262,6 @@ Proof::Outcome Proof::Prover::decide(const std::vector<Proof::term_id_t> &hypoth
         }
 
         Outcome outcome;
-        outcome.verdict = Verdict::t_proven;
         outcome.vacuous = true;
         bool decided = true;
 
@@ -520,7 +277,7 @@ Proof::Outcome Proof::Prover::decide(const std::vector<Proof::term_id_t> &hypoth
             outcome.vacuous = outcome.vacuous && !premises_hold;
 
             if (!*holds) {
-                outcome.verdict = Verdict::t_refuted;
+                outcome.refuted = true;
                 outcome.detail = render(assignment);
                 outcome.counterexample = assignment;
                 return false;
@@ -530,7 +287,7 @@ Proof::Outcome Proof::Prover::decide(const std::vector<Proof::term_id_t> &hypoth
         });
 
         if (decided) {
-            outcome.vacuous = outcome.vacuous && outcome.verdict == Verdict::t_proven && !hypotheses.empty();
+            outcome.vacuous = outcome.vacuous && !outcome.refuted && !hypotheses.empty();
             return outcome;
         }
     }
@@ -541,15 +298,10 @@ Proof::Outcome Proof::Prover::decide(const std::vector<Proof::term_id_t> &hypoth
         context.assume(hypothesis);
     }
 
-    const bool vacuous = context.inconsistent();
-    Outcome outcome = prove(context, goal);
-    outcome.vacuous = vacuous;
+    Outcome outcome;
+    outcome.vacuous = context.inconsistent();
 
-    if (outcome.verdict == Verdict::t_proven) {
-        return outcome;
-    }
-
-    // a value that breaks it turns "could not prove" into "is false"
+    // too many values to try them all: a sample of them
     const std::vector<std::vector<term_id_t>> choices = sample_choices(variables);
 
     if (choices.size() != variables.size()) {
@@ -562,7 +314,7 @@ Proof::Outcome Proof::Prover::decide(const std::vector<Proof::term_id_t> &hypoth
 
         if (holds.has_value() && !*holds) {
             outcome = Outcome {};
-            outcome.verdict = Verdict::t_refuted;
+            outcome.refuted = true;
             outcome.detail = render(assignment);
             outcome.counterexample = assignment;
             return false;

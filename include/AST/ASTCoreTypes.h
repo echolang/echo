@@ -110,6 +110,8 @@ namespace AST
         t_law_window,
         t_law_const_window,
         t_law_cursor,
+        t_law_text,
+        t_law_owned_text,
 
         // `struct variadic_args` - the C variadic bridge, and a marker rather than a type with a
         // shape: it is legal only as the *last parameter of an extern declaration*, and the only

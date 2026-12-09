@@ -225,9 +225,6 @@ public struct path : contract::comparable<path>
 {
     private string $raw;
 
-    unsafe law irreflexive 'a path is a string, which a law cannot read';
-    unsafe law transitive 'a path is a string, which a law cannot read';
-
     constructor(string $raw)
     {
         if ($raw->terminated()) {

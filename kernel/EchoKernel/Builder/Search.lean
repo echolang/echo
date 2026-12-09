@@ -22,6 +22,13 @@ structure Scope where
   index : List (Nat × Nat) := []
   -- how many case splits one branch may take
   depth : Nat := 8
+  -- each sequence datatype with its mismatch function and the width of its length
+  seqs : List (Nat × Nat × Nat) := []
+  -- the function each loop was read as
+  loops : List Nat := []
+  -- the loop a lemma relating several of its calls is about: its induction is over one round of each,
+  -- so each is unrolled even where a proven lemma of the loop could be read instead
+  unrolling : Option Nat := none
 
 -- a lemma of the proof's context, and the field of the split it speaks about
 structure Local where
@@ -60,7 +67,7 @@ def lemmas (E : Scope) (locals : List Local) : List Sequent := E.known ++ locals
 
 -- a hypothesis is learned as it normalizes under the ones before it
 def learnHyp (K : Kit) (h : Atom) (i : Nat) : Kit :=
-  match h with
+  K.recordLearned (i := i) <| match h with
   | .same p (.bool true) =>
     match K.norm p with
     | (p', some d) =>
@@ -78,7 +85,7 @@ def kitWithout (E : Scope) (s : Sequent) (skip : Option Nat) (eager : Bool := fa
     match h with
     | .same p@(.ite ..) (.bool true) =>
       match K.norm p with
-      | (p', some d) => if K.facts.any (·.1.beq p') then K else K.learn p' (.trans (.symm d) (.hyp i))
+      | (p', some d) => if K.facts.any (·.1.beq p') then K else K.recordLearned (K.learn p' (.trans (.symm d) (.hyp i))) i
       | (_, none) => K
     | _ => K) K
 
@@ -99,21 +106,23 @@ def negatedTruths (s : Sequent) : Sequent × (Proof → Proof) :=
       (s.addHyp a, fun p => wrap (.cut a d p))
     | _ => (s, wrap)) (s, id)
 
--- `same false true`: a hypothesis the others make false, or hypotheses bit-blasting refutes
-def contradiction (E : Scope) (s : Sequent) (K : Kit) : Option Deriv :=
+-- `same false true`: a hypothesis the others make false, or hypotheses the linear rule refutes. with
+-- `bits`, or hypotheses bit-blasting refutes
+def contradiction (E : Scope) (s : Sequent) (K : Kit) (bits : Bool := true) : Option Deriv :=
   match s.hyps.zipIdx.findSome? (fun (h, i) =>
       match h with
       | .same p (.bool true) =>
-        match (kitWithout E s (some i)).norm p with
+        match (K.without i).norm p with
         | (.bool false, some d) => some (Deriv.trans (.symm d) (.hyp i))
         | _ => none
       | _ => none) with
   | some d => some d
-  | none => K.bvProve (.bool false) <|> K.bvProveAtoms (.bool false)
+  | none => K.linProveAtoms (.bool false) <|>
+      (if bits then K.bvProve (.bool false) <|> K.bvProveAtoms (.bool false) else none)
 
 -- `same p true` from `same false true`: whatever follows from a contradiction
-def exFalso (E : Scope) (s : Sequent) (K : Kit) (p : Term) : Option Deriv := do
-  let dFalse ← contradiction E s K
+def exFalso (E : Scope) (s : Sequent) (K : Kit) (p : Term) (bits : Bool := true) : Option Deriv := do
+  let dFalse ← contradiction E s K bits
   let z := K.hole
   let template := Atom.same (.ite (.var z .bool) (.bool true) p) (.bool true)
   let whenTrue := Deriv.iteTrue (.bool true) (.bool true) p (.refl (.bool true))
@@ -128,48 +137,85 @@ def close (E : Scope) (s : Sequent) (K : Kit) : Atom → Option Deriv
   | .defined t => K.defined? t
   | _ => none
 
+-- `close` without bit-blasting: what normalizing and the linear rule show, cheap enough to ask of both
+-- cases of every split
+def closeCheaply (E : Scope) (s : Sequent) (K : Kit) : Atom → Option Deriv
+  | .same p (.bool true) =>
+    let (p', d) := K.norm p
+    let d := d.getD (.refl p)
+    match p' with
+    | .bool true => some d
+    | _ => ((K.linProveAtoms p').map (.trans d)) <|> exFalso E s K p false
+  | _ => none
+
 inductive Cut where
   | bool (c : Term)
   | data (x : Nat)
 
+-- the cuts in sight, and after them those only a loop unrolled shows
+abbrev Cuts := List Cut × List Cut
+
+def Cuts.join (xs : List Cuts) : Cuts := (xs.flatMap (·.1), xs.flatMap (·.2))
+
 -- where evaluation is stuck, in the order a strict evaluation reaches it
-partial def candidates (K : Kit) (vars : List (Nat × Ty)) (depth : Nat) (t : Term) : List Cut :=
+-- what unrolling a loop in `read` shows comes second; `seen`: arguments already scanned. `unrolling`:
+-- the loop a lemma by induction is about, whose call one step on is the hypothesis's and comes second
+partial def candidates (K : Kit) (vars : List (Nat × Ty)) (depth : Nat) (t : Term) (read : List Nat := [])
+    (seen : List Term := []) (unrolling : Option Nat := none) : Cuts :=
+  if seen.any (·.beq t) then ([], []) else
+  let go := fun (u : Term) => candidates K vars depth u read seen unrolling
   match t with
   | .ite c a b =>
     let here := if c matches .bool _ then [] else if c.scoped 0 then [Cut.bool c] else []
-    candidates K vars depth c ++ here ++ candidates K vars depth a ++ candidates K vars depth b
+    Cuts.join [go c, (here, []), go a, go b]
   | .match _ s _ =>
     match s with
-    | .var x (.data _) => if vars.any (·.1 == x) then [Cut.data x] else []
-    | _ => candidates K vars depth s
+    | .var x (.data _) => if vars.any (·.1 == x) then ([Cut.data x], []) else ([], [])
+    | _ => go s
   | .app fn _ args =>
-    let inner := args.flatMap (candidates K vars depth)
+    let inner := Cuts.join (args.map go)
     match K.P.functions[fn]? with
     | some F =>
       match F.body with
       | some body =>
         if depth == 0 then inner else
-        inner ++ candidates K vars (depth - 1) ({ K with eager := true }.norm (body.subst (substOfList (namesOf F.params) args))).1
+        let unfolded := ({ K with eager := true, normal := args }.norm (body.subst (substOfList (namesOf F.params) args))).1
+        let (now, later) := candidates K vars (depth - 1) unfolded read (args ++ seen) unrolling
+        -- a loop whose lemma is proven is read through the lemma: unrolled, it only nests deeper. an
+        -- induction hypothesis is no such lemma, its own proof unrolling the call once
+        let stepped := unrolling == some fn && !args.all (· matches .var ..)
+        if body.mentions fn && (read.contains fn || stepped) then (inner.1, inner.2 ++ now ++ later)
+        else (inner.1 ++ now, inner.2 ++ later)
       | none => inner
     | none => inner
-  | .ctor _ _ args => args.flatMap (candidates K vars depth)
-  | .un _ _ _ a => candidates K vars depth a
+  | .ctor _ _ args => Cuts.join (args.map go)
+  | .un _ _ _ a => go a
   | .bin op _ aty a b =>
     -- two values of a datatype compared: splitting a variable of it decides the comparison
     let here := match op, aty, a, b with
       | .eq, .data _, .var x _, _ | .eq, .data _, _, .var x _ => if vars.any (·.1 == x) then [Cut.data x] else []
       | _, _, _, _ => []
-    candidates K vars depth a ++ candidates K vars depth b ++ here
-  | _ => []
+    Cuts.join [go a, go b, (here, [])]
+  | _ => ([], [])
+
+-- each cut once, where it first appears
+def dedupCuts (cuts : List Cut) : List Cut :=
+  cuts.foldl (fun acc c =>
+    let dup := acc.any fun d => match c, d with
+      | .bool x, .bool y => x.beq y
+      | .data x, .data y => x == y
+      | _, _ => false
+    if dup then acc else acc ++ [c]) []
 
 def goalTerm : Atom → Term
   | .same p _ => p
   | .defined t => t
 
--- the conditions of every `if` in a term that chooses a value rather than a truth, innermost first:
--- an outer condition over an inner `if` decides nothing until the inner one is
+-- the conditions of every `if` in a term that chooses a value rather than a truth. one inside a
+-- condition comes first, since the condition decides nothing until it does; a condition comes before
+-- its branches', so a test that already decides itself is not split in every branch below it
 partial def valueConds : Term → List Term
-  | .ite c a b => valueConds c ++ valueConds a ++ valueConds b ++ (if tyOf a == .bool then [] else [c])
+  | .ite c a b => valueConds c ++ (if tyOf a == .bool then [] else [c]) ++ valueConds a ++ valueConds b
   | .ctor _ _ args | .app _ _ args => args.flatMap valueConds
   | .match _ s _ => valueConds s
   | .un _ _ _ a => valueConds a
@@ -227,6 +273,7 @@ def useLocals (E : Scope) (locals : List Local) (s : Sequent) : Sequent × (Proo
     let K := kitOf E s
     match L.seq.hyps.mapM (fun h => match h with
       | .same p (.bool true) => K.prove p
+      | .defined t => K.defined? t
       | _ => none) with
     | some prems =>
       let d := Deriv.lemma (E.known.length + j) [] [] prems
@@ -249,51 +296,182 @@ def _root_.EchoKernel.Sequent.isTotality (L : Sequent) : Bool :=
   | .same (.bin .eq _ _ x y) (.bool true) => x.beq y
   | _ => false
 
+-- every subterm, outermost first
+partial def subtermsOf (t : Term) : List Term :=
+  t :: match t with
+    | .ctor _ _ args | .app _ _ args => args.flatMap subtermsOf
+    | .match _ s arms => subtermsOf s ++ arms.flatMap subtermsOf
+    | .ite c a b => subtermsOf c ++ subtermsOf a ++ subtermsOf b
+    | .un _ _ _ a => subtermsOf a
+    | .bin _ _ _ a b => subtermsOf a ++ subtermsOf b
+    | _ => []
+
+-- `pat` read as `t`, binding the variables in `free` as it goes and reading every other one through `σ`
+mutual
+  partial def matchPat (free : List Nat) (σ : List (Nat × Term)) (pat t : Term) : Option (List (Nat × Term)) :=
+    match pat, t with
+    | .var i _, _ =>
+      if !free.contains i then (if (pat.subst (fun j => σ.lookup j)).beq t then some σ else none) else
+      match σ.lookup i with
+      | some u => if u.beq t then some σ else none
+      | none => some (σ ++ [(i, t)])
+    | .app f _ args, .app g _ targs => if f == g then matchPats free σ args targs else none
+    | .ctor d c args, .ctor d' c' targs => if d == d' && c == c' then matchPats free σ args targs else none
+    | .bin op ty aty a b, .bin op' ty' aty' a' b' =>
+      if op == op' && ty == ty' && aty == aty' then matchPats free σ [a, b] [a', b'] else none
+    | _, _ => if (pat.subst (fun j => σ.lookup j)).beq t then some σ else none
+
+  partial def matchPats (free : List Nat) (σ : List (Nat × Term)) : List Term → List Term → Option (List (Nat × Term))
+    | [], [] => some σ
+    | p :: ps, t :: ts => matchPat free σ p t >>= fun σ => matchPats free σ ps ts
+    | _, _ => none
+end
+
+-- a lemma's arguments at a call in sight. the lemma's own call of the function, read as this one,
+-- binds what it names; a lemma whose claim does not call it takes the arguments in order. a variable
+-- still free is bound where the claim's left side reads as a term in sight, then where a premise
+-- reads as a truth in hand
+def lemmaArguments (L : Sequent) (call : Term) (sight truths : List Term) : List (List Term) :=
+  let names := namesOf L.vars
+  let starts : List (List (Nat × Term)) := match call with
+    | .app fn _ args =>
+      match appsOf [fn] (goalTerm L.goal) with
+      | [] => [names.zip args]
+      | pats => pats.filterMap fun pat => matchPat names [] pat call
+    | _ => []
+  let freeIn := fun (σ : List (Nat × Term)) => names.filter fun i => (List.lookup i σ).isNone
+  let viaSight := starts.flatMap fun σ =>
+    if (freeIn σ).isEmpty then [σ] else
+    match L.goal with
+    | .same (.bin .eq _ _ lhs _) (.bool true) => sight.filterMap (matchPat (freeIn σ) σ lhs ·)
+    | _ => [σ]
+  let viaPremises := L.hyps.foldl (fun acc h =>
+    match h with
+    | .same p (.bool true) => acc.flatMap fun σ =>
+      let free := freeIn σ
+      if p.varsIn (fun i => !free.contains i) then [σ] else truths.filterMap (matchPat free σ p ·)
+    | _ => acc) viaSight
+  viaPremises.filterMap fun σ => names.mapM (List.lookup · σ)
+
 -- the claim of a lemma about a function, a loop's or an induction hypothesis, at each call of it in
 -- sight where its premises hold: what the call is known to answer
-def useGuarded (E : Scope) (s : Sequent) : Sequent × (Proof → Proof) :=
+-- `onlyExtra`: the calls in `extra` alone, as a law's arguments are where its premises are shown
+def useGuarded (E : Scope) (s : Sequent) (extra : List Term := []) (onlyExtra : Bool := false) : Sequent × (Proof → Proof) :=
   let lemmas := E.guarded.filter fun (_, _, L) => !L.isTotality
   if lemmas.isEmpty then (s, id) else
   let K := { kitOf E s with eager := true }
-  let terms := (K.norm (goalTerm s.goal)).1 :: K.truths.map (fun (_, p) => (K.norm p).1)
+  -- an argument a law is applied at, read as the calls it unfolds to
+  let given := extra.map (K.norm · |>.1)
+  let terms := if onlyExtra then given else (K.norm (goalTerm s.goal)).1 :: K.truths.map (fun (_, p) => (K.norm p).1) ++ given
   let calls := dedupTerms (terms.flatMap (appsOf (lemmas.map (·.1))))
-  calls.foldl (fun (s, wrap) call =>
+  -- only a lemma with variables of its own reads the terms in sight
+  let sight := if lemmas.any (fun (fn, _, L) => (namesOf L.vars).length > (match K.P.functions[fn]? with
+      | some F => F.params.length
+      | none => 0)) then dedupTerms (terms.flatMap subtermsOf) else []
+  let truths := dedupTerms (K.truths.map (·.2) ++ K.truths.map (fun (_, p) => (K.norm p).1))
+  -- the kit is the sequent's: built again only once a lemma was added
+  let (s, wrap, _) := calls.foldl (fun (s, wrap, K) call =>
     match call with
-    | .app fn _ args =>
-      (lemmas.filter (·.1 == fn)).foldl (fun (s, wrap) (_, k, L) =>
-        let σ := substOfList (namesOf L.vars) args
-        let a := L.goal.subst σ
-        if s.hyps.any (·.beq a) then (s, wrap) else
-        let K := kitOf E s
-        let found : Option (List Deriv × List Deriv × List Nat) := do
-          let ds ← args.mapM K.defined?
-          let prems ← L.hyps.mapM fun h => match h.subst σ with
-            | .same p (.bool true) => K.prove p
-            | _ => none
-          let claim ← match a with
-            | .same p (.bool true) => some p
-            | _ => none
-          let path ← strictPath call claim
-          some (ds, prems, path)
-        match found with
-        | some (ds, prems, path) =>
-          -- the call is defined as a hypothesis of its own, ahead of the claim, so learning the claim
-          -- and every later use of the call refer to it rather than proving it again
-          let lemma := Deriv.lemma k args ds prems
-          let defined := Atom.defined call
-          let dDef := path.foldl (fun d j => Deriv.strict d j) (.definedOfSame lemma (.leaf (.bool true)))
-          ((s.addHyp defined).addHyp a, fun p => wrap (.cut defined dDef (.cut a lemma p)))
-        | none => (s, wrap)) (s, wrap)
-    | _ => (s, wrap)) (s, id)
+    | .app fn _ _ =>
+      (lemmas.filter (·.1 == fn)).foldl (fun (s, wrap, K) (_, k, L) =>
+        (lemmaArguments L call sight truths).foldl (fun (s, wrap, K) args =>
+          let σ := substOfList (namesOf L.vars) args
+          let a := L.goal.subst σ
+          if s.hyps.any (·.beq a) then (s, wrap, K) else
+          let found : Option (List Deriv × List Deriv × List Nat) := do
+            let ds ← args.mapM K.defined?
+            let prems ← L.hyps.mapM fun h => match h.subst σ with
+              | .same p (.bool true) => K.prove p
+              | _ => none
+            let claim ← match a with
+              | .same p (.bool true) => some p
+              | _ => none
+            let path ← strictPath call claim
+            some (ds, prems, path)
+          match found with
+          | some (ds, prems, path) =>
+            -- the call is defined as a hypothesis of its own, ahead of the claim, so learning the claim
+            -- and every later use of the call refer to it rather than proving it again
+            let lemma := Deriv.lemma k args ds prems
+            let defined := Atom.defined call
+            let dDef := path.foldl (fun d j => Deriv.strict d j) (.definedOfSame lemma (.leaf (.bool true)))
+            let s' := (s.addHyp defined).addHyp a
+            (s', fun p => wrap (.cut defined dDef (.cut a lemma p)), kitOf E s')
+          | none => (s, wrap, K)) (s, wrap, K)) (s, wrap, K)
+    | _ => (s, wrap, K)) (s, id, kitOf E s)
+  (s, wrap)
+
+-- again while it learns something: what one call is known to answer may show the premises of a lemma
+-- at the call around it, or rewrite the term into one a lemma speaks of
+def useGuardedAll (E : Scope) (s : Sequent) (fuel : Nat) (extra : List Term := []) (onlyExtra : Bool := false) :
+    Sequent × (Proof → Proof) :=
+  match fuel with
+  | 0 => (s, id)
+  | fuel + 1 =>
+    let (s', wrap) := useGuarded E s extra onlyExtra
+    if s'.hyps.length == s.hyps.length then (s', wrap) else
+    let (s'', wrap') := useGuardedAll E s' fuel extra onlyExtra
+    (s'', fun p => wrap (wrap' p))
+
+-- where two sequences in a term are compared, the index where they first differ: the call that
+-- extensionality reads them through
+def mismatchCalls (E : Scope) (t : Term) : List Term :=
+  dedupTerms ((subtermsOf t).filterMap fun u => match u with
+    | .bin .eq .bool (.data d) x y =>
+      if x.beq y then none else
+      (E.seqs.find? (·.1 == d)).map fun (_, mm, w) =>
+        Term.app mm (.int w false) [x, y, .int (.int w false) 0]
+    | _ => none)
+
+-- a sequence equality nothing else closed, read element by element: what the theory says at its mismatch
+def extensional (E : Scope) (s : Sequent) (goal : Term) : Option (Sequent × (Proof → Proof)) :=
+  match mismatchCalls E goal with
+  | [] => none
+  | calls =>
+    let (s', wrap) := useGuardedAll E s 4 calls
+    if s'.hyps.length == s.hyps.length then none else some (s', wrap)
+
+-- the one argument two calls differ at, when it is an integer
+def differsAtIndex (a b : Term) : Option (Nat × Term × Term) :=
+  match a, b with
+  | .app f ty xs, .app g ty' ys =>
+    if f != g || !(ty == ty') || xs.length != ys.length then none else
+    match ((xs.zip ys).zipIdx.filter fun ((x, y), _) => !x.beq y) with
+    | [((x, y), j)] => if tyOf x matches .int .. then some (j, x, y) else none
+    | _ => none
+  | _, _ => none
+
+-- a call in the goal and another of the same function whose index the linear rule shows equal are one
+-- value: a hypothesis, so bit-blasting reads them as one atom and normalizing the goal's as the other
+def congruentCalls (E : Scope) (s : Sequent) (K : Kit) : Sequent × (Proof → Proof) :=
+  let calls := fun (t : Term) => (subtermsOf t).filter (· matches .app ..)
+  let goal := (K.norm (goalTerm s.goal)).1
+  let sight := dedupTerms ((goal :: K.truths.map fun (i, p) => ((K.without i).norm p).1).flatMap calls)
+  let pairs := (dedupTerms (calls goal)).flatMap fun a =>
+    sight.filterMap fun b => (differsAtIndex a b).map fun (j, x, y) => (a, b, j, x, y)
+  (pairs.take 16).foldl (fun (s, wrap) (a, b, j, x, y) =>
+    let claim := Term.bin .eq .bool (tyOf a) a b
+    if s.hyps.any fun h => h.beq (Atom.truth claim) || h.beq (Atom.truth (.bin .eq .bool (tyOf a) b a)) then (s, wrap) else
+    let found : Option Deriv := do
+      let dIndex ← K.linProveAtoms (.bin .eq .bool (tyOf x) x y)
+      let db ← K.defined? b
+      let hole := match a with
+        | .app f ty xs => Term.app f ty (xs.set j (.var K.hole (tyOf x)))
+        | t => t
+      some (.rewrite K.hole (Atom.truth (.bin .eq .bool (tyOf a) hole b)) (.eqTrue dIndex) (.eqRefl .bool (tyOf a) db))
+    match found with
+    | some d => (s.addHyp (Atom.truth claim), fun p => wrap (.cut (Atom.truth claim) d p))
+    | none => (s, wrap)) (s, id)
 
 -- every truth with its calls unfolded, for bit-blasting, then the goal the same way
 def eagerly (E : Scope) (s : Sequent) : Option Proof :=
+  let K := kitWithout E s none true
   let (s', wrap) := s.hyps.zipIdx.foldl (fun (acc : Sequent × (Proof → Proof)) (h, i) =>
     let (t, w) := acc
     match h with
     | .same p (.bool true) =>
       -- under the others: under its own rule it is only `true`
-      match (kitWithout E s (some i) true).norm p with
+      match (K.without i).norm p with
       | (p', some d) =>
         if p'.beq p then acc else
         let a := Atom.truth p'
@@ -306,24 +484,56 @@ def eagerly (E : Scope) (s : Sequent) : Option Proof :=
 -- close a sequent, splitting where it is stuck. `budget` is how many sequents the whole search may
 -- visit, threaded through every branch: depth alone lets a tree double at each level
 partial def solveIn (E : Scope) (locals : List Local) (s : Sequent) (depth : Nat) (budget : Nat)
-    (frozen : List Nat := []) : Option Proof × Nat :=
+    (frozen : List Nat := []) (spare : Nat := 0) : Option Proof × Nat :=
   if budget == 0 then (none, 0) else
   let budget := budget - 1
+  -- what a split takes apart: every case learns again what is learned below, and a fact learned here
+  -- would be a premise of the induction hypothesis, which then asks for it at the field
+  let arrived := s
   let (s, wrapNeg) := negatedTruths s
   let (s, wrapIH) := useLocals E locals s
-  let (s, wrapG) := useGuarded E s
-  let wrap := fun p => wrapNeg (wrapIH (wrapG p))
+  let (s, wrapG) := useGuardedAll E s 4
   let K := kitOf E s
+  let (s', wrapC) := congruentCalls E s K
+  let (s, K) := if s'.hyps.length == s.hyps.length then (s, K) else (s', kitOf E s')
+  let wrap := fun p => wrapNeg (wrapIH (wrapG (wrapC p)))
   match close E s K s.goal with
   | some d => (some (wrap (.close d)), budget)
   | none =>
   match eagerly E s with
   | some p => (some (wrap p), budget)
   | none =>
+  -- the goal is now whether the elements agree where the sequences first differ, if they do within
+  -- their length: that test is the split. where that fails the search goes on as it would have
+  let viaExt : Option Proof × Nat := match extensional E s (K.norm (goalTerm s.goal)).1 with
+    | some (s', wrapE) =>
+      let K' := kitOf E s'
+      let split := match (K'.norm (goalTerm s'.goal)).1 with
+        | .ite c _ _ => (K'.defined? c).map (c, ·)
+        | _ => none
+      match split with
+      | some (c, dc) =>
+        match solveIn E locals (s'.addHyp (Atom.truth c)) depth budget frozen spare with
+        | (some pt, budget) =>
+          match solveIn E locals (s'.addHyp (.same c (.bool false))) depth budget frozen spare with
+          | (some pf, budget) => (some (wrap (wrapE (.boolCases c dc pt pf))), budget)
+          | (none, budget) => (none, budget)
+        | (none, budget) => (none, budget)
+      | none => (none, budget)
+    | none => (none, budget)
+  match viaExt with
+  | (some p, budget) => (some p, budget)
+  | (none, budget) =>
+  if budget == 0 then (none, 0) else
     if depth == 0 then (none, budget) else
     let goal := (K.norm (goalTerm s.goal)).1
     -- the goal's stuck places first, then the hypotheses'
-    let cuts := candidates K s.vars 3 goal ++ K.truths.flatMap (fun (i, p) => candidates K s.vars 3 ((kitWithout E s (some i)).norm p).1)
+    -- a loop whose lemma is proven is unrolled last: what its lemma says is read first
+    let read := E.loops.filter fun fn => E.unrolling != some fn &&
+      E.guarded.any fun (f, k, _) => f == fn && k < E.known.length
+    let truths := K.truths.map fun (i, p) => ((K.without i).norm p).1
+    let (now, later) := Cuts.join ((goal :: truths).map (candidates K s.vars 3 · read (unrolling := E.unrolling)))
+    let cuts := dedupCuts (now ++ later)
     -- the first place a split can be made, and no other: backtracking over every candidate is
     -- exponential in the depth. a variable of a datatype first: once every one is a constructor,
     -- bit-blasting reads the tests
@@ -333,25 +543,66 @@ partial def solveIn (E : Scope) (locals : List Local) (s : Sequent) (depth : Nat
       | .data x => !frozen.contains x
       | .bool _ => true
     let datas := cuts.filter fun c => c matches .data _
-    let splittable := datas.filterMap fun c => match c with
+    let splittable := (datas.filterMap fun c => match c with
       | .data x => some x
-      | .bool _ => none
+      | .bool _ => none).eraseDups
     -- an integer `if` is an atom bit-blasting cannot see into, so its condition goes first, unless
     -- splitting a datatype it reads decides it: then every case computes
+    let fresh := nextVar arrived locals
+    let decides := fun (c : Term) (x : Nat) => Id.run do
+      let some (.data d) := s.vars.lookup x | return false
+      let some D := E.P.datatypes[d]? | return false
+      let names := freshFields E.P d fresh
+      return (D.ctors.zip names).zipIdx.all fun ((C, ns), i) =>
+        let σ := fun j => if j == x then some (Term.ctor d i (fieldVars ns C.fields)) else none
+        ({ K with eager := true }.norm (c.subst σ)).1 matches .bool _
     let blocking := (valueConds ({ K with eager := true }.norm goal).1).filterMap fun c =>
       if c matches .bool _ then none
-      else if c.scoped 0 && c.varsIn (fun i => !splittable.contains i) then some (Cut.bool c)
+      else if c.scoped 0 && !splittable.any (fun x => !c.varsIn (· != x) && decides c x) then some (Cut.bool c)
       else none
-    let cuts := blocking ++ datas ++ cuts.filter fun c => c matches .bool _
+    -- a recursive datatype split is an induction step, which goes after every test in sight: a test
+    -- decides a case, while a split only nests the terms deeper
+    let recursive := fun (c : Cut) => match c with
+      | .data x => match s.vars.lookup x with
+        | some (.data d) => (E.P.datatypes[d]?.map fun D => D.ctors.any (·.fields.contains (.data d))).getD false
+        | _ => false
+      | .bool _ => false
+    let cuts := blocking ++ datas.filter (!recursive ·) ++ (cuts.filter fun c => c matches .bool _) ++ datas.filter recursive
+    -- a test already among the hypotheses, either way, was split or learned before: again is a loop
+    let cuts := cuts.filter fun c => match c with
+      | .bool c => !s.hyps.any (fun h => h.beq (Atom.truth c) || h.beq (.same c (.bool false)))
+      | .data _ => true
     let usable : Option (Cut × Option Deriv) := cuts.findSome? fun cut =>
       match cut with
       | .bool c => (K.defined? c).map fun dc => (cut, some dc)
       | .data _ => some (cut, none)
     match usable with
     | some (Cut.bool c, some dc) =>
-      match solveIn E locals (s.addHyp (Atom.truth c)) (depth - 1) budget frozen with
+      let sT := s.addHyp (Atom.truth c)
+      let sF := s.addHyp (.same c (.bool false))
+      -- a case that closes at once, a contradiction or a branch that answers the goal directly, is
+      -- closed here: such a split does not multiply the search, so it draws on `spare` rather than
+      -- depth. spare runs out too: past it a function unfolding into itself would grow without end
+      -- the kit here and the one fact the case adds, rather than every hypothesis learned again
+      let shut := fun (s' : Sequent) (a : Atom) =>
+        (closeCheaply E s' (learnHyp K a s.hyps.length) s'.goal).map Proof.close
+      let decided : Option (Bool × Proof) := if spare == 0 then none else
+        match shut sF (.same c (.bool false)) with
+        | some pf => some (true, pf)
+        | none => (shut sT (Atom.truth c)).map (false, ·)
+      match decided with
+      | some (true, pf) =>
+        match solveIn E locals sT depth budget frozen (spare - 1) with
+        | (some pt, budget) => (some (wrap (.boolCases c dc pt pf)), budget)
+        | (none, budget) => (none, budget)
+      | some (false, pt) =>
+        match solveIn E locals sF depth budget frozen (spare - 1) with
+        | (some pf, budget) => (some (wrap (.boolCases c dc pt pf)), budget)
+        | (none, budget) => (none, budget)
+      | none =>
+      match solveIn E locals sT (depth - 1) budget frozen spare with
       | (some pt, budget) =>
-        match solveIn E locals (s.addHyp (.same c (.bool false))) (depth - 1) budget frozen with
+        match solveIn E locals sF (depth - 1) budget frozen spare with
         | (some pf, budget) => (some (wrap (.boolCases c dc pt pf)), budget)
         | (none, budget) => (none, budget)
       | (none, budget) => (none, budget)
@@ -360,8 +611,8 @@ partial def solveIn (E : Scope) (locals : List Local) (s : Sequent) (depth : Nat
         let d ← match s.vars.lookup x with
           | some (.data d) => some d
           | _ => none
-        let fresh := freshFields E.P d (nextVar s locals)
-        let cases ← splitCases E locals s x [] fresh
+        let fresh := freshFields E.P d (nextVar arrived locals)
+        let cases ← splitCases E locals arrived x [] fresh
         some (cases, d, fresh)
       match split with
       | some (cases, d, fresh) =>
@@ -370,16 +621,19 @@ partial def solveIn (E : Scope) (locals : List Local) (s : Sequent) (depth : Nat
         let (proofs, budget) := cases.foldl (fun (acc : Option (List Proof) × Nat) (caseSeq, caseLocals, _) =>
           match acc with
           | (some done, budget) =>
-            match solveIn E caseLocals caseSeq (depth - 1) budget (frozen ++ recursive) with
+            match solveIn E caseLocals caseSeq (depth - 1) budget (frozen ++ recursive) spare with
             | (some p, budget) => (some (done ++ [p]), budget)
             | (none, budget) => (none, budget)
           | (none, budget) => (none, budget)) (some [], budget)
-        ((proofs.map fun ps => wrap (.split x [] fresh ps)), budget)
+        ((proofs.map fun ps => .split x [] fresh ps), budget)
       | none => (none, budget)
     | _ => (none, budget)
 
-def solve (E : Scope) (locals : List Local) (s : Sequent) (depth : Nat) : Option Proof :=
-  (solveIn E locals s depth 48).1
+-- `spare`: how many one-sided splits a path may take beyond `depth`. a totality search takes none: it
+-- unfolds the function it is about, and a deeper unfolding of a remainder or a product is a much
+-- harder circuit for bit-blasting
+def solve (E : Scope) (locals : List Local) (s : Sequent) (depth : Nat) (spare : Nat := depth) : Option Proof :=
+  (solveIn E locals s depth 48 [] spare).1
 
 -- what a hint says, read against the law it is for
 structure Reading where
@@ -410,9 +664,30 @@ partial def generalized (params : List (Nat × Ty)) (x : Nat) : SExp → List Na
   | .list xs => xs.flatMap (generalized params x)
   | _ => []
 
--- a lemma applied, its premises shown here, and its claim cut into the hypotheses
+-- where a hint stopped being followed: the continuation taken at each step from the hint's root, and
+-- what was not shown at the step it reached. a branch's end keeps the sequent it was not shown in
+structure Leaf where
+  E : Scope
+  R : Reading
+  locals : List Local
+  s : Sequent
+
+structure Stop where
+  path : List Nat := []
+  -- goal, premise, smaller, defined, shown, split, blocked or read
+  what : String
+  index : Nat := 0
+  leaf : Option Leaf := none
+
+instance : Inhabited Stop := ⟨{ what := "read" }⟩
+
+def Stop.under (i : Nat) (st : Stop) : Stop := { st with path := i :: st.path }
+
+-- a lemma applied, its premises shown here, and its claim cut into the hypotheses. what the model's lemmas
+-- say of its arguments first: that a shorter sequence is shorter is a fact about the call that made it
 def applyLemma (E : Scope) (locals : List Local) (s : Sequent) (k : Nat) (L : Sequent) (args : List Term) :
     Option (Sequent × (Proof → Proof)) := do
+  let (s, wrapG) := useGuardedAll E s 4 args (onlyExtra := true)
   let K := kitOf E s
   let ds ← args.mapM K.defined?
   let σ := substOfList (namesOf L.vars) args
@@ -421,21 +696,62 @@ def applyLemma (E : Scope) (locals : List Local) (s : Sequent) (k : Nat) (L : Se
     | _ => none
   let a := L.goal.subst σ
   let _ := locals
-  some (s.addHyp a, fun p => .cut a (.lemma k args ds prems) p)
+  some (s.addHyp a, fun p => wrapG (.cut a (.lemma k args ds prems) p))
 
-partial def follow (E : Scope) (R : Reading) (locals : List Local) (s : Sequent) (hint : SExp) : Option Proof := do
+-- why a lemma does not apply here: the first premise not shown, else an argument not shown defined
+def unshown (E : Scope) (s : Sequent) (L : Sequent) (args : List Term) : Stop :=
+  let (s, _) := useGuardedAll E s 4 args (onlyExtra := true)
+  let K := kitOf E s
+  let σ := substOfList (namesOf L.vars) args
+  let open_ := L.hyps.zipIdx.find? fun (h, _) => match h.subst σ with
+    | .same p (.bool true) => (K.prove p).isNone
+    | _ => true
+  match open_ with
+  | some (_, k) => { what := "premise", index := k }
+  | none => { what := "defined" }
+
+-- the test of an `if`-shaped premise not shown: in each of its cases the premise may follow
+def premiseTest (E : Scope) (s : Sequent) (L : Sequent) (args : List Term) :
+    Option (Term × Deriv × Sequent × (Proof → Proof)) :=
+  let (s, wrapG) := useGuardedAll E s 4 args (onlyExtra := true)
+  let K := kitOf E s
+  let σ := substOfList (namesOf L.vars) args
+  let found := L.hyps.findSome? fun h => match h.subst σ with
+    | .same p (.bool true) =>
+      if (K.prove p).isSome then none else
+      match (K.norm p).1 with
+      | .ite c _ _ =>
+        if c matches .bool _ then none
+        else if s.hyps.any (fun h => h.beq (Atom.truth c) || h.beq (.same c (.bool false))) then none
+        else (K.defined? c).map (c, ·)
+      | _ => none
+    | _ => none
+  found.map fun (c, dc) => (c, dc, s, wrapG)
+
+partial def follow (E : Scope) (R : Reading) (locals : List Local) (s : Sequent) (hint : SExp) :
+    Except Stop Proof := do
   let K := kitOf E s
   match hint with
-  | .atom "done" => solve E locals s E.depth
+  | .atom "done" =>
+    match solve E locals s E.depth with
+    | some p => pure p
+    | none => throw { what := "goal", leaf := some { E, R, locals, s } }
   | .list [.atom "use", k, args, rest] => do
-    let k ← (Wire.nat k).toOption
-    let idx ← E.index.lookup k
-    let L ← E.known[idx]?
-    let args ← R.terms K args
-    let (s', wrap) ← applyLemma E locals s idx L args
-    wrap <$> follow E R locals s' rest
+    let some k := (Wire.nat k).toOption | throw { what := "read" }
+    -- a law the checker did not take is not there to apply
+    let some idx := E.index.lookup k | throw { what := "blocked" }
+    let some L := E.known[idx]? | throw { what := "blocked" }
+    let some args := R.terms K args | throw { what := "read" }
+    match applyLemma E locals s idx L args with
+    | some (s', wrap) => wrap <$> (follow E R locals s' rest).mapError (·.under 0)
+    | none =>
+      -- a premise that holds case by case: the law is applied in each case of its test
+      let some (c, dc, s, wrapG) := premiseTest E s L args | throw (unshown E s L args)
+      let pt ← follow E R locals (s.addHyp (Atom.truth c)) hint
+      let pf ← follow E R locals (s.addHyp (.same c (.bool false))) hint
+      pure (wrapG (.boolCases c dc pt pf))
   | .list [.atom "self", .list args, rest] => do
-    let args ← args.mapM (R.term K)
+    let some args := args.mapM (R.term K) | throw { what := "read" }
     -- the hypothesis of the split whose field the application descends into
     let found := locals.zipIdx.findSome? fun (L, j) =>
       match L.field with
@@ -447,52 +763,59 @@ partial def follow (E : Scope) (R : Reading) (locals : List Local) (s : Sequent)
       | none => none
     -- or, in a proof by `law::decreases`, the hypothesis of that induction
     let found := found <|> locals.zipIdx.find? (·.1.measure)
-    let (L, j) ← found
+    let some (L, j) := found | throw { what := "smaller" }
     let ihArgs := L.seq.vars.filterMap fun (i, _) =>
       (R.params.zip args).find? (·.1.1 == i) |>.map (·.2)
-    let (s', wrap) ← applyLemma E locals s (E.known.length + j) L.seq ihArgs
-    wrap <$> follow E R locals s' rest
+    match applyLemma E locals s (E.known.length + j) L.seq ihArgs with
+    | some (s', wrap) => wrap <$> (follow E R locals s' rest).mapError (·.under 0)
+    | none =>
+      -- an induction's own hypothesis is its last: that the measure is smaller
+      let st := unshown E s L.seq ihArgs
+      throw (if L.measure && st.what == "premise" && st.index + 1 == L.seq.hyps.length then { what := "smaller" } else st)
   | .list [.atom "induct", m, rest] => do
-    let m ← R.term K m
+    let some m := R.term K m | throw { what := "read" }
     let gen := (R.params.map (·.1)).filter fun i => s.vars.any (·.1 == i)
-    let (E', body, locals', wrap) ← induction E locals s m gen none
-    wrap <$> follow E' R locals' body rest
+    let some (E', body, locals', wrap) := induction E locals s m gen none | throw { what := "defined" }
+    wrap <$> (follow E' R locals' body rest).mapError (·.under 0)
   | .list [.atom "assert", t, rest] => do
-    let t ← R.term K t
+    let some t := R.term K t | throw { what := "read" }
     match K.prove t with
     | some d =>
       let a := Atom.truth t
-      (Proof.cut a d) <$> follow E R locals (s.addHyp a) rest
+      (Proof.cut a d) <$> (follow E R locals (s.addHyp a) rest).mapError (·.under 0)
     | none => do
-      let dt ← K.defined? t
-      let pt ← follow E R locals (s.addHyp (Atom.truth t)) rest
-      let pf ← solve E locals (s.addHyp (.same t (.bool false))) E.depth
-      some (.boolCases t dt pt pf)
+      let some dt := K.defined? t | throw { what := "defined" }
+      -- an assertion says it holds here: where it is false, the facts here contradict each other
+      let sF := s.addHyp (.same t (.bool false))
+      let some _ := solve E locals { sF with goal := Atom.truth (.bool false) } E.depth | throw { what := "shown" }
+      let some pf := solve E locals sF E.depth | throw { what := "shown" }
+      let pt ← (follow E R locals (s.addHyp (Atom.truth t)) rest).mapError (·.under 0)
+      pure (.boolCases t dt pt pf)
   | .list [.atom "if", c, whenTrue, whenFalse] => do
-    let c ← R.term K c
-    let dc ← K.defined? c
-    let pt ← follow E R locals (s.addHyp (Atom.truth c)) whenTrue
-    let pf ← follow E R locals (s.addHyp (.same c (.bool false))) whenFalse
-    some (.boolCases c dc pt pf)
+    let some c := R.term K c | throw { what := "read" }
+    let some dc := K.defined? c | throw { what := "defined" }
+    let pt ← (follow E R locals (s.addHyp (Atom.truth c)) whenTrue).mapError (·.under 0)
+    let pf ← (follow E R locals (s.addHyp (.same c (.bool false))) whenFalse).mapError (·.under 1)
+    pure (.boolCases c dc pt pf)
   | .list (.atom "match" :: subject :: arms) => do
-    let x ← match R.term K subject with
+    let some x := (match R.term K subject with
       | some (.var x (.data _)) => some x
-      | _ => none
-    let d ← match s.vars.lookup x with
+      | _ => none) | throw { what := "split" }
+    let some d := (match s.vars.lookup x with
       | some (.data d) => some d
-      | _ => none
+      | _ => none) | throw { what := "split" }
     let gen := (arms.flatMap (generalized R.params x)).eraseDups
     let fresh := freshFields E.P d (nextVar s locals)
-    let cases ← splitCases E locals s x gen fresh
-    if cases.length != arms.length then none else
-    let proofs ← (cases.zip arms).mapM fun ((caseSeq, caseLocals, built), arm) =>
+    let some cases := splitCases E locals s x gen fresh | throw { what := "split" }
+    if cases.length != arms.length then throw { what := "split" }
+    let proofs ← ((cases.zip arms).zipIdx).mapM fun (((caseSeq, caseLocals, built), arm), i) =>
       match arm with
       | .list [_, armHint] =>
-        follow E { R with σ := (x, built) :: R.σ.map (fun (i, t) => (i, t.subst (single x built))) }
-          caseLocals caseSeq armHint
-      | _ => none
-    some (.split x gen fresh proofs)
-  | _ => none
+        (follow E { R with σ := (x, built) :: R.σ.map (fun (i, t) => (i, t.subst (single x built))) }
+          caseLocals caseSeq armHint).mapError (·.under i)
+      | _ => throw { what := "read" }
+    pure (.split x gen fresh proofs)
+  | _ => throw { what := "read" }
 
 -- each of `vars` that is a struct, a datatype of one constructor that does not hold itself, split
 -- into its fields: one case, and a field read off it becomes a variable bit-blasting can read
@@ -527,12 +850,11 @@ def splitProducts (E : Scope) (R : Reading) (s : Sequent) : Sequent × Reading �
       else go fuel s' R' fresh (fun p => wrap (inner p))
   go 8 s R s.vars id
 
--- a law's certificate: from its hint, or by searching when the hint leads nowhere
-def certify (E : Scope) (law : Law) (hint : SExp) : Option Proof :=
+-- a law's certificate, by following its hint: a proof body is taken as written, each step shown where
+-- it stands and only the gaps between them searched for. where it is not, the step it stopped at
+def certify (E : Scope) (law : Law) (hint : SExp) : Except Stop Proof :=
   let (s, R, wrap) := splitProducts E { params := law.params } law.sequent
-  match follow E R [] s hint with
-  | some p => some (wrap p)
-  | none => if hint matches .atom "done" then none else (solve E [] s E.depth).map wrap
+  wrap <$> follow E R [] s hint
 
 -- `f(params) == f(params)`: what makes a call of a recursive function defined anywhere
 def totality (F : Function) (fn : Nat) : Law :=
@@ -567,7 +889,7 @@ def totalityProof (E : Scope) (F : Function) (fn : Nat) : Option Proof :=
     match ty with
     | .int .. => do
       let (E', body, locals, wrap) ← induction E [] s (.var x ty) (namesOf s.vars) (some fn)
-      wrap <$> solve E' locals body 2
+      wrap <$> solve E' locals body 2 0
     | _ => none
   (F.params.findSome? fun (x, ty) =>
     match ty with
@@ -581,7 +903,7 @@ def totalityProof (E : Scope) (F : Function) (fn : Nat) : Option Proof :=
             -- the hypothesis is this lemma at the field, so the kit may read the call there as defined
             let K := kitOf E' caseSeq
             let _ := K
-            solve E caseLocals caseSeq 2) with
+            solve E caseLocals caseSeq 2 0) with
         | some proofs => some (.split x [] fresh proofs)
         | none => none
       | none => none
@@ -590,9 +912,15 @@ def totalityProof (E : Scope) (F : Function) (fn : Nat) : Option Proof :=
 -- a loop's lemma: by induction on the first of echoc's measures that gets there, or on none
 def loopProof (E : Scope) (law : Law) (fn : Nat) (measures : List Term) : Option Proof :=
   let s := law.sequent
+  -- a lemma relating several calls of the loop unrolls each once, and splits each one's tests on its own:
+  -- its hypothesis is about the next round of all of them
+  let calls := max 1 (dedupTerms (appsOf [fn] law.claim)).length
+  let E := if calls > 1 then { E with unrolling := some fn } else E
+  let depth := E.depth * calls
+  let search := fun E' locals body => (solveIn E' locals body depth (48 * calls) [] depth).1
   let byMeasure := measures.findSome? fun m => do
     let (E', body, locals, wrap) ← induction E [] s m (namesOf s.vars) (some fn)
-    wrap <$> solve E' locals body E.depth
-  byMeasure <|> solve E [] s E.depth
+    wrap <$> search E' locals body
+  byMeasure <|> search E [] s
 
 end EchoKernel.Builder

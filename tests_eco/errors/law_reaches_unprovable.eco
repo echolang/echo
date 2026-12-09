@@ -16,4 +16,4 @@ function squared(int32 $n) : int32
 law count_is_kept() => count() == count();
 law squares(int32 $n) => squared($n) >= 0;
 law real(float64 $x) => true;
-law text(string $s) => true;
+law table(map<int32, int32> $m) => true;

@@ -17,6 +17,7 @@
 #include "Proof/ProofContext.h"
 #include "Proof/ProofProver.h"
 #include "Proof/ProofTerm.h"
+#include "Compiler/LawCertification.h"
 #include "Token.h"
 
 #include <functional>
@@ -28,8 +29,6 @@
 
 namespace Compiler
 {
-    const char *advice_for(Proof::StuckReason reason);
-
 class LawChecker
 {
 public:
@@ -65,7 +64,6 @@ public:
         return known != _entries.end() ? known->second.refusal : "";
     }
 
-    // the kernel's word on every law the search proved: one that it does not accept is not proven
     struct Identity
     {
         Compiler::KernelStatement::SpecificationParts parts;
@@ -77,13 +75,8 @@ public:
     // every law read, by what it means and by what checking it read
     std::unordered_map<const AST::FunctionDeclNode *, Identity> identities();
 
+    // the kernel's word on every law `check` left to it, and what is reported where its search stopped
     void certify(
-        std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,
-        const Compiler::LawRun &run,
-        const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities
-    );
-
-    void ask_kernel(
         std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,
         const Compiler::LawRun &run,
         const std::unordered_map<const AST::FunctionDeclNode *, Identity> &identities
@@ -149,8 +142,17 @@ private:
         // what its name is filed under
         std::vector<const AST::FunctionDeclNode *> targets;
 
-        // the search alone did not prove it, and said why only through a deferred diagnostic
-        bool kernel_may_try = false;
+        // a proof in shape, whose truth is the kernel's to decide
+        bool for_kernel = false;
+
+        // what keeps each premise and then the claim defined, a line of the kernel's statement each
+        std::vector<std::vector<AST::DefinednessCondition>> conditions;
+
+        // what each step of its hint reports where the kernel's search stopped at it
+        std::unordered_map<const Compiler::KernelHint *, std::function<void(const Compiler::KernelStop &)>> steps;
+
+        // premises the search found never all hold, for the kernel to show
+        bool suspect_vacuous = false;
 
         // the values the search says break it, for the kernel to confirm
         std::optional<Proof::Assignment> counterexample;
@@ -192,14 +194,13 @@ private:
         std::string name;
         const AST::LawTerms *terms;
         TokenReference name_token;
-        std::vector<std::vector<Proof::term_id_t>> self_applications;
-        std::optional<TokenReference> first_self_application;
+        Entry *entry;
 
         // what `law::decreases` named, unsigned: each later application of the law to itself owes a smaller one
         std::optional<Proof::term_id_t> measure;
 
-        // a step the search could not show and the kernel may: the walk goes on, and is not a proof
-        bool deferred_step = false;
+        // what keeps the proof's locals defined, reported for a step whose own value has nothing to keep
+        std::vector<AST::DefinednessCondition> locals;
     };
 
     AST::CodeRef at(const TokenReference &token) const {
@@ -218,9 +219,27 @@ private:
     std::optional<Proof::term_id_t> term(
         AST::ExprNode *expr,
         AST::LawTranslator::Bindings &env,
-        const Proof::Context &context,
-        Run &run
+        Run &run,
+        std::vector<AST::DefinednessCondition> &conditions
     );
+
+    // what a step reports where its value was not shown defined: its own conditions, else its locals'
+    std::function<void()> undefined_at(const Run &run, std::vector<AST::DefinednessCondition> conditions);
+
+    // a step's report for a stop its own words do not cover
+    void unshown_step(const std::string &name, const AST::CodeRef &where, const std::string &goal);
+
+    // each loop two calls of which, in some law's claim, take the same arguments in another order: and
+    // the order, as the position in the first call of each argument of the second
+    std::set<std::pair<Proof::function_id_t, std::vector<size_t>>> related_loop_calls(
+        const std::vector<const AST::FunctionDeclNode *> &laws
+    );
+
+    // a definedness condition as the kernel reads one: a `defined$` predicate is its function having a value
+    Proof::term_id_t kernel_condition(Proof::term_id_t condition);
+
+    // what the kernel's stops on the lines of a law it did not prove say
+    void report_stops(const AST::FunctionDeclNode *law, const std::vector<std::optional<Compiler::KernelStop>> &lines);
 
     bool walk(
         const AST::NodeReferenceList &list,
@@ -233,13 +252,15 @@ private:
         Compiler::KernelHint *out
     );
 
-    bool close(const Proof::Context &context, Run &run, const TokenReference &branch);
+    void close(const Proof::Context &context, Run &run, const TokenReference &branch, const Compiler::KernelHint *node);
+
     bool apply(
         AST::FunctionCallExprNode &call,
         Proof::Context &context,
         AST::LawTranslator::Bindings &env,
         Run &run,
-        std::vector<Proof::term_id_t> &arguments
+        std::vector<Proof::term_id_t> &arguments,
+        const Compiler::KernelHint *node
     );
 
     AST::Bundle &_bundle;
@@ -252,13 +273,6 @@ private:
 
     // in the order each finished, which puts a law after every law its proof applies
     std::vector<const AST::FunctionDeclNode *> _finished;
-
-    // what the search reports where it got stuck, held until the kernel has had its say
-    std::unordered_map<const AST::FunctionDeclNode *, std::vector<std::function<void()>>> _deferred;
-
-    void defer(const AST::FunctionDeclNode *law, std::function<void()> report) {
-        _deferred[law].push_back(std::move(report));
-    }
 
     void settle(
         std::unordered_map<const AST::FunctionDeclNode *, LawVerdict> &verdicts,

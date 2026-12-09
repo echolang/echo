@@ -55,6 +55,10 @@ namespace Compiler
 
         // the functions whose bodies the law verifies, and so the only ones outside its specification
         std::set<Proof::function_id_t> targets;
+
+        // what keeps each of its lines defined, one list per premise and then the claim's: where the
+        // kernel stops, it names the first it did not show. never part of the statement
+        std::vector<std::vector<Proof::term_id_t>> conditions;
     };
 
     // the version of what echo-core text means. a change to Core's semantics changes every identity
@@ -87,15 +91,31 @@ namespace Compiler
             std::vector<Proof::term_id_t> measures
         );
 
+        // a sequence and the functions minted over it, each by its role in the kernel's sequence theory,
+        // which takes every fact about them once they have its bodies. a line names only the functions
+        // some law reaches, and reaches the rest of them when it reaches one
+        struct Sequence
+        {
+            Proof::datatype_id_t datatype = 0;
+            Proof::Sort element;
+            Proof::Sort length;
+            std::vector<std::pair<std::string, Proof::function_id_t>> roles;
+        };
+
+        void add_sequence(Sequence sequence);
+
         const std::vector<KernelLaw> &laws() const { return _laws; }
 
-        // the statement in its three parts: what precedes the laws, one line per law, and the domain and
-        // loop lemma lines after them, with the index of each one's function
+        // the statement in its three parts: what precedes the laws, one line per law, and the domain,
+        // model and loop lemma lines after them, in that order: the order the checker proves them in
         struct Rendered
         {
             std::string head;
             std::vector<std::string> laws;
-            std::vector<std::pair<size_t, std::string>> lemmas;
+            std::vector<std::string> lemmas;
+
+            // the `(explain ...)` lines, read after the statement and not part of it
+            std::string explains;
 
             std::string text() const;
         };
@@ -106,9 +126,13 @@ namespace Compiler
 
         std::string text() const { return render().text(); }
 
-        // each domain and loop lemma: its function's index, and the hash a certificate for it is
-        // cached under, which the definitions it is checked against are part of
-        static std::vector<std::pair<size_t, std::string>> lemma_keys(const Rendered &rendered);
+        // the hash a certificate for each lemma line is cached under, by the line's position: what
+        // the definitions it is checked against are part of
+        static std::vector<std::string> lemma_keys(const Rendered &rendered);
+
+        // the hash a search the checker ran out of for each lemma line is recorded under: the checker,
+        // the definitions, and every lemma line up to it, the ones before being what it may use
+        static std::vector<std::string> unproven_lemma_keys(const Rendered &rendered, const std::string &checker);
 
         // the hash a certificate for each law line is cached under: what its owner's verification
         // identity covers, and the line itself, hint included
@@ -162,7 +186,10 @@ namespace Compiler
         void add_cached(size_t index, const std::string &proof);
         void add_refute(size_t position, const std::string &values);
         void add_witness(size_t position, const std::string &values);
-        void add_cached_lemma(size_t function, const std::string &proof);
+        // asks whether the premises of the law at `position` never all hold
+        void add_vacuous(size_t position);
+        void add_cached_lemma(size_t lemma, const std::string &proof);
+        void add_unproven_lemma(size_t lemma);
         std::string extras_text() const;
 
     private:
@@ -190,8 +217,12 @@ namespace Compiler
 
         void reach_sort(const Proof::Sort &sort, Numbering &numbering) const;
         void reach_term(Proof::term_id_t term, Numbering &numbering) const;
+        void reach_function(Proof::function_id_t id, Numbering &numbering) const;
         void reach_hint(const KernelHint &hint, Numbering &numbering) const;
         void reach_terms(const AST::LawTerms &terms, Numbering &numbering) const;
+
+        // does every variable, function and datatype of `term` have a number here
+        bool renders(Proof::term_id_t term, const Scope &scope, const Numbering &numbering) const;
 
         struct Domain
         {
@@ -225,6 +256,7 @@ namespace Compiler
         std::vector<Axiom> _axioms;
         std::vector<KernelLaw> _laws;
         std::vector<Domain> _domains;
+        std::vector<Sequence> _sequences;
         std::vector<LoopLemma> _loop_lemmas;
         std::vector<std::string> _extras;
     };

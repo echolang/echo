@@ -304,7 +304,7 @@ Proof::term_id_t AST::LawTranslator::sequence(
                 }
 
                 if (callee != nullptr) {
-                    refuse_unmodelled(*callee, node);
+                    refuse_unread(*callee, node);
                 }
 
                 // a path that stops the program is one the law has to show is never taken

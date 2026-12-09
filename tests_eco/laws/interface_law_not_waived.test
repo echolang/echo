@@ -4,7 +4,7 @@ expect: fail
 --- OUT --->
 [error] LawObligationUnchecked  interface_law_not_waived.eco:10:8
 
-  'Named' cannot be checked against the law 'irreflexive' it inherits: the type 'Named', whose field 'name' is the type 'string'.
+  'Named' cannot be checked against the law 'irreflexive' it inherits: the type 'Named', whose field 'weight' is the type 'float64'.
 
    9 | 
   10 | struct Named : ordered<Named>
@@ -15,7 +15,7 @@ expect: fail
 
 [error] LawObligationUnchecked  interface_law_not_waived.eco:10:8
 
-  'Named' cannot be checked against the law 'transitive' it inherits: the type 'Named', whose field 'name' is the type 'string'.
+  'Named' cannot be checked against the law 'transitive' it inherits: the type 'Named', whose field 'weight' is the type 'float64'.
 
    9 | 
   10 | struct Named : ordered<Named>

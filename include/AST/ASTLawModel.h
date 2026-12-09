@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 
 namespace AST
@@ -29,6 +30,10 @@ namespace AST
 
         // a window and how far along it a `foreach` has stepped: `slice_iterator<T> : law::cursor`
         t_cursor,
+
+        // bytes, read as a sequence of `uint8` whatever owns them: `string : law::owned_text`,
+        // `string::view : law::text`
+        t_text,
     };
 
     // what a method or operator of a modelled container is, as a value operation
@@ -50,6 +55,14 @@ namespace AST
         t_advance,
         t_current,
         t_key,
+
+        // text: two runs of bytes compared for equality and for order, the same bytes under the other
+        // text type, two runs put together as a new value, and the same appended in place
+        t_equals,
+        t_less,
+        t_identity,
+        t_concat,
+        t_append,
     };
 
     // **the one owner of what a container and a call of it are to a law.** an operation is a `law::` or
@@ -68,6 +81,9 @@ namespace AST
         // the modelled container this is a method, constructor or own operator of; null otherwise. an
         // operation of none on a non-null owner is one the model does not read
         const ComplexType *modelled_owner(const FunctionDeclNode &decl) const;
+
+        // is this field of a modelled type its length: the `$size` of the view the string layout names
+        bool is_length_field(const ComplexType *owner, const std::string &field) const;
 
     private:
         typedef std::unordered_map<const FunctionDeclNode *, ModelOperation> Operations;

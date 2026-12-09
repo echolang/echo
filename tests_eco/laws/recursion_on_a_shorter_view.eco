@@ -1,0 +1,35 @@
+// a function that recurses on a shorter view it did not take apart has a value by induction on the
+// view's length, and a proof follows it down the same way
+function before(string::view $a, string::view $b) : bool
+{
+    if ($b->size < 1) {
+        return false;
+    }
+
+    if ($a->size < 1) {
+        return true;
+    }
+
+    if ($a->byte(0) != $b->byte(0)) {
+        return $a->byte(0) < $b->byte(0);
+    }
+
+    return before($a->sub(1, $a->size - 1), $b->sub(1, $b->size - 1));
+}
+
+law before::irreflexive(string::view $a) => !before($a, $a)
+{
+    law::decreases($a->size);
+
+    if ($a->size >= 1) {
+        before::irreflexive($a->sub(1, $a->size - 1));
+    }
+}
+
+test orders_bytes
+{
+    assert(before('ab', 'abc'));
+    assert(before('abc', 'abd'));
+    assert(!before('b', 'abc'));
+    assert(!before('abc', 'abc'));
+}

@@ -8,16 +8,16 @@ interface ordered<T>
 
 struct Named : ordered<Named>
 {
-    public string $name;
+    public float64 $weight;
     public int32 $x;
 
-    unsafe law irreflexive 'string fields are outside what a law can read';
-    unsafe law transitive 'string fields are outside what a law can read';
+    unsafe law irreflexive 'float fields are outside what a law can read';
+    unsafe law transitive 'float fields are outside what a law can read';
 }
 
 operator (const Named& $a) < (const Named& $b) : bool
 {
-    return $a->name->size() < $b->name->size();
+    return $a->x < $b->x;
 }
 
 struct Box<T> : ordered<Box<T>>

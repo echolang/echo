@@ -1,3 +1,54 @@
+// a law reads a string as its bytes, a sequence of `uint8` whatever holds them: a view is the same bytes
+function string_pushed(string $s, uint8 $b) : string
+{
+    $s->push($b);
+    return $s;
+}
+
+function string_appended(string $s, string $t) : string
+{
+    $s->append($t);
+    return $s;
+}
+
+function string_cleared(string $s) : string
+{
+    $s->clear();
+    return $s;
+}
+
+law string_concat_size(string $a, string $b) => $a->concat($b)->size() == $a->size() + $b->size();
+law string_concat_keeps_left(string $a, string $b, usize $i) where $b->size() <= ~(0 as usize) - $a->size(), $i < $a->size()
+    => $a->concat($b)->byte($i) == $a->byte($i);
+law string_concat_puts_right(string $a, string $b, usize $i) where $b->size() <= ~(0 as usize) - $a->size(), $i < $b->size()
+    => $a->concat($b)->byte($a->size() + $i) == $b->byte($i);
+law string_concat_prefix(string $a, string $b) where $b->size() <= ~(0 as usize) - $a->size()
+    => $a->concat($b)->sub(0, $a->size()) === $a;
+law string_concat_suffix(string $a, string $b) where $b->size() <= ~(0 as usize) - $a->size()
+    => $a->concat($b)->sub($a->size(), $b->size()) === $b;
+law string_append_is_concat(string $a, string $b) => string_appended($a, $b) === $a->concat($b);
+law string_push_grows(string $s, uint8 $b) => string_pushed($s, $b)->size() == $s->size() + 1;
+law string_push_appends(string $s, uint8 $b) where $s->size() < ~(0 as usize) => string_pushed($s, $b)->byte($s->size()) == $b;
+law string_clear_empties(string $s) => string_cleared($s)->empty();
+law string_empty_is_no_size(string $s) => $s->empty() == ($s->size() == 0);
+law string_sub_size(string $s, usize $from, usize $n) where $from <= $s->size(), $n <= $s->size() - $from
+    => $s->sub($from, $n)->size() == $n;
+law string_sub_byte(string $s, usize $from, usize $n, usize $i) where $from <= $s->size(), $n <= $s->size() - $from, $i < $n
+    => $s->sub($from, $n)->byte($i) == $s->byte($from + $i);
+law string_sub_whole(string $s) => $s->sub(0, $s->size()) === $s;
+law string_sub_of_sub(string $s, usize $a, usize $b, usize $c, usize $d)
+    where $a <= $s->size(), $b <= $s->size() - $a, $c <= $b, $d <= $b - $c
+    => $s->sub($a, $b)->sub($c, $d) === $s->sub($a + $c, $d);
+law string_view_is_the_bytes(string $s) => $s->view()->size == $s->size();
+law string_equals_is_same(string $a, string $b) => ($a == $b) == ($a === $b);
+law string_literal_concat() => 'ab'->concat('c') == 'abc';
+law string_concat_assoc(string $a, string $b, string $c) => $a->concat($b)->concat($c) === $a->concat($b->concat($c));
+law string_concat_empty(string $a) => $a->concat('') === $a && ''->concat($a) === $a;
+law string_split_rejoins(string $s, usize $n) where $n <= $s->size()
+    => $s->sub(0, $n)->concat($s->sub($n, $s->size() - $n)) === $s;
+law view_sub_size(string::view $v, usize $from, usize $n) where $from <= $v->size, $n <= $v->size - $from
+    => $v->sub($from, $n)->size == $n;
+
 #[group: "core"]
 test an_empty_string_has_size_zero
 {

@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/loop_calls_in_either_order.eco::same::symmetric
+1 law proven

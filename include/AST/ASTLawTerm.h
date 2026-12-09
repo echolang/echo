@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -86,8 +87,9 @@ namespace AST
 
         const LawRefusal &refusal() const { return _refusal.value(); }
 
-        // each partial function of a container's model, and what keeps a call of it defined, over its
-        // own parameters: what the kernel's builder is asked to prove once and use for every call
+        // each partial function of a fixed array's model, and what keeps a call of it defined, over its
+        // own parameters: what the kernel's builder is asked to prove once and use for every call. a
+        // sequence's are the theory's
         struct Domain
         {
             Proof::function_id_t function;
@@ -95,6 +97,26 @@ namespace AST
         };
 
         std::vector<Domain> model_domains() const;
+
+        // a sequence and the functions minted over it: what the kernel's sequence theory knows by their
+        // bodies, so every fact about them is taken without a search. `take`, `drop`, `cat` and `less` are text's
+        struct SequenceShape
+        {
+            Proof::datatype_id_t datatype = 0;
+            Proof::Sort element;
+            Proof::Sort length;
+            Proof::function_id_t count = 0;
+            Proof::function_id_t fits = 0;
+            Proof::function_id_t at = 0;
+            Proof::function_id_t set = 0;
+            Proof::function_id_t mismatch = 0;
+            std::optional<Proof::function_id_t> take;
+            std::optional<Proof::function_id_t> drop;
+            std::optional<Proof::function_id_t> cat;
+            std::optional<Proof::function_id_t> less;
+        };
+
+        std::vector<SequenceShape> sequence_shapes() const;
 
         // what a loop's function hands back wherever its invariants hold on entry, over its own
         // parameters: what the builder proves by induction on one of `measures`, then uses at every call
@@ -104,6 +126,9 @@ namespace AST
             std::vector<Proof::term_id_t> premises;
             Proof::term_id_t claim = Proof::k_no_term;
             std::vector<Proof::term_id_t> measures;
+
+            // what holds of the values it reads on every path to the loop
+            std::vector<Proof::term_id_t> entry;
         };
 
         const std::vector<LoopLemma> &loop_lemmas() const { return _loop_lemmas; }
@@ -115,6 +140,12 @@ namespace AST
         std::optional<Proof::function_id_t> function_id(const FunctionDeclNode *decl) const {
             const auto known = _functions.find(decl);
             return known != _functions.end() ? std::optional(known->second) : std::nullopt;
+        }
+
+        // the function a `defined$` predicate says is defined, when it is one
+        std::optional<Proof::function_id_t> defines(Proof::function_id_t predicate) const {
+            const auto known = _definedness.find(predicate);
+            return known != _definedness.end() ? std::optional(known->second) : std::nullopt;
         }
 
     private:
@@ -163,6 +194,12 @@ namespace AST
             // the record holds the values the round began with there, which both are said over
             std::vector<Proof::term_id_t> returned_when;
             Proof::term_id_t answered = Proof::k_no_term;
+
+            // what holds of the values it reads where it starts on every path to it, which every round
+            // keeps, and the lemma that assumes it
+            std::vector<Proof::term_id_t> entry_facts;
+            bool entered = false;
+            std::optional<size_t> lemma;
         };
 
         struct Frame
@@ -251,6 +288,8 @@ namespace AST
 
         // what a loop with this condition may make smaller each round, for the builder to try
         std::vector<Proof::term_id_t> measure_candidates(Proof::term_id_t test);
+        bool total_over(Proof::term_id_t term, const std::set<Proof::term_id_t> &vars) const;
+        std::vector<Proof::term_id_t> entry_facts_at(const Loop &loop, const Bindings &env) const;
 
         Proof::term_id_t value(ExprNode *expr, Bindings &env);
 
@@ -285,6 +324,13 @@ namespace AST
             Proof::function_id_t count = 0;
             Proof::function_id_t at = 0;
             Proof::function_id_t set = 0;
+
+            // every prefix shorter than the largest `usize`: what any sequence a program builds is, and
+            // what `count`, which wraps, cannot say of the whole
+            Proof::function_id_t fits = 0;
+
+            // the first index from a start where two sequences differ, for extensionality
+            Proof::function_id_t mismatch = 0;
         };
 
         // a slice: the sequence it borrows, where it starts in it and how many elements it covers
@@ -311,13 +357,26 @@ namespace AST
             Proof::datatype_id_t datatype = 0;
         };
 
+        // text: the bytes as a `sequence<uint8>`, and the functions over it its operations need,
+        // minted the first time one is read
+        struct TextModel
+        {
+            Proof::datatype_id_t datatype = 0;
+            Proof::function_id_t cat = 0;
+            Proof::function_id_t take = 0;
+            Proof::function_id_t drop = 0;
+            Proof::function_id_t less = 0;
+        };
+
         Proof::Sort model_sort(ComplexType *type, ContainerModel model, const Node *at);
+        const TextModel &text_model();
         const CursorModel &cursor_model(const Proof::Sort &element);
         const SequenceModel &sequence_model(const Proof::Sort &element);
         const FixedModel &fixed_model(const Proof::Sort &element, uint64_t length, const Node *at);
         const WindowModel &window_model(const Proof::Sort &element);
 
-        // what every slice and cursor a program holds satisfies, as premises over a law's or a loop's parameter
+        // what every sequence, slice and cursor a program holds satisfies, as premises over a law's or a loop's
+        // parameter, through every field of a struct
         std::vector<Proof::term_id_t> window_invariant(Proof::term_id_t window);
         Proof::Sort length_sort() const;
 
@@ -333,8 +392,12 @@ namespace AST
         // `$c[$i] = value`, as the container with that one element replaced
         void assign_element(FunctionCallExprNode &element, Proof::term_id_t arriving, Bindings &env, const Node *at);
 
-        // a modelled container's own surface that has no operation behind it
-        void refuse_unmodelled(const FunctionDeclNode &decl, const Node *at);
+        // a modelled container's own surface that has no operation behind it: read through its body,
+        // refused by name where the body cannot be read
+        void refuse_unmodelled(FunctionDeclNode &decl, const Node *at);
+
+        // the same refusal without reading: for a surface a law cannot use whatever its body does
+        void refuse_unread(const FunctionDeclNode &decl, const Node *at);
 
         Proof::TermStore *_store;
         std::unordered_set<const FunctionDeclNode *> _opaque;
@@ -358,6 +421,9 @@ namespace AST
         std::unordered_map<const FunctionDeclNode *, size_t> _loops_minted;
         std::vector<LoopLemma> _loop_lemmas;
 
+        // each `defined$` predicate, and the function it is about
+        std::unordered_map<Proof::function_id_t, Proof::function_id_t> _definedness;
+
         // inside an operand that may not run: a write through an argument there has no one place in the order
         size_t _conditional = 0;
         std::vector<std::pair<Proof::Sort, Proof::function_id_t>> _unreachable;
@@ -365,6 +431,7 @@ namespace AST
         std::vector<FixedModel> _fixed;
         std::vector<WindowModel> _windows;
         std::vector<CursorModel> _cursors;
+        std::optional<TextModel> _text;
     };
 };
 

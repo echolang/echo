@@ -31,6 +31,10 @@ Proof::Sort AST::LawTranslator::length_sort() const
 
 Proof::Sort AST::LawTranslator::model_sort(AST::ComplexType *type, AST::ContainerModel model, const AST::Node *at)
 {
+    if (model == ContainerModel::t_text) {
+        return Sort::data(text_model().datatype);
+    }
+
     if (type->instantiation_args.empty()) {
         refuse(fmt::format("the type '{}'", type->name.value_or("<anonymous>")), at);
     }
@@ -56,6 +60,8 @@ Proof::Sort AST::LawTranslator::model_sort(AST::ComplexType *type, AST::Containe
     return Sort::data(fixed_model(element, type->instantiation_args[1].const_value_bits(), at).datatype);
 }
 
+// every body minted here is one the kernel's sequence theory is proven against (`SeqBody`): a change
+// to one is a change to both, or the theory no longer applies and its facts go unproven
 const AST::LawTranslator::SequenceModel &AST::LawTranslator::sequence_model(const Proof::Sort &element)
 {
     for (const SequenceModel &known : _sequences) {
@@ -80,6 +86,8 @@ const AST::LawTranslator::SequenceModel &AST::LawTranslator::sequence_model(cons
     model.count = _store->declare_function(fmt::format("count<{}>", name), length);
     model.at = _store->declare_function(fmt::format("at<{}>", name), element);
     model.set = _store->declare_function(fmt::format("set<{}>", name), sequence);
+    model.fits = _store->declare_function(fmt::format("fits<{}>", name), Sort::boolean());
+    model.mismatch = _store->declare_function(fmt::format("mismatch<{}>", name), length);
 
     const auto param = [&](const char *spelled, Proof::function_id_t function, const Sort &sort) {
         return _store->var(fmt::format("${}#{}", spelled, function), sort);
@@ -117,9 +125,98 @@ const AST::LawTranslator::SequenceModel &AST::LawTranslator::sequence_model(cons
         _store->define_function(model.set, { s, i, x }, _store->match(s, { unreachable(sequence), replaced }, sequence), true, 0);
     }
 
+    {
+        const term_id_t s = param("s", model.fits, sequence);
+        const term_id_t below = _store->op(Op::t_lt, Sort::boolean(), { count(init(s)), _store->integer(length.mask(), length) });
+        const term_id_t pushed = _store->op(Op::t_and, Sort::boolean(), { _store->app(model.fits, { init(s) }), below });
+        _store->define_function(model.fits, { s }, _store->match(s, { _store->true_term(), pushed }, Sort::boolean()), true, 0);
+    }
+
+    // the first index from `i` on where `a` and `b` differ, or where the shorter one ends
+    {
+        const term_id_t a = param("a", model.mismatch, sequence);
+        const term_id_t b = param("b", model.mismatch, sequence);
+        const term_id_t i = param("i", model.mismatch, length);
+        const term_id_t next = _store->app(model.mismatch, { a, b, _store->op(Op::t_add, length, { i, one }) });
+        const term_id_t agree = _store->ite(_store->eq(_store->app(model.at, { a, i }), _store->app(model.at, { b, i })), next, i);
+        const term_id_t in_b = _store->ite(_store->op(Op::t_lt, Sort::boolean(), { i, count(b) }), agree, i);
+        _store->define_function(model.mismatch, { a, b, i }, _store->ite(_store->op(Op::t_lt, Sort::boolean(), { i, count(a) }), in_b, i), true);
+    }
+
     _sequences.push_back(model);
 
     return _sequences.back();
+}
+
+const AST::LawTranslator::TextModel &AST::LawTranslator::text_model()
+{
+    if (_text.has_value()) {
+        return _text.value();
+    }
+
+    const SequenceModel &bytes = sequence_model(Sort::integer(8, false));
+    const Sort sequence = Sort::data(bytes.datatype);
+    const Sort length = length_sort();
+    const std::string name = _store->spelling(sequence);
+
+    TextModel model;
+    model.datatype = bytes.datatype;
+    model.cat = _store->declare_function(fmt::format("cat<{}>", name), sequence);
+    model.take = _store->declare_function(fmt::format("take<{}>", name), sequence);
+    model.drop = _store->declare_function(fmt::format("drop<{}>", name), sequence);
+    model.less = _store->declare_function(fmt::format("less<{}>", name), Sort::boolean());
+
+    const term_id_t empty = _store->ctor(bytes.datatype, 0, {});
+    const auto init = [&](term_id_t s) { return _store->proj(s, 1, 0); };
+    const auto last = [&](term_id_t s) { return _store->proj(s, 1, 1); };
+    const auto count = [&](term_id_t s) { return _store->app(bytes.count, { s }); };
+
+    // `a` followed by `b`, one of `b`'s pushes at a time
+    {
+        const term_id_t a = _store->var(fmt::format("$a#{}", model.cat), sequence);
+        const term_id_t b = _store->var(fmt::format("$b#{}", model.cat), sequence);
+        const term_id_t pushed = _store->ctor(bytes.datatype, 1, { _store->app(model.cat, { a, init(b) }), last(b) });
+        _store->define_function(model.cat, { a, b }, _store->match(b, { a, pushed }, sequence), true, 1);
+    }
+
+    // the first `n`: all of it where `n` reaches past what precedes the last
+    {
+        const term_id_t s = _store->var(fmt::format("$s#{}", model.take), sequence);
+        const term_id_t n = _store->var(fmt::format("$n#{}", model.take), length);
+        const term_id_t shorter = _store->op(Op::t_le, Sort::boolean(), { n, count(init(s)) });
+        const term_id_t taken = _store->ite(shorter, _store->app(model.take, { init(s), n }), s);
+        _store->define_function(model.take, { s, n }, _store->match(s, { empty, taken }, sequence), true, 0);
+    }
+
+    // all but the first `k`: the last survives where `k` stops before it
+    {
+        const term_id_t s = _store->var(fmt::format("$s#{}", model.drop), sequence);
+        const term_id_t k = _store->var(fmt::format("$k#{}", model.drop), length);
+        const term_id_t before = _store->op(Op::t_le, Sort::boolean(), { k, count(init(s)) });
+        const term_id_t kept = _store->ite(before, _store->ctor(bytes.datatype, 1, { _store->app(model.drop, { init(s), k }), last(s) }), empty);
+        _store->define_function(model.drop, { s, k }, _store->match(s, { empty, kept }, sequence), true, 0);
+    }
+
+    // `a` before `b` from index `i` on: the first byte that differs decides, else the shorter
+    {
+        const term_id_t a = _store->var(fmt::format("$a#{}", model.less), sequence);
+        const term_id_t b = _store->var(fmt::format("$b#{}", model.less), sequence);
+        const term_id_t i = _store->var(fmt::format("$i#{}", model.less), length);
+        const term_id_t truth = _store->true_term();
+        const term_id_t falsity = _store->false_term();
+        const term_id_t byte_a = _store->app(bytes.at, { a, i });
+        const term_id_t byte_b = _store->app(bytes.at, { b, i });
+        const term_id_t in_a = _store->op(Op::t_lt, Sort::boolean(), { i, count(a) });
+        const term_id_t in_b = _store->op(Op::t_lt, Sort::boolean(), { i, count(b) });
+        const term_id_t next = _store->app(model.less, { a, b, _store->op(Op::t_add, length, { i, _store->integer(1, length) }) });
+        const term_id_t tied = _store->ite(_store->eq(byte_a, byte_b), next, falsity);
+        const term_id_t decided = _store->ite(_store->op(Op::t_lt, Sort::boolean(), { byte_a, byte_b }), truth, tied);
+        _store->define_function(model.less, { a, b, i }, _store->ite(in_a, _store->ite(in_b, decided, falsity), in_b), true);
+    }
+
+    _text = model;
+
+    return _text.value();
 }
 
 const AST::LawTranslator::WindowModel &AST::LawTranslator::window_model(const Proof::Sort &element)
@@ -173,6 +270,12 @@ std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_i
 {
     const Sort sort = _store->at(window).sort;
 
+    for (const SequenceModel &known : _sequences) {
+        if (sort.is_data() && known.datatype == sort.datatype) {
+            return { _store->app(known.fits, { window }) };
+        }
+    }
+
     for (const WindowModel &known : _windows) {
         if (!sort.is_data() || known.datatype != sort.datatype) {
             continue;
@@ -185,6 +288,7 @@ std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_i
         const term_id_t count = _store->proj(window, 0, 2);
 
         return {
+            _store->app(sequence_model(known.element).fits, { _store->proj(window, 0, 0) }),
             _store->op(Op::t_le, Sort::boolean(), { start, base }),
             _store->op(Op::t_le, Sort::boolean(), { count, _store->op(Op::t_sub, length, { base, start }) }),
         };
@@ -203,7 +307,20 @@ std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_i
         return holds;
     }
 
-    return {};
+    // a struct holds what each of its fields does
+    std::vector<term_id_t> holds;
+
+    if (sort.is_data() && _store->datatype(sort.datatype).constructors.size() == 1) {
+        const size_t fields = _store->datatype(sort.datatype).constructors[0].fields.size();
+
+        for (size_t k = 0; k < fields; k++) {
+            for (const term_id_t held : window_invariant(_store->proj(window, 0, static_cast<uint32_t>(k)))) {
+                holds.push_back(held);
+            }
+        }
+    }
+
+    return holds;
 }
 
 const AST::LawTranslator::FixedModel &AST::LawTranslator::fixed_model(
@@ -277,17 +394,6 @@ const AST::LawTranslator::FixedModel &AST::LawTranslator::fixed_model(
     return _fixed.back();
 }
 
-void AST::LawTranslator::refuse_unmodelled(const AST::FunctionDeclNode &decl, const AST::Node *at)
-{
-    const ComplexType *owner = _models.modelled_owner(decl);
-
-    if (owner == nullptr) {
-        return;
-    }
-
-    refuse(fmt::format("'{}' of '{}', which a law does not read", decl.func_name(), owner->namespaced_name()), at);
-}
-
 Proof::term_id_t AST::LawTranslator::model_call(
     AST::FunctionCallExprNode &node,
     AST::ModelOperation operation,
@@ -309,7 +415,7 @@ Proof::term_id_t AST::LawTranslator::model_call(
     const term_id_t container = args[0];
     const Sort sort = _store->at(container).sort;
 
-    if (operation == ModelOperation::t_copy) {
+    if (operation == ModelOperation::t_copy || operation == ModelOperation::t_identity) {
         return container;
     }
 
@@ -401,8 +507,17 @@ Proof::term_id_t AST::LawTranslator::model_call(
             return _store->app(sequence_model(window->element).at, { _store->proj(container, 0, 0), shifted });
         }
 
-        // the same storage, from further along and no further than it reached
+        // the same storage, from further along and no further than it reached. text is a new run of bytes
         case ModelOperation::t_sub: {
+            if (sequence != nullptr && args.size() == 3 && _text.has_value() && _text->datatype == sequence->datatype) {
+                const term_id_t from = args[1];
+                const term_id_t taken = args[2];
+                require(_store->op(Op::t_le, truth, { from, count }), &node, "a substring that starts past the end");
+                require(_store->op(Op::t_le, truth, { taken, _store->op(Op::t_sub, length, { count, from }) }), &node, "a substring that ends past the end");
+
+                return _store->app(_text->take, { _store->app(_text->drop, { container, from }), taken });
+            }
+
             if (window == nullptr || args.size() != 3) {
                 refuse(fmt::format("'{}', which is not a window into a window", node.decl->func_name()), &node);
             }
@@ -430,12 +545,36 @@ Proof::term_id_t AST::LawTranslator::model_call(
             return _store->ctor(cursor_model(element).datatype, 0, { walked, _store->integer(0, length) });
         }
 
+        case ModelOperation::t_equals:
+            if (args.size() != 2 || _store->at(args[1]).sort != sort) {
+                refuse(fmt::format("'{}', which compares something other than two runs of the same elements", node.decl->func_name()), &node);
+            }
+
+            return _store->eq(container, args[1]);
+
+        case ModelOperation::t_less:
+            if (sequence == nullptr || args.size() != 2 || _store->at(args[1]).sort != sort
+                || sequence->datatype != text_model().datatype) {
+                refuse(fmt::format("'{}', which orders something other than two runs of bytes", node.decl->func_name()), &node);
+            }
+
+            return _store->app(text_model().less, { container, args[1], _store->integer(0, length_sort()) });
+
+        case ModelOperation::t_concat:
+            if (sequence == nullptr || args.size() != 2 || !_text.has_value() || _text->datatype != sequence->datatype) {
+                refuse(fmt::format("'{}', which joins something other than two runs of bytes", node.decl->func_name()), &node);
+            }
+
+            return _store->app(_text->cat, { container, args[1] });
+
         case ModelOperation::t_none:
         case ModelOperation::t_new:
         case ModelOperation::t_copy:
+        case ModelOperation::t_identity:
         case ModelOperation::t_push:
         case ModelOperation::t_pop:
         case ModelOperation::t_clear:
+        case ModelOperation::t_append:
         case ModelOperation::t_advance:
         case ModelOperation::t_current:
         case ModelOperation::t_key:
@@ -552,6 +691,14 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
             changed = _store->ctor(sequence->datatype, 0, {});
             break;
 
+        case ModelOperation::t_append:
+            if (args.size() != 2 || !_text.has_value() || _text->datatype != sequence->datatype) {
+                refuse(fmt::format("'{}', which appends something other than a run of bytes", node.decl->func_name()), &node);
+            }
+
+            changed = _store->app(_text->cat, { container, args[1] });
+            break;
+
         case ModelOperation::t_none:
         case ModelOperation::t_new:
         case ModelOperation::t_copy:
@@ -563,6 +710,10 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
         case ModelOperation::t_advance:
         case ModelOperation::t_current:
         case ModelOperation::t_key:
+        case ModelOperation::t_equals:
+        case ModelOperation::t_less:
+        case ModelOperation::t_identity:
+        case ModelOperation::t_concat:
             refuse(fmt::format("'{}', which does not change its container", node.decl->func_name()), &node);
     }
 
@@ -645,17 +796,32 @@ std::vector<AST::LawTranslator::Domain> AST::LawTranslator::model_domains() cons
         domains.push_back(Domain { function, { _store->op(Op::t_lt, truth, { params[1], length }) } });
     };
 
-    for (const SequenceModel &model : _sequences) {
-        const term_id_t at_count = _store->app(model.count, { _store->function(model.at).params[0] });
-        const term_id_t set_count = _store->app(model.count, { _store->function(model.set).params[0] });
-        below(model.at, at_count);
-        below(model.set, set_count);
-    }
-
     for (const FixedModel &model : _fixed) {
         below(model.at, _store->integer(model.length, length_sort()));
         below(model.set, _store->integer(model.length, length_sort()));
     }
 
     return domains;
+}
+
+std::vector<AST::LawTranslator::SequenceShape> AST::LawTranslator::sequence_shapes() const
+{
+    std::vector<SequenceShape> shapes;
+
+    for (const SequenceModel &model : _sequences) {
+        SequenceShape shape {
+            model.datatype, model.element, length_sort(), model.count, model.fits, model.at, model.set, model.mismatch, {}, {}, {}, {}
+        };
+
+        if (_text.has_value() && _text->datatype == model.datatype) {
+            shape.take = _text->take;
+            shape.drop = _text->drop;
+            shape.cat = _text->cat;
+            shape.less = _text->less;
+        }
+
+        shapes.push_back(shape);
+    }
+
+    return shapes;
 }

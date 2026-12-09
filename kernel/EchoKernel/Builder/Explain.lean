@@ -71,6 +71,13 @@ mutual
               (s!"induct on {(termOut m).render}: " ++ ·)
           | none => some s!"induct: the derivation {derivText d} is refused"
       | _ => some s!"induct: {(termOut m).render} is not an unsigned integer of the sequent"
+    | _, s, .theory k sh =>
+      if !seqShapeOk P sh then some s!"theory: the functions are not the sequence theory's"
+      else match sh.fact k with
+        | some L =>
+          if L.params == s.vars && Atom.beqList L.sequent.hyps s.hyps && L.sequent.goal.beq s.goal then none
+          else some s!"theory: fact {k} is not this sequent"
+        | none => some s!"theory: there is no fact {k} over these functions"
 
   partial def explainCases (P : Program) (laws : List Sequent) (locals : List Sequent) (s : Sequent) (x d : Nat)
       (gen : List Nat) : Nat → List Constructor → List (List Nat) → List Proof → Option String
