@@ -490,7 +490,6 @@ uint64_t global_digest(
 };
 
 std::string Compiler::LLVM::partition_hex(
-    llvm::Module &module,
     const std::unordered_set<const llvm::GlobalValue *> &needed,
     const std::function<Definition(const llvm::GlobalValue *)> &definition_of,
     const Compiler::LLVM::PartitionEnv &env,
@@ -499,52 +498,35 @@ std::string Compiler::LLVM::partition_hex(
 {
     StableHash hash;
 
-    std::vector<const llvm::Function *> functions;
-    std::vector<const llvm::GlobalVariable *> globals;
-    std::vector<const llvm::GlobalAlias *> aliases;
+    // from `needed`, not from the module: scanning every global of the unit for every partition
+    // was quadratic in the program. ordered by name, and two unnamed locals by what they are
+    using Entry = std::pair<llvm::StringRef, uint64_t>;
+    std::vector<Entry> functions;
+    std::vector<Entry> globals;
+    std::vector<Entry> aliases;
 
-    for (const llvm::Function &function : module) {
-        if (needed.find(&function) != needed.end()) {
-            functions.push_back(&function);
+    for (const llvm::GlobalValue *value : needed) {
+        if (llvm::isa<llvm::Function>(value)) {
+            functions.emplace_back(value->getName(), global_digest(*value, definition_of(value), digests));
+        }
+        else if (llvm::isa<llvm::GlobalVariable>(value)) {
+            globals.emplace_back(value->getName(), global_digest(*value, definition_of(value), digests));
+        }
+        else if (llvm::isa<llvm::GlobalAlias>(value)) {
+            aliases.emplace_back(value->getName(), global_digest(*value, definition_of(value), digests));
         }
     }
 
-    for (const llvm::GlobalVariable &global : module.globals()) {
-        if (needed.find(&global) != needed.end()) {
-            globals.push_back(&global);
+    std::sort(functions.begin(), functions.end());
+    std::sort(globals.begin(), globals.end());
+    std::sort(aliases.begin(), aliases.end());
+
+    for (const std::vector<Entry> *list : { &functions, &globals, &aliases }) {
+        hash.fold_u64(list->size());
+
+        for (const Entry &entry : *list) {
+            hash.fold_u64(entry.second);
         }
-    }
-
-    for (const llvm::GlobalAlias &alias : module.aliases()) {
-        if (needed.find(&alias) != needed.end()) {
-            aliases.push_back(&alias);
-        }
-    }
-
-    auto by_name = [](const llvm::GlobalValue *left, const llvm::GlobalValue *right) {
-        return left->getName() < right->getName();
-    };
-
-    std::sort(functions.begin(), functions.end(), by_name);
-    std::sort(globals.begin(), globals.end(), by_name);
-    std::sort(aliases.begin(), aliases.end(), by_name);
-
-    hash.fold_u64(functions.size());
-
-    for (const llvm::Function *function : functions) {
-        hash.fold_u64(global_digest(*function, definition_of(function), digests));
-    }
-
-    hash.fold_u64(globals.size());
-
-    for (const llvm::GlobalVariable *global : globals) {
-        hash.fold_u64(global_digest(*global, definition_of(global), digests));
-    }
-
-    hash.fold_u64(aliases.size());
-
-    for (const llvm::GlobalAlias *alias : aliases) {
-        hash.fold_u64(global_digest(*alias, definition_of(alias), digests));
     }
 
     hash.digest = Compiler::fnv1a64(env.triple, hash.digest);

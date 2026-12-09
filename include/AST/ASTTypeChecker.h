@@ -44,6 +44,13 @@ namespace AST
 
         void run();
 
+        // **the declaration checks alone**, for an invocation answered from the declarations
+        // (`-p decls`) that stops after AST::ConstantExpander. every signature, property type and
+        // conformance, and the bundle-wide export and enum-map checks: the same methods run() asks,
+        // reached by a walk that enters no body. a default or an initializer is an expression, so it
+        // waits on the passes this run skips, and so does construction, which reads constructor bodies
+        void run_declarations();
+
         void visitFunctionDecl(FunctionDeclNode &node) override;
         void visitScope(ScopeNode &node) override;
 
@@ -141,6 +148,13 @@ namespace AST
         // what the invocation asked for, read through its predicates rather than compared - the same
         // rule every other reader of it follows
         Compiler::CompilerOptions _options;
+
+        // set by run_declarations: the walk stops at each declaration's signature and type
+        bool _declarations_only = false;
+
+        // the checks run() and run_declarations() both open with: wasm surface, extern interfaces,
+        // ABI tables and exports, each a walk over declarations rather than over the tree
+        void check_bundle_declarations();
 
         // the function whose body is being walked, so a return knows what it has to fit and
         // which variables are the caller's. null at file scope

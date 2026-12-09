@@ -20,6 +20,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Target/TargetMachine.h>
 
+#include <optional>
 #include <unordered_set>
 
 namespace Compiler::LLVM
@@ -82,6 +83,8 @@ static std::vector<PartitionPiece> partition_pieces(
 {
     std::vector<PartitionPiece> pieces;
     std::unordered_set<std::string> seen;
+    // built on the first miss: a warm build reads none of it
+    std::optional<PartitionIndex> index;
 
     for (const UnitPartition &part : parts) {
         if (!seen.insert(part.hex).second) {
@@ -92,7 +95,11 @@ static std::vector<PartitionPiece> partition_pieces(
         piece.object_path = dest.parent_path() / ("p." + part.hex + ".o");
 
         if (!Compiler::cached_object_is_hit(piece.object_path)) {
-            piece.bitcode = materialize_partition(unit, module, part, ctx);
+            if (!index) {
+                index = index_partitions(unit, module, ctx);
+            }
+
+            piece.bitcode = materialize_partition(module, part, *index);
         }
 
         pieces.push_back(std::move(piece));

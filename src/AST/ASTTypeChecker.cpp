@@ -270,6 +270,33 @@ const ComplexType *TypeChecker::enclosing_type() const
 
 void TypeChecker::run()
 {
+    check_bundle_declarations();
+
+    for (auto &module_ptr : _bundle.modules) {
+        _current_module = module_ptr.get();
+        accept_semantic_roots(*module_ptr, *this, _current_file);
+        AST::check_class_locals(*module_ptr, _collector);
+        AST::check_enum_maps(_collector, *module_ptr);
+    }
+
+    AST::check_attr_collects(_collector, _bundle);
+}
+
+void TypeChecker::run_declarations()
+{
+    _declarations_only = true;
+
+    check_bundle_declarations();
+
+    for (auto &module_ptr : _bundle.modules) {
+        _current_module = module_ptr.get();
+        accept_semantic_roots(*module_ptr, *this, _current_file);
+        AST::check_enum_maps(_collector, *module_ptr);
+    }
+}
+
+void TypeChecker::check_bundle_declarations()
+{
     AST::check_wasm_surface(_collector, _bundle, _options.facts.admits_wasm_surface());
 
     AST::check_extern_interface_declarations(_collector, _bundle);
@@ -288,15 +315,6 @@ void TypeChecker::run()
         reserved.runtime_prefix,
         reserved.wasm_crt,
         _options.codegen.exports_abi_tables());
-
-    for (auto &module_ptr : _bundle.modules) {
-        _current_module = module_ptr.get();
-        accept_semantic_roots(*module_ptr, *this, _current_file);
-        AST::check_class_locals(*module_ptr, _collector);
-        AST::check_enum_maps(_collector, *module_ptr);
-    }
-
-    AST::check_attr_collects(_collector, _bundle);
 }
 
 void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
@@ -308,7 +326,11 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
     check_has_implementation(node);
     check_variadic_args_position(node);
     check_construct_position(node);
-    check_law_statement(node);
+
+    // a premise's type is its expression's, settled by the passes a declarations run skips
+    if (!_declarations_only) {
+        check_law_statement(node);
+    }
 
     if (node.name_token.has_value()) {
         check_c_function_type(node.get_return_type(), node.name_token.value());
@@ -371,7 +393,9 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
     const size_t prev_unsafe = _unsafe_depth;
     _unsafe_depth = 0;
 
-    check_parameter_defaults(node);
+    if (!_declarations_only) {
+        check_parameter_defaults(node);
+    }
 
     const bool prev_parameter = _in_parameter;
     _in_parameter = true;
@@ -379,7 +403,10 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
         statement_edge(arg);
     }
     _in_parameter = prev_parameter;
-    statement_edge(node.body);
+
+    if (!_declarations_only) {
+        statement_edge(node.body);
+    }
 
     _unsafe_depth = prev_unsafe;
     _current_function = prev;
@@ -411,6 +438,20 @@ void TypeChecker::check_parameter_defaults(FunctionDeclNode &node)
 
 void TypeChecker::visitScope(ScopeNode &node)
 {
+    // a declarations run reaches only file roots, and every statement there but a declaration
+    // is a line of `main`
+    if (_declarations_only) {
+        for (size_t i = 0; i < node.children.size(); i++) {
+            const NodeType type = node.children[i].type();
+
+            if (type == NodeType::n_func_decl || type == NodeType::n_type_decl) {
+                statement_edge(node.children[i].node());
+            }
+        }
+
+        return;
+    }
+
     _unsafe_depth += node.is_unsafe ? 1 : 0;
 
     RecursiveVisitor::visitScope(node);
@@ -1067,7 +1108,7 @@ void TypeChecker::visit_type_decl(TypeDeclNode &node)
     // construction is names, not types: which fields `init` assigns, which a constructor still
     // owes. a generic template is checked here rather than per instance, the same reason
     // check_conformances sits ahead of the return
-    if (_current_module != nullptr) {
+    if (_current_module != nullptr && !_declarations_only) {
         AST::check_construction(node, _collector, *_current_module);
     }
 
@@ -2959,6 +3000,12 @@ void TypeChecker::visitVarDecl(VarDeclNode &node)
                 "The type of variable '{}' could not be resolved to a concrete type "
                 "(unresolved generic type parameter)",
                 node.name()));
+    }
+
+    // the declared type is the declaration; a default or an initializer is an expression
+    if (_declarations_only) {
+        type_edge(node.optional_type_node());
+        return;
     }
 
     // a guard's binding is deliberately one level less nullable than its initializer - the statement

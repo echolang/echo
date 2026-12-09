@@ -13,6 +13,7 @@
 
 #include "Parser/ManifestParser.h"
 #include "Parser/ManifestPackage.h"
+#include "Compiler/ModuleCache.h"
 #include "Compiler/SettledPath.h"
 #include "subprocess.h"
 
@@ -497,6 +498,75 @@ TEST_CASE("a cache key is stable, and moves only for what changed", "[cache]")
 // It was not: `GlobalDCE` inside that pipeline was the only thing dropping the shared definitions a consumer
 // had caused to be emitted here, so the invariant held on an ordinary build and broke under `--optimize
 // none` - which `-g` implies, which is how it was found. That discard is part of the object writer now
+TEST_CASE("every partition of a multi-file build verifies, and names only what it holds", "[cache][partition]")
+{
+    // ECO_VERIFY_PARTITIONS=1 verifies each piece and stops when a body names a global its partition
+    // did not collect. two files on each side, so both the library and the entry unit are split, with
+    // an inline helper, a generic and a static reached across files
+    ScopedProject project("partition_verify");
+
+    write_file(project.root() / "lib" / "module.eco",
+        "#[module: \"parts\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+
+    write_file(project.root() / "lib" / "src" / "a.eco",
+        "namespace parts;\n"
+        "\n"
+        "public struct Holder<T>\n"
+        "{\n"
+        "    T $value;\n"
+        "\n"
+        "    function get() : T\n"
+        "    {\n"
+        "        return $this->value;\n"
+        "    }\n"
+        "}\n"
+        "\n"
+        "#[inline]\n"
+        "public function hot(int32 $n) : int32 { return $n + 1; }\n"
+        "\n"
+        "public function base() : int32 { return hot(counter::$start); }\n");
+
+    write_file(project.root() / "lib" / "src" / "b.eco",
+        "namespace parts;\n"
+        "\n"
+        "public struct counter\n"
+        "{\n"
+        "    public static int32 $start = 40;\n"
+        "}\n"
+        "\n"
+        "public function total() : int32 { return Holder<int32>(base())->get() + hot(0); }\n");
+
+    write_file(project.root() / "app" / "module.eco",
+        "#[module: \"partsapp\"]\n"
+        "#[depends: \"../lib\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+
+    write_file(project.root() / "app" / "src" / "main.eco", "echo helper();\necho word();\n");
+
+    write_file(project.root() / "app" / "src" / "helper.eco",
+        "function helper() : int32 { return parts::total(); }\n"
+        "\n"
+        "function word() : string { return parts::Holder<string>('ok')->get(); }\n");
+
+    for (const std::string flags : { "", " -g" }) {
+        INFO("flags:" << flags);
+
+        const ProcessResult built = project.echoc(
+            "build -o out" + flags + " --build-dir " + quoted(project.root() / ("cache" + std::to_string(flags.size()))),
+            project.root() / "app",
+            { { "ECO_VERIFY_PARTITIONS", "1" } });
+
+        INFO(built.output);
+        REQUIRE(built.exit_code == 0);
+
+        const ProcessResult ran = EchoTests::run_binary(project.root() / "app" / "out");
+        REQUIRE(ran.exit_code == 0);
+        REQUIRE(ran.output.find("42") != std::string::npos);
+        REQUIRE(ran.output.find("ok") != std::string::npos);
+    }
+}
+
 static void check_consumer_independence(const std::string &suite, const std::string &extra_flags)
 {
     ScopedProject project(suite);
@@ -981,10 +1051,10 @@ TEST_CASE("a vendored copy elsewhere shares a store, and its miss names what mov
 
     SECTION("a copy whose consumer publishes a conversion misses, and says so")
     {
-        // the word alone is enough for the conversion scan, which is what keeps this test about the key
-        // rather than about extensions
+        // the attribute's spelling alone is enough for the conversion scan, even in a comment, which is
+        // what keeps this test about the key rather than about conversions
         ScopedProject second("vendor_store_conversion");
-        write_vendored(second.root(), "// no extension here\necho libhello::answer();\n");
+        write_vendored(second.root(), "// no #[implicit] here\necho libhello::answer();\n");
 
         const ProcessResult b = second.echoc(args);
         REQUIRE(b.exit_code == 0);
@@ -1794,5 +1864,34 @@ TEST_CASE("a sibling conversion is in every user module's key", "[cache]")
         INFO(after.output);
 
         REQUIRE(cache_key(line_starting_with(after.output, "errlib")) == cache_key(err_before));
+    }
+}
+
+TEST_CASE("only what can declare an extension puts a source in the conversion set", "[cache]")
+{
+    using Compiler::source_publishes_a_conversion;
+
+    SECTION("a declaration counts, however it is spelled")
+    {
+        REQUIRE(source_publishes_a_conversion("extension nexus::Problem\n{\n}\n"));
+        REQUIRE(source_publishes_a_conversion("public extension Money { }"));
+        REQUIRE(source_publishes_a_conversion("namespace a;\n\n    extension\n    Box<int32> {}"));
+        REQUIRE(source_publishes_a_conversion("} extension ::app::Thing {"));
+        REQUIRE(source_publishes_a_conversion("/* closed */ extension Foo {"));
+        REQUIRE(source_publishes_a_conversion("struct X {\n    #[implicit]\n    static function from(int32 $v) : X;\n}"));
+    }
+
+    SECTION("the identifier extension elsewhere does not")
+    {
+        REQUIRE_FALSE(source_publishes_a_conversion("$q->send($to, $extension: 'pdf');"));
+        REQUIRE_FALSE(source_publishes_a_conversion("string $key = \"{$tag}.{$d->extension}\";"));
+        REQUIRE_FALSE(source_publishes_a_conversion("$ext = Pictures::extension($type);"));
+        REQUIRE_FALSE(source_publishes_a_conversion("return .error(.extension('app', $detail));"));
+        REQUIRE_FALSE(source_publishes_a_conversion("public static function extension(const string& $type) : string"));
+        REQUIRE_FALSE(source_publishes_a_conversion("public const string $extension;"));
+        REQUIRE_FALSE(source_publishes_a_conversion("// an extension is a short word after the last dot\n"));
+        REQUIRE_FALSE(source_publishes_a_conversion("/**\n * every extension of the app\n */\n"));
+        REQUIRE_FALSE(source_publishes_a_conversion(" * The CRM itself, as an extension: its providers\n"));
+        REQUIRE_FALSE(source_publishes_a_conversion("nothing to see"));
     }
 }

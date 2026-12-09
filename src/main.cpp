@@ -466,6 +466,14 @@ static int run_semantic_passes(
     Compiler::ProgressStep step(
         Compiler::ProgressReporter::instance(), Compiler::ProgressPhase::t_semantic_passes);
 
+    // a generator's decls pass asks once per build, and the instances and the type checker cost it
+    // the most for nothing it prints. a dump of the checked tree beside it still needs them, and so
+    // does a law, which is about that tree
+    const bool declarations_only = answered_by_the_front_end(driver)
+        && !driver.checks_laws
+        && !driver.prints(Compiler::PrintKind::t_ast_resolved)
+        && !driver.prints(Compiler::PrintKind::t_instances);
+
     Compiler::run_semantic_pipeline(bundle, options, [&](AST::Monomorphizer &monomorphizer) {
         if (driver.prints(Compiler::PrintKind::t_instances)) {
             // **the one dump written while a progress row is live.** Every other one in this file sits
@@ -474,7 +482,7 @@ static int run_semantic_passes(
             Compiler::ProgressReporter::instance().suspend();
             std::cout << monomorphizer.debug_dump_instances() << std::endl;
         }
-    });
+    }, declarations_only);
 
     // a law is about the resolved tree, so it is checked once that tree has no errors of its own
     if (driver.checks_laws && !bundle.collector.has_critical_issues()) {

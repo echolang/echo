@@ -309,13 +309,21 @@ namespace
 void Compiler::run_semantic_pipeline(
     AST::Bundle &bundle,
     const CompilerOptions &options,
-    std::function<void(AST::Monomorphizer &)> after_monomorphize
+    std::function<void(AST::Monomorphizer &)> after_monomorphize,
+    bool declarations_only
 )
 {
     {
         Compiler::ScopedPhase phase("constants");
         Compiler::ProgressReporter::instance().tick("constants");
         AST::ConstantExpander(bundle).run();
+    }
+
+    if (declarations_only) {
+        Compiler::ScopedPhase phase("types");
+        Compiler::ProgressReporter::instance().tick("types");
+        AST::TypeChecker(bundle, options).run_declarations();
+        return;
     }
 
     AST::Monomorphizer monomorphizer(bundle);

@@ -31,8 +31,94 @@ bool ident_char(char c)
         || (c >= '0' && c <= '9') || c == '_';
 }
 
-bool contains_word(const std::string &bytes, std::string_view word)
+bool is_space(char c)
 {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+// whether the line holding `at` is a comment up to `at`: a `//` line, or a `*` / `/*` line of a
+// block comment that has not closed before `at`. a declaration never starts such a line
+bool in_comment_line(const std::string &bytes, size_t at)
+{
+    size_t start = bytes.rfind('\n', at);
+    start = start == std::string::npos ? 0 : start + 1;
+
+    size_t first = start;
+    while (first < at && (bytes[first] == ' ' || bytes[first] == '\t')) {
+        first++;
+    }
+
+    const std::string_view lead(bytes.data() + first, at - first);
+
+    if (lead.starts_with("//")) {
+        return true;
+    }
+
+    if (lead.starts_with("*") || lead.starts_with("/*")) {
+        return lead.find("*/") == std::string_view::npos;
+    }
+
+    return false;
+}
+
+// whether the word `extension` at `at` can be the start of an extension declaration,
+// `[visibility] extension Type {` at file or namespace scope (Parser::starts_extension).
+// everywhere else `extension` is an ordinary identifier, and these are what it then is:
+// a variable or named argument (`$extension`), a member or a static (`->extension`,
+// `.extension(`, `Upload::extension(`), a function's name (`function extension(`), or a word in
+// a comment. **only what certainly is not the keyword is refused**: a false yes is a cache
+// miss, a false no a stale object
+bool may_declare_extension(const std::string &bytes, size_t at, size_t after)
+{
+    if (at > 0) {
+        const char before = bytes[at - 1];
+
+        if (before == '$' || before == '.' || before == '>' || before == ':') {
+            return false;
+        }
+    }
+
+    size_t back = at;
+    while (back > 0 && is_space(bytes[back - 1])) {
+        back--;
+    }
+
+    constexpr std::string_view function_word = "function";
+    if (back >= function_word.size()
+        && std::string_view(bytes.data() + back - function_word.size(), function_word.size()) == function_word
+        && (back == function_word.size() || !ident_char(bytes[back - function_word.size() - 1]))) {
+        return false;
+    }
+
+    size_t next = after;
+    while (next < bytes.size() && is_space(bytes[next])) {
+        next++;
+    }
+
+    if (next < bytes.size()) {
+        const char c = bytes[next];
+        const bool qualified = c == ':' && next + 1 < bytes.size() && bytes[next + 1] == ':';
+
+        if (!qualified && std::string_view(":;,).=}]'\"`").find(c) != std::string_view::npos) {
+            return false;
+        }
+    }
+
+    return !in_comment_line(bytes, at);
+}
+
+};
+
+// `#[implicit]` publishes a conversion; `extension` is the block that can publish one onto a
+// type this module does not own. a comment or a string that happens to hold either is a false
+// miss of the cache, never a stale object
+bool Compiler::source_publishes_a_conversion(const std::string &bytes)
+{
+    if (bytes.find("#[implicit]") != std::string::npos) {
+        return true;
+    }
+
+    constexpr std::string_view word = "extension";
     size_t from = 0;
 
     while (from < bytes.size()) {
@@ -42,11 +128,11 @@ bool contains_word(const std::string &bytes, std::string_view word)
             return false;
         }
 
-        const bool before_ok = at == 0 || !ident_char(bytes[at - 1]);
         const size_t after = at + word.size();
-        const bool after_ok = after >= bytes.size() || !ident_char(bytes[after]);
+        const bool whole = (at == 0 || !ident_char(bytes[at - 1]))
+            && (after >= bytes.size() || !ident_char(bytes[after]));
 
-        if (before_ok && after_ok) {
+        if (whole && may_declare_extension(bytes, at, after)) {
             return true;
         }
 
@@ -55,16 +141,6 @@ bool contains_word(const std::string &bytes, std::string_view word)
 
     return false;
 }
-
-// `#[implicit]` publishes a conversion; `extension` is the block that can publish one onto a
-// type this module does not own. a comment or a string that happens to hold either is a false
-// miss of the cache, never a stale object
-bool source_publishes_a_conversion(const std::string &bytes)
-{
-    return bytes.find("#[implicit]") != std::string::npos || contains_word(bytes, "extension");
-}
-
-};
 
 std::vector<std::string> Compiler::embedded_stdlib_relative_paths()
 {

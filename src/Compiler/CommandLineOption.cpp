@@ -791,7 +791,11 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
                 {
                     "decls", accepts::checking, code_of(PrintKind::t_decls),
                     "declarations as JSON",
-                    "Dump the resolved declarations as JSON after the semantic passes. User modules only, "
+                    "Dump the resolved declarations as JSON. It is answered once the declarations are "
+                    "settled, before the instances and the body checks, so an error in a function body "
+                    "is not reported and costs the dump nothing. A declaration that is wrong on its "
+                    "own, such as an unknown type or an unmet conformance, still fails it. Under "
+                    "prove, or beside ast-resolved or instances, every pass runs. User modules only, "
                     "unless --decls-all is also given. Types are structured trees (prim, string, array, "
                     "map, optional, named, ptr, function). Tool attributes and "
                     "declaration docblocks are included."

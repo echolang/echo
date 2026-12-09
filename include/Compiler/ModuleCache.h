@@ -35,6 +35,11 @@ namespace Compiler
     bool fold_target_environment(
         const CompilerOptions &options, uint64_t &digest, std::string &out_error);
 
+    // whether a source can publish a conversion another module's object may call: an `#[implicit]`,
+    // or an `extension` declaration. every such source is folded into every user module's key, so a
+    // `$extension` argument or a comment must not count. it may say yes wrongly (a cache miss), never no
+    bool source_publishes_a_conversion(const std::string &bytes);
+
     // what a module's compiled object is a function of. Two builds that agree on this may share an artifact;
     // two that do not, must not.
     //

@@ -65,11 +65,18 @@ namespace Compiler
     // the analysis pipeline between parsing and codegen. ConstantExpander, Monomorphizer,
     // PointerAdjuster, AccessPass, TypeChecker - in that order. `after_monomorphize` sits
     // between Monomorphizer and PointerAdjuster for the one caller that dumps instances
-    // there; everyone else leaves it empty
+    // there; everyone else leaves it empty.
+    //
+    // `declarations_only` stops after ConstantExpander: what a declaration says (its name, type,
+    // fields, docblock, tool attributes, constants) is settled by then, and the instances and the
+    // passes after them are about bodies. TypeChecker::run_declarations then refuses a declaration
+    // that is wrong on its own, so a dump is never answered from a broken signature. `-p decls` is
+    // answered there
     void run_semantic_pipeline(
         AST::Bundle &bundle,
         const CompilerOptions &options,
-        std::function<void(AST::Monomorphizer &)> after_monomorphize = nullptr
+        std::function<void(AST::Monomorphizer &)> after_monomorphize = nullptr,
+        bool declarations_only = false
     );
 
     // the project `module.eco` in `directory`, when there is one. the driver asks with CWD;

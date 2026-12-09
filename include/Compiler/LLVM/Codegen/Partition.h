@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -15,6 +16,7 @@ namespace AST
 
 namespace llvm
 {
+    class Function;
     class GlobalValue;
     class Module;
 };
@@ -99,13 +101,22 @@ namespace Compiler::LLVM
         size_t max_groups = 0,
         bool clone_inline = true);
 
+    // what materialize_partition reads of a unit for every partition of it, worked out once:
+    // where each function was written, and each global's place in the module
+    struct PartitionIndex
+    {
+        std::unordered_map<const llvm::Function *, AST::File *> home_of;
+        std::unordered_map<const llvm::GlobalValue *, size_t> position;
+    };
+
+    PartitionIndex index_partitions(CmpUnit &unit, llvm::Module &module, const CodegenContext &ctx);
+
     // extract only the globals this partition defines or references and serialize
-    // them. called on a cache miss, with the module partition_unit split
+    // them. called on a cache miss, with the module partition_unit split and its index
     std::string materialize_partition(
-        CmpUnit &unit,
         llvm::Module &module,
         const UnitPartition &part,
-        const CodegenContext &ctx);
+        const PartitionIndex &index);
 
     // host `ld -r` can consume objects this env would emit. native Unix/Darwin only:
     // Windows has no `ld -r`, and a cross object's format is not the host linker's

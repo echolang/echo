@@ -13,6 +13,8 @@
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/IR/Attributes.h>
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/DebugInfoMetadata.h>
+#include <llvm/IR/DebugProgramInstruction.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalAlias.h>
 #include <llvm/IR/GlobalIFunc.h>
@@ -20,11 +22,14 @@
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/Metadata.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/Verifier.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Transforms/Utils/Cloning.h>
 #include <llvm/Transforms/Utils/ModuleUtils.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <functional>
 #include <optional>
 #include <llvm/Transforms/Utils/ValueMapper.h>
 
@@ -39,6 +44,16 @@ namespace
 {
 
 constexpr unsigned k_inline_instruction_limit = 64;
+
+// ECO_VERIFY_PARTITIONS=1 runs the IR verifier over every materialized partition
+bool verify_partitions()
+{
+    static const bool on = [] {
+        const char *value = std::getenv("ECO_VERIFY_PARTITIONS");
+        return value != nullptr && std::string(value) == "1";
+    }();
+    return on;
+}
 
 bool is_inline_worthy(const llvm::Function &function)
 {
@@ -133,6 +148,15 @@ void walk_metadata(
         return;
     }
 
+    // a debug record's location list is no MDNode
+    if (auto *list = llvm::dyn_cast<llvm::DIArgList>(metadata)) {
+        for (const llvm::ValueAsMetadata *argument : list->getArgs()) {
+            walk_metadata(argument, needed, work, seen);
+        }
+
+        return;
+    }
+
     if (auto *node = llvm::dyn_cast<llvm::MDNode>(metadata)) {
         for (const llvm::MDOperand &operand : node->operands()) {
             walk_metadata(operand.get(), needed, work, seen);
@@ -140,11 +164,17 @@ void walk_metadata(
     }
 }
 
-std::unordered_set<const llvm::GlobalValue *> reachable_from_impl(
-    const std::vector<llvm::GlobalValue *> &roots
+// the globals reachable from `roots`. `enters(global)` says whether the walk goes on into what
+// `global` holds (a body, an initializer, an aliasee) or stops at it: a partition only needs the
+// signature of what it declares, so it enters only what it defines. walking every body reachable
+// made each file's partition walk most of the program, once per partition
+template <typename Enters>
+void walk_reachable(
+    const std::vector<llvm::GlobalValue *> &roots,
+    std::unordered_set<const llvm::GlobalValue *> &needed,
+    const Enters &enters
 )
 {
-    std::unordered_set<const llvm::GlobalValue *> needed;
     std::vector<llvm::GlobalValue *> work;
 
     for (llvm::GlobalValue *global : roots) {
@@ -156,6 +186,10 @@ std::unordered_set<const llvm::GlobalValue *> reachable_from_impl(
     while (!work.empty()) {
         llvm::GlobalValue *global = work.back();
         work.pop_back();
+
+        if (!enters(global)) {
+            continue;
+        }
 
         if (auto *function = llvm::dyn_cast<llvm::Function>(global)) {
             if (function->isDeclaration()) {
@@ -182,6 +216,10 @@ std::unordered_set<const llvm::GlobalValue *> reachable_from_impl(
                         if (auto *constant = llvm::dyn_cast<llvm::Constant>(operand)) {
                             walk_constant(constant, needed, work);
                         }
+                        else if (auto *wrapped = llvm::dyn_cast<llvm::MetadataAsValue>(operand)) {
+                            // `call @llvm.x(metadata ptr @g)` names @g only through metadata
+                            walk_metadata(wrapped->getMetadata(), needed, work, md_seen);
+                        }
                         else {
                             consider_value(operand, needed, work);
                         }
@@ -192,6 +230,14 @@ std::unordered_set<const llvm::GlobalValue *> reachable_from_impl(
 
                     for (const auto &item : attached) {
                         walk_metadata(item.second, needed, work, md_seen);
+                    }
+
+                    // a debug record is no operand, and its location may be a global
+                    for (llvm::DbgVariableRecord &record : llvm::filterDbgVars(instruction.getDbgRecordRange())) {
+                        walk_metadata(record.getRawLocation(), needed, work, md_seen);
+                        if (record.isDbgAssign()) {
+                            walk_metadata(record.getRawAddress(), needed, work, md_seen);
+                        }
                     }
                 }
             }
@@ -209,8 +255,26 @@ std::unordered_set<const llvm::GlobalValue *> reachable_from_impl(
                 walk_constant(ifunc->getResolver(), needed, work);
             }
         }
-    }
 
+        // what is attached to the global itself goes with it into the clone
+        llvm::SmallVector<std::pair<unsigned, llvm::MDNode *>, 4> own;
+        if (auto *object = llvm::dyn_cast<llvm::GlobalObject>(global)) {
+            object->getAllMetadata(own);
+        }
+
+        llvm::DenseSet<const llvm::Metadata *> own_seen;
+        for (const auto &item : own) {
+            walk_metadata(item.second, needed, work, own_seen);
+        }
+    }
+}
+
+std::unordered_set<const llvm::GlobalValue *> reachable_from_impl(
+    const std::vector<llvm::GlobalValue *> &roots
+)
+{
+    std::unordered_set<const llvm::GlobalValue *> needed;
+    walk_reachable(roots, needed, [](const llvm::GlobalValue *) { return true; });
     return needed;
 }
 
@@ -442,6 +506,228 @@ std::vector<llvm::GlobalValue *> roots_from_names(
     return roots;
 }
 
+// what a partition of `files` holds: every global it defines, entered, and every global those
+// reference, as a leaf. the same set partition_unit hashes and materialize_partition clones
+std::unordered_set<const llvm::GlobalValue *> needed_by(
+    const std::vector<llvm::GlobalValue *> &roots,
+    const std::unordered_map<const llvm::Function *, AST::File *> &home_of,
+    const std::vector<AST::File *> &files,
+    bool shared,
+    bool clone_inline
+)
+{
+    std::unordered_set<const llvm::GlobalValue *> needed;
+
+    walk_reachable(roots, needed, [&](const llvm::GlobalValue *global) {
+        return definition_of(global, needed, home_of, files, shared, clone_inline) != Definition::t_declared;
+    });
+
+    return needed;
+}
+
+void copy_comdat(llvm::GlobalObject &to, const llvm::GlobalObject &from)
+{
+    if (const llvm::Comdat *comdat = from.getComdat()) {
+        llvm::Comdat *copy = to.getParent()->getOrInsertComdat(comdat->getName());
+        copy->setSelectionKind(comdat->getSelectionKind());
+        to.setComdat(copy);
+    }
+}
+
+// asked by the mapper about every value `vmap` lacks, before it maps a global to itself. a global
+// asked about is one needed_by missed, and the clone would point into the source module
+struct MissedGlobals final : llvm::ValueMaterializer
+{
+    const llvm::GlobalValue *first = nullptr;
+
+    llvm::Value *materialize(llvm::Value *value) override
+    {
+        if (first == nullptr) {
+            first = llvm::dyn_cast<llvm::GlobalValue>(value);
+        }
+
+        return nullptr;
+    }
+};
+
+// llvm::CloneModule restricted to `needed`, in module order. CloneModule makes a declaration of
+// every global of the source and copies every named metadata; on the entry unit that is the whole
+// program once per partition. `needed` is closed under reference for what `define` says is
+// defined (needed_by), so every value a cloned body or initializer names is in `vmap`. null when
+// the module holds something this does not clone (an ifunc) or a body names a global `needed`
+// lacks, and the caller uses CloneModule
+std::unique_ptr<llvm::Module> clone_needed(
+    const llvm::Module &module,
+    const std::vector<const llvm::GlobalValue *> &ordered,
+    const std::function<bool(const llvm::GlobalValue *)> &define,
+    llvm::ValueToValueMapTy &vmap
+)
+{
+    for (const llvm::GlobalValue *global : ordered) {
+        if (llvm::isa<llvm::GlobalIFunc>(global)) {
+            return nullptr;
+        }
+    }
+
+    auto clone = std::make_unique<llvm::Module>(module.getModuleIdentifier(), module.getContext());
+    clone->setSourceFileName(module.getSourceFileName());
+    clone->setDataLayout(module.getDataLayout());
+    clone->setTargetTriple(module.getTargetTriple());
+    clone->setModuleInlineAsm(module.getModuleInlineAsm());
+    clone->IsNewDbgInfoFormat = module.IsNewDbgInfoFormat;
+
+    MissedGlobals missed;
+
+    // every global first, as CloneModule does, so initializers and bodies can name any of them
+    for (const llvm::GlobalValue *global : ordered) {
+        if (const auto *variable = llvm::dyn_cast<llvm::GlobalVariable>(global)) {
+            auto *copy = new llvm::GlobalVariable(
+                *clone, variable->getValueType(), variable->isConstant(), variable->getLinkage(),
+                nullptr, variable->getName(), nullptr, variable->getThreadLocalMode(),
+                variable->getType()->getAddressSpace());
+            copy->copyAttributesFrom(variable);
+            vmap[variable] = copy;
+        }
+    }
+
+    for (const llvm::GlobalValue *global : ordered) {
+        if (const auto *function = llvm::dyn_cast<llvm::Function>(global)) {
+            llvm::Function *copy = llvm::Function::Create(
+                llvm::cast<llvm::FunctionType>(function->getValueType()), function->getLinkage(),
+                function->getAddressSpace(), function->getName(), clone.get());
+            copy->copyAttributesFrom(function);
+            vmap[function] = copy;
+        }
+    }
+
+    for (const llvm::GlobalValue *global : ordered) {
+        const auto *alias = llvm::dyn_cast<llvm::GlobalAlias>(global);
+        if (alias == nullptr) {
+            continue;
+        }
+
+        if (!define(alias)) {
+            // an alias is no external reference: a declaration of what it names stands in
+            llvm::GlobalValue *stand_in = nullptr;
+
+            if (alias->getValueType()->isFunctionTy()) {
+                stand_in = llvm::Function::Create(
+                    llvm::cast<llvm::FunctionType>(alias->getValueType()), llvm::GlobalValue::ExternalLinkage,
+                    alias->getAddressSpace(), alias->getName(), clone.get());
+            }
+            else {
+                stand_in = new llvm::GlobalVariable(
+                    *clone, alias->getValueType(), false, llvm::GlobalValue::ExternalLinkage, nullptr,
+                    alias->getName(), nullptr, alias->getThreadLocalMode(), alias->getType()->getAddressSpace());
+            }
+
+            vmap[alias] = stand_in;
+            continue;
+        }
+
+        auto *copy = llvm::GlobalAlias::create(
+            alias->getValueType(), alias->getType()->getPointerAddressSpace(), alias->getLinkage(),
+            alias->getName(), clone.get());
+        copy->copyAttributesFrom(alias);
+        vmap[alias] = copy;
+    }
+
+    for (const llvm::GlobalValue *global : ordered) {
+        const auto *variable = llvm::dyn_cast<llvm::GlobalVariable>(global);
+        if (variable == nullptr) {
+            continue;
+        }
+
+        auto *copy = llvm::cast<llvm::GlobalVariable>(vmap[variable]);
+
+        if (variable->isDeclaration()) {
+            continue;
+        }
+
+        if (!define(variable)) {
+            copy->setLinkage(llvm::GlobalValue::ExternalLinkage);
+            continue;
+        }
+
+        llvm::SmallVector<std::pair<unsigned, llvm::MDNode *>, 1> attached;
+        variable->getAllMetadata(attached);
+        for (const auto &item : attached) {
+            copy->addMetadata(item.first, *llvm::MapMetadata(item.second, vmap, llvm::RF_None, nullptr, &missed));
+        }
+
+        if (variable->hasInitializer()) {
+            copy->setInitializer(llvm::MapValue(variable->getInitializer(), vmap, llvm::RF_None, nullptr, &missed));
+        }
+
+        copy_comdat(*copy, *variable);
+    }
+
+    for (const llvm::GlobalValue *global : ordered) {
+        const auto *function = llvm::dyn_cast<llvm::Function>(global);
+        if (function == nullptr) {
+            continue;
+        }
+
+        auto *copy = llvm::cast<llvm::Function>(vmap[function]);
+
+        if (function->isDeclaration()) {
+            continue;
+        }
+
+        if (!define(function)) {
+            copy->setLinkage(llvm::GlobalValue::ExternalLinkage);
+            copy->setPersonalityFn(nullptr);
+            continue;
+        }
+
+        auto argument = copy->arg_begin();
+        for (const llvm::Argument &original : function->args()) {
+            argument->setName(original.getName());
+            vmap[&original] = &*argument++;
+        }
+
+        llvm::SmallVector<llvm::ReturnInst *, 8> returns;
+        llvm::CloneFunctionInto(
+            copy, function, vmap, llvm::CloneFunctionChangeType::ClonedModule, returns, "", nullptr, nullptr, &missed);
+
+        if (function->hasPersonalityFn()) {
+            copy->setPersonalityFn(llvm::MapValue(function->getPersonalityFn(), vmap, llvm::RF_None, nullptr, &missed));
+        }
+
+        copy_comdat(*copy, *function);
+    }
+
+    for (const llvm::GlobalValue *global : ordered) {
+        const auto *alias = llvm::dyn_cast<llvm::GlobalAlias>(global);
+        if (alias == nullptr || !define(alias)) {
+            continue;
+        }
+
+        if (const llvm::Constant *aliasee = alias->getAliasee()) {
+            llvm::cast<llvm::GlobalAlias>(vmap[alias])->setAliasee(llvm::MapValue(aliasee, vmap, llvm::RF_None, nullptr, &missed));
+        }
+    }
+
+    // keep_module_flags_only drops every other named metadata from a piece anyway
+    if (const llvm::NamedMDNode *flags = module.getModuleFlagsMetadata()) {
+        llvm::NamedMDNode *copy = clone->getOrInsertModuleFlagsMetadata();
+        for (const llvm::MDNode *flag : flags->operands()) {
+            copy->addOperand(llvm::MapMetadata(flag, vmap, llvm::RF_None, nullptr, &missed));
+        }
+    }
+
+    if (missed.first != nullptr) {
+        if (verify_partitions()) {
+            llvm::errs() << "partition clone names '" << missed.first->getName() << "', which it does not hold\n";
+            std::abort();
+        }
+
+        return nullptr;
+    }
+
+    return clone;
+}
+
 struct Group
 {
     std::string label;
@@ -602,7 +888,8 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
     GlobalDigests digests;
 
     for (Group &group : groups) {
-        const std::unordered_set<const llvm::GlobalValue *> needed = reachable_from(group.roots);
+        const std::unordered_set<const llvm::GlobalValue *> needed =
+            needed_by(group.roots, home_of, group.files, group.shared, clone_inline);
         auto kind = [&](const llvm::GlobalValue *global) {
             return definition_of(global, needed, home_of, group.files, group.shared, clone_inline);
         };
@@ -612,7 +899,7 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
         partition.shared = group.shared;
         partition.clone_inline = clone_inline;
         partition.files = group.files;
-        partition.hex = partition_hex(module, needed, kind, env, digests);
+        partition.hex = partition_hex(needed, kind, env, digests);
 
         for (llvm::GlobalValue *root : group.roots) {
             if (root->hasName()) {
@@ -626,37 +913,74 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
     return partitions;
 }
 
-std::string Compiler::LLVM::materialize_partition(
+Compiler::LLVM::PartitionIndex Compiler::LLVM::index_partitions(
     CmpUnit &unit,
     llvm::Module &module,
-    const UnitPartition &part,
     const CodegenContext &ctx
 )
 {
-    const std::unordered_map<const llvm::Function *, AST::File *> home_of =
-        function_homes(unit, module, ctx);
+    PartitionIndex index;
+    index.home_of = function_homes(unit, module, ctx);
+
+    size_t position = 0;
+    for (const llvm::GlobalVariable &global : module.globals()) {
+        index.position[&global] = position++;
+    }
+    for (const llvm::Function &function : module) {
+        index.position[&function] = position++;
+    }
+    for (const llvm::GlobalAlias &alias : module.aliases()) {
+        index.position[&alias] = position++;
+    }
+    for (const llvm::GlobalIFunc &ifunc : module.ifuncs()) {
+        index.position[&ifunc] = position++;
+    }
+
+    return index;
+}
+
+std::string Compiler::LLVM::materialize_partition(
+    llvm::Module &module,
+    const UnitPartition &part,
+    const PartitionIndex &index
+)
+{
+    const std::unordered_map<const llvm::Function *, AST::File *> &home_of = index.home_of;
 
     const std::vector<llvm::GlobalValue *> roots = roots_from_names(module, part.root_names);
-    const std::unordered_set<const llvm::GlobalValue *> needed = reachable_from(roots);
+    const std::unordered_set<const llvm::GlobalValue *> needed =
+        needed_by(roots, home_of, part.files, part.shared, part.clone_inline);
 
     auto kind = [&](const llvm::GlobalValue *global) {
         return definition_of(global, needed, home_of, part.files, part.shared, part.clone_inline);
     };
 
+    // module order, which is the order CloneModule kept and the object's symbol order follows
+    std::vector<const llvm::GlobalValue *> ordered(needed.begin(), needed.end());
+    std::sort(ordered.begin(), ordered.end(), [&](const llvm::GlobalValue *left, const llvm::GlobalValue *right) {
+        return index.position.at(left) < index.position.at(right);
+    });
+
     llvm::ValueToValueMapTy vmap;
-    std::unique_ptr<llvm::Module> clone = llvm::CloneModule(
-        module, vmap, [&](const llvm::GlobalValue *global) {
+    std::unique_ptr<llvm::Module> clone = clone_needed(
+        module, ordered, [&](const llvm::GlobalValue *global) { return kind(global) != Definition::t_declared; }, vmap);
+
+    if (!clone) {
+        vmap.clear();
+        clone = llvm::CloneModule(module, vmap, [&](const llvm::GlobalValue *global) {
             return kind(global) != Definition::t_declared;
         });
+    }
 
     // an inline copy is a body the inliner may read and the object never holds
     if (part.clone_inline) {
-        for (llvm::Function &function : module) {
-            if (kind(&function) != Definition::t_inline_copy) {
+        for (const llvm::GlobalValue *global : ordered) {
+            const auto *function = llvm::dyn_cast<llvm::Function>(global);
+            if (function == nullptr || kind(function) != Definition::t_inline_copy) {
                 continue;
             }
 
-            if (auto *copy = llvm::dyn_cast_or_null<llvm::Function>(vmap.lookup(&function))) {
+            if (auto *copy = llvm::dyn_cast_or_null<llvm::Function>(vmap.lookup(function))) {
                 copy->setComdat(nullptr);
                 copy->setLinkage(llvm::GlobalValue::AvailableExternallyLinkage);
             }
@@ -667,6 +991,16 @@ std::string Compiler::LLVM::materialize_partition(
     keep_module_flags_only(*clone);
     drop_unused_declarations(*clone);
     canonicalize_unnamed_locals(*clone);
+
+    if (verify_partitions()) {
+        std::string problems;
+        llvm::raw_string_ostream stream(problems);
+        if (llvm::verifyModule(*clone, &stream)) {
+            stream.flush();
+            llvm::errs() << "partition " << part.label << " (" << part.hex << ") does not verify:\n" << problems << "\n";
+            std::abort();
+        }
+    }
 
     return Compiler::LLVM::bitcode_of(*clone);
 }
