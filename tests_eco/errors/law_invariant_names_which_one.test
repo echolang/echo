@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawInvariantNotShownAtStart  law_invariant_names_which_one.eco:15:5
+
+  The law 'walked::all' needs a loop invariant in 'walked' to hold where the loop starts, and nothing shows that it does.
+
+  14 | 
+  15 | law walked::all(string $a) => walked($a) == $a->size();
+     :     ^^^^^^
+  16 | 
+
+  7 |         law::invariant($i <= $a->size());
+  8 |         law::invariant($i == $i + 1);
+    :                        ------------ not shown where the loop starts
+  9 |         $i = $i + 1;
+
+  help: the values the loop starts from have to satisfy it: a `where` on the law can say so, or the invariant can claim less
+
+1 error, nothing was compiled.

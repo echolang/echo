@@ -356,9 +356,11 @@ def lemmaArguments (L : Sequent) (call : Term) (sight truths : List Term) : List
 -- the claim of a lemma about a function, a loop's or an induction hypothesis, at each call of it in
 -- sight where its premises hold: what the call is known to answer
 -- `onlyExtra`: the calls in `extra` alone, as a law's arguments are where its premises are shown
-def useGuarded (E : Scope) (s : Sequent) (extra : List Term := []) (onlyExtra : Bool := false) : Sequent × (Proof → Proof) :=
+-- also the premises a loop's lemma was not shown at, for the next round to read the calls in
+def useGuarded (E : Scope) (s : Sequent) (extra : List Term := []) (onlyExtra : Bool := false) :
+    Sequent × (Proof → Proof) × List Term :=
   let lemmas := E.guarded.filter fun (_, _, L) => !L.isTotality
-  if lemmas.isEmpty then (s, id) else
+  if lemmas.isEmpty then (s, id, []) else
   let K := { kitOf E s with eager := true }
   -- an argument a law is applied at, read as the calls it unfolds to
   let given := extra.map (K.norm · |>.1)
@@ -370,14 +372,14 @@ def useGuarded (E : Scope) (s : Sequent) (extra : List Term := []) (onlyExtra : 
       | none => 0)) then dedupTerms (terms.flatMap subtermsOf) else []
   let truths := dedupTerms (K.truths.map (·.2) ++ K.truths.map (fun (_, p) => (K.norm p).1))
   -- the kit is the sequent's: built again only once a lemma was added
-  let (s, wrap, _) := calls.foldl (fun (s, wrap, K) call =>
+  let (s, wrap, _, unshown) := calls.foldl (fun (s, wrap, K, unshown) call =>
     match call with
     | .app fn _ _ =>
-      (lemmas.filter (·.1 == fn)).foldl (fun (s, wrap, K) (_, k, L) =>
-        (lemmaArguments L call sight truths).foldl (fun (s, wrap, K) args =>
+      (lemmas.filter (·.1 == fn)).foldl (fun (s, wrap, K, unshown) (_, k, L) =>
+        (lemmaArguments L call sight truths).foldl (fun (s, wrap, K, unshown) args =>
           let σ := substOfList (namesOf L.vars) args
           let a := L.goal.subst σ
-          if s.hyps.any (·.beq a) then (s, wrap, K) else
+          if s.hyps.any (·.beq a) then (s, wrap, K, unshown) else
           let found : Option (List Deriv × List Deriv × List Nat) := do
             let ds ← args.mapM K.defined?
             let prems ← L.hyps.mapM fun h => match h.subst σ with
@@ -396,21 +398,28 @@ def useGuarded (E : Scope) (s : Sequent) (extra : List Term := []) (onlyExtra : 
             let defined := Atom.defined call
             let dDef := path.foldl (fun d j => Deriv.strict d j) (.definedOfSame lemma (.leaf (.bool true)))
             let s' := (s.addHyp defined).addHyp a
-            (s', fun p => wrap (.cut defined dDef (.cut a lemma p)), kitOf E s')
-          | none => (s, wrap, K)) (s, wrap, K)) (s, wrap, K)
-    | _ => (s, wrap, K)) (s, id, kitOf E s)
-  (s, wrap)
+            (s', fun p => wrap (.cut defined dDef (.cut a lemma p)), kitOf E s', unshown)
+          | none =>
+            -- a loop's premise is not in sight, so what the theory says of the calls in it is not either
+            let premises := if E.loops.contains fn then L.hyps.filterMap (fun h => match h.subst σ with
+              | .same p (.bool true) => some p
+              | _ => none) else []
+            (s, wrap, K, unshown ++ premises)) (s, wrap, K, unshown)) (s, wrap, K, unshown)
+    | _ => (s, wrap, K, unshown)) (s, id, kitOf E s, [])
+  (s, wrap, dedupTerms unshown)
 
 -- again while it learns something: what one call is known to answer may show the premises of a lemma
--- at the call around it, or rewrite the term into one a lemma speaks of
+-- at the call around it, or rewrite the term into one a lemma speaks of. a loop's premise not shown is
+-- read in the next round, where what the theory says of its calls may show it
 def useGuardedAll (E : Scope) (s : Sequent) (fuel : Nat) (extra : List Term := []) (onlyExtra : Bool := false) :
     Sequent × (Proof → Proof) :=
   match fuel with
   | 0 => (s, id)
   | fuel + 1 =>
-    let (s', wrap) := useGuarded E s extra onlyExtra
-    if s'.hyps.length == s.hyps.length then (s', wrap) else
-    let (s'', wrap') := useGuardedAll E s' fuel extra onlyExtra
+    let (s', wrap, unshown) := useGuarded E s extra onlyExtra
+    let fresh := unshown.filter fun p => !extra.any (·.beq p)
+    if s'.hyps.length == s.hyps.length && fresh.isEmpty then (s', wrap) else
+    let (s'', wrap') := useGuardedAll E s' fuel (extra ++ fresh) onlyExtra
     (s'', fun p => wrap (wrap' p))
 
 -- where two sequences in a term are compared, the index where they first differ: the call that

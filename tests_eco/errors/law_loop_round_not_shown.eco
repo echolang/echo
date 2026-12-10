@@ -1,0 +1,14 @@
+// an invariant a round breaks only past values the search tries: the error names the loop
+function walked(const string& $a) : usize
+{
+    usize $i = 0;
+
+    while ($i < $a->size()) {
+        law::invariant($i <= $a->size() && $i != 5);
+        $i = $i + 1;
+    }
+
+    return $i;
+}
+
+law walked::all(string $a) => walked($a) == $a->size();

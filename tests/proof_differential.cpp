@@ -368,7 +368,15 @@ TEST_CASE("the model of a container answers what the compiled program does", "[p
                 case 2: if (length > 0) { body += "    $a->pop();\n"; length--; } break;
                 case 3:
                 case 4: if (length > 0) { body += fmt::format("    $a[{}] = {};\n", pick(length), element()); } break;
-                default: if (pick(4) == 0) { body += "    $a->clear();\n"; length = 0; } break;
+                default:
+                    if (pick(4) == 0) {
+                        body += "    $a->clear();\n";
+                        length = 0;
+                    }
+                    else {
+                        body += fmt::format("    $a->reserve({});\n", length + 4);
+                    }
+                    break;
             }
         }
 
@@ -401,7 +409,7 @@ TEST_CASE("the model of a container answers what the compiled program does", "[p
 }
 
 // text is read as its bytes: every row starts from a literal, runs pushes, appends, concatenations,
-// substrings and clears, and reads one value back, a byte, the size, `==` or `<`, which the kernel has
+// substrings, reserves and clears, and reads one value back, a byte, the size, `==` or `<`, which the kernel has
 // to prove the program prints
 TEST_CASE("the model of text answers what the compiled program does", "[proof][differential]")
 {
@@ -456,6 +464,9 @@ TEST_CASE("the model of text answers what the compiled program does", "[proof][d
                     if (pick(4) == 0) {
                         body += "    $s->clear();\n";
                         bytes.clear();
+                    }
+                    else {
+                        body += fmt::format("    $s->reserve({});\n", bytes.size() + 8);
                     }
                     break;
             }

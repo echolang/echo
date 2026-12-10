@@ -22,7 +22,7 @@ namespace
     typedef AST::ModelOperation Op;
 
     // each interface's requirements in declaration order, the slot order: no requirement name is in the compiler
-    constexpr std::array k_sequence_slots { Op::t_count, Op::t_empty, Op::t_pop, Op::t_clear };
+    constexpr std::array k_sequence_slots { Op::t_count, Op::t_empty, Op::t_pop, Op::t_clear, Op::t_reserve };
     constexpr std::array k_fixed_sequence_slots { Op::t_count, Op::t_empty };
     constexpr std::array k_window_slots { Op::t_count, Op::t_empty, Op::t_sub };
     constexpr std::array k_const_window_slots { Op::t_sub };
@@ -41,6 +41,7 @@ namespace
         Op::t_append,
         Op::t_push,
         Op::t_clear,
+        Op::t_reserve,
     };
 
     // a `law::` row names a model; a `contract::` row only lends its slots to a type a `law::` row modelled
@@ -383,6 +384,7 @@ bool AST::model_operation_writes(AST::ModelOperation operation)
         case ModelOperation::t_clear:
         case ModelOperation::t_advance:
         case ModelOperation::t_append:
+        case ModelOperation::t_reserve:
             return true;
 
         case ModelOperation::t_none:

@@ -266,12 +266,16 @@ const AST::LawTranslator::CursorModel &AST::LawTranslator::cursor_model(const Pr
     return _cursors.back();
 }
 
-std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_id_t window)
+std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_id_t window, bool grown)
 {
     const Sort sort = _store->at(window).sort;
 
     for (const SequenceModel &known : _sequences) {
         if (sort.is_data() && known.datatype == sort.datatype) {
+            if (grown) {
+                return {};
+            }
+
             return { _store->app(known.fits, { window }) };
         }
     }
@@ -314,13 +318,70 @@ std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_i
         const size_t fields = _store->datatype(sort.datatype).constructors[0].fields.size();
 
         for (size_t k = 0; k < fields; k++) {
-            for (const term_id_t held : window_invariant(_store->proj(window, 0, static_cast<uint32_t>(k)))) {
+            for (const term_id_t held : window_invariant(_store->proj(window, 0, static_cast<uint32_t>(k)), grown)) {
                 holds.push_back(held);
             }
         }
     }
 
     return holds;
+}
+
+bool AST::LawTranslator::keeps_length(Proof::term_id_t after, Proof::term_id_t before)
+{
+    if (after == before) {
+        return true;
+    }
+
+    // a copy: a projection interned below may move the store's terms
+    const Proof::Term term = _store->at(after);
+
+    if (term.kind == Proof::TermKind::t_ite) {
+        return keeps_length(term.args[1], before) && keeps_length(term.args[2], before);
+    }
+
+    // an integer or a bool holds no sequence
+    if (!term.sort.is_data()) {
+        return true;
+    }
+
+    for (const SequenceModel &known : _sequences) {
+        if (known.datatype != term.sort.datatype) {
+            continue;
+        }
+
+        if (term.kind == Proof::TermKind::t_ctor) {
+            return term.value == 0;
+        }
+
+        // what `pop` leaves
+        if (term.kind == Proof::TermKind::t_proj && term.aux == 1 && term.value == 0) {
+            return keeps_length(term.args[0], before);
+        }
+
+        const bool cut = _text.has_value() && known.datatype == _text->datatype
+            && (term.value == _text->take || term.value == _text->drop);
+
+        if (term.kind == Proof::TermKind::t_app && (term.value == known.set || cut)) {
+            return keeps_length(term.args[0], before);
+        }
+
+        return false;
+    }
+
+    const Proof::Datatype &type = _store->datatype(term.sort.datatype);
+
+    if (term.kind != Proof::TermKind::t_ctor || type.constructors.size() != 1) {
+        return false;
+    }
+
+    for (size_t k = 0; k < term.args.size(); k++) {
+        if (!keeps_length(term.args[k], _store->proj(before, 0, static_cast<uint32_t>(k)))) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 const AST::LawTranslator::FixedModel &AST::LawTranslator::fixed_model(
@@ -575,6 +636,7 @@ Proof::term_id_t AST::LawTranslator::model_call(
         case ModelOperation::t_pop:
         case ModelOperation::t_clear:
         case ModelOperation::t_append:
+        case ModelOperation::t_reserve:
         case ModelOperation::t_advance:
         case ModelOperation::t_current:
         case ModelOperation::t_key:
@@ -691,6 +753,10 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
             changed = _store->ctor(sequence->datatype, 0, {});
             break;
 
+        // read by `reserve`, as a statement: the program stops where there is no room
+        case ModelOperation::t_reserve:
+            refuse(fmt::format("'{}' anywhere but a statement of its own", node.decl->func_name()), &node);
+
         case ModelOperation::t_append:
             if (args.size() != 2 || !_text.has_value() || _text->datatype != sequence->datatype) {
                 refuse(fmt::format("'{}', which appends something other than a run of bytes", node.decl->func_name()), &node);
@@ -727,6 +793,77 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
     assign(place, changed, env, &node);
 
     return answer;
+}
+
+Proof::term_id_t AST::LawTranslator::room_for(AST::FunctionCallExprNode &node, Proof::term_id_t count, const SequenceModel &model)
+{
+    const Sort length = length_sort();
+    const ComplexType *owner = _models.modelled_owner(*node.decl);
+    term_id_t room = _store->true_term();
+
+    // text keeps a terminator past its bytes, so a block of the largest `usize` is never asked for
+    if (owner != nullptr && _models.model_of(owner) == ContainerModel::t_text) {
+        room = _store->op(Op::t_lt, Sort::boolean(), { count, _store->integer(length.mask(), length) });
+        require(room, &node, "a reserve of more bytes than a block can hold");
+        return room;
+    }
+
+    // a count whose bytes pass the largest `usize` saturates, and no allocator answers that
+    uint64_t bytes = 0;
+
+    if (model.element.is_bool()) {
+        bytes = 1;
+    }
+    else if (model.element.is_int()) {
+        bytes = model.element.bits / 8;
+    }
+    else {
+        refuse(fmt::format("'{}' of elements whose size a law does not know", node.decl->func_name()), &node);
+    }
+
+    if (bytes > 1) {
+        room = _store->op(Op::t_le, Sort::boolean(), { count, _store->integer(length.mask() / bytes, length) });
+        require(room, &node, "a reserve of more elements than a block can hold");
+    }
+
+    return room;
+}
+
+Proof::term_id_t AST::LawTranslator::reserve(
+    AST::FunctionCallExprNode &call,
+    const AST::NodeReferenceList &list,
+    size_t index,
+    const AST::LawTranslator::Continuation *rest,
+    AST::LawTranslator::Bindings env
+)
+{
+    if (call.arguments.size() != 2 || call.decl->args.size() != 2 || _frames.empty()) {
+        refuse(fmt::format("'{}', which makes room for something other than a count", call.decl->func_name()), &call);
+    }
+
+    const Sort sort = _store->at(value(call.arguments[0], env)).sort;
+    const auto model = std::find_if(_sequences.begin(), _sequences.end(), [&](const SequenceModel &known) {
+        return sort.is_data() && known.datatype == sort.datatype;
+    });
+
+    if (model == _sequences.end()) {
+        refuse(fmt::format("'{}' over something that is not a sequence", call.decl->func_name()), &call);
+    }
+
+    const term_id_t count = arrive(value(call.arguments[1], env), call.decl->args[1]->type(), &call);
+    const term_id_t room = room_for(call, count, *model);
+
+    // the value is as it was, so only the rest is owed: it runs where there is room, and the program
+    // stops where there is not
+    if (room == _store->true_term()) {
+        return sequence(list, index + 1, rest, env);
+    }
+
+    _path.push_back(room);
+    const term_id_t after = sequence(list, index + 1, rest, env);
+    _path.pop_back();
+
+    return _store->ite(room, after, unreachable(_frames.back().result));
 }
 
 void AST::LawTranslator::assign_element(

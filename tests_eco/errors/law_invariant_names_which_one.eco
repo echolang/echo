@@ -1,0 +1,15 @@
+// two invariants, the second false where the loop starts: the error names the second
+function walked(const string& $a) : usize
+{
+    usize $i = 0;
+
+    while ($i < $a->size()) {
+        law::invariant($i <= $a->size());
+        law::invariant($i == $i + 1);
+        $i = $i + 1;
+    }
+
+    return $i;
+}
+
+law walked::all(string $a) => walked($a) == $a->size();

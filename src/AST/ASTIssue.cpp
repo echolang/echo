@@ -24,6 +24,22 @@ std::vector<AST::IssueLabel> AST::label_outside_primary(
     return { AST::IssueLabel { at.make_slice(), std::move(message) } };
 }
 
+std::vector<AST::IssueLabel> AST::label_outside_primary(
+    const AST::CodeRef &code_ref,
+    const TokenSpan &at,
+    std::string message
+)
+{
+    const auto [primary_line, primary_end] = code_ref.line_range();
+    const uint32_t label_line = at.first().line();
+
+    if (label_line >= primary_line && label_line <= primary_end) {
+        return {};
+    }
+
+    return { AST::IssueLabel { at.slice(), std::move(message) } };
+}
+
 ISSUE_MESSAGE_FNC(GenericError)
 {
     return _message;
@@ -597,6 +613,103 @@ std::vector<AST::IssueLabel> AST::Issue::LawOperationNotShownDefined::labels() c
 std::vector<AST::IssueNote> AST::Issue::LawOperationNotShownDefined::notes() const
 {
     return { IssueNote { NoteKind::t_help, "a `where` that rules it out shows it, or a proof that splits on it" } };
+}
+
+ISSUE_MESSAGE_FNC(LawOperationNotShownInLoop)
+{
+    return fmt::format(
+        "The law '{}' reaches {}, and the invariants of the loop it is in do not show that it cannot happen.",
+        law_name,
+        what
+    );
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawOperationNotShownInLoop::labels() const
+{
+    return label_outside_primary(code_ref, at, "reached here");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawOperationNotShownInLoop::notes() const
+{
+    return { IssueNote { NoteKind::t_help, "a round knows only the loop's invariants and its condition: an invariant that rules it out shows it" } };
+}
+
+ISSUE_MESSAGE_FNC(LawInvariantNotShownAtStart)
+{
+    return fmt::format(
+        "The law '{}' needs a loop invariant in '{}' to hold where the loop starts, and nothing shows that it does.",
+        law_name,
+        function
+    );
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawInvariantNotShownAtStart::labels() const
+{
+    return label_outside_primary(code_ref, stated, "not shown where the loop starts");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawInvariantNotShownAtStart::notes() const
+{
+    if (in_a_round) {
+        return { IssueNote {
+            NoteKind::t_help,
+            "the loop starts in a round of the loop around it, which knows only that loop's invariants and its condition: one of them has to show it"
+        } };
+    }
+
+    return { IssueNote { NoteKind::t_help, "the values the loop starts from have to satisfy it: a `where` on the law can say so, or the invariant can claim less" } };
+}
+
+ISSUE_MESSAGE_FNC(LawInvariantNotKept)
+{
+    return fmt::format(
+        "The law '{}' needs a loop invariant in '{}' to hold again after every round, and a round may break it.",
+        law_name,
+        function
+    );
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawInvariantNotKept::labels() const
+{
+    return label_outside_primary(code_ref, stated, "may not hold after a round");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawInvariantNotKept::notes() const
+{
+    std::vector<IssueNote> notes;
+
+    if (!example.empty()) {
+        notes.push_back(IssueNote { NoteKind::t_note, fmt::format("it holds where a round starts from {}, and not after it", example) });
+    }
+
+    notes.push_back(IssueNote {
+        NoteKind::t_help,
+        "a round knows only the loop's invariants and its condition, and this has to follow from them one round later, where the loop ends too"
+    });
+
+    return notes;
+}
+
+ISSUE_MESSAGE_FNC(LawLoopRoundNotShown)
+{
+    return fmt::format(
+        "The law '{}' reaches a loop in '{}' whose rounds are not shown to keep its invariants.",
+        law_name,
+        function
+    );
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawLoopRoundNotShown::labels() const
+{
+    return label_outside_primary(code_ref, at, "this loop");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawLoopRoundNotShown::notes() const
+{
+    return { IssueNote {
+        NoteKind::t_help,
+        "each invariant has to hold again after a round from the invariants and the condition alone, and `law::decreases` can say what a round makes smaller"
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawRefuted)

@@ -9,6 +9,7 @@
 #include "Token.h"
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -37,6 +38,24 @@ namespace AST
         std::string function;
     };
 
+    struct LoopRound;
+
+    // what a condition is owed for, which is what a failure of it says
+    enum class DefinednessKind
+    {
+        // `/ % << >>`, a call that stops the program, an `assert`
+        t_operation,
+
+        // a `law::invariant` at the top of a round, over its loop's own parameters
+        t_invariant,
+
+        // the same where its loop starts, over the values it starts from
+        t_invariant_at_start,
+
+        // every round of a loop with invariants, folded into its `defined$` predicate
+        t_loop_round,
+    };
+
     // an operation that is defined only for some operands (`/`, `%`, a shift, a call that stops the
     // program) and what keeps it defined, under the path that reaches it: a law holds only where
     // every one it reaches does
@@ -49,6 +68,38 @@ namespace AST
 
         // how many of the law's premises are in force where it is reached
         size_t premises = 0;
+
+        DefinednessKind kind = DefinednessKind::t_operation;
+
+        // what an invariant states, as written
+        std::optional<TokenSpan> stated;
+
+        // a `t_loop_round`'s loop, for a failure to name which of its obligations a round may not keep
+        std::shared_ptr<const LoopRound> round;
+    };
+
+    // what each round of a loop owes, over the loop's own parameters: never a verdict, only what a
+    // failure of its folded condition is put into words from
+    struct LoopRound
+    {
+        std::vector<Proof::term_id_t> params;
+        std::vector<std::string> names;
+
+        // what the loop's lemma assumes where a round starts, the invariants among them, and what holds
+        // of the values it reads on every path to it
+        std::vector<Proof::term_id_t> premises;
+        std::vector<Proof::term_id_t> entry;
+
+        // each invariant, and what it states as written
+        std::vector<Proof::term_id_t> invariants;
+        std::vector<std::optional<TokenSpan>> stated;
+
+        // each path to the next round, and the values that round starts from
+        std::vector<Proof::term_id_t> paths;
+        std::vector<std::vector<Proof::term_id_t>> next;
+
+        // everything else a round owes, a loop inside among it
+        std::vector<DefinednessCondition> body;
     };
 
     // a law as terms: its parameters as variables, in order, and what it states over them
@@ -182,7 +233,14 @@ namespace AST
             const std::function<Proof::term_id_t(Bindings &)> *next = nullptr;
             bool leading = false;
             std::vector<Proof::term_id_t> invariants;
+            std::vector<std::optional<TokenSpan>> stated;
             std::vector<Proof::term_id_t> measures;
+
+            // what each invariant owes at the top of the first round, required again where the loop starts
+            // over the values it starts from, and what a failure of a later round is put into words from
+            std::vector<DefinednessCondition> at_start;
+            std::shared_ptr<LoopRound> round;
+            std::optional<TokenReference> at;
 
             // the parameters of its function, and the paths to each `break` that leaves them as they came:
             // what holds of the values it hands out there. any other `break` says nothing
@@ -294,7 +352,13 @@ namespace AST
         Proof::term_id_t value(ExprNode *expr, Bindings &env);
 
         // `path -> guard` into the current sink. a guard that is already true costs nothing
-        void require(Proof::term_id_t guard, const Node *at, const std::string &what);
+        void require(
+            Proof::term_id_t guard,
+            const Node *at,
+            const std::string &what,
+            DefinednessKind kind = DefinednessKind::t_operation,
+            std::optional<TokenSpan> stated = std::nullopt
+        );
         void require(DefinednessCondition condition);
         Proof::term_id_t path_term() const;
 
@@ -376,8 +440,13 @@ namespace AST
         const WindowModel &window_model(const Proof::Sort &element);
 
         // what every sequence, slice and cursor a program holds satisfies, as premises over a law's or a loop's
-        // parameter, through every field of a struct
-        std::vector<Proof::term_id_t> window_invariant(Proof::term_id_t window);
+        // parameter, through every field of a struct. `grown`: a value a loop carries, whose own sequences a
+        // round may push past where `fits` holds, so it says nothing of them
+        std::vector<Proof::term_id_t> window_invariant(Proof::term_id_t window, bool grown = false);
+
+        // does `after` hold every sequence of `before` at no greater length: the same, popped, cleared,
+        // cut, an element replaced, or a struct whose fields each do. what keeps `fits` across a round
+        bool keeps_length(Proof::term_id_t after, Proof::term_id_t before);
         Proof::Sort length_sort() const;
 
         // a call of a modelled operation that leaves its container as it was
@@ -388,6 +457,13 @@ namespace AST
 
         // the container written back with the change, and what the call answers
         Proof::term_id_t effect(FunctionCallExprNode &node, Bindings &env);
+
+        // what keeps a `reserve` of `count` from stopping the program, required where it is reached: a block
+        // size the allocator is asked for
+        Proof::term_id_t room_for(FunctionCallExprNode &node, Proof::term_id_t count, const SequenceModel &model);
+
+        // a `reserve` statement: the value as it was, and the rest only where there is room
+        Proof::term_id_t reserve(FunctionCallExprNode &call, const NodeReferenceList &list, size_t index, const Continuation *rest, Bindings env);
 
         // `$c[$i] = value`, as the container with that one element replaced
         void assign_element(FunctionCallExprNode &element, Proof::term_id_t arriving, Bindings &env, const Node *at);

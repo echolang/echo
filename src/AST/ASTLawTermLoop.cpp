@@ -3,6 +3,7 @@
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTRecursiveVisitor.h"
+#include "AST/ASTSourceToken.h"
 #include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
 #include "AST/ForStatementNode.h"
@@ -23,6 +24,31 @@ namespace
     typedef Proof::Op Op;
     typedef Proof::Sort Sort;
     typedef Proof::term_id_t term_id_t;
+
+    // the tokens between a call's parentheses, for a label under what it states
+    std::optional<TokenSpan> argument_span(const AST::FunctionCallExprNode &call)
+    {
+        const TokenCollection &tokens = call.token_function_name.get_collection_ref();
+        const size_t open = call.token_function_name.get_handle() + 1;
+
+        if (open >= tokens.size() || tokens[open].type() != Token::Type::t_open_paren) {
+            return std::nullopt;
+        }
+
+        size_t depth = 0;
+
+        for (size_t i = open; i < tokens.size(); i++) {
+            const Token::Type type = tokens[i].type();
+            depth += type == Token::Type::t_open_paren ? 1 : 0;
+            depth -= type == Token::Type::t_close_paren ? 1 : 0;
+
+            if (depth == 0) {
+                return i > open + 1 ? std::optional(TokenSpan { &tokens, open + 1, i - 1 }) : std::nullopt;
+            }
+        }
+
+        return std::nullopt;
+    }
 
     // what a subtree names and may change, in the order it first names it
     class WriteScan : public AST::RecursiveVisitor
@@ -247,9 +273,12 @@ Proof::term_id_t AST::LawTranslator::assertion(
 
     if (invariant) {
         loop->invariants.push_back(holds);
+        loop->stated.push_back(argument_span(call));
+        require(holds, &call, "a loop invariant that may not hold", DefinednessKind::t_invariant, loop->stated.back());
     }
-
-    require(holds, &call, invariant ? "a loop invariant that may not hold" : "an assertion that may not hold");
+    else {
+        require(holds, &call, "an assertion that may not hold");
+    }
 
     // the rest runs where it holds; a debug build stops where it does not
     _path.push_back(holds);
@@ -307,6 +336,10 @@ Proof::term_id_t AST::LawTranslator::loop(
         _loop_lemmas[*shape.lemma].entry = shape.entry_facts;
     }
 
+    if (shape.round != nullptr) {
+        shape.round->entry = shape.entry_facts;
+    }
+
     std::vector<term_id_t> args;
 
     for (const auto *group : { &shape.reads, &shape.carried }) {
@@ -322,15 +355,27 @@ Proof::term_id_t AST::LawTranslator::loop(
     }
 
     // what keeps the loop's function defined, over the values it starts from
+    Proof::Substitution replace;
+    const std::vector<term_id_t> &params = _store->function(shape.function).params;
+
+    for (size_t i = 0; i < params.size() && i < args.size(); i++) {
+        replace.emplace(params[i], args[i]);
+    }
+
+    // each invariant where the loop starts, as the first round owes it, ahead of the rounds that keep
+    // them: a failure there is the start's, not a round's
+    for (DefinednessCondition at_start : shape.at_start) {
+        at_start.holds = _store->substitute(at_start.holds, replace);
+        at_start.kind = DefinednessKind::t_invariant_at_start;
+        require(std::move(at_start));
+    }
+
     if (const auto owed = _conditions.find(&statement); owed != _conditions.end()) {
-        Proof::Substitution replace;
-        const std::vector<term_id_t> &params = _store->function(shape.function).params;
-
-        for (size_t i = 0; i < params.size() && i < args.size(); i++) {
-            replace.emplace(params[i], args[i]);
-        }
-
         for (DefinednessCondition condition_owed : owed->second) {
+            if (condition_owed.kind == DefinednessKind::t_invariant) {
+                continue;
+            }
+
             condition_owed.holds = _store->substitute(condition_owed.holds, replace);
             require(std::move(condition_owed));
         }
@@ -450,6 +495,10 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
     std::vector<Proof::Constructor> cases { std::move(ended) };
     shape.exit = _store->add_datatype({ name + "$exit", std::move(cases) });
     shape.function = _store->declare_function(name, Sort::data(shape.exit));
+
+    if (const TokenReference *token = AST::source_token_of(statement)) {
+        shape.at.emplace(*token);
+    }
 
     Loop &loop = _loops.emplace(&statement, std::move(shape)).first->second;
 
@@ -632,16 +681,27 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
             claim = _store->op(Op::t_and, Sort::boolean(), { claim, post });
             const std::vector<term_id_t> measures = loop.measures.empty() ? measure_candidates(test) : loop.measures;
 
-            // a slice or a cursor it is handed is one the program built, as a law's parameter is
+            // a slice or a cursor it is handed is one the program built, as a law's parameter is. a sequence a
+            // round may lengthen may grow past `fits`, which an invariant bounding it shows instead
             std::vector<term_id_t> premises;
+            const std::vector<std::vector<term_id_t>> &rounds = _frames.back().self_calls;
 
-            for (const term_id_t param : params) {
-                for (const term_id_t holds : window_invariant(param)) {
+            for (size_t i = 0; i < params.size(); i++) {
+                const bool grown = std::any_of(rounds.begin(), rounds.end(), [&](const std::vector<term_id_t> &args) {
+                    return i >= args.size() || !keeps_length(args[i], params[i]);
+                });
+
+                for (const term_id_t holds : window_invariant(params[i], grown)) {
                     premises.push_back(holds);
                 }
             }
 
             premises.insert(premises.end(), loop.invariants.begin(), loop.invariants.end());
+
+            if (loop.round != nullptr) {
+                loop.round->premises = premises;
+            }
+
             loop.lemma = _loop_lemmas.size();
             _loop_lemmas.push_back(LoopLemma { loop.function, std::move(premises), claim, measures, {} });
         }

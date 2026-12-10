@@ -1,9 +1,9 @@
 // a container is read through the operations its type marks, and nothing else of it
 
-function reserved(array<int32> $a) : usize
+// how much room an array has is no part of its value
+function roomy(array<int32> $a) : bool
 {
-    $a->reserve(8);
-    return $a->count();
+    return $a->capacity() >= $a->count();
 }
 
 // a slice borrows its elements, so writing one changes a value the law does not hold
@@ -24,7 +24,7 @@ function first(fixed_array<int32, 100> $f) : int32
     return $f[0];
 }
 
-law reserving(array<int32> $a) => reserved($a) == $a->count();
+law roomy::holds(array<int32> $a) => roomy($a);
 law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
 law lending(array<int32> $a) => window($a) == $a->count();
 law large(fixed_array<int32, 100> $f) => first($f) == $f[0];

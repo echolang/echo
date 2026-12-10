@@ -4,23 +4,23 @@ expect: fail
 --- OUT --->
 [error] LawReachesUnprovable  law_container_unmodelled.eco:27:5
 
-  The law 'reserving' cannot be checked: it reaches 'reserve' of 'array<int32>', which a law does not read in 'reserved'.
+  The law 'roomy::holds' cannot be checked: it reaches 'capacity' of 'array<int32>', which a law does not read in 'roomy'.
 
   26 | 
-  27 | law reserving(array<int32> $a) => reserved($a) == $a->count();
-     :     ^^^^^^^^^
+  27 | law roomy::holds(array<int32> $a) => roomy($a);
+     :     ^^^^^
   28 | law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
 
-  4 | {
-  5 |     $a->reserve(8);
-    :         ------- reached here
-  6 |     return $a->count();
+  5 | {
+  6 |     return $a->capacity() >= $a->count();
+    :                -------- reached here
+  7 | }
 
 [error] LawReachesUnprovable  law_container_unmodelled.eco:28:5
 
   The law 'writing' cannot be checked: it reaches a write through 'slice<int32>', into elements another value owns in 'through'.
 
-  27 | law reserving(array<int32> $a) => reserved($a) == $a->count();
+  27 | law roomy::holds(array<int32> $a) => roomy($a);
   28 | law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
      :     ^^^^^^^
   29 | law lending(array<int32> $a) => window($a) == $a->count();

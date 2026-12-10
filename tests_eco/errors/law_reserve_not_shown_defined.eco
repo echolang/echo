@@ -1,0 +1,8 @@
+// a reserve whose bytes pass the largest `usize` stops the program, so a law over it has to rule that out
+function reserved(array<int32> $a, usize $n) : usize
+{
+    $a->reserve($n);
+    return $a->count();
+}
+
+law reserved::unchanged(array<int32> $a, usize $n) => reserved($a, $n) == $a->count();

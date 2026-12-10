@@ -40,9 +40,10 @@ public function decreases<T>(T $measure) : void;
  * What holds each time this loop's condition is tested.
  *
  * Written first in the body of a `while` or a `for`, before anything the loop does. A debug build
- * checks it at the top of every round, as an `assert`. A law gets it as a fact: shown where the loop
- * starts and kept by every round, it holds where the loop ends, together with the condition being
- * false there. That is how a law about a function with a loop in it is proven.
+ * checks it at the top of every round, as an `assert`. A law asks one test more, after the last round:
+ * shown where the loop starts and kept by every round, that one included, it holds where the loop
+ * ends, together with the condition being false there. That is how a law about a function with a loop
+ * in it is proven.
  */
 #[echoc::builtin: law_invariant]
 public function invariant(bool $holds) : void;
@@ -54,7 +55,8 @@ public function invariant(bool $holds) : void;
  * says what value the body keeps, so a law reads `$a->count()` as the length of a sequence
  * rather than as a read of whatever field holds it. The element operator is `get`, the append
  * operator `push`, a constructor with no parameters the empty sequence, and a copy constructor a
- * copy. A method that only hands its own parameters to one of those is that operation too.
+ * copy. `reserve` makes room and leaves the value as it was. A method that only hands its own
+ * parameters to one of those is that operation too.
  *
  * `internal`, because a law trusts it: a type that conforms is never read through its body, so
  * only the standard library may make that promise.
@@ -66,6 +68,7 @@ internal interface sequence<T>
     const function empty() : bool;
     function pop() : T;
     function clear() : void;
+    function reserve(usize $count) : void;
 }
 
 /**
@@ -120,7 +123,7 @@ internal interface text
 /**
  * The same for text that owns its bytes and may grow: still the bytes, and nothing about where
  * they live. `view()` is the same value, `concat` and `append` put two runs together, `push` adds
- * one byte.
+ * one byte, `reserve` leaves the bytes as they were.
  */
 #[echoc::core: law_owned_text]
 internal interface owned_text
@@ -135,6 +138,7 @@ internal interface owned_text
     function append(string $other) : void;
     function push(uint8 $byte) : void;
     function clear() : void;
+    function reserve(usize $capacity) : void;
 }
 
 /**

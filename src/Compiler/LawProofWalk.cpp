@@ -50,19 +50,163 @@ void Compiler::LawChecker::report_undefined(
     const AST::DefinednessCondition &condition
 )
 {
+    switch (condition.kind) {
+        case AST::DefinednessKind::t_operation:
+            report_operation(name, name_token, condition, false);
+            return;
+
+        case AST::DefinednessKind::t_invariant:
+        case AST::DefinednessKind::t_invariant_at_start:
+            report_at_start(name, name_token, condition, false);
+            return;
+
+        case AST::DefinednessKind::t_loop_round:
+            if (condition.round != nullptr && report_round(name, name_token, *condition.round, condition.function)) {
+                return;
+            }
+
+            {
+                const bool here = condition.at.has_value() && condition.at->file() == name_token.file();
+
+                _bundle.collector.collect_issue<AST::Issue::LawLoopRoundNotShown>(
+                    at(name_token),
+                    name,
+                    condition.function,
+                    here ? *condition.at : name_token
+                );
+            }
+            return;
+    }
+}
+
+void Compiler::LawChecker::report_operation(
+    const std::string &name,
+    const TokenReference &name_token,
+    const AST::DefinednessCondition &condition,
+    bool in_loop
+)
+{
     const std::string what = condition.function.empty()
         ? condition.what
         : fmt::format("{} in '{}'", condition.what, condition.function);
 
     // a label is drawn in the law's own file
     const bool here = condition.at.has_value() && condition.at->file() == name_token.file();
+    const TokenReference &label = here ? *condition.at : name_token;
 
-    _bundle.collector.collect_issue<AST::Issue::LawOperationNotShownDefined>(
+    if (in_loop) {
+        _bundle.collector.collect_issue<AST::Issue::LawOperationNotShownInLoop>(at(name_token), name, what, label);
+    }
+    else {
+        _bundle.collector.collect_issue<AST::Issue::LawOperationNotShownDefined>(at(name_token), name, what, label);
+    }
+}
+
+void Compiler::LawChecker::report_at_start(
+    const std::string &name,
+    const TokenReference &name_token,
+    const AST::DefinednessCondition &condition,
+    bool in_a_round
+)
+{
+    _bundle.collector.collect_issue<AST::Issue::LawInvariantNotShownAtStart>(
         at(name_token),
         name,
-        what,
-        here ? *condition.at : name_token
+        condition.function,
+        drawn_span(condition.stated, name_token),
+        in_a_round
     );
+}
+
+bool Compiler::LawChecker::report_round(
+    const std::string &name,
+    const TokenReference &name_token,
+    const AST::LoopRound &round,
+    const std::string &function
+)
+{
+    std::vector<term_id_t> given = round.premises;
+    given.insert(given.end(), round.entry.begin(), round.entry.end());
+
+    // an invariant the next round may start without, where this one held them all
+    for (size_t k = 0; k < round.invariants.size(); k++) {
+        for (size_t i = 0; i < round.next.size() && i < round.paths.size(); i++) {
+            Proof::Substitution next;
+
+            for (size_t p = 0; p < round.params.size() && p < round.next[i].size(); p++) {
+                next.emplace(round.params[p], round.next[i][p]);
+            }
+
+            std::vector<term_id_t> hypotheses = given;
+            hypotheses.push_back(round.paths[i]);
+            const Proof::Outcome outcome = _prover.refute(hypotheses, _store.substitute(round.invariants[k], next));
+
+            if (outcome.refuted) {
+                _bundle.collector.collect_issue<AST::Issue::LawInvariantNotKept>(
+                    at(name_token),
+                    name,
+                    function,
+                    drawn_span(k < round.stated.size() ? round.stated[k] : std::nullopt, name_token),
+                    round_example(round, outcome.counterexample)
+                );
+                return true;
+            }
+        }
+    }
+
+    // an operation of the round the invariants do not keep defined
+    for (const AST::DefinednessCondition &owed : round.body) {
+        if (owed.kind == AST::DefinednessKind::t_loop_round || !_prover.refute(given, owed.holds).refuted) {
+            continue;
+        }
+
+        if (owed.kind == AST::DefinednessKind::t_operation) {
+            report_operation(name, name_token, owed, true);
+        }
+        else {
+            report_at_start(name, name_token, owed, true);
+        }
+
+        return true;
+    }
+
+    // a loop inside, whose rounds are over its own values
+    for (const AST::DefinednessCondition &owed : round.body) {
+        if (owed.kind == AST::DefinednessKind::t_loop_round && owed.round != nullptr
+            && report_round(name, name_token, *owed.round, owed.function)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+std::string Compiler::LawChecker::round_example(const AST::LoopRound &round, const Proof::Assignment &values) const
+{
+    std::string out;
+
+    for (size_t p = 0; p < round.params.size() && p < round.names.size(); p++) {
+        if (_store.at(round.params[p]).sort.is_data()) {
+            continue;
+        }
+
+        for (const auto &[variable, value] : values) {
+            if (variable == round.params[p]) {
+                out += fmt::format("{}{} = {}", out.empty() ? "" : ", ", round.names[p], _store.render(value));
+            }
+        }
+    }
+
+    return out;
+}
+
+TokenSpan Compiler::LawChecker::drawn_span(const std::optional<TokenSpan> &span, const TokenReference &name_token) const
+{
+    if (span.has_value() && span->is_valid() && span->first().file() == name_token.file()) {
+        return *span;
+    }
+
+    return TokenSpan::of(name_token);
 }
 
 std::function<void()> Compiler::LawChecker::undefined_at(const Run &run, std::vector<AST::DefinednessCondition> own)

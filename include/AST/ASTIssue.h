@@ -55,6 +55,20 @@ public: \
     __VA_ARGS__ \
 };
 
+#define MAKE_ISSUE_DEF4(className, severity, arg1Type, arg1Name, arg2Type, arg2Name, arg3Type, arg3Name, arg4Type, arg4Name, ...) \
+class className : public IssueRecord { \
+public: \
+    arg1Type arg1Name; \
+    arg2Type arg2Name; \
+    arg3Type arg3Name; \
+    arg4Type arg4Name; \
+    className(const CodeRef &code_ref, arg1Type arg1Name, arg2Type arg2Name, arg3Type arg3Name, arg4Type arg4Name) : IssueRecord(severity, code_ref), arg1Name(arg1Name), arg2Name(arg2Name), arg3Name(arg3Name), arg4Name(arg4Name) {}; \
+    ~className() {}; \
+    ISSUE_CODE_OF(className) \
+    std::string message() const override; \
+    __VA_ARGS__ \
+};
+
 // the same shape with no code, for a kind whose name is not a classification. **Not a variant of
 // MAKE_ISSUE_DEF1 with a flag**: the whole difference is that this one has nothing to tell a tool, and a
 // parameter reading `false` at three sites hides that behind punctuation
@@ -117,6 +131,12 @@ namespace AST
     std::vector<IssueLabel> label_outside_primary(
         const CodeRef &code_ref,
         const TokenReference &at,
+        std::string message
+    );
+
+    std::vector<IssueLabel> label_outside_primary(
+        const CodeRef &code_ref,
+        const TokenSpan &at,
         std::string message
     );
 
@@ -312,6 +332,21 @@ namespace AST
         // an operation defined only for some operands (`/`, `%`, a shift, a call that stops the
         // program) that the law's premises do not keep defined. `at` is the operation
         MAKE_ISSUE_DEF3(LawOperationNotShownDefined, IssueSeverity::Error, const std::string, law_name, const std::string, what, const TokenReference, at, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
+        // the same inside a loop with invariants, where a round knows nothing else
+        MAKE_ISSUE_DEF3(LawOperationNotShownInLoop, IssueSeverity::Error, const std::string, law_name, const std::string, what, const TokenReference, at, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
+        // a `law::invariant` that the values its loop starts from are not shown to satisfy. `stated` is what
+        // it states; `in_a_round` where the loop starts in a round of another, which knows only that one's invariants
+        MAKE_ISSUE_DEF4(LawInvariantNotShownAtStart, IssueSeverity::Error, const std::string, law_name, const std::string, function, const TokenSpan, stated, const bool, in_a_round, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
+        // a `law::invariant` that a round may break. `example` is where a round starts that holds it before
+        // and not after, empty when the search found none it could name
+        MAKE_ISSUE_DEF4(LawInvariantNotKept, IssueSeverity::Error, const std::string, law_name, const std::string, function, const TokenSpan, stated, const std::string, example, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
+        // a loop with invariants whose rounds are not shown defined, with nothing found that breaks one.
+        // `at` is the loop
+        MAKE_ISSUE_DEF3(LawLoopRoundNotShown, IssueSeverity::Error, const std::string, law_name, const std::string, function, const TokenReference, at, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
 
         // a value of every variable for which the claim is false
         MAKE_ISSUE_DEF2(LawRefuted, IssueSeverity::Error, const std::string, law_name, const std::string, counterexample, std::vector<IssueNote> notes() const override;);

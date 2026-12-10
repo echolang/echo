@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawLoopRoundNotShown  law_loop_round_not_shown.eco:14:5
+
+  The law 'walked::all' reaches a loop in 'walked' whose rounds are not shown to keep its invariants.
+
+  13 | 
+  14 | law walked::all(string $a) => walked($a) == $a->size();
+     :     ^^^^^^
+  15 | 
+
+  5 | 
+  6 |     while ($i < $a->size()) {
+    :     ----- this loop
+  7 |         law::invariant($i <= $a->size() && $i != 5);
+
+  help: each invariant has to hold again after a round from the invariants and the condition alone, and `law::decreases` can say what a round makes smaller
+
+1 error, nothing was compiled.

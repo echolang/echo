@@ -1,0 +1,14 @@
+// a loop whose invariant does not hold: the error names the invariant, not the first operation inside it
+function walked(const string& $a) : usize
+{
+    usize $i = 0;
+
+    while ($i < $a->size()) {
+        law::invariant($i <= $a->size() && $a->sub(0, $i)->size() == $i + 1);
+        $i = $i + 1;
+    }
+
+    return $i;
+}
+
+law walked::all(string $a) => walked($a) == $a->size();

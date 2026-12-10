@@ -1,0 +1,92 @@
+// a loop that grows a sequence it carries: its invariant bounds the sequence, and the lemma takes no
+// `fits` of it, which a round that pushes could not keep where nothing bounds it
+
+function copied(const string& $raw) : string
+{
+    $out = '';
+    $out->reserve($raw->size());
+    usize $i = 0;
+
+    while ($i < $raw->size()) {
+        law::invariant($i <= $raw->size() && $out->size() == $i);
+        $out->push($raw->byte($i));
+        $i = $i + 1;
+    }
+
+    return $out;
+}
+
+// a string's block holds a terminator past its bytes, so a reserve of the largest `usize` stops
+law copied::same_size(string $raw) where $raw->size() < std::math::MAX_USIZE => copied($raw)->size() == $raw->size();
+
+function copied_array(const array<uint8>& $raw) : array<uint8>
+{
+    array<uint8> $out = [];
+    $out->reserve($raw->count());
+    usize $i = 0;
+
+    while ($i < $raw->count()) {
+        law::invariant($i <= $raw->count() && $out->count() == $i);
+        $out->push($raw[$i]);
+        $i = $i + 1;
+    }
+
+    return $out;
+}
+
+law copied_array::same_size(array<uint8> $raw) => copied_array($raw)->count() == $raw->count();
+
+// two bytes a round: `$i + $i` may wrap, and the law says where it does not
+function spelled(const string& $raw) : string
+{
+    $out = '';
+    usize $i = 0;
+
+    while ($i < $raw->size()) {
+        law::invariant($i <= $raw->size() && $out->size() == $i * 2);
+        $out->push(digit($raw->byte($i) >> 4));
+        $out->push(digit($raw->byte($i) & 15));
+        $i = $i + 1;
+    }
+
+    return $out;
+}
+
+function digit(uint8 $v) : uint8
+{
+    if ($v < 10) {
+        return $v + 48;
+    }
+
+    return $v + 87;
+}
+
+law spelled::doubles(string $raw) where $raw->size() < 0x4000000000000000 => spelled($raw)->size() == $raw->size() * 2;
+
+// an invariant that says nothing of the sequence the loop grows
+function counted(const string& $raw) : usize
+{
+    $out = '';
+    usize $i = 0;
+
+    while ($i < $raw->size()) {
+        law::invariant($i <= $raw->size());
+        $out->push(65);
+        $i = $i + 1;
+    }
+
+    return $i;
+}
+
+law counted::counts(string $raw) => counted($raw) == $raw->size();
+
+test values_agree_at_run_time
+{
+    assert(copied('abc') == 'abc');
+
+    array<uint8> $a = [1, 2, 3];
+    assert(copied_array($a)->count() == 3);
+
+    assert(spelled('Az') == '417a');
+    assert(counted('four') == 4);
+}

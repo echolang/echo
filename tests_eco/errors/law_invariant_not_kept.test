@@ -1,0 +1,55 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawInvariantNotKept  law_invariant_not_kept.eco:15:5
+
+  The law 'counted::all' needs a loop invariant in 'counted' to hold again after every round, and a round may break it.
+
+  14 | 
+  15 | law counted::all(uint32 $n) where $n > 0 => counted($n) == $n;
+     :     ^^^^^^^
+  16 | 
+
+  7 |     while ($i < $n) {
+  8 |         law::invariant($i < $n);
+    :                        ------- may not hold after a round
+  9 |         $i = $i + 1;
+
+  note: it holds where a round starts from $n = 1, $i = 0, and not after it
+  help: a round knows only the loop's invariants and its condition, and this has to follow from them one round later, where the loop ends too
+
+[error] LawInvariantNotShownAtStart  law_invariant_not_kept.eco:38:5
+
+  The law 'nested::all' needs a loop invariant in 'nested' to hold where the loop starts, and nothing shows that it does.
+
+  37 | 
+  38 | law nested::all(uint32 $n) where $n > 1 => nested($n) == $n;
+     :     ^^^^^^
+  39 | 
+
+  27 |         while ($col < $n) {
+  28 |             law::invariant($col + 1 < $n);
+     :                            ------------- not shown where the loop starts
+  29 |             $col = $col + 1;
+
+  help: the loop starts in a round of the loop around it, which knows only that loop's invariants and its condition: one of them has to show it
+
+[error] LawInvariantNotKept  law_invariant_not_kept.eco:60:5
+
+  The law 'carried::all' needs a loop invariant in 'carried' to hold again after every round, and a round may break it.
+
+  59 | 
+  60 | law carried::all(uint32 $n) where $n > 1 => carried($n) == $n;
+     :     ^^^^^^^
+  61 | 
+
+  49 |         while ($col < $n) {
+  50 |             law::invariant($col + 1 < $n);
+     :                            ------------- may not hold after a round
+  51 |             $col = $col + 1;
+
+  note: it holds where a round starts from $n = 2, $col = 0, and not after it
+  help: a round knows only the loop's invariants and its condition, and this has to follow from them one round later, where the loop ends too
+
+3 errors, nothing was compiled.

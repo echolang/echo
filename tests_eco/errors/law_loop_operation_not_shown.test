@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawOperationNotShownInLoop  law_loop_operation_not_shown.eco:17:5
+
+  The law 'walked::all' reaches a division by zero in 'walked', and the invariants of the loop it is in do not show that it cannot happen.
+
+  16 | 
+  17 | law walked::all(string $a, usize $d) => walked($a, $d) == $a->size();
+     :     ^^^^^^
+  18 | 
+
+   9 |         law::invariant($i <= $a->size());
+  10 |         $q = 10 / $d;
+     :                 - reached here
+  11 |         $i = $i + 1;
+
+  help: a round knows only the loop's invariants and its condition: an invariant that rules it out shows it
+
+1 error, nothing was compiled.

@@ -1,0 +1,36 @@
+// a reserve leaves the value as it was, where its count is one a block can hold
+
+function reserved(array<int32> $a, usize $n) : usize
+{
+    $a->reserve($n);
+    return $a->count();
+}
+
+law reserved::unchanged(array<int32> $a, usize $n) where $n <= 1024 => reserved($a, $n) == $a->count();
+
+function reserved_text(string $s, usize $n) : usize
+{
+    $s->reserve($n);
+    return $s->size();
+}
+
+law reserved_text::unchanged(string $s, usize $n) where $n < std::math::MAX_USIZE => reserved_text($s, $n) == $s->size();
+
+// bytes need no bound past the one every count has
+function reserved_bytes(array<uint8> $a, usize $n) : usize
+{
+    $a->reserve($n);
+    return $a->count();
+}
+
+law reserved_bytes::unchanged(array<uint8> $a, usize $n) => reserved_bytes($a, $n) == $a->count();
+
+test values_agree_at_run_time
+{
+    array<int32> $a = [1, 2, 3];
+    assert(reserved($a, 100) == 3);
+    assert(reserved_text('abc', 64) == 3);
+
+    array<uint8> $b = [1, 2];
+    assert(reserved_bytes($b, 10) == 2);
+}

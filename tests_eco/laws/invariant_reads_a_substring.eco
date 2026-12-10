@@ -1,0 +1,36 @@
+// an invariant over a substring: shown where the loop starts by what the theory says of `take` and
+// `drop`, which the lemma's premise is read for
+
+function walked(const string& $a) : usize
+{
+    usize $i = 0;
+
+    while ($i < $a->size()) {
+        law::invariant($i <= $a->size() && $a->sub(0, 0)->size() == 0);
+        $i = $i + 1;
+    }
+
+    return $i;
+}
+
+law walked::all(string $a) => walked($a) == $a->size();
+
+function prefixes(const string& $a) : usize
+{
+    usize $i = 0;
+
+    while ($i < $a->size()) {
+        law::invariant($i <= $a->size() && $a->sub(0, $i)->size() == $i);
+        $i = $i + 1;
+    }
+
+    return $i;
+}
+
+law prefixes::all(string $a) => prefixes($a) == $a->size();
+
+test values_agree_at_run_time
+{
+    assert(walked('abc') == 3);
+    assert(prefixes('abcd') == 4);
+}

@@ -1,0 +1,23 @@
+// a loop that only shortens the sequence it carries: the lemma keeps `fits` of it, which what the
+// theory says of a substring's size needs
+
+function trimmed(string $s) : usize
+{
+    usize $total = $s->size();
+    usize $n = 0;
+
+    while ($s->size() > 0) {
+        law::invariant($n + $s->size() == $total && $s->sub(0, $s->size())->size() == $s->size());
+        $s = $s->sub(1, $s->size() - 1);
+        $n = $n + 1;
+    }
+
+    return $n;
+}
+
+law trimmed::all(string $s) => trimmed($s) == $s->size();
+
+test values_agree_at_run_time
+{
+    assert(trimmed('abcd') == 4);
+}

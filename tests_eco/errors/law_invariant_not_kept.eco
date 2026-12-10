@@ -1,0 +1,60 @@
+// an invariant that holds where the loop starts and that a round breaks: the error names it and a round
+// that breaks it. the last test of the condition counts, which a debug build does not check
+function counted(uint32 $n) : uint32
+{
+    uint32 $i = 0;
+
+    while ($i < $n) {
+        law::invariant($i < $n);
+        $i = $i + 1;
+    }
+
+    return $i;
+}
+
+law counted::all(uint32 $n) where $n > 0 => counted($n) == $n;
+
+// a loop inside a round of another starts where only that loop's invariants are known, and the law's
+// premise is not among them
+function nested(uint32 $n) : uint32
+{
+    uint32 $total = 0;
+
+    for (uint32 $row = 0; $row < 4; $row = $row + 1) {
+        law::invariant($row <= 4);
+        uint32 $col = 0;
+
+        while ($col < $n) {
+            law::invariant($col + 1 < $n);
+            $col = $col + 1;
+        }
+
+        $total = $col;
+    }
+
+    return $total;
+}
+
+law nested::all(uint32 $n) where $n > 1 => nested($n) == $n;
+
+// with the premise carried as the outer loop's invariant, the inner one starts fine and a round breaks it
+function carried(uint32 $n) : uint32
+{
+    uint32 $total = 0;
+
+    for (uint32 $row = 0; $row < 4; $row = $row + 1) {
+        law::invariant($row <= 4 && $n > 1);
+        uint32 $col = 0;
+
+        while ($col < $n) {
+            law::invariant($col + 1 < $n);
+            $col = $col + 1;
+        }
+
+        $total = $col;
+    }
+
+    return $total;
+}
+
+law carried::all(uint32 $n) where $n > 1 => carried($n) == $n;

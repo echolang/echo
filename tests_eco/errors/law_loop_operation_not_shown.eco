@@ -1,0 +1,17 @@
+// a division in a loop with an invariant: the error names the division, which only an invariant can
+// keep defined, rather than the invariant, which holds
+function walked(const string& $a, usize $d) : usize
+{
+    usize $i = 0;
+    usize $q = 0;
+
+    while ($i < $a->size()) {
+        law::invariant($i <= $a->size());
+        $q = 10 / $d;
+        $i = $i + 1;
+    }
+
+    return $i + $q - $q;
+}
+
+law walked::all(string $a, usize $d) => walked($a, $d) == $a->size();

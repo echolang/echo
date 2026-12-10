@@ -1,4 +1,5 @@
 import EchoKernel.Logic.Linear
+import EchoKernel.Builder.Steps
 
 /-
 the untrusted half of the linear rule: Fourier-Motzkin elimination that keeps, for every row it
@@ -22,7 +23,8 @@ def FMRow.add (a b : FMRow) (ka kb : Nat) : FMRow :=
   ⟨(a.coefs.zip b.coefs).map (fun (x, y) => ka * x + kb * y), ka * a.const + kb * b.const,
     (a.mult.zip b.mult).map (fun (x, y) => ka * x + kb * y)⟩
 
--- a nonnegative combination of `rows` with every coefficient zero and a constant of at least one
+-- a nonnegative combination of `rows` with every coefficient zero and a constant of at least one. each
+-- row it makes is a step of the law's count, as normalizing is: the deadline is no bound to rely on
 partial def fourierMotzkin (n : Nat) (rows : List FMRow) (limit : Nat) : Option (List Nat) :=
   match rows.find? (fun r => r.coefs.all (· == 0) && decide (1 ≤ r.const)) with
   | some r => some r.mult
@@ -40,7 +42,7 @@ partial def fourierMotzkin (n : Nat) (rows : List FMRow) (limit : Nat) : Option 
       let zero := rows.filter (coefAt ·.coefs j == 0)
       let next := zero ++ pos.flatMap fun p => neg.map fun q =>
         FMRow.add p q (coefAt q.coefs j).natAbs (coefAt p.coefs j).natAbs
-      if next.length > limit then none else fourierMotzkin n next limit
+      if next.length > limit || !spendMany next next.length then none else fourierMotzkin n next limit
 
 def linVarsOf (L : Lin) : List Nat := (L.coefs.zipIdx.filter (·.1 != 0)).map (·.2)
 

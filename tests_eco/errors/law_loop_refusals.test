@@ -30,9 +30,9 @@ expect: fail
      :     ---- reached here
   28 |     return $x;
 
-[error] LawOperationNotShownDefined  law_loop_refusals.eco:48:5
+[error] LawInvariantNotShownAtStart  law_loop_refusals.eco:48:5
 
-  The law 'count_up::counts' reaches a loop invariant that may not hold in 'count_up', and nothing shows that it cannot happen.
+  The law 'count_up::counts' needs a loop invariant in 'count_up' to hold where the loop starts, and nothing shows that it does.
 
   47 | law aliased(uint32 $x) => swapped_with_itself($x) == $x;
   48 | law count_up::counts(uint8 $n) => count_up($n) == $n;
@@ -41,9 +41,9 @@ expect: fail
 
   37 |     while ($i < $n) {
   38 |         law::invariant($c == $i + 1);
-     :              --------- reached here
+     :                        ------------ not shown where the loop starts
   39 |         $i = $i + 1;
 
-  help: a `where` that rules it out shows it, or a proof that splits on it
+  help: the values the loop starts from have to satisfy it: a `where` on the law can say so, or the invariant can claim less
 
 3 errors, nothing was compiled.

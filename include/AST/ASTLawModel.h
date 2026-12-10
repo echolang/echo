@@ -63,6 +63,9 @@ namespace AST
         t_identity,
         t_concat,
         t_append,
+
+        // room for more elements: the same value, which is all a law reads
+        t_reserve,
     };
 
     // **the one owner of what a container and a call of it are to a law.** an operation is a `law::` or

@@ -1,0 +1,20 @@
+// a recursive function holding a loop: a failure is the division the function reaches, not the loop's
+// invariant, which holds
+function spread(usize $n, usize $d) : usize
+{
+    if ($n == 0) {
+        return 0;
+    }
+
+    usize $q = 10 / $d;
+    usize $i = 0;
+
+    while ($i < 3) {
+        law::invariant($i <= 3);
+        $i = $i + 1;
+    }
+
+    return spread($n - 1, $d) + $q + $i;
+}
+
+law spread::defined(usize $n, usize $d) => spread($n, $d) == spread($n, $d);

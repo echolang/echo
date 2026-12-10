@@ -157,11 +157,15 @@ def refused : Proof := .close (.refl (.bool false))
 
 -- the builder's own bounds are counts, so a verdict is the same on every machine. this deadline is
 -- the net under them, never reached by a search that keeps to them: past it the law gets no
--- certificate, and the abandoned search runs on until the process exits. none when the deadline came first
+-- certificate. the steps go back to the caller either way, so an abandoned search is refused every
+-- step after and spends none of the next law's. none when the deadline came first
 def withDeadline {α : Type} (ms : UInt32) (search : Unit → α) : IO (Option α) := do
-  let work ← IO.asTask (prio := .dedicated) (IO.lazyPure (some ∘ search))
+  let epoch ← stepEpoch
+  let work ← IO.asTask (prio := .dedicated) (do claimSteps epoch; IO.lazyPure (some ∘ search))
   let timer ← IO.asTask (prio := .dedicated) (do IO.sleep ms; return none)
-  match ← IO.waitAny [work, timer] with
+  let ended ← IO.waitAny [work, timer]
+  reclaimSteps
+  match ended with
   | .ok found => return found
   | .error _ => return none
 

@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawOperationNotShownDefined  law_reserve_not_shown_defined.eco:8:5
+
+  The law 'reserved::unchanged' reaches a reserve of more elements than a block can hold in 'reserved', and nothing shows that it cannot happen.
+
+  7 | 
+  8 | law reserved::unchanged(array<int32> $a, usize $n) => reserved($a, $n) == $a->count();
+    :     ^^^^^^^^
+  9 | 
+
+  3 | {
+  4 |     $a->reserve($n);
+    :         ------- reached here
+  5 |     return $a->count();
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+1 error, nothing was compiled.

@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] LawOperationNotShownDefined  law_invariant_names_its_own_loop.eco:20:5
+
+  The law 'spread::defined' reaches a division by zero in 'spread', and nothing shows that it cannot happen.
+
+  19 | 
+  20 | law spread::defined(usize $n, usize $d) => spread($n, $d) == spread($n, $d);
+     :     ^^^^^^
+  21 | 
+
+   8 | 
+   9 |     usize $q = 10 / $d;
+     :                   - reached here
+  10 |     usize $i = 0;
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+1 error, nothing was compiled.

@@ -297,6 +297,10 @@ Proof::term_id_t AST::LawTranslator::sequence(
                     continue;
                 }
 
+                if (callee != nullptr && _models.operation_of(callee) == ModelOperation::t_reserve) {
+                    return reserve(call, list, index, rest, env);
+                }
+
                 // a container changed in place is the local holding it, holding the changed value
                 if (FunctionCallExprNode *changes = effect_call(static_cast<ExprNode *>(node))) {
                     effect(*changes, env);

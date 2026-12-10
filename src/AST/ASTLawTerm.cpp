@@ -435,6 +435,15 @@ void AST::LawTranslator::close_frame(
         }
     }
 
+    // what each invariant owes on the first round, which its loop requires again where it starts
+    if (frame.loop != nullptr) {
+        for (const DefinednessCondition &condition : conditions) {
+            if (condition.kind == DefinednessKind::t_invariant) {
+                frame.loop->at_start.push_back(condition);
+            }
+        }
+    }
+
     // a recursive function is defined where every call it makes, to any depth, is: a predicate
     // that recurses as the function does
     if (frame.self_calls.empty() || conditions.empty()) {
@@ -460,7 +469,53 @@ void AST::LawTranslator::close_frame(
     _store->define_function(defined, frame.params, all, true, structural);
     _definedness.emplace(defined, frame.id);
 
-    DefinednessCondition whole = conditions.front();
+    // a loop with invariants is defined through its lemma, so a failure is a round's: which invariant or
+    // operation the round may not keep is worked out only once one is reported
+    std::shared_ptr<LoopRound> round;
+
+    if (frame.loop != nullptr && !frame.loop->invariants.empty()) {
+        round = std::make_shared<LoopRound>();
+        round->params = frame.params;
+        round->invariants = frame.loop->invariants;
+        round->stated = frame.loop->stated;
+        round->paths = frame.self_paths;
+        round->next = frame.self_calls;
+
+        for (const auto *group : { &frame.loop->reads, &frame.loop->carried }) {
+            for (const VarDeclNode *local : *group) {
+                round->names.push_back(local->name_full());
+            }
+        }
+
+        for (const DefinednessCondition &condition : conditions) {
+            if (condition.kind != DefinednessKind::t_invariant) {
+                round->body.push_back(condition);
+            }
+        }
+
+        frame.loop->round = round;
+    }
+
+    const auto folded = [&]() -> DefinednessCondition {
+        if (round == nullptr) {
+            return conditions.front();
+        }
+
+        DefinednessCondition each_round;
+        each_round.what = "a loop";
+        each_round.function = frame.decl->func_name();
+        each_round.premises = conditions.front().premises;
+        each_round.kind = DefinednessKind::t_loop_round;
+        each_round.round = round;
+
+        if (frame.loop->at.has_value()) {
+            each_round.at.emplace(*frame.loop->at);
+        }
+
+        return each_round;
+    };
+
+    DefinednessCondition whole = folded();
     whole.holds = _store->app(defined, frame.params);
     conditions.clear();
     conditions.push_back(std::move(whole));
@@ -576,11 +631,19 @@ Proof::term_id_t AST::LawTranslator::path_term() const
     return all;
 }
 
-void AST::LawTranslator::require(Proof::term_id_t guard, const AST::Node *at, const std::string &what)
+void AST::LawTranslator::require(
+    Proof::term_id_t guard,
+    const AST::Node *at,
+    const std::string &what,
+    AST::DefinednessKind kind,
+    std::optional<TokenSpan> stated
+)
 {
     DefinednessCondition condition;
     condition.holds = guard;
     condition.what = what;
+    condition.kind = kind;
+    condition.stated = stated;
 
     if (at != nullptr) {
         if (const TokenReference *token = AST::source_token_of(*at)) {

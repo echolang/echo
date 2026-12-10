@@ -215,6 +215,18 @@ private:
     std::string refusal_sentence() const;
     void report_refusal(const std::string &name, const TokenReference &name_token);
     void report_undefined(const std::string &name, const TokenReference &name_token, const AST::DefinednessCondition &condition);
+    void report_operation(const std::string &name, const TokenReference &name_token, const AST::DefinednessCondition &condition, bool in_loop);
+    void report_at_start(const std::string &name, const TokenReference &name_token, const AST::DefinednessCondition &condition, bool in_a_round);
+
+    // which of a loop's obligations a round may not keep, by values the refuter finds that break one: a
+    // diagnosis and never a verdict. false when it found none
+    bool report_round(const std::string &name, const TokenReference &name_token, const AST::LoopRound &round, const std::string &function);
+
+    // the scalar values a round starts from, by the names the loop's locals have in the source
+    std::string round_example(const AST::LoopRound &round, const Proof::Assignment &values) const;
+
+    // a span in the law's own file, else the law's name, which a label on its line does not draw
+    TokenSpan drawn_span(const std::optional<TokenSpan> &span, const TokenReference &name_token) const;
 
     std::optional<Proof::term_id_t> term(
         AST::ExprNode *expr,

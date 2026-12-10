@@ -11,9 +11,9 @@ expect: fail
     :                   ^^^^^^^^^^^^^^
   4 | {
 
-  74 | #[echoc::core: law_fixed_sequence]
-  75 | internal interface fixed_sequence
+  77 | #[echoc::core: law_fixed_sequence]
+  78 | internal interface fixed_sequence
      :                    -------------- declared here
-  76 | {
+  79 | {
 
 1 error, nothing was compiled.

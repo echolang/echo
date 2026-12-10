@@ -95,25 +95,13 @@ def withChild (t : Term) (i : Nat) (s : Term) : Term :=
   | .bin op ty aty a b => if i = 0 then .bin op ty aty s b else .bin op ty aty a s
   | t => t
 
--- how much normalizing one law's search may do: a count, so the same law gets the same verdict on
--- every machine. the counter is outside the pure search, as the SAT oracle is
-initialize normSteps : IO.Ref Nat ← IO.mkRef 0
-initialize normLimit : IO.Ref Nat ← IO.mkRef 0
-
 @[never_extract] unsafe def spendImpl (_ : Term) : Bool :=
-  unsafeBaseIO do
-    let n ← normSteps.get
-    normSteps.set (n + 1)
-    return n < (← normLimit.get)
+  unsafeBaseIO (takeSteps 1)
 
--- one step of normalizing: false once the law's steps are spent. takes the term so no step is shared
+-- one step of normalizing: false once the law's steps are spent. takes the term so no step is shared.
+-- its own opaque: as a `def` over `spendMany` it stopped counting, and searches ran to the deadline
 @[never_extract, implemented_by spendImpl]
 opaque spend (t : Term) : Bool
-
--- a fresh count for the next law
-def resetSteps (limit : Nat) : IO Unit := do
-  normSteps.set 0
-  normLimit.set limit
 
 -- does a body call this function anywhere
 partial def _root_.EchoKernel.Term.mentions (fn : Nat) : Term → Bool
@@ -197,6 +185,29 @@ def takesApartUnbuilt (F : Function) (body : Term) (args : List Term) : Bool :=
     | some a => !(a matches .ctor ..)
     | none => false
   | _ => false
+
+-- does `s` occur in `t`
+partial def _root_.EchoKernel.Term.occursIn (s t : Term) : Bool :=
+  s.beq t || match t with
+    | .ctor _ _ args | .app _ _ args => args.any s.occursIn
+    | .match _ x arms => s.occursIn x || arms.any s.occursIn
+    | .ite c a b => s.occursIn c || s.occursIn a || s.occursIn b
+    | .un _ _ _ a => s.occursIn a
+    | .bin _ _ _ a b => s.occursIn a || s.occursIn b
+    | _ => false
+
+def Kit.learnOne (K : Kit) (p : Term) (d : Deriv) : Kit :=
+  let K := { K with normal := [], known := (p, .definedOfSame d (.leaf (.bool true))) :: K.known, facts := K.facts ++ [(p, d)] }
+  match p with
+  | .bin .eq _ _ a b =>
+    let dp := Deriv.definedOfSame d (.leaf (.bool true))
+    { K with
+      -- toward the side the other holds: the other way rewrites without end
+      rules := if a.beq b then K.rules
+        else if a.occursIn b then K.rules ++ [⟨b, a, .symm (.eqTrue d)⟩]
+        else K.rules ++ [⟨a, b, .eqTrue d⟩]
+      known := (a, .strict dp 0) :: (b, .strict dp 1) :: K.known }
+  | _ => { K with rules := K.rules ++ [⟨p, .bool true, d⟩] }
 
 mutual
   partial def Kit.defined? (K : Kit) (t : Term) : Option Deriv :=
@@ -316,6 +327,14 @@ mutual
       match viaRule with
       | some p => some p
       | none => ((K.linProveAtoms t') <|> (K.bvProve t') <|> (K.bvProveAtoms t')).map (.trans d)
+    -- `c && a` side by side, `a` with `c` known: it may only have a value where `c` holds
+    | .ite c a (.bool false) =>
+      let bySides : Option Deriv := do
+        let dc ← K.prove c
+        -- learned as a hypothesis is, so an equation rewrites its side rather than only itself
+        let da ← (K.learnOne c dc).prove a
+        some (.trans d (.trans (.iteTrue c a (.bool false) dc) da))
+      bySides <|> ((K.linProveAtoms t') <|> (K.bvProve t') <|> (K.bvProveAtoms t')).map (.trans d)
     | _ => ((K.linProveAtoms t') <|> (K.bvProve t') <|> (K.bvProveAtoms t')).map (.trans d)
 
   -- `f(as) == f(bs)`, or two constructors, from each pair of arguments shown equal
@@ -494,29 +513,6 @@ end
 def Kit.normalize (K : Kit) (t : Term) : Term × Deriv :=
   let (t', d) := K.norm t
   (t', d.getD (.refl t))
-
--- does `s` occur in `t`
-partial def _root_.EchoKernel.Term.occursIn (s t : Term) : Bool :=
-  s.beq t || match t with
-    | .ctor _ _ args | .app _ _ args => args.any s.occursIn
-    | .match _ x arms => s.occursIn x || arms.any s.occursIn
-    | .ite c a b => s.occursIn c || s.occursIn a || s.occursIn b
-    | .un _ _ _ a => s.occursIn a
-    | .bin _ _ _ a b => s.occursIn a || s.occursIn b
-    | _ => false
-
-def Kit.learnOne (K : Kit) (p : Term) (d : Deriv) : Kit :=
-  let K := { K with normal := [], known := (p, .definedOfSame d (.leaf (.bool true))) :: K.known, facts := K.facts ++ [(p, d)] }
-  match p with
-  | .bin .eq _ _ a b =>
-    let dp := Deriv.definedOfSame d (.leaf (.bool true))
-    { K with
-      -- toward the side the other holds: the other way rewrites without end
-      rules := if a.beq b then K.rules
-        else if a.occursIn b then K.rules ++ [⟨b, a, .symm (.eqTrue d)⟩]
-        else K.rules ++ [⟨a, b, .eqTrue d⟩]
-      known := (a, .strict dp 0) :: (b, .strict dp 1) :: K.known }
-  | _ => { K with rules := K.rules ++ [⟨p, .bool true, d⟩] }
 
 mutual
 -- learn from a truth: `a == b` gives the rewrite a ⟶ b, and both sides defined. `a && b` is also
