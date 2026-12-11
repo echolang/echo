@@ -15,11 +15,13 @@
 #include "AST/VarNode.h"
 #include "AST/VarRefNode.h"
 #include "AST/ASTCallResolution.h"
+#include "AST/ASTFile.h"
 #include "AST/ASTImport.h"
 #include "AST/ASTMemberLookup.h"
 #include "AST/ASTSymbol.h"
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTVisibility.h"
 #include "AST/ReturnNode.h"
 #include "AST/ScopeNode.h"
 #include "AST/LiteralValueNode.h"
@@ -431,7 +433,7 @@ AST::FunctionCallExprNode *Parser::parse_funccall(
             ? Parser::find_unqualified_type(
                 payload, funcname_token.value(), *payload.context.current_namespace)
             : payload.collector.namespaces.find_symbol(
-                funcname_token.value(), *requested_namespace);
+                funcname_token.value(), *requested_namespace, payload.reach());
 
         if (symbol != nullptr && symbol->type() == AST::SymbolType::t_alias) {
             const auto at_name = payload.cursor.snapshot();
@@ -580,7 +582,7 @@ AST::FunctionCallExprNode *Parser::parse_funccall(
             const std::string law_name = AST::law_function_name(funcname_token.value());
             const bool names_a_law = requested_namespace != nullptr
                 ? payload.collector.functions.declares(law_name, *requested_namespace)
-                : !payload.collector.functions.overloads(law_name, *funcall.lookup_namespace).empty();
+                : !payload.collector.functions.overloads(law_name, *funcall.lookup_namespace, payload.reach()).empty();
 
             if (names_a_law) {
                 funcall.imported_name = law_name;
@@ -644,6 +646,14 @@ AST::FunctionCallExprNode *Parser::parse_funccall(
                 payload.context.code_ref(funcname_token),
                 constructed.get_type_desciption()
             );
+            return nullptr;
+        }
+
+        if (AST::report_unreachable_function(
+                payload.collector,
+                payload.context.code_ref(funcname_token),
+                funcall,
+                payload.reach())) {
             return nullptr;
         }
 
@@ -740,7 +750,7 @@ AST::FunctionCallExprNode *Parser::try_parse_filed_law_call(Parser::Payload &pay
     lookup.law_namespace = payload.context.current_namespace;
 
     // a law of this module first, then one the proof's type inherits
-    if (payload.collector.functions.overloads(lookup.law_name, *lookup.law_namespace).empty()) {
+    if (payload.collector.functions.overloads(lookup.law_name, *lookup.law_namespace, payload.reach()).empty()) {
         const AST::FunctionDeclNode *inherited = enclosing->law_owner != nullptr
             ? AST::find_inherited_law(*enclosing->law_owner, spelled)
             : nullptr;
@@ -907,5 +917,6 @@ static AST::CallResolver::Result resolve_funccall(Parser::Payload &payload, AST:
         funcall,
         payload.context.module.nodes,
         payload.context.code_ref(funcall.token_function_name),
-        false);
+        false,
+        payload.reach());
 }

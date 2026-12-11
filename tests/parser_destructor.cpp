@@ -57,7 +57,7 @@ TEST_CASE("a destructor is registered on its type, in neither lookup structure",
     REQUIRE(find_member_functions(&buffer->complex_type(), "destructor").empty());
 
     // and not in the namespace's overload sets
-    REQUIRE(bundle->collector.functions.overloads("destructor", *buffer->ast_namespace).empty());
+    REQUIRE(bundle->collector.functions.overloads("destructor", *buffer->ast_namespace, AST::Reach::everything()).empty());
 }
 
 TEST_CASE("a destructor's receiver is a borrow, and it is its only parameter", "[destructor]")

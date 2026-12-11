@@ -1,0 +1,13 @@
+// an operation is anchored on the type its extension names, so that type has to be an operand
+struct Meter
+{
+    int32 $n;
+}
+
+extension Meter
+{
+    public function hash::of(const int32& $a, const int32& $b) : uint64
+    {
+        return 0 as uint64;
+    }
+}

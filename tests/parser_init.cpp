@@ -37,7 +37,7 @@ TEST_CASE("init is registered on its type, in neither lookup structure", "[init]
 
     REQUIRE(find_member_functions(&person->complex_type(), "init").empty());
     REQUIRE(find_member_functions(&person->complex_type(), "$init").empty());
-    REQUIRE(bundle->collector.functions.overloads("init", *person->ast_namespace).empty());
+    REQUIRE(bundle->collector.functions.overloads("init", *person->ast_namespace, AST::Reach::everything()).empty());
 }
 
 TEST_CASE("init's receiver is a borrow, and it is its only parameter", "[init]")

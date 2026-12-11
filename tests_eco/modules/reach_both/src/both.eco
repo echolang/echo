@@ -1,0 +1,2 @@
+// puts both modules in one program, reach_base parsed first
+namespace rboth;

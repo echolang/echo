@@ -572,7 +572,7 @@ void OwnershipPass::resolve_function(FunctionDeclNode &decl)
 {
     // a template's body says nothing yet: whether a `T $x` local owns anything is only answerable
     // once T is bound. the monomorphizer's clone of it comes back around on a later round
-    if (decl.is_generic() || decl.body == nullptr || body_is_dormant(decl)) {
+    if (decl.body == nullptr || !function_needs_typing(decl)) {
         return;
     }
 

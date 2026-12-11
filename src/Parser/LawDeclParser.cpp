@@ -473,7 +473,8 @@ namespace
         }
 
         // the name is the identity, parameter types make no overload
-        for (AST::FunctionDeclNode *existing : payload.collector.functions.declared_overloads(law->func_name(), *law->ast_namespace)) {
+        for (AST::FunctionDeclNode *existing : payload.collector.functions.declared_overloads(
+                 law->func_name(), *law->ast_namespace, AST::Reach::everything())) {
             if (existing == law || !existing->name_token.has_value()) {
                 continue;
             }

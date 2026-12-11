@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] extension_operation_unanchored.eco:9:27
+
+  'of' is declared in an 'extension' of 'Meter', so one of its parameters has to be a 'Meter'
+
+   8 | {
+   9 |     public function hash::of(const int32& $a, const int32& $b) : uint64
+     :                           ^^
+  10 |     {
+
+1 error, nothing was compiled.

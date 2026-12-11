@@ -1,6 +1,9 @@
 #include "Parser/ExtensionParser.h"
 
+#include "AST/ASTContext.h"
 #include "AST/ASTIssue.h"
+#include "AST/ASTModule.h"
+#include "AST/ASTNamespace.h"
 #include "AST/ASTTypeParam.h"
 #include "AST/AttributeNode.h"
 #include "AST/FunctionDeclNode.h"
@@ -9,9 +12,12 @@
 #include "AST/TypeNode.h"
 #include "Parser/AttributeParser.h"
 #include "Parser/FuncDeclParser.h"
+#include "Parser/OperatorDeclParser.h"
 #include "Parser/TypeParser.h"
+#include "Parser/VisibilityParser.h"
 
 #include <fmt/core.h>
+#include <optional>
 #include <vector>
 
 namespace
@@ -81,6 +87,70 @@ void refuse_leftover_attributes(Parser::Payload &payload)
     Parser::discard_attributes(payload);
 }
 
+// `function a::b(` - the prefix and the namespaced name parse_funcdecl reads in an extension
+bool starts_namespaced_funcdecl(Parser::Cursor &cursor)
+{
+    size_t offset = 0;
+
+    while (cursor.peek_is_type(offset, Token::Type::t_static) || cursor.peek_is_type(offset, Token::Type::t_const)) {
+        offset++;
+    }
+
+    return cursor.peek_is_type(offset, Token::Type::t_function)
+        && cursor.peek_is_type(offset + 1, Token::Type::t_identifier)
+        && cursor.peek_is_type(offset + 2, Token::Type::t_namespace_sep);
+}
+
+// an operation an extension gives a type is seen by every instance that sees the type, so it is a
+// fact about the type, not about this module. one the standard library's type is given would reach
+// into the standard library's own instances, whose object no program's extension may change
+bool refuse_standard_library_operation(Parser::Payload &payload, AST::TypeDeclNode &owner, const TokenReference &at)
+{
+    const AST::Module *home = AST::module_of(&owner.complex_type());
+
+    if (home == nullptr || !home->compiler_supplied) {
+        return false;
+    }
+
+    payload.collector.collect_issue<AST::Issue::GenericError>(
+        payload.context.code_ref(at),
+        fmt::format(
+            "'{}' is the standard library's, and an 'extension' cannot give it an operator or a "
+            "function of another namespace - only a conversion. wrap it in a type of your own",
+            owner.type_name()));
+    return true;
+}
+
+// the extended type has to be an operand: an operation is anchored on it, and that is what lets an
+// instance over the type see the operation without seeing the module that wrote it
+void refuse_unanchored_operation(Parser::Payload &payload, AST::TypeDeclNode &owner, const AST::FunctionDeclNode &decl)
+{
+    const AST::ComplexType *extended = &owner.complex_type();
+
+    for (const AST::VarDeclNode *parameter : decl.args) {
+        if (parameter == nullptr || !parameter->has_type()) {
+            continue;
+        }
+
+        AST::ValueType type = AST::target_type_of(parameter->type());
+
+        // a tagged `Meter?` is an interned layout of its own; the operand is still a Meter
+        if (type.is_wrapped_optional()) {
+            type = type.optional_payload();
+        }
+
+        if (type.has_complex_type() && type.get_complex_type()->template_or_self() == extended) {
+            return;
+        }
+    }
+
+    payload.collector.collect_issue<AST::Issue::GenericError>(
+        payload.context.code_ref(decl.declaration_site_token()),
+        fmt::format(
+            "'{}' is declared in an 'extension' of '{}', so one of its parameters has to be a '{}'",
+            decl.func_name(), owner.type_name(), owner.type_name()));
+}
+
 void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
 {
     auto &cursor = payload.cursor;
@@ -100,7 +170,7 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
         AST::ValueType::make_pointer(AST::ValueType::make_const(self_value_type), false));
 
     AST::SelfScope self_scope(payload.context, &owner, &self_type_node, &self_const_type_node);
-    AST::ExtensionScope extension_scope(payload.context);
+    AST::ExtensionScope extension_scope(payload.context, owner.complex_type());
 
     while (!cursor.is_done() && !cursor.is_type(Token::Type::t_close_brace)) {
         Parser::take_leading_doc(payload);
@@ -122,12 +192,75 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
             continue;
         }
 
+        // `operator (const Key& $a) == (const Key& $b)`: free, in the root as every operator is, and
+        // parsed with no self struct so the operator parser does not refuse it as a member
+        if (Parser::starts_operatordecl(cursor)) {
+            Parser::refuse_visibility_prefix(payload, visibility, Parser::k_operator_visibility_refusal);
+
+            if (refuse_standard_library_operation(payload, owner, cursor.current())) {
+                Parser::discard_attributes(payload);
+                skip_refused_extension_member(payload);
+                continue;
+            }
+
+            AST::SelfScope free_scope(payload.context, nullptr, nullptr, nullptr);
+            if (AST::FunctionDeclNode *op = Parser::parse_operatordecl(payload)) {
+                refuse_unanchored_operation(payload, owner, *op);
+            }
+            continue;
+        }
+
         if (Parser::starts_funcdecl(cursor)) {
+            // `function hash::of(...)`: a function of another namespace, given to this type
+            if (starts_namespaced_funcdecl(cursor)) {
+                if (refuse_standard_library_operation(payload, owner, cursor.current())) {
+                    Parser::discard_attributes(payload);
+                    Parser::skip_refused_function(payload);
+                    continue;
+                }
+
+                std::optional<Parser::MemberModifiers> modifiers =
+                    Parser::take_funcdecl_keyword(payload, visibility);
+
+                if (!modifiers.has_value()) {
+                    continue;
+                }
+
+                std::vector<std::string> path;
+
+                while (cursor.is_type(Token::Type::t_identifier)
+                    && cursor.peek_is_type(1, Token::Type::t_namespace_sep)) {
+                    path.push_back(cursor.current().value());
+                    cursor.skip();
+                    cursor.skip();
+                }
+
+                if (path.empty() || !cursor.is_type(Token::Type::t_identifier)) {
+                    payload.collect_unexpected_token(Token::Type::t_identifier);
+                    Parser::skip_refused_function(payload);
+                    continue;
+                }
+
+                AST::SelfScope free_scope(payload.context, nullptr, nullptr, nullptr);
+                AST::NamespaceOverride in_namespace(
+                    payload.context,
+                    payload.collector.namespaces.retrieve(path)
+                );
+
+                if (AST::FunctionDeclNode *fn = Parser::parse_funcdecl_at_name(
+                        payload,
+                        Parser::FuncDeclKind::t_normal,
+                        *modifiers)) {
+                    refuse_unanchored_operation(payload, owner, *fn);
+                }
+                continue;
+            }
+
             if (!pending_has_implicit(payload)) {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(cursor.current()),
-                    "an 'extension' block holds conversions, and this is a method. "
-                    "declare it in the type itself");
+                    "an 'extension' block holds conversions, operators and functions of another "
+                    "namespace, and this is a method. declare it in the type itself");
                 Parser::discard_attributes(payload);
                 Parser::skip_refused_function(payload);
                 continue;
@@ -139,8 +272,8 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
 
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(cursor.here()),
-            "an 'extension' block holds conversions, and this is not one. "
-            "declare it in the type itself");
+            "an 'extension' block holds conversions, operators and functions of another namespace, "
+            "and this is none of them. declare it in the type itself");
         Parser::discard_attributes(payload);
         skip_refused_extension_member(payload);
     }

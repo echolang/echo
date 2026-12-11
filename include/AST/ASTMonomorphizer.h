@@ -196,7 +196,7 @@ namespace AST
         // the wording finalize_calls owes a call whose name resolved to no candidates at all.
         // AST::CallResolver deliberately does not report that state - "no such function" and "no such
         // member" are different errors at different tokens - so the last caller words it
-        void report_unknown_name(FunctionCallExprNode &call, const CodeRef &at);
+        void report_unknown_name(FunctionCallExprNode &call, const CodeRef &at, const Reach &reach);
 
         CodeRef code_ref_for(Module &mod, const TokenReference &token);
     };

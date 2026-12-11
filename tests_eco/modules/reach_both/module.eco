@@ -1,0 +1,4 @@
+#[module: "reachboth"]
+#[depends: "../reach_base"]
+#[depends: "../reach_stray"]
+#[sources: "src/*.eco"]

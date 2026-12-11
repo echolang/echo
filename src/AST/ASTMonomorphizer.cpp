@@ -21,15 +21,13 @@
 #include "AST/ASTTypeParam.h"
 #include "AST/ASTOwnership.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTVisibility.h"
 #include "Debugging.h"
 
-#include <fmt/core.h>
-
-#include <cstdint>
 #include <algorithm>
-#include <ranges>
-#include <cstdlib>
+#include <fmt/core.h>
 #include <iostream>
+#include <ranges>
 
 namespace AST
 {
@@ -302,7 +300,7 @@ namespace AST
     {
         bool progressed = false;
 
-        for (auto &[call, mod] : snapshot_calls().calls) {
+        for (auto &[call, mod, body] : snapshot_calls().calls) {
             if (_processed.count(call) || !call->decl || !call->decl->is_generic()) {
                 continue;
             }
@@ -513,7 +511,10 @@ namespace AST
         bool progressed = false;
         const LiveCalls live = snapshot_calls();
 
-        for (auto &[call, mod] : live.calls) {
+        for (const LiveCall &live_call : live.calls) {
+            FunctionCallExprNode *call = live_call.call;
+            Module *mod = live_call.module;
+
             // a settled call owes nothing, and a failed one is decided on types no later round can
             // change - re-deriving its match would re-derive its diagnostic with it
             if (call_is_terminal(call->settlement)) {
@@ -522,7 +523,7 @@ namespace AST
 
             const bool had_decl = call->decl != nullptr;
             const auto result = resolver.settle(
-                *call, mod->nodes, code_ref_for(*mod, call->token_function_name), false);
+                *call, mod->nodes, code_ref_for(*mod, call->token_function_name), false, live_call.reach());
 
             // a generic callee returns t_pending after choose_declaration has set `decl`. counting
             // only t_settled dropped that: the next round instantiates from `decl`, and without
@@ -535,11 +536,14 @@ namespace AST
             }
         }
 
-        for (auto &[call, mod] : live.indirect_calls) {
+        for (const LiveIndirectCall &live_call : live.indirect_calls) {
+            IndirectCallExprNode *call = live_call.call;
+            Module *mod = live_call.module;
+
             if (call_is_terminal(call->settlement)) {
                 continue;
             }
-            if (resolver.settle(*call, mod->nodes, CodeRef{mod, call->token.make_slice()})
+            if (resolver.settle(*call, mod->nodes, CodeRef{mod, call->token.make_slice()}, live_call.reach())
                 == CallResolver::Result::t_settled) {
                 progressed = true;
             }
@@ -548,7 +552,7 @@ namespace AST
         return progressed;
     }
 
-    void Monomorphizer::report_unknown_name(FunctionCallExprNode &call, const CodeRef &at)
+    void Monomorphizer::report_unknown_name(FunctionCallExprNode &call, const CodeRef &at, const Reach &reach)
     {
         // **a shorthand first, because `lookup_namespace` no longer tells the kinds apart on its own.**
         // a `.timeout(30)` has none either, so the member arm below would read its first *argument* as
@@ -624,6 +628,9 @@ namespace AST
             return;
         }
 
+        if (report_unreachable_function(_collector, at, call, reach)) {
+            return;
+        }
         _collector.collect_issue<Issue::UnknownFunction>(at, call.token_function_name.value());
     }
 
@@ -643,10 +650,13 @@ namespace AST
         auto ordered = live.calls;
 
         std::stable_partition(ordered.begin(), ordered.end(), [](const auto &entry) {
-            return !entry.first->is_shorthand_static_call();
+            return !entry.call->is_shorthand_static_call();
         });
 
-        for (auto &[call, mod] : ordered) {
+        for (const LiveCall &live_call : ordered) {
+            FunctionCallExprNode *call = live_call.call;
+            Module *mod = live_call.module;
+
             // t_failed among the terminal states is what keeps this sweep from reporting a second
             // time on a call some round already reported. relying on the collector to
             // de-duplicate the identical message is not enough
@@ -693,8 +703,9 @@ namespace AST
                 // those rather than reporting a receiver type the fixpoint had not answered yet,
                 // which is what makes `$views[0]->count()` - an element access whose contract the
                 // rewriter attaches mid-fixpoint - resolve at all
-                if (resolver.settle(*call, mod->nodes, at, true) == CallResolver::Result::t_unknown_name) {
-                    report_unknown_name(*call, at);
+                const Reach reach = live_call.reach();
+                if (resolver.settle(*call, mod->nodes, at, true, reach) == CallResolver::Result::t_unknown_name) {
+                    report_unknown_name(*call, at, reach);
                 }
 
                 continue;
@@ -706,14 +717,17 @@ namespace AST
             resolver.coerce_arguments(*call, mod->nodes);
         }
 
-        for (auto &[call, mod] : live.indirect_calls) {
+        for (const LiveIndirectCall &live_call : live.indirect_calls) {
+            IndirectCallExprNode *call = live_call.call;
+            Module *mod = live_call.module;
+
             if (call_is_terminal(call->settlement)
                 || arguments_mention_a_type_param(call->arguments)) {
                 continue;
             }
 
             const CodeRef at{mod, call->token.make_slice()};
-            resolver.settle(*call, mod->nodes, at);
+            resolver.settle(*call, mod->nodes, at, live_call.reach());
 
             if (call->settlement == CallSettlement::t_uncoerced
                 && call->callee_type().has_signature()) {
@@ -876,7 +890,7 @@ namespace AST
             if (++rounds > MAX_ROUNDS) {
                 // the fixpoint did not converge. locate the report at any generic call still
                 // unresolved so the user has a concrete site to look at rather than a silent stall
-                for (auto &[call, mod] : snapshot_calls().calls) {
+                for (auto &[call, mod, body] : snapshot_calls().calls) {
                     if (call->decl && call->decl->is_generic() && !_processed.count(call)) {
                         _collector.collect_issue<Issue::GenericError>(
                             code_ref_for(*mod, call->token_function_name),

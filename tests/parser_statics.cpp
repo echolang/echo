@@ -47,7 +47,7 @@ TEST_CASE("a static is registered on its type, in neither the namespace nor the 
     REQUIRE(find_member_functions(&point->complex_type(), "origin").empty());
 
     // and nowhere in the namespace, so a bare `origin()` finds nothing
-    REQUIRE(bundle->collector.functions.overloads("origin", *point->ast_namespace).empty());
+    REQUIRE(bundle->collector.functions.overloads("origin", *point->ast_namespace, AST::Reach::everything()).empty());
 }
 
 TEST_CASE("a static has an owner and no receiver, and those are two questions", "[statics]")

@@ -1077,12 +1077,17 @@ TEST_CASE("a vendored copy elsewhere shares a store, and its miss names what mov
         REQUIRE(line_starting_with(b.output, "libhello").find("hit") != std::string::npos);
     }
 
-    SECTION("a copy whose consumer publishes a conversion misses, and says so")
+    SECTION("a copy whose consumer declares an extension misses, and says so")
     {
-        // the attribute's spelling alone is enough for the conversion scan, even in a comment, which is
-        // what keeps this test about the key rather than about conversions
         ScopedProject second("vendor_store_conversion");
-        write_vendored(second.root(), "// no #[implicit] here\necho libhello::answer();\n");
+        write_vendored(second.root(),
+            "struct Tag { int32 $n; }\n"
+            "extension Tag\n"
+            "{\n"
+            "    #[implicit]\n"
+            "    static function from(int32 $n) : Tag { return Tag($n); }\n"
+            "}\n"
+            "echo libhello::answer();\n");
 
         const ProcessResult b = second.echoc(args);
         REQUIRE(b.exit_code == 0);
@@ -1091,26 +1096,36 @@ TEST_CASE("a vendored copy elsewhere shares a store, and its miss names what mov
         const std::string line = line_starting_with(b.output, "libhello");
         REQUIRE(line.find("miss") != std::string::npos);
         REQUIRE(line.find("'app.eco'") != std::string::npos);
-        REQUIRE(line.find("conversion") != std::string::npos);
-        REQUIRE(line.find("is new") == std::string::npos);
+        REQUIRE(line.find("extension") != std::string::npos);
     }
 }
 
-TEST_CASE("a miss names a module parsed before it", "[cache]")
+TEST_CASE("an interface edit misses the module's dependents and nothing parsed beside them", "[cache]")
 {
-    // otherlib is no dependency of cachelib, only parsed ahead of it - which is still in cachelib's key,
-    // because a module can name anything declared before it. The miss has to say that rather than blame
-    // the compiler
+    // otherlib is parsed ahead of cachelib and is no dependency of it, so cachelib cannot reach it and
+    // nothing otherlib declares is in cachelib's key. midlib depends on otherlib and misses, saying why
     ScopedProject project("preceding_module");
 
     write_library(project.root() / "other", "otherlib");
     write_library(project.root() / "lib", "cachelib");
+    write_file(project.root() / "mid" / "module.eco",
+        "#[module: \"midlib\"]\n"
+        "#[depends: \"../other\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+    write_file(project.root() / "mid" / "src" / "lib.eco",
+        "namespace midlib;\n"
+        "\n"
+        "public function four(int32 $n) : int32\n"
+        "{\n"
+        "    return otherlib::twice(otherlib::twice($n));\n"
+        "}\n");
     write_file(project.root() / "app" / "module.eco",
         "#[module: \"app\"]\n"
         "#[depends: \"../other\"]\n"
+        "#[depends: \"../mid\"]\n"
         "#[depends: \"../lib\"]\n"
         "#[sources: \"*.eco\"]\n");
-    write_file(project.root() / "app" / "app.eco", "echo cachelib::twice(otherlib::twice(1));\n");
+    write_file(project.root() / "app" / "app.eco", "echo cachelib::twice(midlib::four(1));\n");
 
     const std::string args = "run --explain cache --build-dir " + quoted(project.build_dir());
     const fs::path app_dir = project.root() / "app";
@@ -1119,29 +1134,13 @@ TEST_CASE("a miss names a module parsed before it", "[cache]")
     REQUIRE(first.exit_code == 0);
     INFO(first.output);
 
-    // a body only otherlib's object reads is not what cachelib can see of it
+    // one more public declaration changes what otherlib's dependents can see
     write_file(project.root() / "other" / "src" / "lib.eco",
         "namespace otherlib;\n"
         "\n"
         "public function twice(int32 $n) : int32\n"
         "{\n"
-        "    return $n + $n;\n"
-        "}\n");
-
-    const ProcessResult body = project.echoc(args, app_dir);
-    REQUIRE(body.exit_code == 0);
-    INFO(body.output);
-
-    REQUIRE(line_starting_with(body.output, "otherlib").find("'lib.eco' changed") != std::string::npos);
-    REQUIRE(line_starting_with(body.output, "cachelib").find("hit") != std::string::npos);
-
-    // one more public declaration is: a module can name anything declared before it
-    write_file(project.root() / "other" / "src" / "lib.eco",
-        "namespace otherlib;\n"
-        "\n"
-        "public function twice(int32 $n) : int32\n"
-        "{\n"
-        "    return $n + $n;\n"
+        "    return $n * 2;\n"
         "}\n"
         "\n"
         "public function thrice(int32 $n) : int32\n"
@@ -1153,9 +1152,153 @@ TEST_CASE("a miss names a module parsed before it", "[cache]")
     REQUIRE(after.exit_code == 0);
     INFO(after.output);
 
-    const std::string line = line_starting_with(after.output, "cachelib");
+    REQUIRE(after.output.find("\n8\n") != std::string::npos);
+    REQUIRE(line_starting_with(after.output, "cachelib").find("hit") != std::string::npos);
+
+    const std::string line = line_starting_with(after.output, "midlib");
     REQUIRE(line.find("miss") != std::string::npos);
-    REQUIRE(line.find("the interface of 'otherlib', parsed before it, changed") != std::string::npos);
+    REQUIRE(line.find("the interface of its dependency 'otherlib' changed") != std::string::npos);
+}
+
+TEST_CASE("an interface edit misses a dependent that reaches it through another", "[cache]")
+{
+    // app declares only midlib, and reaches otherlib through it. app's key folds midlib's outward
+    // digest, so that digest has to carry otherlib's
+    ScopedProject project("transitive_interface");
+
+    write_library(project.root() / "other", "otherlib");
+    write_file(project.root() / "mid" / "module.eco",
+        "#[module: \"midlib\"]\n"
+        "#[depends: \"../other\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+    write_file(project.root() / "mid" / "src" / "lib.eco",
+        "namespace midlib;\n"
+        "\n"
+        "public function four(int32 $n) : int32\n"
+        "{\n"
+        "    return otherlib::twice(otherlib::twice($n));\n"
+        "}\n");
+    write_file(project.root() / "app" / "module.eco",
+        "#[module: \"app\"]\n"
+        "#[depends: \"../mid\"]\n"
+        "#[sources: \"*.eco\"]\n");
+    write_file(project.root() / "app" / "app.eco", "echo otherlib::twice(midlib::four(1));\n");
+
+    const std::string args = "run --explain cache --build-dir " + quoted(project.build_dir());
+    const fs::path app_dir = project.root() / "app";
+
+    const ProcessResult first = project.echoc(args, app_dir);
+    INFO(first.output);
+    REQUIRE(first.exit_code == 0);
+
+    write_file(project.root() / "other" / "src" / "lib.eco",
+        "namespace otherlib;\n"
+        "\n"
+        "public function twice(int32 $n) : int32\n"
+        "{\n"
+        "    return $n * 2;\n"
+        "}\n"
+        "\n"
+        "public function thrice(int32 $n) : int32\n"
+        "{\n"
+        "    return $n * 3;\n"
+        "}\n");
+
+    const ProcessResult after = project.echoc(args, app_dir);
+    INFO(after.output);
+    REQUIRE(after.exit_code == 0);
+    REQUIRE(after.output.find("\n8\n") != std::string::npos);
+    REQUIRE(line_starting_with(after.output, "midlib").find("miss") != std::string::npos);
+    REQUIRE(line_starting_with(after.output, "app").find("miss") != std::string::npos);
+}
+
+TEST_CASE("a module cannot name a module it does not depend on", "[cache]")
+{
+    // cachelib is parsed after otherlib in this program. that it could once name otherlib anyway was
+    // what put every earlier module in its key
+    ScopedProject project("undeclared_reach");
+
+    write_library(project.root() / "other", "otherlib");
+    write_file(project.root() / "lib" / "module.eco",
+        "#[module: \"cachelib\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+    write_file(project.root() / "lib" / "src" / "lib.eco",
+        "namespace cachelib;\n"
+        "\n"
+        "public function twice(int32 $n) : int32\n"
+        "{\n"
+        "    return otherlib::twice($n);\n"
+        "}\n");
+    write_file(project.root() / "app" / "module.eco",
+        "#[module: \"app\"]\n"
+        "#[depends: \"../other\"]\n"
+        "#[depends: \"../lib\"]\n"
+        "#[sources: \"*.eco\"]\n");
+    write_file(project.root() / "app" / "app.eco", "echo cachelib::twice(1);\n");
+
+    const ProcessResult run = project.echoc(
+        "run --build-dir " + quoted(project.build_dir()), project.root() / "app");
+    INFO(run.output);
+
+    REQUIRE(run.exit_code != 0);
+    REQUIRE(run.output.find(
+        "is declared in the module 'otherlib', which the module 'cachelib' does not depend on")
+        != std::string::npos);
+}
+
+// both modules add to one namespace's overload set. lib does not depend on other, so other's exact
+// match is no candidate for lib's call - lib's object is the same with or without other beside it
+TEST_CASE("an unreachable module's overload neither competes nor hides", "[cache]")
+{
+    ScopedProject project("unreachable_overload");
+
+    write_file(project.root() / "other" / "module.eco",
+        "#[module: \"otherlib\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+    write_file(project.root() / "other" / "src" / "lib.eco",
+        "namespace shared;\n"
+        "\n"
+        "public function pick(int32 $x) : string\n"
+        "{\n"
+        "    return 'other';\n"
+        "}\n");
+    write_file(project.root() / "lib" / "module.eco",
+        "#[module: \"cachelib\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+    write_file(project.root() / "lib" / "src" / "lib.eco",
+        "namespace shared;\n"
+        "\n"
+        "public function pick(int64 $x) : string\n"
+        "{\n"
+        "    return 'lib';\n"
+        "}\n"
+        "\n"
+        "public function run() : string\n"
+        "{\n"
+        "    int32 $n = 5;\n"
+        "    return pick($n);\n"
+        "}\n");
+
+    const auto write_app = [&](const std::string &depends) {
+        const std::string manifest = "#[module: \"app\"]\n" + depends + "#[sources: \"*.eco\"]\n";
+        write_file(project.root() / "app" / "module.eco", manifest);
+        write_file(project.root() / "app" / "app.eco", "echo shared::run();\n");
+    };
+
+    // other parsed first, so it is registered when lib's call is resolved
+    write_app("#[depends: \"../other\"]\n#[depends: \"../lib\"]\n");
+    const ProcessResult beside = project.echoc(
+        "run --build-dir " + quoted(project.build_dir() / "beside"), project.root() / "app");
+    INFO(beside.output);
+    REQUIRE(beside.exit_code == 0);
+    REQUIRE(beside.output == "lib\n");
+
+    write_app("#[depends: \"../lib\"]\n");
+    const ProcessResult alone = project.echoc(
+        "run --build-dir " + quoted(project.build_dir() / "alone"), project.root() / "app");
+    INFO(alone.output);
+    REQUIRE(alone.exit_code == 0);
+    REQUIRE(alone.output == "lib\n");
 }
 
 TEST_CASE("resolve_package_dir does not pick an ancestor vendor/", "[cache][packages]")
@@ -1790,7 +1933,9 @@ TEST_CASE("a coverage object with a corrupt map is a miss", "[cache][coverage]")
     REQUIRE(coverage_map_counters(map, "cachelib") == first_n);
 }
 
-TEST_CASE("a sibling conversion is in every user module's key", "[cache]")
+// an instance over a type sees what an extension gave it from any module, and an instance is emitted
+// into whichever module references it - so an extension file is in every user module's key
+TEST_CASE("a sibling extension is in every user module's key", "[cache]")
 {
     ScopedProject project("sibling_conversion");
 
@@ -1812,12 +1957,6 @@ TEST_CASE("a sibling conversion is in every user module's key", "[cache]")
         "public function low() : result<int32, Low>\n"
         "{\n"
         "    return .error(.gone);\n"
-        "}\n"
-        "\n"
-        "public function high() : result<int32, High>\n"
-        "{\n"
-        "    int32 $v = try low();\n"
-        "    return .ok($v);\n"
         "}\n");
 
     write_file(project.root() / "convertlib" / "module.eco",
@@ -1838,6 +1977,12 @@ TEST_CASE("a sibling conversion is in every user module's key", "[cache]")
         "public function dummy() : int32\n"
         "{\n"
         "    return 0;\n"
+        "}\n"
+        "\n"
+        "public function high() : result<int32, High>\n"
+        "{\n"
+        "    int32 $v = try low();\n"
+        "    return .ok($v);\n"
         "}\n");
 
     write_file(project.root() / "app" / "module.eco",
@@ -1861,7 +2006,7 @@ TEST_CASE("a sibling conversion is in every user module's key", "[cache]")
     REQUIRE_FALSE(err_before.empty());
     REQUIRE_FALSE(conv_before.empty());
 
-    SECTION("editing the sibling's conversion moves errlib, not the stdlib")
+    SECTION("editing the sibling's extension moves errlib, not the stdlib")
     {
         write_file(project.root() / "convertlib" / "src" / "conv.eco",
             "extension High\n"
@@ -1884,15 +2029,21 @@ TEST_CASE("a sibling conversion is in every user module's key", "[cache]")
         // compiler change, which is what a record of files alone would call it
         const std::string line = line_starting_with(after.output, "errlib");
         REQUIRE(line.find("'conv.eco'") != std::string::npos);
-        REQUIRE(line.find("conversion") != std::string::npos);
+        REQUIRE(line.find("extension") != std::string::npos);
     }
 
-    SECTION("editing a non-conversion file in the sibling does not move errlib")
+    SECTION("editing a file of the sibling with no extension does not move errlib")
     {
         write_file(project.root() / "convertlib" / "src" / "extra.eco",
             "public function dummy() : int32\n"
             "{\n"
             "    return 1;\n"
+            "}\n"
+            "\n"
+            "public function high() : result<int32, High>\n"
+            "{\n"
+            "    int32 $v = try low();\n"
+            "    return .ok($v);\n"
             "}\n");
 
         const ProcessResult after = project.echoc(args, app_dir);
@@ -1915,31 +2066,35 @@ TEST_CASE("a sibling conversion is in every user module's key", "[cache]")
     }
 }
 
-TEST_CASE("only what can declare an extension puts a source in the conversion set", "[cache]")
+TEST_CASE("only what can declare an extension puts a source in the extension set", "[cache]")
 {
-    using Compiler::source_publishes_a_conversion;
+    using Compiler::source_declares_an_extension;
 
     SECTION("a declaration counts, however it is spelled")
     {
-        REQUIRE(source_publishes_a_conversion("extension nexus::Problem\n{\n}\n"));
-        REQUIRE(source_publishes_a_conversion("public extension Money { }"));
-        REQUIRE(source_publishes_a_conversion("namespace a;\n\n    extension\n    Box<int32> {}"));
-        REQUIRE(source_publishes_a_conversion("} extension ::app::Thing {"));
-        REQUIRE(source_publishes_a_conversion("/* closed */ extension Foo {"));
-        REQUIRE(source_publishes_a_conversion("struct X {\n    #[implicit]\n    static function from(int32 $v) : X;\n}"));
+        REQUIRE(source_declares_an_extension("extension nexus::Problem\n{\n}\n"));
+        REQUIRE(source_declares_an_extension("public extension Money { }"));
+        REQUIRE(source_declares_an_extension("namespace a;\n\n    extension\n    Box<int32> {}"));
+        REQUIRE(source_declares_an_extension("} extension ::app::Thing {"));
+        REQUIRE(source_declares_an_extension("/* closed */ extension Foo {"));
+    }
+
+    SECTION("a conversion a type declares itself does not: whoever converts reaches the type's module")
+    {
+        REQUIRE_FALSE(source_declares_an_extension("struct X {\n    #[implicit]\n    static function from(int32 $v) : X;\n}"));
     }
 
     SECTION("the identifier extension elsewhere does not")
     {
-        REQUIRE_FALSE(source_publishes_a_conversion("$q->send($to, $extension: 'pdf');"));
-        REQUIRE_FALSE(source_publishes_a_conversion("string $key = \"{$tag}.{$d->extension}\";"));
-        REQUIRE_FALSE(source_publishes_a_conversion("$ext = Pictures::extension($type);"));
-        REQUIRE_FALSE(source_publishes_a_conversion("return .error(.extension('app', $detail));"));
-        REQUIRE_FALSE(source_publishes_a_conversion("public static function extension(const string& $type) : string"));
-        REQUIRE_FALSE(source_publishes_a_conversion("public const string $extension;"));
-        REQUIRE_FALSE(source_publishes_a_conversion("// an extension is a short word after the last dot\n"));
-        REQUIRE_FALSE(source_publishes_a_conversion("/**\n * every extension of the app\n */\n"));
-        REQUIRE_FALSE(source_publishes_a_conversion(" * The CRM itself, as an extension: its providers\n"));
-        REQUIRE_FALSE(source_publishes_a_conversion("nothing to see"));
+        REQUIRE_FALSE(source_declares_an_extension("$q->send($to, $extension: 'pdf');"));
+        REQUIRE_FALSE(source_declares_an_extension("string $key = \"{$tag}.{$d->extension}\";"));
+        REQUIRE_FALSE(source_declares_an_extension("$ext = Pictures::extension($type);"));
+        REQUIRE_FALSE(source_declares_an_extension("return .error(.extension('app', $detail));"));
+        REQUIRE_FALSE(source_declares_an_extension("public static function extension(const string& $type) : string"));
+        REQUIRE_FALSE(source_declares_an_extension("public const string $extension;"));
+        REQUIRE_FALSE(source_declares_an_extension("// an extension is a short word after the last dot\n"));
+        REQUIRE_FALSE(source_declares_an_extension("/**\n * every extension of the app\n */\n"));
+        REQUIRE_FALSE(source_declares_an_extension(" * The CRM itself, as an extension: its providers\n"));
+        REQUIRE_FALSE(source_declares_an_extension("nothing to see"));
     }
 }

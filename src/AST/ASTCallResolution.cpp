@@ -2,6 +2,7 @@
 
 #include "AST/ASTConstructForward.h"
 #include "AST/ASTVariadic.h"
+#include "AST/ASTVisibility.h"
 
 #include "AST/ASTArgumentBind.h"
 #include "AST/ASTArgumentFit.h"
@@ -200,7 +201,8 @@ namespace AST
             ExpectedAt expected_at,
             size_t parameter_count,
             const CoreTypes &core, NodeCollection &nodes,
-            Collector &collector, const CodeRef &at)
+            Collector &collector, const CodeRef &at,
+            const Reach &reach)
         {
             bool waiting_on_a_literal = false;
 
@@ -212,7 +214,7 @@ namespace AST
                 const ValueType expected = expected_at(i);
 
                 bind_null_to(arguments[i], expected);
-                bind_function_ref_to(arguments[i], expected, collector);
+                bind_function_ref_to(arguments[i], expected, collector, reach);
                 bind_arrow_closure_to(arguments[i], expected, nodes);
 
                 // **the one destination a shorthand cannot reach at parse time**, which is why it is
@@ -338,12 +340,13 @@ namespace AST
             Collector &collector,
             NodeCollection &nodes,
             const CodeRef &at,
+            const Reach &reach,
             Coerce coerce
         )
         {
             if (!bind_destination_typed_arguments(
                     arguments, expected_at, parameter_count,
-                    collector.core_types, nodes, collector, at)) {
+                    collector.core_types, nodes, collector, at, reach)) {
                 return CallResolver::Result::t_pending;
             }
 
@@ -356,7 +359,7 @@ namespace AST
         }
     }
 
-    std::vector<FunctionDeclNode *> CallResolver::candidates_for(const FunctionCallExprNode &call) const
+    std::vector<FunctionDeclNode *> CallResolver::candidates_for(const FunctionCallExprNode &call, const Reach &reach) const
     {
         // **constructing a type**: `T(...)` after the callee is a type rather than a function name.
         // asked first so a constructor's arguments cannot be read as a receiver or a free call - a
@@ -379,7 +382,8 @@ namespace AST
                 _collector,
                 call.static_owner,
                 call.lookup_name(),
-                call.token_function_name
+                call.token_function_name,
+                reach
             );
         }
 
@@ -394,7 +398,7 @@ namespace AST
         // a free call: the namespace it was written in, searched outward by the registry
         if (call.lookup_namespace != nullptr) {
             return _collector.functions.overloads(
-                call.lookup_name(), *call.lookup_namespace, private_namespace_of(call.token_function_name));
+                call.lookup_name(), *call.lookup_namespace, reach, private_namespace_of(call.token_function_name));
         }
 
         // a member call. the receiver is argument 0, already addressed by the parser as
@@ -410,34 +414,7 @@ namespace AST
             return {};
         }
 
-        return find_receiver_functions(receiver_type.get_complex_type(), call.lookup_name());
-    }
-
-    namespace
-    {
-    bool apply_binding_to_call(
-        FunctionCallExprNode &call,
-        const CodeRef &at,
-        NodeCollection &nodes,
-        Collector &collector
-    )
-    {
-        if (call.decl == nullptr) {
-            return true;
-        }
-
-        // names were dropped on the first apply. re-binding would demand labels that are gone
-        // (`from(glfw:)`, `name:`, `put:`), and NDEBUG would plant nullptrs
-        if (call.argument_names.empty() && call.arguments.size() == call.decl->args.size()) {
-            retarget_here_defaults(call, nodes, collector);
-            return true;
-        }
-
-        const ArgumentBinding binding = bind_arguments(*call.decl, call.arguments, call.argument_names);
-        assert(binding.kind == ArgumentBindKind::t_ok && "choose_declaration already bound this call");
-
-        return apply_argument_binding(call, binding, at, nodes, collector);
-    }
+        return find_receiver_functions(receiver_type.get_complex_type(), call.lookup_name(), reach);
     }
 
     CallResolver::Result CallResolver::choose_declaration(
@@ -445,10 +422,15 @@ namespace AST
         const std::vector<FunctionDeclNode *> &candidates,
         const CodeRef &at,
         bool report,
-        NodeCollection &nodes
+        NodeCollection &nodes,
+        const Reach &reach
     )
     {
         const std::string &name = call.token_function_name.value();
+        // only a refusal reads it: building it walks the unfiltered set, every call, every round
+        const auto reach_note = [&] {
+            return out_of_reach_note(_collector.functions, call, reach);
+        };
 
         // pass 2 registers the memberwise constructor with a signature whose arity may still
         // shrink once `init` has been parsed. AST::constructor_arity_pending is the same wait
@@ -522,7 +504,7 @@ namespace AST
                 _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                     "No constructor of '{}' accepts these arguments. Candidates are:{}",
                     failed_construct_type.get_type_desciption(),
-                    describe_candidates(failed_construct_ctors)));
+                    describe_candidates(failed_construct_ctors)), reach_note());
                 return Result::t_failed;
             }
 
@@ -727,7 +709,7 @@ namespace AST
                     const auto refusal = binary_operand_refusal(op, parse_time_operand(call.arguments[0]), parse_time_operand(call.arguments[1]));
 
                     if (refusal.has_value()) {
-                        _collector.collect_issue<Issue::NoMatchingOverload>(at, *refusal);
+                        _collector.collect_issue<Issue::NoMatchingOverload>(at, *refusal, reach_note());
                         return Result::t_failed;
                     }
                 }
@@ -743,7 +725,7 @@ namespace AST
                     [](const ExprNode *operand) { return is_written_null(operand); });
 
                 if (has_null_operand) {
-                    _collector.collect_issue<Issue::NoMatchingOverload>(at, null_operand_refusal(spelling));
+                    _collector.collect_issue<Issue::NoMatchingOverload>(at, null_operand_refusal(spelling), reach_note());
                     return Result::t_failed;
                 }
 
@@ -762,7 +744,7 @@ namespace AST
                 if (op != nullptr && !op->is_custom() && call.arguments.size() == 2
                     && !candidates_mention_operands(candidates, argument_types)) {
                     _collector.collect_issue<Issue::NoMatchingOverload>(at,
-                        binary_unsupported_operands(op, parse_time_operand(call.arguments[0]), parse_time_operand(call.arguments[1])));
+                        binary_unsupported_operands(op, parse_time_operand(call.arguments[0]), parse_time_operand(call.arguments[1])), reach_note());
                     return Result::t_failed;
                 }
 
@@ -770,7 +752,7 @@ namespace AST
                     _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                         "no overload of operator '{}' accepts {}. Declare one for it, or convert the "
                         "operands first.",
-                        spelling, describe_operands(argument_types)));
+                        spelling, describe_operands(argument_types)), reach_note());
                     return Result::t_failed;
                 }
             }
@@ -779,13 +761,13 @@ namespace AST
                 _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                     "No constructor of '{}' accepts these arguments. Candidates are:{}",
                     call.constructed_type.get_type_desciption(),
-                    describe_candidates(match.tied.empty() ? candidates : match.tied)));
+                    describe_candidates(match.tied.empty() ? candidates : match.tied)), reach_note());
                 return Result::t_failed;
             }
 
             _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                 "No overload of '{}' accepts these arguments. Candidates are:{}",
-                name, describe_candidates(match.tied.empty() ? candidates : match.tied)));
+                name, describe_candidates(match.tied.empty() ? candidates : match.tied)), reach_note());
             return Result::t_failed;
         }
 
@@ -877,7 +859,8 @@ namespace AST
         FunctionCallExprNode &call,
         NodeCollection &nodes,
         const CodeRef &at,
-        bool report
+        bool report,
+        const Reach &reach
     )
     {
         // both terminal states answer from the node, so asking again costs nothing and reports
@@ -898,7 +881,7 @@ namespace AST
                 call.arguments[0] = address_member_receiver(nodes, call.arguments[0], /*replay=*/true);
             }
 
-            const auto candidates = candidates_for(call);
+            const auto candidates = candidates_for(call, reach);
 
             // retryable, deliberately: a member call's candidates come from its receiver's type,
             // which a later round may still make concrete. so this is not a terminal state
@@ -920,7 +903,7 @@ namespace AST
                 return Result::t_unknown_name;
             }
 
-            const auto chosen = choose_declaration(call, candidates, at, report, nodes);
+            const auto chosen = choose_declaration(call, candidates, at, report, nodes, reach);
 
             if (chosen == Result::t_failed) {
                 call.settlement = CallSettlement::t_failed;
@@ -960,6 +943,7 @@ namespace AST
             _collector,
             nodes,
             at,
+            reach,
             [&] { coerce_arguments(call, nodes); }
         );
     }
@@ -967,7 +951,8 @@ namespace AST
     CallResolver::Result CallResolver::settle(
         IndirectCallExprNode &call,
         NodeCollection &nodes,
-        const CodeRef &at
+        const CodeRef &at,
+        const Reach &reach
     )
     {
         if (call_is_terminal(call.settlement)) {
@@ -995,6 +980,7 @@ namespace AST
             _collector,
             nodes,
             at,
+            reach,
             [&] { coerce_arguments(call, nodes); }
         );
     }

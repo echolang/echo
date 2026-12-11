@@ -1,0 +1,2 @@
+#[module: "reachbase"]
+#[sources: "src/*.eco"]

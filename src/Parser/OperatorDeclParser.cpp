@@ -527,6 +527,7 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
     // where one symbol names the set for every type in the program: an operator in an inner namespace
     // would hide every unrelated one. the precedence table is already global, so the set is too
     funcdecl->ast_namespace = &payload.collector.namespaces.root();
+    funcdecl->extension_of = payload.context.extension_of;
 
     // the type parameters, declared and made visible before a single operand type is read - a
     // parameter mentioned in `(array<T>& $a)` has to resolve while that list is parsed.

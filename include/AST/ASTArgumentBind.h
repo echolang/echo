@@ -104,6 +104,13 @@ namespace AST
         NodeCollection &nodes,
         Collector &collector);
 
+    // labels already dropped: retarget defaults. otherwise bind, then apply
+    bool apply_binding_to_call(
+        FunctionCallExprNode &call,
+        const CodeRef &at,
+        NodeCollection &nodes,
+        Collector &collector);
+
     // already positional exact-arity: labels were dropped, so bind_arguments must not run
     // again. a cloned/defaulted `here()` is replanted at this call
     void retarget_here_defaults(

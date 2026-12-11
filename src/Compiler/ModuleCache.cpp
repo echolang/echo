@@ -109,15 +109,11 @@ bool may_declare_extension(const std::string &bytes, size_t at, size_t after)
 
 };
 
-// `#[implicit]` publishes a conversion; `extension` is the block that can publish one onto a
-// type this module does not own. a comment or a string that happens to hold either is a false
-// miss of the cache, never a stale object
-bool Compiler::source_publishes_a_conversion(const std::string &bytes)
+// `extension` is the block that gives a type something from a module the type's users may not
+// reach. a comment or a string that happens to hold the word is a false miss of the cache, never a
+// stale object
+bool Compiler::source_declares_an_extension(const std::string &bytes)
 {
-    if (bytes.find("#[implicit]") != std::string::npos) {
-        return true;
-    }
-
     constexpr std::string_view word = "extension";
     size_t from = 0;
 
@@ -297,13 +293,16 @@ bool Compiler::compute_module_keys(
     environment = fnv1a64(
         std::string(Compiler::exec_model_environment(options)), environment);
 
-    // **every conversion this program can see**, including one a sibling module published onto a
-    // type this module uses. an `extension` in B can mint a call into A's object without A
-    // depending on B, so A's own sources and its depends are not enough. compiler-supplied
-    // objects stay out: they do not call into user conversions, and folding the program in
-    // would make the stdlib's cache a per-project store
-    uint64_t conversion_set = k_fnv_offset_basis;
-    std::vector<std::pair<std::string, uint64_t>> conversion_files;
+    // **every `extension` in the program.** an instance over a type sees what an extension gave that
+    // type wherever the extension was written (AST::Reach), and an instance is emitted into whichever
+    // module references it - so a module's object can call into an extension its module does not
+    // reach. compiler-supplied objects stay out: an extension cannot give a standard library type an
+    // operation, and folding the program in would make the stdlib's cache a per-project store
+    uint64_t extension_set = k_fnv_offset_basis;
+    std::vector<std::pair<std::string, uint64_t>> extension_files;
+
+    // each user source is read once, here, and its digest reused by the module's own fold below
+    std::map<std::filesystem::path, uint64_t> source_digests;
 
     for (const Parser::ModuleManifest *entry : manifests) {
         if (is_compiler_supplied_module(*entry)) {
@@ -321,23 +320,25 @@ bool Compiler::compute_module_keys(
                 return false;
             }
 
-            if (!source_publishes_a_conversion(bytes.value())) {
+            const uint64_t digest = fnv1a64(bytes.value(), k_fnv_offset_basis);
+            source_digests.emplace(source, digest);
+
+            if (!source_declares_an_extension(bytes.value())) {
                 continue;
             }
 
-            const uint64_t digest = fnv1a64(bytes.value(), k_fnv_offset_basis);
-            conversion_set = fnv1a64(source.filename().string(), conversion_set);
-            conversion_set = fnv1a64(&digest, sizeof(digest), conversion_set);
-            conversion_files.emplace_back(source.filename().string(), digest);
+            extension_set = fnv1a64(source.filename().string(), extension_set);
+            extension_set = fnv1a64(&digest, sizeof(digest), extension_set);
+            extension_files.emplace_back(source.filename().string(), digest);
         }
     }
 
     // name and outward digest by canonical manifest path, because that is what `depends` holds
     std::map<std::filesystem::path, std::pair<std::string, uint64_t>> keyed_by_path;
 
-    // the outward digest of every module already keyed, in order - see the fold below
-    uint64_t preceding = k_fnv_offset_basis;
-    std::vector<std::pair<std::string, std::string>> keyed_before;
+    // the outward digest of every standard library module already keyed - see the fold below
+    uint64_t implicit = k_fnv_offset_basis;
+    std::vector<std::pair<std::string, std::string>> implicit_modules;
 
     for (const Parser::ModuleManifest *entry : manifests) {
         const Parser::ModuleManifest &manifest = *entry;
@@ -345,15 +346,6 @@ bool Compiler::compute_module_keys(
         ModuleCacheKey key;
         key.environment = environment;
         uint64_t hash = environment;
-
-        // **what a later module folds of this one**: everything below except the sources' bytes, which
-        // the interface digest stands in for - see the declaration. folded beside `hash` rather than
-        // after it, so it cannot pick up this module's own dependencies twice
-        const auto interface = interface_digests != nullptr
-            ? interface_digests->find(manifest.name)
-            : std::map<std::string, uint64_t>::const_iterator();
-        const bool has_interface = interface_digests != nullptr && interface != interface_digests->end();
-        uint64_t outward = environment;
 
         hash = fnv1a64(manifest.name, hash);
         hash = fnv1a64(manifest.version, hash);
@@ -378,9 +370,6 @@ bool Compiler::compute_module_keys(
             key.configuration.push_back(options.coverage_stdlib() ? "coverage=stdlib" : "coverage=1");
         }
 
-        // the name, the version and what the parser was told, the same as `hash` has so far
-        outward = fnv1a64(&hash, sizeof(hash), outward);
-
         // the manifest's own bytes: its source list, its dependencies and its comments are all part of what
         // the module is. Hashing the expanded file list instead would miss a pattern that stopped matching
         const std::optional<std::string> manifest_bytes = read_whole_file(manifest.path);
@@ -392,7 +381,6 @@ bool Compiler::compute_module_keys(
         const uint64_t manifest_digest = fnv1a64(manifest_bytes.value(), k_fnv_offset_basis);
         key.inputs.emplace_back(manifest.path, manifest_digest);
         hash = fnv1a64(&manifest_digest, sizeof(manifest_digest), hash);
-        outward = fnv1a64(&manifest_digest, sizeof(manifest_digest), outward);
 
         // **through the one owner of what this module compiles**, which is also what handed the parser its
         // file list. Two merges of "the manifest's sources plus whichever scopes apply" would be a cache
@@ -407,35 +395,46 @@ bool Compiler::compute_module_keys(
         // every existing project's, shared across every target of a build
         for (const std::string &target : contribution.active_targets) {
             hash = fnv1a64(target, hash);
-            outward = fnv1a64(target, outward);
             key.configuration.push_back("target=" + target);
         }
 
-        if (has_interface) {
-            outward = fnv1a64(&interface->second, sizeof(interface->second), outward);
-        }
+        // **what a later module folds of this one**: everything `hash` holds so far, then everything
+        // below with the interface digest standing in for the sources' bytes - see the declaration
+        uint64_t outward = fnv1a64(&hash, sizeof(hash), environment);
+        uint64_t sources = k_fnv_offset_basis;
 
         // `sources` is already sorted by the manifest reader, and a scope's files follow the module's own
         // in written order - so the order here is stable either way
         for (const std::filesystem::path &source : contribution.sources) {
-            const std::optional<std::string> bytes = read_whole_file(source);
-            if (!bytes.has_value()) {
-                out_error = fmt::format("{}: cannot be read to compute a cache key.", source.string());
-                return false;
+            uint64_t digest = 0;
+
+            if (const auto read = source_digests.find(source); read != source_digests.end()) {
+                digest = read->second;
+            } else {
+                const std::optional<std::string> bytes = read_whole_file(source);
+                if (!bytes.has_value()) {
+                    out_error = fmt::format("{}: cannot be read to compute a cache key.", source.string());
+                    return false;
+                }
+
+                digest = fnv1a64(bytes.value(), k_fnv_offset_basis);
             }
 
-            const uint64_t digest = fnv1a64(bytes.value(), k_fnv_offset_basis);
             key.inputs.emplace_back(source, digest);
 
             // the path as well as the content: renaming a file changes the module even when no byte of it did
-            hash = fnv1a64(source.filename().string(), hash);
-            hash = fnv1a64(&digest, sizeof(digest), hash);
-
-            if (!has_interface) {
-                outward = fnv1a64(source.filename().string(), outward);
-                outward = fnv1a64(&digest, sizeof(digest), outward);
-            }
+            sources = fnv1a64(source.filename().string(), sources);
+            sources = fnv1a64(&digest, sizeof(digest), sources);
         }
+
+        hash = fnv1a64(&sources, sizeof(sources), hash);
+
+        const uint64_t *interface = nullptr;
+        if (interface_digests != nullptr) {
+            const auto found = interface_digests->find(manifest.name);
+            interface = found != interface_digests->end() ? &found->second : nullptr;
+        }
+        outward = fnv1a64(interface != nullptr ? interface : &sources, sizeof(sources), outward);
 
         // identity of this module's source and configuration, before embed file *contents*.
         // the sidecar is named with this so two facts keep separate lists: a shared
@@ -487,36 +486,33 @@ bool Compiler::compute_module_keys(
                 return false;
             }
 
+            // into the outward digest too: a module reaches its dependencies' whole reach, so a dependent
+            // two steps away is keyed on this one's dependencies through it
             const auto &[name, digest] = found->second;
             hash = fnv1a64(&digest, sizeof(digest), hash);
+            outward = fnv1a64(&digest, sizeof(digest), outward);
             key.depends.emplace_back(name, to_hex(digest));
         }
 
-        // **and every module parsed before this one, declared dependency or not.**
-        //
-        // `depends` is the ordering the author asked for; it is not the extent of what this module can see.
-        // AST::Collector is shared across the whole bundle, so a module can name anything an *earlier*
-        // module declared - which is why the standard library needs no `#[depends:]` to be usable. The same
-        // reach means an earlier module can change what this one compiles to without appearing in its
-        // dependency list: one more overload in a set this module calls into resolves a call differently.
-        //
-        // so the key folds in the running digest of everything before it. Conservative - adding an unrelated
-        // library ahead of this one invalidates it - but the alternative is a stale object that links
-        // silently, and the conservative direction is the only safe one to be wrong in. what it folds of
-        // each is its outward digest, so a body only that module's object reads is not part of it
-        hash = fnv1a64(&preceding, sizeof(preceding), hash);
-        key.preceding = keyed_before;
+        // **and the standard library**, which every module reaches without declaring it. nothing else
+        // parsed before this module can reach into its object: a declaration of a module outside its
+        // reach is no candidate for any lookup it makes (AST::Reach), and an extension is folded below
+        hash = fnv1a64(&implicit, sizeof(implicit), hash);
+        key.implicit = implicit_modules;
 
         if (!is_compiler_supplied_module(manifest)) {
-            hash = fnv1a64(&conversion_set, sizeof(conversion_set), hash);
-            key.conversions = conversion_files;
+            hash = fnv1a64(&extension_set, sizeof(extension_set), hash);
+            key.extensions = extension_files;
         }
 
         key.hex = to_hex(hash);
 
         keyed_by_path.emplace(manifest.path, std::make_pair(manifest.name, outward));
-        preceding = fnv1a64(&outward, sizeof(outward), preceding);
-        keyed_before.emplace_back(manifest.name, to_hex(outward));
+
+        if (is_compiler_supplied_module(manifest)) {
+            implicit = fnv1a64(&outward, sizeof(outward), implicit);
+            implicit_modules.emplace_back(manifest.name, to_hex(outward));
+        }
         out_keys.emplace(manifest.name, std::move(key));
     }
 
@@ -599,4 +595,3 @@ bool Compiler::write_embed_inputs_record(
 
     return write_artifact_file(path, record);
 }
-

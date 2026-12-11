@@ -290,9 +290,20 @@ AST::Symbol *AST::NamespaceManager::find_symbol(const std::string &symbol_name, 
     return it->second.get();
 }
 
+AST::Symbol *AST::NamespaceManager::find_symbol(
+    const std::string &symbol_name,
+    const AST::Namespace &ns,
+    const AST::Reach &reach
+) const
+{
+    AST::Symbol *symbol = find_symbol(symbol_name, ns);
+    return symbol != nullptr && reach.admits(*symbol) ? symbol : nullptr;
+}
+
 AST::Symbol *AST::NamespaceManager::find_symbol_in_scope(
     const std::string &symbol_name,
     const AST::Namespace &from,
+    const AST::Reach &reach,
     const AST::Namespace *private_root
 ) const
 {
@@ -308,12 +319,12 @@ AST::Symbol *AST::NamespaceManager::find_symbol_in_scope(
         }
 
         if (current->is_root() && private_root != nullptr) {
-            if (AST::Symbol *found = find_symbol(symbol_name, *private_root)) {
+            if (AST::Symbol *found = find_symbol(symbol_name, *private_root, reach)) {
                 return found;
             }
         }
 
-        if (AST::Symbol *found = find_symbol(symbol_name, *current)) {
+        if (AST::Symbol *found = find_symbol(symbol_name, *current, reach)) {
             return found;
         }
     }

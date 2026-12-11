@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "Token.h"
+
 #include <string>
 
 namespace AST
@@ -47,6 +49,9 @@ namespace AST
     // the origin of whatever is being parsed right now. one function so no parser spells the pair by hand
     // and none of them can pick up only half of it
     DeclarationOrigin origin_at(const Context &context);
+
+    // the origin of the file a token was read from. unknown for a token the compiler minted
+    DeclarationOrigin origin_of(const TokenReference &token);
 };
 
 #endif

@@ -84,9 +84,10 @@ namespace AST
         // calling each other, and only one of them in the chain cares
         TypeDeclNode *self_struct_ptr = nullptr;
 
-        // the body being parsed is an `extension` block. parse_funcdecl stamps from_extension
-        // so enclosing_type_of does not treat the member as inside the type
-        bool in_extension = false;
+        // the type the `extension` block being parsed named, null outside one. every member it
+        // declares records it as FunctionDeclNode::extension_of - an operator and a namespaced
+        // function included, which are parsed with no self struct
+        ComplexType *extension_of = nullptr;
 
         // the receiver type `$this` binds to - the non-nullable borrow `Foo&`, or the borrow of the
         // interned self-application `Foo<T>&` for a generic owner. held as a node so every method
@@ -383,20 +384,20 @@ namespace AST
     struct ExtensionScope
     {
         Context &context;
-        bool previous;
+        ComplexType *previous_owner;
 
-        explicit ExtensionScope(Context &context) :
+        ExtensionScope(Context &context, ComplexType &owner) :
             context(context),
-            previous(context.in_extension)
+            previous_owner(context.extension_of)
         {
-            context.in_extension = true;
+            context.extension_of = &owner;
         }
 
         ExtensionScope(const ExtensionScope &) = delete;
         ExtensionScope &operator=(const ExtensionScope &) = delete;
 
         ~ExtensionScope() {
-            context.in_extension = previous;
+            context.extension_of = previous_owner;
         }
     };
 
@@ -460,6 +461,27 @@ namespace AST
         MemberTypeScope &operator=(const MemberTypeScope &) = delete;
 
         ~MemberTypeScope() {
+            context.current_namespace = previous;
+        }
+    };
+
+    // a declaration placed in a namespace other than the one being parsed: an extension's
+    // `function hash::of(...)`. saves and restores, as the two guards above do
+    struct NamespaceOverride
+    {
+        Context &context;
+        Namespace *previous;
+
+        NamespaceOverride(Context &context, Namespace &ns) :
+            context(context), previous(context.current_namespace)
+        {
+            context.current_namespace = &ns;
+        }
+
+        NamespaceOverride(const NamespaceOverride &) = delete;
+        NamespaceOverride &operator=(const NamespaceOverride &) = delete;
+
+        ~NamespaceOverride() {
             context.current_namespace = previous;
         }
     };

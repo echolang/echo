@@ -73,7 +73,7 @@ TEST_CASE("a copy constructor stays in the overload set", "[copy_constructor]")
     auto &box = layout_of(m, "Box");
     auto *copy_ctor = find_copy_constructor(&box);
 
-    auto candidates = bundle->collector.functions.overloads("Box", *box.ast_namespace);
+    auto candidates = bundle->collector.functions.overloads("Box", *box.ast_namespace, AST::Reach::everything());
 
     bool found = false;
     for (auto *candidate : candidates) {

@@ -264,9 +264,11 @@ namespace AST
 
         DeclarationOrigin declared_in;
 
-        // parsed in an `extension` block. owner_type is the named type for mangling and
-        // lookup; enclosing_type_of skips it so the body cannot reach private members
-        bool from_extension = false;
+        // the type an `extension` block named, for every member it declares - a free function and an
+        // operator included, which have no owner_type. AST::Reach lets an instance see the member
+        // wherever that type's module is seen; enclosing_type_of skips an owned one, so its body
+        // cannot reach private members
+        const ComplexType *extension_of = nullptr;
 
         // a method declared in an `interface` body: a **requirement**, not an implementation. it is an
         // ordinary member declaration in every other respect - registered through

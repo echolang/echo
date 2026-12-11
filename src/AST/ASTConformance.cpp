@@ -684,6 +684,9 @@ std::optional<AST::UnmetRequirement> AST::first_unmet_requirement(
     // promises the two cannot disagree about whether a conformance is met, and this is that promise
     const AST::TypeSubstitution subst = AST::conformance_bindings(ct, interface, types).substitution;
 
+    // an operator requirement is answered from what the type's own operations are found from
+    const AST::Reach operations = AST::Reach::of_type(ct);
+
     for (const AST::FunctionDeclNode *requirement : AST::interface_requirements(interface.get_complex_type())) {
         if (requirement == nullptr) {
             continue;
@@ -703,7 +706,7 @@ std::optional<AST::UnmetRequirement> AST::first_unmet_requirement(
             const AST::TypeSubstitution impl_subst = implementor_substitution(ct);
 
             for (const AST::FunctionDeclNode *candidate :
-                 functions->overloads(requirement->func_name(), *requirement->ast_namespace)) {
+                 functions->overloads(requirement->func_name(), *requirement->ast_namespace, operations)) {
                 if (candidate != requirement
                     && candidate_answers(candidate, wanted, impl_subst, types)) {
                     answered = true;

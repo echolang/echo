@@ -65,8 +65,8 @@ namespace AST
         // files whose `use` or `namespace` statements mention `attr`
         std::unordered_set<const File *> _files_naming_attr;
 
-        // modules at or after the first, in bundle order, declaring a shared body that may_call_attr_of.
-        // every module before one is folded into its key, so the answer moves only with the key
+        // modules reaching one that declares a shared body that may_call_attr_of. what a module
+        // reaches is what its key folds, so the answer moves only with the key
         std::unordered_set<const Module *> _sees_attr_in_shared_body;
     };
 

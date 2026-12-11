@@ -606,7 +606,7 @@ TEST_CASE("a default answers a requirement the conformer does not declare", "[co
     REQUIRE(def->own_type_param_count() == 0);
 
     REQUIRE(AST::find_member_functions(&abydos->complex_type(), "dial").empty());
-    REQUIRE(AST::find_receiver_functions(&abydos->complex_type(), "dial") == std::vector<FunctionDeclNode *>{ def });
+    REQUIRE(AST::find_receiver_functions(&abydos->complex_type(), "dial", AST::Reach::everything()) == std::vector<FunctionDeclNode *>{ def });
 
     REQUIRE_FALSE(AST::first_unmet_requirement(
         &abydos->complex_type(),
@@ -644,7 +644,7 @@ TEST_CASE("the conformer's own method wins over a default", "[conformance]")
 
     auto own = AST::find_member_functions(&chulak->complex_type(), "dial");
     REQUIRE(own.size() == 1);
-    REQUIRE(AST::find_receiver_functions(&chulak->complex_type(), "dial") == own);
+    REQUIRE(AST::find_receiver_functions(&chulak->complex_type(), "dial", AST::Reach::everything()) == own);
 
     auto impls = AST::interface_implementations(
         &chulak->complex_type(), gate->value_type(), bundle->collector.type_registry);
@@ -710,7 +710,7 @@ TEST_CASE("a default of a generic interface is instantiated at the conformance's
 
     const ValueType source_of_int = meter->complex_type().conformances()[0];
 
-    auto agains = AST::find_receiver_functions(&meter->complex_type(), "again");
+    auto agains = AST::find_receiver_functions(&meter->complex_type(), "again", AST::Reach::everything());
     REQUIRE(agains.size() == 1);
     REQUIRE(agains[0]->is_default());
 
@@ -774,7 +774,7 @@ TEST_CASE("an associated constraint is substituted through every associated bind
         REQUIRE(associated.size() == 2);
         REQUIRE(*binding.substitution.lookup(associated[1]) == prim(ValueTypePrimitive::t_int64));
 
-        auto nexts = AST::find_receiver_functions(&gates->complex_type(), "next");
+        auto nexts = AST::find_receiver_functions(&gates->complex_type(), "next", AST::Reach::everything());
         REQUIRE(nexts.size() == 1);
         REQUIRE(nexts[0]->is_default());
 

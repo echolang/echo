@@ -1,0 +1,6 @@
+namespace rbase;
+
+public function one() : int32
+{
+    return 1;
+}

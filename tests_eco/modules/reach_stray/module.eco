@@ -1,0 +1,2 @@
+#[module: "reachstray"]
+#[sources: "src/*.eco"]

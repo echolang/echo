@@ -6,6 +6,7 @@
 #include "AST/ASTContext.h"
 #include "AST/ASTFile.h"
 #include "AST/ASTFunctionRegistry.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTNamespace.h"
@@ -106,12 +107,15 @@ static bool try_resolve_binding(const File &file, ImportBinding &binding, Collec
         return false;
     }
 
+    // a `use` names what its file's module reaches, as any other written name does
+    const Reach reach = Reach::of(file.module);
     Namespace *as_namespace = collector.namespaces.get(binding.path);
-    Symbol *symbol = collector.namespaces.find_symbol(last, *parent);
+    Symbol *symbol = collector.namespaces.find_symbol(last, *parent, reach);
     const bool as_alias = symbol != nullptr && symbol->type() == SymbolType::t_alias;
     const bool as_type = symbol != nullptr && symbol->names_type();
     const bool as_constant = symbol != nullptr && symbol->type() == SymbolType::t_constant;
-    const bool as_function = collector.functions.declares(last, *parent);
+    const std::vector<FunctionDeclNode *> functions = collector.functions.declared_overloads(last, *parent, reach);
+    const bool as_function = !functions.empty();
     const bool as_item = as_type || as_constant || as_function;
 
     // a type's member surface is a child namespace of the same name, created when the type
@@ -170,7 +174,7 @@ static bool try_resolve_binding(const File &file, ImportBinding &binding, Collec
         if (as_function && !type_visible && !constant_visible) {
             bool any_visible = false;
             const FunctionDeclNode *hidden = nullptr;
-            for (FunctionDeclNode *decl : collector.functions.declared_overloads(last, *parent)) {
+            for (FunctionDeclNode *decl : functions) {
                 if (visible_from(decl->visibility, decl->declared_in, from)) {
                     any_visible = true;
                     break;

@@ -35,10 +35,11 @@ namespace Compiler
     bool fold_target_environment(
         const CompilerOptions &options, uint64_t &digest, std::string &out_error);
 
-    // whether a source can publish a conversion another module's object may call: an `#[implicit]`,
-    // or an `extension` declaration. every such source is folded into every user module's key, so a
-    // `$extension` argument or a comment must not count. it may say yes wrongly (a cache miss), never no
-    bool source_publishes_a_conversion(const std::string &bytes);
+    // whether a source declares an `extension`: the one declaration that reaches a module without that
+    // module depending on its writer, since an instance over the extended type sees what it declares.
+    // every such source is folded into every user module's key, so a `$extension` argument or a
+    // comment must not count. it may say yes wrongly (a cache miss), never no
+    bool source_declares_an_extension(const std::string &bytes);
 
     // what a module's compiled object is a function of. Two builds that agree on this may share an artifact;
     // two that do not, must not.
@@ -62,19 +63,21 @@ namespace Compiler
         static std::string configuration_record(const std::vector<std::string> &entries);
         // each declared dependency's outward digest, by module name - see compute_module_keys
         std::vector<std::pair<std::string, std::string>> depends;
-        // every module keyed before this one, in order, with its outward digest
-        std::vector<std::pair<std::string, std::string>> preceding;
-        // every file publishing a conversion this module can see, by file name. empty for the stdlib
-        std::vector<std::pair<std::string, uint64_t>> conversions;
+        // what every module reaches without naming it - the standard library - with its outward digest
+        std::vector<std::pair<std::string, std::string>> implicit;
+        // every file declaring an `extension`, by file name. empty for the stdlib
+        std::vector<std::pair<std::string, uint64_t>> extensions;
     };
 
     // a key per module, by name. `manifests` in dependency order. `modules_with_tests` is per module
     // (only the roots this invocation pointed at). `active_targets` is read through
     // module_contribution_for.
     //
-    // **a module folds every earlier module's outward digest, not its key**: that module's key with its
-    // sources' bytes replaced by AST::interface_digest, so a body only its own object reads invalidates
-    // that object alone. `interface_digests` is those, by module name, and is only known once the bundle
+    // **a module folds what it reaches, by its outward digest**: each dependency's, and the standard
+    // library's, which every module reaches (AST::Module::reach). an outward digest is that module's key
+    // with its sources' bytes replaced by AST::interface_digest, so a body only its own object reads
+    // invalidates that object alone, and an interface edit misses its transitive dependents and nothing
+    // else. `interface_digests` is those, by module name, and is only known once the bundle
     // is parsed; without it (the program stamp, asked before any parse) each module's sources stand in
     // for its interface, which is never laxer
     bool compute_module_keys(
@@ -128,9 +131,9 @@ namespace Compiler
         const std::vector<std::filesystem::path> &files);
 
     // the first part of the key that differs from the recorded one, as a sentence, or "" when the record is
-    // missing: the environment, the module's own files, its configuration, its dependencies, the modules
-    // parsed before it, the conversions it can see. Best-effort: this is a diagnostic, and being unable to
-    // explain a miss is not itself an error
+    // missing: the environment, the module's own files, its configuration, its dependencies, the standard
+    // library, the extensions it can see. Best-effort: this is a diagnostic, and being unable to explain a
+    // miss is not itself an error
     std::string explain_miss(const std::filesystem::path &inputs_path, const ModuleCacheKey &key);
 };
 

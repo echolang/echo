@@ -1,6 +1,7 @@
 #include "AST/ASTSymbol.h"
 
 #include "AST/ConstDeclNode.h"
+#include "AST/ASTModule.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/TypeAliasDeclNode.h"
 #include "AST/TypeDeclNode.h"
@@ -48,4 +49,25 @@ std::optional<TokenReference> AST::Symbol::declaration_token() const
     }
 
     return std::nullopt;
+}
+
+const AST::Module *AST::Symbol::declaring_module() const
+{
+    if (node.has_type<TypeDeclNode>()) {
+        return node.get<TypeDeclNode>().complex_type().declared_in.module;
+    }
+
+    if (node.has_type<ConstDeclNode>()) {
+        return node.get<ConstDeclNode>().declared_in.module;
+    }
+
+    if (node.has_type<TypeAliasDeclNode>()) {
+        return node.get<TypeAliasDeclNode>().declared_in.module;
+    }
+
+    if (node.has_type<FunctionDeclNode>()) {
+        return node.get<FunctionDeclNode>().declared_in.module;
+    }
+
+    return nullptr;
 }

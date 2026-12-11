@@ -1,0 +1,9 @@
+// without an extension, an operation this module declares for a library's type is not one an
+// instance sees: an instance finds what its template's and type arguments' modules see
+operator (const plain::Key& $a) == (const plain::Key& $b) : bool
+{
+    return $a->v == $b->v;
+}
+
+echo plain::Key(1) == plain::Key(1);
+echo plain::same(plain::Key(1), plain::Key(1));

@@ -1,0 +1,13 @@
+namespace plain;
+
+// a type its module gives no hash and no equality
+public struct Key
+{
+    public int32 $v;
+}
+
+// a generic that compares, so an instance over Key has to find an `==` for it
+public function same<T>(const T& $a, const T& $b) : bool
+{
+    return $a == $b;
+}

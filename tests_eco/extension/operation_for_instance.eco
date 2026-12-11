@@ -1,0 +1,22 @@
+// an extension gives a library's type the operations map<K, V> asks for. the instance sees them
+// although they are this module's, because they are anchored on the key type
+extension plain::Key
+{
+    operator (const plain::Key& $a) == (const plain::Key& $b) : bool
+    {
+        return $a->v == $b->v;
+    }
+
+    public function hash::of(const plain::Key& $k) : uint64
+    {
+        return hash::of($k->v);
+    }
+}
+
+map<plain::Key, string> $names = map<plain::Key, string>();
+$names[plain::Key(1)] = 'one';
+$names[plain::Key(2)] = 'two';
+echo $names[plain::Key(2)];
+echo $names->count();
+echo plain::Key(7) == plain::Key(7);
+echo plain::same(plain::Key(3), plain::Key(4));

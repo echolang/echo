@@ -1,0 +1,7 @@
+namespace rstray;
+
+// names a module it never declared: parsed after it in this program, and still out of reach
+public function two() : int32
+{
+    return rbase::one();
+}

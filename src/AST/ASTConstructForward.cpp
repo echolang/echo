@@ -5,6 +5,7 @@
 #include "AST/ASTCollectionLiteral.h"
 #include "AST/ASTConstructor.h"
 #include "AST/ASTFunctionRegistry.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTInstantiation.h"
 #include "AST/ASTLiteralTyping.h"
 #include "AST/ASTMemberLookup.h"
@@ -170,23 +171,23 @@ namespace AST
         return index;
     }
 
-    const std::vector<FunctionDeclNode *> &constructors_of(
+    OverloadSet constructors_of(
         const ValueType &type,
         const FunctionRegistry &functions
     )
     {
-        static const std::vector<FunctionDeclNode *> empty;
-
         if (is_undetermined_type(type) || !type.has_complex_type()) {
-            return empty;
+            return {};
         }
 
         const ComplexType *owner = type.get_complex_type()->template_or_self();
         if (owner == nullptr || !owner->name.has_value() || owner->ast_namespace == nullptr) {
-            return empty;
+            return {};
         }
 
-        return functions.overloads(*owner->name, *owner->ast_namespace);
+        // what the type's own module sees under its name: a function another module declares there is
+        // not one of its constructors, and a caller holding the type reaches the type's module
+        return functions.overloads(*owner->name, *owner->ast_namespace, Reach::of(module_of(owner)));
     }
 
     ConstructWrap consider_construct_wrap(

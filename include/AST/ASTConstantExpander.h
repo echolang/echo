@@ -5,6 +5,7 @@
 
 #include "AST/ASTClone.h"
 #include "AST/ASTIssue.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ConstDeclNode.h"
 
@@ -24,12 +25,14 @@ namespace AST
     class NamespaceManager;
 
     // a constant's name: exact-namespace when qualified, outward when bare. null if the name is not one.
-    // `private_root` is the asking file's private test namespace - see NamespaceManager::find_symbol_in_scope
+    // `private_root` is the asking file's private test namespace - see NamespaceManager::find_symbol_in_scope.
+    // a constant of a module out of `reach` is not found
     ConstDeclNode *find_constant(
         NamespaceManager &namespaces,
         const std::string &name,
         const Namespace *from,
         bool qualified,
+        const Reach &reach,
         const Namespace *private_root = nullptr
     );
 
@@ -79,9 +82,9 @@ namespace AST
 
         // **may the module being walked name this constant at all?** A module may only name symbols from one
         // parsed before it - that is what makes a program independent of file order and what makes a library's
-        // object independent of its consumers. Every other kind of name gets this for free, because resolution
-        // happens while parsing and a later module has not been parsed yet; a constant is resolved after the
-        // whole program is, so it is the one that has to ask
+        // object independent of its consumers. AST::Reach already keeps a manifest module to its dependencies,
+        // all parsed earlier; this is what still holds a module that reaches everything (loose sources) to
+        // that order, a constant being resolved after the whole program is parsed
         bool module_may_name(const ConstDeclNode &decl) const;
 
         // the refusal half of it, collected at the reference. true when it refused, so both spellings of a

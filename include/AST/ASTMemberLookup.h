@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AST/ASTReach.h"
 #include "AST/ASTValueType.h"
 
 #include "Token.h"
@@ -28,8 +29,13 @@ namespace AST
     // TypeRegistry::get_or_create_instantiation needs to know nothing about members
     std::vector<FunctionDeclNode *> find_member_functions(const ComplexType *ct, const std::string &name);
 
-    // what `$obj->name(...)` can reach: the declared methods, or if none, the first interface's defaults
-    std::vector<FunctionDeclNode *> find_receiver_functions(const ComplexType *ct, const std::string &name);
+    // what `$obj->name(...)` can reach: the declared methods, or if none, the first interface's defaults.
+    // `reach` drops an `extension` member from a module the asker does not admit
+    std::vector<FunctionDeclNode *> find_receiver_functions(
+        const ComplexType *ct,
+        const std::string &name,
+        const Reach &reach
+    );
 
     // every default `ct`'s conformances offer under `name`, in conformance order, each once
     std::vector<FunctionDeclNode *> conformance_defaults(const ComplexType *ct, const std::string &name);
@@ -47,7 +53,8 @@ namespace AST
         Collector &collector,
         const ValueType &owner,
         const std::string &name,
-        const TokenReference &at
+        const TokenReference &at,
+        const Reach &reach
     );
 
     // the arity-1 static `error` a destination names, or null. `try` plants `return .error($__fail)`,

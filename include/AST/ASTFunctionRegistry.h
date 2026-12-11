@@ -5,6 +5,7 @@
 
 #include "AST/ASTCodeRef.h"
 #include "AST/ASTDeclarationSite.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTValueType.h"
 #include "Token.h"
 
@@ -26,6 +27,58 @@ namespace AST
     // exposed because the struct parser asks it too, of a struct's own constructors, when deciding
     // whether the field-wise constructor would duplicate one the user wrote
     bool signatures_match(const FunctionDeclNode *candidate, const std::vector<ValueType> &parameter_types);
+
+    // **an overload set as a reach sees it.** the registry's own bucket while the reach drops nothing,
+    // which is nearly every ask; a filtered copy only when it does. a borrowed set lives as long as the
+    // bucket, the lifetime the registry's reference always had - store it as a vector to keep it
+    class OverloadSet
+    {
+    public:
+        typedef std::vector<FunctionDeclNode *>::const_iterator const_iterator;
+
+        OverloadSet() = default;
+
+        static OverloadSet borrowed(const std::vector<FunctionDeclNode *> &bucket) {
+            OverloadSet set;
+            set._borrowed = &bucket;
+            return set;
+        }
+
+        static OverloadSet owned(std::vector<FunctionDeclNode *> filtered) {
+            OverloadSet set;
+            set._owned = std::move(filtered);
+            return set;
+        }
+
+        const std::vector<FunctionDeclNode *> &items() const {
+            return _borrowed != nullptr ? *_borrowed : _owned;
+        }
+
+        operator std::vector<FunctionDeclNode *>() const & {
+            return items();
+        }
+
+        // a filtered set is handed over rather than copied a second time
+        operator std::vector<FunctionDeclNode *>() && {
+            return _borrowed != nullptr ? *_borrowed : std::move(_owned);
+        }
+
+        const_iterator begin() const {
+            return items().begin();
+        }
+
+        const_iterator end() const {
+            return items().end();
+        }
+
+        bool empty() const {
+            return items().empty();
+        }
+
+    private:
+        const std::vector<FunctionDeclNode *> *_borrowed = nullptr;
+        std::vector<FunctionDeclNode *> _owned;
+    };
 
     // types **and labels**. parameter names are not identity - `f(int32 $a)` and `f(int32 $b)` collide,
     // `f(from: int32 $a)` and `f(int32 $a)` do not
@@ -83,33 +136,40 @@ namespace AST
         void register_type_init(Collector &collector, const CodeRef &at, FunctionDeclNode *decl, ComplexType &owner);
 
         // the overload set for a name, searched from `ns` outward. the first namespace holding
-        // any candidate for the name answers - an outer namespace does not extend an inner one's
-        // set, it is hidden by it. empty when the name is unknown everywhere
-        //
-        // **by reference**, because the callers that only ask a question of the set - "does any candidate
-        // take this receiver", "does any answer this requirement" - were each allocating a copy of a
-        // registry bucket per ask, and AST::declares_index_write is asked per index-write node per
-        // monomorphizer round. It is the registry's own vector, so a caller that registers a declaration
-        // while holding it has invalidated it; the one caller that keeps the set past that point,
-        // CallResolver::candidates_for, still hands back a copy by its own return type
+        // any reachable candidate for the name answers - an outer namespace does not extend an inner
+        // one's set, it is hidden by it. empty when the name is unknown everywhere this reach admits
         //
         // `private_root` is the asking file's private test namespace (AST::private_namespace_of), or
         // null. it is the frame just inside the root, as is a hidden namespace the walk passes, so a
         // test helper hides a root function of its name exactly as any inner namespace would
-        const std::vector<FunctionDeclNode *> &overloads(
+        //
+        // **`reach` filters before a namespace answers**: a candidate the asker cannot reach is not in
+        // the set, and a namespace holding only such candidates hides nothing
+        OverloadSet overloads(
             const std::string &name,
             const Namespace &ns,
+            const Reach &reach,
             const Namespace *private_root = nullptr
         ) const;
 
-        // this namespace only, no outward walk. what a `use` asks when deciding whether a path
-        // names a function here, rather than one further out that a qualified call would still find
+        // what `reach` filtered away: the first declaration of the name, in the namespace an unfiltered
+        // `overloads` answers from, that `reach` does not admit. only on the way to an error, to say
+        // which module to depend on rather than that nothing was found
+        FunctionDeclNode *out_of_reach(
+            const std::string &name,
+            const Namespace &ns,
+            const Reach &reach,
+            const Namespace *private_root = nullptr
+        ) const;
+
+        // this namespace only, no outward walk, whoever declared it
         bool declares(const std::string &name, const Namespace &ns) const;
 
-        // the overload set in `ns` itself, or empty. no outward walk
-        const std::vector<FunctionDeclNode *> &declared_overloads(
+        // the overload set in `ns` itself as `reach` sees it, or empty. no outward walk
+        OverloadSet declared_overloads(
             const std::string &name,
-            const Namespace &ns
+            const Namespace &ns,
+            const Reach &reach
         ) const;
 
         // the declaration already registered as written at this token, or null on the first pass

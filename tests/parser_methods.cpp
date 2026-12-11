@@ -43,7 +43,7 @@ TEST_CASE("a method is registered on its type, not in the enclosing namespace", 
     REQUIRE(members[0]->owner_type == &point->complex_type());
 
     // and nowhere in the namespace
-    REQUIRE(bundle->collector.functions.overloads("sum", *point->ast_namespace).empty());
+    REQUIRE(bundle->collector.functions.overloads("sum", *point->ast_namespace, AST::Reach::everything()).empty());
 }
 
 TEST_CASE("a method's receiver is its first parameter, as a borrow of the struct", "[methods]")

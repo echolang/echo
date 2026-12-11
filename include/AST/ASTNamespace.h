@@ -4,6 +4,7 @@
 #pragma once
 
 #include "AST/ASTDeclarationSite.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTSymbol.h"
 
 #include <string>
@@ -188,6 +189,10 @@ namespace AST
         Symbol *find_symbol(const std::string &symbol_name, const std::string &ns) const;
         Symbol *find_symbol(const std::string &symbol_name, const Namespace &ns) const;
 
+        // the same slot, as an asker sees it: null when the module that declared it is out of `reach`.
+        // what a qualified *use* asks; a declaration site asks the one above
+        Symbol *find_symbol(const std::string &symbol_name, const Namespace &ns, const Reach &reach) const;
+
         // **the scoped lookup**: `from` outward to the root, innermost wins. what a *use* site asks,
         // and the exact mirror of FunctionRegistry::overloads - a name written unqualified means the
         // nearest declaration of it, and an inner namespace hides an outer one rather than extending
@@ -196,10 +201,12 @@ namespace AST
         // its owner - could name no declared type whatsoever
         //
         // `private_root` is the asking file's private test namespace (AST::private_namespace_of), or
-        // null. it is the frame just inside the root, as is a hidden namespace the walk passes
+        // null. it is the frame just inside the root, as is a hidden namespace the walk passes.
+        // a symbol out of `reach` is skipped before a frame answers, so it hides nothing
         Symbol *find_symbol_in_scope(
             const std::string &symbol_name,
             const Namespace &from,
+            const Reach &reach,
             const Namespace *private_root = nullptr
         ) const;
 

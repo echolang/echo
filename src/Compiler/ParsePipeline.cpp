@@ -25,6 +25,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <unordered_set>
 #include <utility>
 
 namespace
@@ -226,10 +227,14 @@ namespace
         const Compiler::SourceOverride &overlay,
         AST::Bundle &bundle,
         Parser::ModuleParser &parser,
-        bool with_stdlib,
-        const std::vector<Compiler::RootProgramPlan> &root_programs
+        bool with_stdlib
     )
     {
+        // each manifest's module by path, and the standard library's modules, which every module reaches.
+        // `manifests` is in dependency order, so a dependency's reach is complete before it is read
+        std::map<std::filesystem::path, const AST::Module *> module_by_path;
+        std::unordered_set<const AST::Module *> compiler_supplied;
+
         for (const Parser::ModuleManifest *entry : manifests) {
             const Parser::ModuleManifest &manifest = *entry;
 
@@ -263,16 +268,20 @@ namespace
                 }
             }
 
-            // before the parse, whose type-name sites already ask. every module of a root's own
-            // program is parsed by now but the root, which reaches itself - see AST::Module::own_program
-            for (const Compiler::RootProgramPlan &plan : root_programs) {
-                if (plan.root != manifest.name) {
-                    continue;
+            // before the parse, whose type-name sites already ask - see AST::Module::reach
+            module.reach = compiler_supplied;
+            module.reach.insert(&module);
+            for (const std::filesystem::path &dependency : contribution.depends) {
+                if (const auto found = module_by_path.find(dependency); found != module_by_path.end()) {
+                    module.reach.insert(found->second->reach.begin(), found->second->reach.end());
                 }
-
-                const AST::RootProgram program = bind_root_program(plan, bundle.modules);
-                module.own_program.insert(program.modules.begin(), program.modules.end());
             }
+
+            if (module.compiler_supplied) {
+                compiler_supplied.insert(&module);
+            }
+
+            module_by_path.emplace(manifest.path, &module);
 
             for (const auto &source : contribution.sources) {
                 if (auto file = input_file_for(source, overlay)) {
@@ -537,8 +546,7 @@ std::optional<Compiler::FrontEndFailure> Compiler::parse_front_end_bundle(
             request.overlay,
             bundle,
             parser,
-            request.with_stdlib,
-            request.root_programs)) {
+            request.with_stdlib)) {
         return failure;
     }
 

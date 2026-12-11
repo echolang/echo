@@ -32,12 +32,12 @@ namespace hash;
  *
  * What makes that work is that a namespace is found or created *by name*, so every `namespace hash;`
  * file in a program lands on the same namespace object and every `of` in them shares one overload set -
- * the set `map<K, V>`'s own body resolves against. Your declaration reaches the standard library's body
- * with nothing registered anywhere to make it happen.
+ * the set `map<K, V>`'s own body resolves against. An instance of the map sees the overloads its key
+ * type's module sees, so the `of` goes in the same module as `point`.
  *
- * **It has to be a file of its own, and that is a real cost rather than a style note.** A namespace is a
- * file-level statement, so a `namespace hash;` file cannot also hold your `struct point`, its
- * `operator ==`, or the program using them. A single-file program cannot extend this set at all.
+ * A namespace is a file-level statement, so a `namespace hash;` file cannot also hold `point` itself. An
+ * `extension point { public function hash::of(const point& $p) : uint64 { ... } }` can, and works for a
+ * type of another module too: an instance over a type sees what an extension gave it.
  *
  * Two ways to get it wrong, both of which look like nothing happening:
  *

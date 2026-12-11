@@ -270,7 +270,24 @@ namespace AST
         // collector's dedup key is that sentence - so a second location folded into the English
         // would make two clashes at one line read as one
         MAKE_ISSUE_DEF2(DuplicateExportName, IssueSeverity::Error, const std::string, export_name, const TokenReference, first_declaration, std::vector<IssueLabel> labels() const override;);
-        MAKE_ISSUE_DEF1(NoMatchingOverload, IssueSeverity::Error, const std::string, _message);
+        // defaulted note so bind failures stay one-argument; CallResolver fills the help line
+        class NoMatchingOverload : public IssueRecord {
+        public:
+            const std::string _message;
+            const std::string reach_note;
+
+            NoMatchingOverload(
+                const CodeRef &code_ref,
+                const std::string _message,
+                const std::string reach_note = {}
+            ) :
+                IssueRecord(IssueSeverity::Error, code_ref), _message(_message), reach_note(reach_note)
+            {};
+            ~NoMatchingOverload() {};
+            ISSUE_CODE_OF(NoMatchingOverload)
+            std::string message() const override;
+            std::vector<IssueNote> notes() const override;
+        };
         MAKE_ISSUE_DEF1(AmbiguousCall, IssueSeverity::Error, const std::string, _message);
 
         // named / labelled arguments. their own kinds rather than NoMatchingOverload's second

@@ -5,6 +5,7 @@
 
 #include "AST/ASTCodeRef.h"
 #include "AST/ASTNode.h"
+#include "AST/ASTReach.h"
 #include "AST/ExprNode.h"
 
 #include <vector>
@@ -61,12 +62,21 @@ namespace AST
         //
         // a generic callee answers t_pending: instantiating it is the monomorphizer's, and it happens
         // between the two halves of this
-        Result settle(FunctionCallExprNode &call, NodeCollection &nodes, const CodeRef &at, bool report);
+        //
+        // `reach` is what the body holding the call can see - AST::Reach::of_body
+        Result settle(
+            FunctionCallExprNode &call,
+            NodeCollection &nodes,
+            const CodeRef &at,
+            bool report,
+            const Reach &reach
+        );
 
         // an indirect call has no declaration to choose. pending while the callee is undetermined,
         // then bind destination-typed arguments, wait for determined arguments, coerce, t_settled.
-        // a determined non-callable is t_failed: TypeChecker words it, and OwnershipPass can walk
-        Result settle(IndirectCallExprNode &call, NodeCollection &nodes, const CodeRef &at);
+        // a determined non-callable is t_failed: TypeChecker words it, and OwnershipPass can walk.
+        // `reach` is the body's, for an argument that still names an overload set (`&name`)
+        Result settle(IndirectCallExprNode &call, NodeCollection &nodes, const CodeRef &at, const Reach &reach);
 
         // fit each argument to its parameter: an implicit address-of where the parameter is a borrow
         // and the argument a place, an implicit cast for whatever is left over. public because the
@@ -90,7 +100,7 @@ namespace AST
         // public because AST::is_never_written asks the *set* without scoring it: an argument
         // prevents elision when any bound candidate's slot writes, is not V, or a by-value slot sits
         // next to a borrow. it must not call settle
-        std::vector<FunctionDeclNode *> candidates_for(const FunctionCallExprNode &call) const;
+        std::vector<FunctionDeclNode *> candidates_for(const FunctionCallExprNode &call, const Reach &reach) const;
 
     private:
         Collector &_collector;
@@ -102,7 +112,9 @@ namespace AST
             const std::vector<FunctionDeclNode *> &candidates,
             const CodeRef &at,
             bool report,
-            NodeCollection &nodes);
+            NodeCollection &nodes,
+            const Reach &reach
+        );
     };
 
 };

@@ -1,0 +1,9 @@
+// an operation an extension gives a type reaches every instance over it, the standard library's own
+// included, so a standard library type can be given a conversion and nothing more
+extension type_id
+{
+    operator (const type_id& $a) < (const type_id& $b) : bool
+    {
+        return false;
+    }
+}

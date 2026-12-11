@@ -528,7 +528,7 @@ Compiler::Lsp::RenameAnswer Compiler::Lsp::rename(
             }
         }
         else if (fn.ast_namespace != nullptr) {
-            for (AST::FunctionDeclNode *other : bundle.collector.functions.overloads(bare, *fn.ast_namespace)) {
+            for (AST::FunctionDeclNode *other : bundle.collector.functions.overloads(bare, *fn.ast_namespace, AST::Reach::everything())) {
                 taken = taken || other->ast_namespace == fn.ast_namespace;
             }
         }

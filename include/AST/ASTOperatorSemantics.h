@@ -17,6 +17,7 @@ namespace AST
     class FunctionCallExprNode;
     class FunctionDeclNode;
     class Module;
+    class Reach;
 
     // the name an `operator` declaration is registered under in the root namespace's overload set,
     // and the name a use site looks up: "operator +", "operator prefix !!", "operator suffix mm"
@@ -56,14 +57,30 @@ namespace AST
     ValueType operator_receiver_type(const FunctionDeclNode &decl);
 
     // does `receiver` declare `$c[...] = v` as a call, for this arity. asked of the declarations, never
-    // of the fit, or what a program means would rest on a ranking. array append is arity 0
-    const FunctionDeclNode *find_index_write(Collector &collector, const ValueType &receiver, size_t index_count);
+    // of the fit, or what a program means would rest on a ranking. array append is arity 0.
+    // `reach` is the asker's: what the call this decides on will be resolved with
+    const FunctionDeclNode *find_index_write(
+        Collector &collector,
+        const ValueType &receiver,
+        size_t index_count,
+        const Reach &reach
+    );
 
     // the borrowing bracket of the same arity: `operator []` with `index_count` indices.
     // array append is this with zero indices, returning `T&`
-    const FunctionDeclNode *find_index(Collector &collector, const ValueType &receiver, size_t index_count);
+    const FunctionDeclNode *find_index(
+        Collector &collector,
+        const ValueType &receiver,
+        size_t index_count,
+        const Reach &reach
+    );
 
-    bool declares_index_write(Collector &collector, const ValueType &receiver, size_t index_count);
+    bool declares_index_write(
+        Collector &collector,
+        const ValueType &receiver,
+        size_t index_count,
+        const Reach &reach
+    );
 
     // a symbol-safe spelling of the above, for AST::mangle_function_name. every character outside
     // [A-Za-z0-9_] becomes `x` followed by two hex digits, so `operator +` mangles to `operatorx20x2b`

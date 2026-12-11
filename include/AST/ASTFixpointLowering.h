@@ -5,6 +5,7 @@
 
 #include "AST/ASTCodeRef.h"
 #include "AST/ASTDetach.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTRecursiveVisitor.h"
 
 #include "Token.h"
@@ -63,6 +64,11 @@ namespace AST
 
         // `root` left the tree: batched, flushed by run_round. release what you keep from it first
         void forget(Node &root);
+
+        // what the body being walked can see - the reach a name asked from it answers from
+        Reach current_reach() const {
+            return Reach::of_body(_current_function, _current_module);
+        }
 
         Bundle &_bundle;
         Collector &_collector;

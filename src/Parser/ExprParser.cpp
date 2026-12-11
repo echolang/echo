@@ -1032,7 +1032,7 @@ namespace
                     return nullptr;
                 }
 
-                symbol = payload.collector.namespaces.find_symbol(owner_name, *in);
+                symbol = payload.collector.namespaces.find_symbol(owner_name, *in, payload.reach());
 
                 if (symbol == nullptr || !symbol->names_type()) {
                     return nullptr;
@@ -1733,7 +1733,7 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
 
     cursor.skip();
 
-    const auto candidates = AST::function_ref_candidates(ref, payload.collector);
+    const auto candidates = AST::function_ref_candidates(ref, payload.collector, payload.reach());
 
     if (!ref.is_static()
         && AST::find_constant(
@@ -1741,6 +1741,7 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
             ref.token_name.value(),
             ns,
             qualified,
+            payload.reach(),
             AST::file_of(payload.context).private_namespace) != nullptr
         && candidates.empty())
     {
@@ -1763,7 +1764,7 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
     }
 
     if (expected_type != nullptr) {
-        AST::bind_function_ref_to(&ref, expected_type->type, payload.collector);
+        AST::bind_function_ref_to(&ref, expected_type->type, payload.collector, payload.reach());
     }
 
     auto chained = Parser::parse_postfix_chain(payload, AST::make_ref(ref));

@@ -470,6 +470,30 @@ bool AST::apply_argument_binding(
     return true;
 }
 
+bool AST::apply_binding_to_call(
+    AST::FunctionCallExprNode &call,
+    const AST::CodeRef &at,
+    AST::NodeCollection &nodes,
+    AST::Collector &collector
+)
+{
+    if (call.decl == nullptr) {
+        return true;
+    }
+
+    // names were dropped on the first apply. re-binding would demand labels that are gone
+    // (`from(glfw:)`, `name:`, `put:`), and NDEBUG would plant nullptrs
+    if (call.argument_names.empty() && call.arguments.size() == call.decl->args.size()) {
+        retarget_here_defaults(call, nodes, collector);
+        return true;
+    }
+
+    const ArgumentBinding binding = bind_arguments(*call.decl, call.arguments, call.argument_names);
+    assert(binding.kind == ArgumentBindKind::t_ok && "choose_declaration already bound this call");
+
+    return apply_argument_binding(call, binding, at, nodes, collector);
+}
+
 void AST::retarget_here_defaults(
     AST::FunctionCallExprNode &call,
     AST::NodeCollection &nodes,

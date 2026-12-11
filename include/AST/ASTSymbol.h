@@ -15,6 +15,7 @@ namespace AST
     class TypeDeclNode;
     class ConstDeclNode;
     class TypeAliasDeclNode;
+    class Module;
 
     // what a namespace symbol slot names. a slot holds one node per name, so this is the
     // function-or-type-or-constant distinction and nothing finer: whether a type is a `struct` or a `class`
@@ -63,6 +64,9 @@ namespace AST
 
         // the name token of the type, constant or alias this slot holds. nullopt for a function
         std::optional<TokenReference> declaration_token() const;
+
+        // the module that declared what this slot holds, or null when nothing recorded one
+        const Module *declaring_module() const;
 
     private:
 

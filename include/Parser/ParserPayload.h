@@ -6,6 +6,7 @@
 #include "Parser/ParserCursor.h"
 #include "AST/ASTContext.h"
 #include "AST/ASTCollector.h"
+#include "AST/ASTReach.h"
 
 namespace Parser
 {
@@ -43,6 +44,11 @@ namespace Parser
         // spelled three ways before - a StructPass enum, a `bool symbol_only`, and which entry
         // function you called - so every call site in between had to convert or forward it
         Pass pass = Pass::t_bodies;
+
+        // what a name this parse resolves may answer from: the module being parsed, AST::Reach
+        AST::Reach reach() const {
+            return AST::Reach::of(&context.module);
+        }
 
         // is this a `module.eco` rather than a `.eco` source file?
         //

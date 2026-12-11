@@ -12,6 +12,11 @@
 namespace AST
 {
     class Collector;
+    class FunctionCallExprNode;
+    class FunctionDeclNode;
+    class FunctionRegistry;
+    class Namespace;
+    class Reach;
     struct CodeRef;
 
     // **the scope a declaration is reachable from**, and the whole of what a visibility modifier says.
@@ -62,16 +67,15 @@ namespace AST
     // is `t_module`: this module, and no further, the same rung a top-level declaration already has
     Visibility member_visibility(const std::optional<Visibility> &written);
 
-    // **is the module of `origin` part of the program `from`'s module is built into on its own?**
-    // false only in a test run over several roots, for a root naming a module outside what it
-    // depends on - see AST::Module::own_program - or naming what another module's test files declare.
-    // no modifier reaches across that, `public` included.
+    // **does `from`'s module reach the module of `origin`?** (AST::Module::reach) and is it not naming
+    // what another module's test files declare. no modifier reaches across that, `public` included.
+    // the lookups themselves already filter by reach (AST::Reach), so this refuses what was found some
+    // other way: a conversion, which is looked up on the type rather than by name.
     //
     // **asked only where source names a declaration**: a type name, a constant, a `use`, a call
     // written in an ordinary body. `from` is that source's own module there. a generic instance's
     // body, a closure inside one and anything the compiler minted are written in one module and
-    // compiled for another, so they are not asked - nor is an operator or an `#[implicit]`
-    // conversion, which name nothing. a root's own `echoc test` stays the proof that it builds alone
+    // compiled for another, so they are not asked
     bool reachable_from(const DeclarationOrigin &origin, const DeclarationOrigin &from);
 
     // that rule, worded, or empty - the split visible_from / visibility_refusal takes
@@ -79,6 +83,22 @@ namespace AST
         const DeclarationOrigin &origin,
         const DeclarationOrigin &from,
         const std::string &what
+    );
+
+    // a call whose filtered lookup missed a declaration `reach` hides: an instance names the
+    // type-argument rule, a module names the missing depends. empty when nothing was hidden
+    std::string out_of_reach_note(
+        const FunctionRegistry &functions,
+        const FunctionCallExprNode &call,
+        const Reach &reach
+    );
+
+    // the same, reported: InaccessibleDeclaration at `at` and true, or false and nothing
+    bool report_unreachable_function(
+        Collector &collector,
+        const CodeRef &at,
+        const FunctionCallExprNode &call,
+        const Reach &reach
     );
 
     // both questions at once, for a site where source names a declaration and one origin answers

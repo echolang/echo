@@ -10,6 +10,7 @@
 #include "AST/VarDeclNode.h"
 #include "Token.h"
 
+#include <algorithm>
 #include <string_view>
 
 
@@ -127,8 +128,8 @@ std::optional<std::pair<size_t, size_t>> written_body_span(const FunctionDeclNod
 
 ObjectPrivacy::ObjectPrivacy(const Bundle &bundle)
 {
-    // in module order, so a module's answer reads only modules its key folds
-    bool shared_body_reaches_attr = false;
+    // modules declaring a shared body that may call `attr::of`
+    std::unordered_set<const Module *> declares_attr_in_shared_body;
 
     for (const auto &module_ptr : bundle.modules) {
         const TokenCollection &tokens = module_ptr->tokens;
@@ -142,18 +143,27 @@ ObjectPrivacy::ObjectPrivacy(const Bundle &bundle)
                 continue;
             }
 
-            if (!shared_body_reaches_attr && fn->declared_in.module == module_ptr.get()
+            if (fn->declared_in.module == module_ptr.get()
+                && declares_attr_in_shared_body.count(module_ptr.get()) == 0
                 && function_emission_kind(fn) != FunctionEmission::t_module_local && may_call_attr_of(*fn)) {
-                shared_body_reaches_attr = true;
+                declares_attr_in_shared_body.insert(module_ptr.get());
             }
 
             if (fn->has_receiver() && fn->owner_type != nullptr && spells_receiver_move(*fn)) {
                 _consumable.insert(fn->owner_type->template_or_self());
             }
         }
+    }
 
-        if (shared_body_reaches_attr) {
-            _sees_attr_in_shared_body.insert(module_ptr.get());
+    // from the modules each one reaches, which are what its key folds: a sibling outside it must not
+    // move its answer, nor through it its interface digest
+    for (const auto &module_ptr : bundle.modules) {
+        const Module &module = *module_ptr;
+
+        if (std::any_of(declares_attr_in_shared_body.begin(), declares_attr_in_shared_body.end(), [&module](const Module *declaring) {
+                return module.reaches(*declaring);
+            })) {
+            _sees_attr_in_shared_body.insert(&module);
         }
     }
 }

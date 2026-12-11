@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "AST/ASTReach.h"
+
 #include <cassert>
 #include <utility>
 #include <vector>
@@ -74,10 +76,30 @@ namespace AST
     // fold, and only the taken arm once it has. a different visitor from body_is_pending: that one
     // stops at the first unfinished node, this one has to see every live call. direct and indirect
     // from one walk, so a t_owned body that still has an uncoerced `$pred($x)` is not skipped
+    template <class Call>
+    struct LiveCallSite
+    {
+        Call *call = nullptr;
+        Module *module = nullptr;
+
+        // the function the call was found in, null for a file root's code. what AST::Reach::of_body
+        // is asked, so a call resolves against what its body can see
+        const FunctionDeclNode *body = nullptr;
+
+        Reach reach() const {
+            return Reach::of_body(body, module);
+        }
+    };
+
+    using LiveCall = LiveCallSite<FunctionCallExprNode>;
+
+    // an indirect call, whose arguments can still name an overload set (`&name`)
+    using LiveIndirectCall = LiveCallSite<IndirectCallExprNode>;
+
     struct LiveCalls
     {
-        std::vector<std::pair<FunctionCallExprNode *, Module *>> calls;
-        std::vector<std::pair<IndirectCallExprNode *, Module *>> indirect_calls;
+        std::vector<LiveCall> calls;
+        std::vector<LiveIndirectCall> indirect_calls;
     };
 
     LiveCalls live_calls(Bundle &bundle);

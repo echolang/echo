@@ -22,6 +22,7 @@
 
 #include "AST/ASTModule.h"
 #include "AST/ASTFile.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTRegion.h"
 #include "AST/ASTIssue.h"
 #include "AST/ScopeNode.h"
@@ -381,7 +382,7 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
     // a generic template's body legitimately mentions its type parameters; it is only
     // meaningful once cloned into a concrete instance, which is checked separately. a dormant
     // body was checked when its object was written, under a key covering its source
-    if (node.is_generic() || body_is_dormant(node)) {
+    if (!function_needs_typing(node)) {
         return;
     }
 
@@ -2933,7 +2934,7 @@ void TypeChecker::visit_assign(AssignNode &node)
 void TypeChecker::visit_function_ref_expr(FunctionRefExprNode &node)
 {
     if (!node.resolved) {
-        const auto candidates = function_ref_candidates(node, _collector);
+        const auto candidates = function_ref_candidates(node, _collector, Reach::of_body(_current_function, _current_module));
 
         std::string named;
         for (size_t i = 0; i < candidates.size(); i++) {

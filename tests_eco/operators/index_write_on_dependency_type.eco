@@ -1,0 +1,10 @@
+// a module may declare the element write for a type of a module it depends on. the bracket is read as
+// that write because the declaration is in this module's reach, which is what resolves the call
+operator (plain::Key& $k)[int32 $i] = (int32 $v) : void
+{
+    $k->v = $i * 10 + $v;
+}
+
+plain::Key $k = plain::Key(0);
+$k[2] = 5;
+echo $k->v;

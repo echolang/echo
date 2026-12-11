@@ -6,6 +6,7 @@
 #include "AST/ASTNamespace.h"
 #include "AST/ASTNullability.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTReach.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
 
@@ -78,7 +79,8 @@ namespace AST
         Collector &collector,
         const ValueType &receiver,
         size_t arity,
-        const std::string &name
+        const std::string &name,
+        const Reach &reach
     )
     {
         if (!receiver.has_complex_type()) {
@@ -87,8 +89,10 @@ namespace AST
 
         const ComplexType *wanted = receiver.get_complex_type()->template_or_self();
 
-        for (const FunctionDeclNode *candidate :
-                collector.functions.overloads(name, collector.namespaces.root())) {
+        // from the asker's reach, which is what resolves the call this decides on: a write contract
+        // only the type's own reach sees would be a contract the call then cannot find, and the reverse
+        // a write read as a read
+        for (const FunctionDeclNode *candidate : collector.functions.overloads(name, collector.namespaces.root(), reach)) {
             if (candidate == nullptr || candidate->args.size() != arity) {
                 continue;
             }
@@ -107,22 +111,37 @@ namespace AST
     }
     }
 
-    const FunctionDeclNode *find_index_write(Collector &collector, const ValueType &receiver, size_t index_count)
+    const FunctionDeclNode *find_index_write(
+        Collector &collector,
+        const ValueType &receiver,
+        size_t index_count,
+        const Reach &reach
+    )
     {
         // the receiver, then every index, then the value
         return first_index_overload(
-            collector, receiver, index_count + 2, index_write_operator_name());
+            collector, receiver, index_count + 2, index_write_operator_name(), reach);
     }
 
-    const FunctionDeclNode *find_index(Collector &collector, const ValueType &receiver, size_t index_count)
+    const FunctionDeclNode *find_index(
+        Collector &collector,
+        const ValueType &receiver,
+        size_t index_count,
+        const Reach &reach
+    )
     {
         return first_index_overload(
-            collector, receiver, index_count + 1, index_operator_name());
+            collector, receiver, index_count + 1, index_operator_name(), reach);
     }
 
-    bool declares_index_write(Collector &collector, const ValueType &receiver, size_t index_count)
+    bool declares_index_write(
+        Collector &collector,
+        const ValueType &receiver,
+        size_t index_count,
+        const Reach &reach
+    )
     {
-        return find_index_write(collector, receiver, index_count) != nullptr;
+        return find_index_write(collector, receiver, index_count, reach) != nullptr;
     }
 
     FunctionCallExprNode &build_operator_call_node(

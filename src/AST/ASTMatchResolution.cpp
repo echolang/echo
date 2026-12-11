@@ -87,7 +87,7 @@ bool arm_has_unproven_write(MatchExprNode::Arm &arm)
     return finder.found();
 }
 
-bool binding_arm_may_write(MatchExprNode &node, ExprNode *place, Collector &collector)
+bool binding_arm_may_write(MatchExprNode &node, ExprNode *place, Collector &collector, const Reach &reach)
 {
     VarDeclNode *root = place_root_of(place);
 
@@ -107,11 +107,11 @@ bool binding_arm_may_write(MatchExprNode &node, ExprNode *place, Collector &coll
             continue;
         }
 
-        if (arm.scope != nullptr && !is_never_written(*root, *arm.scope, collector)) {
+        if (arm.scope != nullptr && !is_never_written(*root, *arm.scope, collector, reach)) {
             return true;
         }
 
-        if (arm.value != nullptr && !is_never_written(*root, *arm.value, collector)) {
+        if (arm.value != nullptr && !is_never_written(*root, *arm.value, collector, reach)) {
             return true;
         }
     }
@@ -146,7 +146,8 @@ bool seat_place_subject(
     MatchExprNode &node,
     VarDeclNode &subject,
     Module &module,
-    Collector &collector
+    Collector &collector,
+    const Reach &reach
 )
 {
     ExprNode *init = subject.init_expr;
@@ -157,7 +158,7 @@ bool seat_place_subject(
 
     const bool already_address = init->result_type().is_pointer();
     const bool as_const = place_is_const(*init);
-    const bool copy = !as_const && binding_arm_may_write(node, init, collector);
+    const bool copy = !as_const && binding_arm_may_write(node, init, collector, reach);
 
     ValueType seated;
 
@@ -254,7 +255,7 @@ void MatchResolution::resolve(MatchExprNode &node)
     // AST::infer_declaration_type the sweep would have used. a guard's binding is the precedent
     // for "not the sweep's to derive"
     if (subject != nullptr && subject->init_expr != nullptr) {
-        if (seat_place_subject(node, *subject, *_current_module, _collector)) {
+        if (seat_place_subject(node, *subject, *_current_module, _collector, current_reach())) {
             _changed = true;
         } else if (!subject->has_type() || is_undetermined_type(subject->type())) {
             // a computed value is owned by this declaration. a place still pending (bare `T`
@@ -444,7 +445,7 @@ void MatchResolution::resolve(MatchExprNode &node)
 
         if (wanted.is_c_function()) {
             for (MatchExprNode::Arm &arm : node.arms) {
-                bind_function_ref_to(arm.value, wanted, _collector);
+                bind_function_ref_to(arm.value, wanted, _collector, current_reach());
             }
         }
     }
@@ -629,7 +630,7 @@ void MatchResolution::resolve(MatchExprNode &node)
     // CallResolver asks for a call argument
     if (!node.yields_a_place) {
         for (MatchExprNode::Arm &arm : node.arms) {
-            bind_function_ref_to(arm.value, node.result, _collector);
+            bind_function_ref_to(arm.value, node.result, _collector, current_reach());
         }
     }
 

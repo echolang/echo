@@ -5,6 +5,7 @@
 #include "AST/ASTFile.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTObjectPrivacy.h"
+#include "AST/ASTSourceToken.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/ScopeNode.h"
 #include "AST/VarDeclNode.h"
@@ -50,11 +51,7 @@ namespace
         }
         else {
             put_text(out, module->name);
-
-            const std::filesystem::path relative = module->directory.empty()
-                ? file->get_path()
-                : file->get_path().lexically_relative(module->directory);
-            put_text(out, relative.generic_string());
+            put_text(out, AST::source_file_of(*file));
         }
 
         put_number(out, span.start.line);
@@ -134,19 +131,14 @@ namespace
                 return nullptr;
             }
 
-            for (auto &module_ptr : _bundle.modules) {
-                if (module_ptr->name != module_name) {
-                    continue;
-                }
+            AST::Module *module = _bundle.modules.find_module_ptr(module_name);
+            if (module == nullptr) {
+                return nullptr;
+            }
 
-                for (AST::File &file : module_ptr->files()) {
-                    const std::filesystem::path written = module_ptr->directory.empty()
-                        ? file.get_path()
-                        : file.get_path().lexically_relative(module_ptr->directory);
-
-                    if (written.generic_string() == relative) {
-                        return &file;
-                    }
+            for (AST::File &file : module->files()) {
+                if (AST::source_file_of(file) == relative) {
+                    return &file;
                 }
             }
 

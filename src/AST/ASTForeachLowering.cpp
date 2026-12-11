@@ -230,7 +230,7 @@ void ForeachLowering::lower(ScopeNode &scope, size_t index)
         SeatChainBases seat(*loop->element);
         loop->body->accept(seat);
 
-        if (is_never_written(*loop->element, *loop->body, _collector)) {
+        if (is_never_written(*loop->element, *loop->body, _collector, current_reach())) {
             effective = ForeachNode::Binding::t_const_borrow;
             // seat the const borrow first: receiver_for_member_call asks the type, and a value
             // `$el` would be wrapped again. a written `as const &$el` never had this AddrOf

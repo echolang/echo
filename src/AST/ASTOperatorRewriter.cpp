@@ -339,7 +339,7 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
     // CLAUDE.md's "a transient node owes two arms" trap describes. reported as a compiler bug, the way
     // TypeChecker::visit_addr_of_expr reports a temporary nothing gave a slot
     if (index_expr.is_assignment_target
-        && declares_index_write(_collector, base_type, index_expr.indices.size())) {
+        && declares_index_write(_collector, base_type, index_expr.indices.size(), current_reach())) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(index_expr.token_bracket),
             fmt::format(
@@ -358,8 +358,8 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
     // has none" and "none of the ones it has fits" are different things to say and only the first is
     // answerable without an overload set. the second is the ordinary NoMatchingOverload the
     // finalizing sweep reports, in the operator's own words
-    const auto &candidates =
-        _collector.functions.overloads(decorated_name, _collector.namespaces.root());
+    const auto candidates = _collector.functions.overloads(
+        decorated_name, _collector.namespaces.root(), current_reach());
 
     if (candidates.empty()) {
         _collector.collect_issue<Issue::GenericError>(
@@ -431,7 +431,7 @@ void OperatorRewriter::resolve_index_write(ScopeNode &scope, size_t index)
         return;
     }
 
-    if (!declares_index_write(_collector, base_type, bracket->indices.size())) {
+    if (!declares_index_write(_collector, base_type, bracket->indices.size(), current_reach())) {
         return;
     }
 

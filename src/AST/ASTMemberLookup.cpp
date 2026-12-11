@@ -1,6 +1,7 @@
 #include "AST/ASTMemberLookup.h"
 
 #include "AST/ASTArgumentFit.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTCollector.h"
 #include "AST/ASTModule.h"
@@ -49,9 +50,14 @@ std::vector<AST::FunctionDeclNode *> AST::find_member_functions(const AST::Compl
     return candidates;
 }
 
-std::vector<AST::FunctionDeclNode *> AST::find_receiver_functions(const AST::ComplexType *ct, const std::string &name)
+std::vector<AST::FunctionDeclNode *> AST::find_receiver_functions(
+    const AST::ComplexType *ct,
+    const std::string &name,
+    const Reach &reach
+)
 {
-    std::vector<AST::FunctionDeclNode *> candidates = find_member_functions(ct, name);
+    // filtered before it decides: a member this reach cannot see hides no default
+    std::vector<AST::FunctionDeclNode *> candidates = reach.members_seen(find_member_functions(ct, name));
 
     if (!candidates.empty()) {
         return candidates;
@@ -68,7 +74,7 @@ std::vector<AST::FunctionDeclNode *> AST::find_receiver_functions(const AST::Com
         });
     }
 
-    return candidates;
+    return reach.members_seen(std::move(candidates));
 }
 
 std::vector<AST::FunctionDeclNode *> AST::conformance_defaults(const AST::ComplexType *ct, const std::string &name)
@@ -140,7 +146,8 @@ std::vector<AST::FunctionDeclNode *> AST::find_static_functions(
     Collector &collector,
     const ValueType &owner,
     const std::string &name,
-    const TokenReference &at
+    const TokenReference &at,
+    const Reach &reach
 )
 {
     if (owner.is_type_param()) {
@@ -148,7 +155,7 @@ std::vector<AST::FunctionDeclNode *> AST::find_static_functions(
     }
 
     if (owner.has_complex_type()) {
-        return find_static_functions(owner.get_complex_type(), name);
+        return reach.members_seen(find_static_functions(owner.get_complex_type(), name));
     }
 
     if (FunctionDeclNode *bound = integer_bound_decl(collector, owner, name, at)) {

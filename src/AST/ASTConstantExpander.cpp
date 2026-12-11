@@ -34,6 +34,7 @@ ConstDeclNode *find_constant(
     const std::string &name,
     const Namespace *from,
     bool qualified,
+    const Reach &reach,
     const Namespace *private_root
 )
 {
@@ -42,8 +43,8 @@ ConstDeclNode *find_constant(
     }
 
     Symbol *symbol = qualified
-        ? namespaces.find_symbol(name, *from)
-        : namespaces.find_symbol_in_scope(name, *from, private_root);
+        ? namespaces.find_symbol(name, *from, reach)
+        : namespaces.find_symbol_in_scope(name, *from, reach, private_root);
 
     if (symbol == nullptr) {
         return nullptr;
@@ -222,7 +223,8 @@ ConstDeclNode *ConstantExpander::resolve(ConstRefExprNode &ref)
 
         Namespace *surface = member_surface_namespace(_collector.namespaces, *_current_self);
         ConstDeclNode *decl = surface != nullptr
-            ? find_constant(_collector.namespaces, ref.token_name.value(), surface, /*qualified=*/true)
+            ? find_constant(
+                _collector.namespaces, ref.token_name.value(), surface, /*qualified=*/true, Reach::of(_current_module))
             : nullptr;
 
         if (decl == nullptr) {
@@ -257,9 +259,35 @@ ConstDeclNode *ConstantExpander::resolve(ConstRefExprNode &ref)
     const std::string &name = imported_name.empty() ? ref.token_name.value() : imported_name;
 
     ConstDeclNode *decl = find_constant(
-        _collector.namespaces, name, lookup, qualified, file != nullptr ? file->private_namespace : nullptr);
+        _collector.namespaces,
+        name,
+        lookup,
+        qualified,
+        Reach::of(_current_module),
+        file != nullptr ? file->private_namespace : nullptr);
 
     if (decl == nullptr) {
+        // declared, but by a module this one does not reach: say which, not that there is nothing
+        if (ConstDeclNode *hidden = find_constant(
+                _collector.namespaces,
+                name,
+                lookup,
+                qualified,
+                Reach::everything(),
+                file != nullptr ? file->private_namespace : nullptr)) {
+            // one compiled after this module cannot become a dependency, so the advice is to move it
+            if (refuse_if_later_module(*hidden, ref)) {
+                return nullptr;
+            }
+
+            _collector.collect_issue<Issue::InaccessibleDeclaration>(
+                code_ref_for(ref.token_name),
+                reach_refusal(hidden->declared_in, DeclarationOrigin{ _current_module, file }, hidden->name()),
+                hidden->declared_in,
+                hidden->token_name);
+            return nullptr;
+        }
+
         _collector.collect_issue<Issue::UnknownConstant>(
             code_ref_for(ref.token_name), ref.token_name.value());
         return nullptr;

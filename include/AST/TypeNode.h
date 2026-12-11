@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include "AST/ASTDeclarationOrigin.h"
 #include "AST/ASTNode.h"
 #include "AST/ASTValueType.h"
+#include "AST/ASTVisibility.h"
 #include "Lexer.h"
 
 #include <optional>
@@ -37,6 +39,10 @@ namespace AST
         // the alias a leaf was written as. its type is the alias's target, and a target that failed is
         // the alias declaration's to report
         const TypeAliasDeclNode *alias = nullptr;
+
+        // a name that missed only because the module declaring it is out of reach. the origin of
+        // that declaration; unresolved_type_name_refusal words it through reach_refusal
+        std::optional<DeclarationOrigin> hidden_origin;
 
         TypeNode(ValueType type, TokenReference type_token)
             : type(type), type_token(type_token)
@@ -97,6 +103,12 @@ namespace AST
             const std::string &name = leaf->written_spelling.empty()
                 ? leaf->type_token->value()
                 : leaf->written_spelling;
+
+            if (leaf->hidden_origin.has_value()) {
+                return UnresolvedTypeName(
+                    reach_refusal(*leaf->hidden_origin, origin_of(leaf->type_token.value()), name),
+                    leaf->type_token.value());
+            }
 
             return UnresolvedTypeName(
                 "Unknown type '" + name + "'",

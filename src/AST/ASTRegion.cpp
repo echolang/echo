@@ -29,6 +29,7 @@
 #include "AST/VarDeclNode.h"
 
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace AST
@@ -356,7 +357,7 @@ namespace
             // a dormant callee is never waited on: ObjectPrivacy left it dormant only because its
             // type moves nothing out of a receiver, so it has no receiver_consumed_paths to wait for
             if (consume != nullptr && consume->has_receiver() && consume->body != nullptr
-                && !consume->is_generic() && !body_is_dormant(*consume)
+                && function_needs_typing(*consume)
                 && consume->region_state != RegionState::t_owned) {
                 // **the same cycle seat as borrow_callee_still_arriving.** a method that is only
                 // waiting on this body (or on a cycle through it) cannot be asked to be `t_owned`
@@ -511,8 +512,9 @@ namespace
     {
     public:
         Module *module = nullptr;
-        std::vector<std::pair<FunctionCallExprNode *, Module *>> calls;
-        std::vector<std::pair<IndirectCallExprNode *, Module *>> indirect_calls;
+        std::vector<LiveCall> calls;
+        std::vector<LiveIndirectCall> indirect_calls;
+        const FunctionDeclNode *body = nullptr;
 
         void visitFunctionDecl(FunctionDeclNode &node) override
         {
@@ -525,7 +527,9 @@ namespace
             }
 
             const size_t before = calls.size() + indirect_calls.size();
+            const FunctionDeclNode *outer = std::exchange(body, &node);
             RecursiveVisitor::visitFunctionDecl(node);
+            body = outer;
 
             if (node.region_state == RegionState::t_owned) {
                 node.live_calls_pending = (calls.size() + indirect_calls.size()) > before;
@@ -539,7 +543,7 @@ namespace
         void visitFunctionCallExpr(FunctionCallExprNode &node) override
         {
             if (call_needs_fixpoint(node)) {
-                calls.push_back({&node, module});
+                calls.push_back({&node, module, body});
             }
 
             RecursiveVisitor::visitFunctionCallExpr(node);
@@ -548,7 +552,7 @@ namespace
         void visit_indirect_call_expr(IndirectCallExprNode &node) override
         {
             if (!call_is_terminal(node.settlement)) {
-                indirect_calls.push_back({&node, module});
+                indirect_calls.push_back({&node, module, body});
             }
 
             RecursiveVisitor::visit_indirect_call_expr(node);

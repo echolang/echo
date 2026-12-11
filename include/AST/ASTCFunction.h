@@ -20,6 +20,7 @@ namespace AST
     class Collector;
     class FunctionDeclNode;
     class FunctionRefExprNode;
+    class Reach;
 
     // **why may this signature not be a C function pointer?** nullopt when it may.
     //
@@ -94,10 +95,12 @@ namespace AST
 
     // the overload set `&name` denotes, re-derived from the node rather than stored - a stored
     // set goes stale the moment the tree is cloned for an instantiation, the same rule
-    // CallResolver::candidates_for follows
+    // CallResolver::candidates_for follows. `reach` is the body's that holds the `&`, as a call there
+    // is resolved: in an instance that is the type arguments' modules too
     std::vector<FunctionDeclNode *> function_ref_candidates(
         const FunctionRefExprNode &node,
-        Collector &collector
+        Collector &collector,
+        const Reach &reach
     );
 
     // **gives `&name` the destination's signature.** a C function pointer or an Echo
@@ -108,7 +111,7 @@ namespace AST
     //
     // CallResolver is the only asker that can type a direct call's argument. the parser
     // asks where the destination is already known
-    bool bind_function_ref_to(ExprNode *expr, const ValueType &destination, Collector &collector);
+    bool bind_function_ref_to(ExprNode *expr, const ValueType &destination, Collector &collector, const Reach &reach);
 
     // **what `&name` is at this destination.** a C function pointer sitting at a
     // callable destination is the Echo callable of the same signature; otherwise

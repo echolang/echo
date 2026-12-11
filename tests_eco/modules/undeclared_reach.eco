@@ -1,0 +1,2 @@
+// a module reaches what it depends on and nothing else, wherever it lands in parse order
+echo rstray::two();

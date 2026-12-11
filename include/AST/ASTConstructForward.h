@@ -4,6 +4,7 @@
 #pragma once
 
 #include "AST/ASTArgumentBind.h"
+#include "AST/ASTFunctionRegistry.h"
 #include "AST/ASTValueType.h"
 
 #include <optional>
@@ -14,7 +15,6 @@ namespace AST
 {
     class FunctionCallExprNode;
     class FunctionDeclNode;
-    class FunctionRegistry;
     class Module;
     class NodeCollection;
     class TypeRegistry;
@@ -34,8 +34,9 @@ namespace AST
     std::optional<size_t> construct_gather_start(const FunctionDeclNode &decl, size_t argument_count);
 
     // constructors of `type`, the same set a written `M(...)` uses. empty for a primitive, a
-    // type parameter, or a type with no name in a namespace
-    const std::vector<FunctionDeclNode *> &constructors_of(
+    // type parameter, or a type with no name in a namespace. answered as the type's own module sees
+    // its name, so it is the same set for every caller
+    OverloadSet constructors_of(
         const ValueType &type,
         const FunctionRegistry &functions
     );

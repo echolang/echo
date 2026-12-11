@@ -15,7 +15,7 @@ namespace
 {
 
 // the record's first word. A record without it is an older echoc's, which kept only the files
-constexpr std::string_view k_inputs_record_version = "v3";
+constexpr std::string_view k_inputs_record_version = "v4";
 
 // one line of the record: `<tag> <first> <rest of the line>`, the rest being a path or a name that may hold
 // spaces
@@ -148,7 +148,8 @@ std::string explain_inputs(const std::vector<RecordLine> &recorded, const Compil
     return explain_digests(recorded_by_name, current, { "'{}' is new", "'{}' changed", "'{}' is gone" });
 }
 
-// modules by name with their keys: the declared dependencies, or every module parsed before this one
+// modules by name with their keys: the declared dependencies, or the standard library every module
+// reaches without declaring it
 std::string explain_modules(
     const std::vector<RecordLine> &recorded,
     const std::vector<std::pair<std::string, std::string>> &current,
@@ -167,13 +168,13 @@ std::string explain_modules(
         if (found == recorded_keys.end()) {
             return is_dependency
                 ? fmt::format("'{}' is a new dependency", name)
-                : fmt::format("'{}' is now parsed before it", name);
+                : fmt::format("the standard library module '{}' is new", name);
         }
 
         if (found->second != hex) {
             return is_dependency
                 ? fmt::format("the interface of its dependency '{}' changed", name)
-                : fmt::format("the interface of '{}', parsed before it, changed", name);
+                : fmt::format("the interface of the standard library module '{}' changed", name);
         }
     }
 
@@ -185,24 +186,14 @@ std::string explain_modules(
         if (!still_there) {
             return is_dependency
                 ? fmt::format("'{}' is no longer a dependency", line.first)
-                : fmt::format("'{}' is no longer parsed before it", line.first);
-        }
-    }
-
-    // the same modules with the same keys, in another order: the running digest is order-sensitive because
-    // what a module can see depends on what was parsed before it
-    if (!is_dependency && recorded.size() == current.size()) {
-        for (size_t i = 0; i < current.size(); ++i) {
-            if (recorded[i].first != current[i].first) {
-                return "the modules parsed before it are in another order";
-            }
+                : fmt::format("the standard library module '{}' is gone", line.first);
         }
     }
 
     return "";
 }
 
-std::string explain_conversions(const std::vector<RecordLine> &recorded, const Compiler::ModuleCacheKey &key)
+std::string explain_extensions(const std::vector<RecordLine> &recorded, const Compiler::ModuleCacheKey &key)
 {
     std::map<std::string, std::set<std::string>> recorded_by_name;
 
@@ -210,10 +201,10 @@ std::string explain_conversions(const std::vector<RecordLine> &recorded, const C
         recorded_by_name[line.rest].insert(line.first);
     }
 
-    return explain_digests(recorded_by_name, key.conversions, {
-        "'{}' publishes a conversion it can now see",
-        "'{}', which publishes a conversion it can see, changed",
-        "'{}', which published a conversion it could see, is gone",
+    return explain_digests(recorded_by_name, key.extensions, {
+        "'{}' declares an extension",
+        "'{}', which declares an extension, changed",
+        "'{}', which declared an extension, is gone",
     });
 }
 
@@ -249,12 +240,12 @@ bool Compiler::write_inputs_record(const std::filesystem::path &path, const Modu
         record += "dep " + name + " " + hex + "\n";
     }
 
-    for (const auto &[name, hex] : key.preceding) {
-        record += "before " + name + " " + hex + "\n";
+    for (const auto &[name, hex] : key.implicit) {
+        record += "implicit " + name + " " + hex + "\n";
     }
 
-    for (const auto &[name, digest] : key.conversions) {
-        record += "conversion " + to_hex(digest) + " " + name + "\n";
+    for (const auto &[name, digest] : key.extensions) {
+        record += "extension " + to_hex(digest) + " " + name + "\n";
     }
 
     return write_artifact_file(path, record);
@@ -321,18 +312,17 @@ std::string Compiler::explain_miss(const std::filesystem::path &inputs_path, con
         return why;
     }
 
-    // then the folds that are not this module's: a declared dependency before the running digest, so a
-    // dependency that changed is named as one rather than as a module parsed before it
+    // then the folds that are not this module's: its dependencies, the standard library, the extensions
 
     if (std::string why = explain_modules(recorded["dep"], key.depends, true); !why.empty()) {
         return why;
     }
 
-    if (std::string why = explain_modules(recorded["before"], key.preceding, false); !why.empty()) {
+    if (std::string why = explain_modules(recorded["implicit"], key.implicit, false); !why.empty()) {
         return why;
     }
 
-    if (std::string why = explain_conversions(recorded["conversion"], key); !why.empty()) {
+    if (std::string why = explain_extensions(recorded["extension"], key); !why.empty()) {
         return why;
     }
 

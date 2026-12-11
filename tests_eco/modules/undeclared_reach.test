@@ -1,0 +1,19 @@
+modules: modules/reach_both
+expect: fail
+
+--- OUT --->
+[error] InaccessibleDeclaration  stray.eco:6:19
+
+  'rbase::one()' is declared in the module 'reachbase', which the module 'reachstray' does not depend on, so it cannot name it. Add 'reachbase' to the '#[depends:]' or '#[requires:]' of 'reachstray'.
+
+  5 | {
+  6 |     return rbase::one();
+    :                   ^^^
+  7 | }
+
+  2 | 
+  3 | public function one() : int32
+    :                 --- declared here
+  4 | {
+
+1 error, nothing was compiled.

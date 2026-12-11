@@ -96,6 +96,9 @@ AST::LawTargets AST::resolve_law_targets(AST::Bundle &bundle, const AST::Functio
         }
     };
 
+    // a law names what its module reaches, like any written name
+    const Reach reach = Reach::of(law.declared_in.module);
+
     for (const FunctionDeclNode::LawTarget &target : law.law_targets) {
         const std::string &name = target.path.back();
         std::vector<FunctionDeclNode *> found;
@@ -106,7 +109,7 @@ AST::LawTargets AST::resolve_law_targets(AST::Bundle &bundle, const AST::Functio
             }
 
             if (found.empty() && home != nullptr) {
-                found = bundle.collector.functions.overloads(name, *home);
+                found = bundle.collector.functions.overloads(name, *home, reach);
             }
         }
         else {
@@ -118,7 +121,7 @@ AST::LawTargets AST::resolve_law_targets(AST::Bundle &bundle, const AST::Functio
             }
 
             // a type's member, then a namespace's function
-            const Symbol *symbol = home != nullptr ? bundle.collector.namespaces.find_symbol_in_scope(spelled, *home) : nullptr;
+            const Symbol *symbol = home != nullptr ? bundle.collector.namespaces.find_symbol_in_scope(spelled, *home, reach) : nullptr;
 
             if (symbol == nullptr) {
                 symbol = bundle.collector.namespaces.find_symbol(spelled);
@@ -133,7 +136,7 @@ AST::LawTargets AST::resolve_law_targets(AST::Bundle &bundle, const AST::Functio
                 }
             }
             else if (const Namespace *ns = bundle.collector.namespaces.get(prefix)) {
-                found = bundle.collector.functions.declared_overloads(name, *ns);
+                found = bundle.collector.functions.declared_overloads(name, *ns, reach);
             }
         }
 

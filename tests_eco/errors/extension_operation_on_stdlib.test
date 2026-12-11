@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] extension_operation_on_stdlib.eco:5:5
+
+  'type_id' is the standard library's, and an 'extension' cannot give it an operator or a function of another namespace - only a conversion. wrap it in a type of your own
+
+  4 | {
+  5 |     operator (const type_id& $a) < (const type_id& $b) : bool
+    :     ^^^^^^^^
+  6 |     {
+
+1 error, nothing was compiled.

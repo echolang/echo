@@ -7,6 +7,7 @@
 #include "AST/ASTDetach.h"
 #include "AST/ASTNode.h"
 #include "AST/ASTOps.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTValueType.h"
 
@@ -84,6 +85,11 @@ namespace AST
         Module *_current_module = nullptr;
         File *_current_file = nullptr;
         FunctionDeclNode *_current_function = nullptr;
+
+        // what the body being walked can see, as FixpointLowering::current_reach
+        Reach current_reach() const {
+            return Reach::of_body(_current_function, _current_module);
+        }
 
         bool _changed = false;
 

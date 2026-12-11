@@ -1,8 +1,15 @@
 #include "AST/ASTVisibility.h"
 
 #include "AST/ASTCollector.h"
+#include "AST/ASTDeclarationOrigin.h"
 #include "AST/ASTFile.h"
+#include "AST/ASTFunctionRegistry.h"
+#include "AST/ASTIssue.h"
 #include "AST/ASTModule.h"
+#include "AST/ASTNamespace.h"
+#include "AST/ASTReach.h"
+#include "AST/ExprNode.h"
+#include "AST/FunctionDeclNode.h"
 
 #include <fmt/core.h>
 
@@ -152,10 +159,87 @@ std::string AST::reach_refusal(
     }
 
     return fmt::format(
-        "'{}' is declared in the module '{}', which the module '{}' does not depend on. This run "
-        "builds them as one program; built on its own, '{}' has no '{}' to name. Add it to the "
-        "'#[depends:]' or '#[requires:]' of '{}'.",
-        what, declared, asking, asking, declared, asking);
+        "'{}' is declared in the module '{}', which the module '{}' does not depend on, so it cannot "
+        "name it. Add '{}' to the '#[depends:]' or '#[requires:]' of '{}'.",
+        what, declared, asking, declared, asking);
+}
+
+namespace
+{
+    // the declaration `call`'s filtered lookup missed, or null
+    const AST::FunctionDeclNode *hidden_from(
+        const AST::FunctionRegistry &functions,
+        const AST::FunctionCallExprNode &call,
+        const AST::Reach &reach
+    )
+    {
+        if (call.lookup_namespace == nullptr) {
+            return nullptr;
+        }
+
+        return functions.out_of_reach(
+            call.lookup_name(), *call.lookup_namespace, reach, AST::private_namespace_of(call.token_function_name));
+    }
+
+    // no sentence when `from` reaches it anyway (a minted token, or one another module's file wrote):
+    // the caller's unknown-name wording stands rather than a blank refusal
+    std::string note_for(
+        const AST::FunctionDeclNode &hidden,
+        const AST::Reach &reach,
+        const AST::DeclarationOrigin &from
+    )
+    {
+        if (hidden.declared_in.module == nullptr) {
+            return {};
+        }
+
+        if (reach.is_instance()) {
+            return fmt::format(
+                "'{}' is declared in the module '{}', which a generic instance does not see: an instance "
+                "sees what its template's module and its type arguments' modules see. declare it beside "
+                "the type it takes, or in an 'extension' of that type",
+                hidden.signature_description(), hidden.declared_in.module->name);
+        }
+
+        return AST::reach_refusal(hidden.declared_in, from, hidden.signature_description());
+    }
+}
+
+std::string AST::out_of_reach_note(
+    const AST::FunctionRegistry &functions,
+    const AST::FunctionCallExprNode &call,
+    const AST::Reach &reach
+)
+{
+    if (reach.is_everything()) {
+        return {};
+    }
+
+    const FunctionDeclNode *hidden = hidden_from(functions, call, reach);
+
+    return hidden == nullptr ? std::string() : note_for(*hidden, reach, origin_of(call.token_function_name));
+}
+
+bool AST::report_unreachable_function(
+    AST::Collector &collector,
+    const AST::CodeRef &at,
+    const AST::FunctionCallExprNode &call,
+    const AST::Reach &reach
+)
+{
+    const FunctionDeclNode *hidden = hidden_from(collector.functions, call, reach);
+    if (hidden == nullptr) {
+        return false;
+    }
+
+    const std::string note = note_for(*hidden, reach, origin_of(call.token_function_name));
+    if (note.empty()) {
+        return false;
+    }
+
+    collector.collect_issue<Issue::InaccessibleDeclaration>(
+        at, note, hidden->declared_in, hidden->declaration_site_token());
+    return true;
 }
 
 std::string AST::naming_refusal(

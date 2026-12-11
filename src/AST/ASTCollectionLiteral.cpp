@@ -8,6 +8,7 @@
 #include "AST/ASTMemberLookup.h"
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTTypeUnify.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
@@ -238,8 +239,13 @@ AST::CollectionFill AST::collection_fill_of(
     const ValueType wanted = implicit_conversion_target(destination);
     const bool keyed_shape = shape.get_node_type() == NodeType::n_expr_map_literal;
 
+    // the expansion's writes resolve from the body the literal sits in: its written module, and in an
+    // instance the type arguments, which the destination's own reach carries
+    const Reach reach = Reach::of_token(shape.token_bracket)
+        .joined(Reach::of_type(wanted.has_complex_type() ? wanted.get_complex_type() : nullptr));
+
     const auto try_keyed = [&] {
-        if (const FunctionDeclNode *write = find_index_write(collector, wanted, 1)) {
+        if (const FunctionDeclNode *write = find_index_write(collector, wanted, 1, reach)) {
             fill.kind = CollectionFill::Kind::t_keyed;
             fill.key = peel_substituted(*write, write->parameter_type(1), wanted, collector);
             fill.value = peel_substituted(*write, write->parameter_type(2), wanted, collector);
@@ -281,13 +287,13 @@ AST::CollectionFill AST::collection_fill_of(
         return fill;
     }
 
-    if (const FunctionDeclNode *write = find_index_write(collector, wanted, 0)) {
+    if (const FunctionDeclNode *write = find_index_write(collector, wanted, 0, reach)) {
         fill.kind = CollectionFill::Kind::t_append;
         fill.element = peel_substituted(*write, write->parameter_type(1), wanted, collector);
         return fill;
     }
 
-    if (const FunctionDeclNode *read = find_index(collector, wanted, 0)) {
+    if (const FunctionDeclNode *read = find_index(collector, wanted, 0, reach)) {
         fill.kind = CollectionFill::Kind::t_append;
         fill.element = peel_substituted(*read, read->get_return_type(), wanted, collector);
         return fill;

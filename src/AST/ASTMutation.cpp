@@ -113,8 +113,8 @@ namespace
     class WriteFinder : public AST::RecursiveVisitor
     {
     public:
-        WriteFinder(const AST::VarDeclNode &decl, AST::Collector &collector)
-            : _decl(&decl), _collector(&collector)
+        WriteFinder(const AST::VarDeclNode &decl, AST::Collector &collector, const AST::Reach &reach)
+            : _decl(&decl), _collector(&collector), _reach(reach)
         {}
 
         bool found() const { return _written; }
@@ -280,7 +280,7 @@ namespace
                 return {call.decl};
             }
 
-            return AST::CallResolver(*_collector).candidates_for(call);
+            return AST::CallResolver(*_collector).candidates_for(call, _reach);
         }
 
         void note(AST::ExprNode *expr)
@@ -365,15 +365,22 @@ namespace
 
         const AST::VarDeclNode *_decl = nullptr;
         AST::Collector *_collector = nullptr;
+        // the finder lives only inside is_never_written, whose caller owns the reach
+        const AST::Reach &_reach;
         std::unordered_set<const AST::AddrOfExprNode *> _parser_receivers;
         std::unordered_set<const AST::ChainBaseNode *> _chain_bases;
         bool _written = false;
     };
 }
 
-bool AST::is_never_written(const AST::VarDeclNode &decl, AST::Node &subtree, AST::Collector &collector)
+bool AST::is_never_written(
+    const AST::VarDeclNode &decl,
+    AST::Node &subtree,
+    AST::Collector &collector,
+    const AST::Reach &reach
+)
 {
-    WriteFinder finder(decl, collector);
+    WriteFinder finder(decl, collector, reach);
     subtree.accept(finder);
 
     return !finder.found();

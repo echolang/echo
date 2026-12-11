@@ -219,7 +219,7 @@ void PointerAdjuster::visitFunctionDecl(FunctionDeclNode &node)
 {
     // a template's body is only meaningful once cloned into a concrete instance. a dormant one is
     // already compiled
-    if (node.is_generic() || body_is_dormant(node)) {
+    if (!function_needs_typing(node)) {
         return;
     }
 

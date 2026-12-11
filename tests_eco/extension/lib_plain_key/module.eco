@@ -1,0 +1,2 @@
+#[module: "plainkey"]
+#[sources: "src/*.eco"]

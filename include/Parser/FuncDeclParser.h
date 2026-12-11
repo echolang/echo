@@ -292,6 +292,19 @@ namespace Parser
         bool is_static() const { return static_token.has_value(); }
     };
 
+    // `const`/`static` then `function`. cursor on the name that follows, which may be a namespace
+    // path an extension still has to consume. nullopt when the keyword was missing
+    std::optional<MemberModifiers> take_funcdecl_keyword(Payload &payload, VisibilityPrefix visibility);
+
+    // the rest of a function declaration, cursor on the name. parse_funcdecl and an extension's
+    // `function hash::of` both land here after consuming `function` (and a namespace path)
+    AST::FunctionDeclNode *parse_funcdecl_at_name(
+        Payload &payload,
+        FuncDeclKind kind,
+        MemberModifiers modifiers,
+        const std::vector<AST::AttributeNode *> *block_attributes = nullptr
+    );
+
     // the implicit `$this` receiver, typed `self_type` - the non-nullable borrow `Foo&` (or `Foo<T>&`),
     // or `const Foo&` for a method declared `const`. which one is Context::receiver_type's answer, and
     // this takes the node rather than the flag so there is exactly one place that picks

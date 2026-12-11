@@ -167,7 +167,7 @@ TEST_CASE("a closure literal is an anonymous declaration hoisted to the file roo
     REQUIRE(EchoTests::is_file_root_child(m, body));
 
     // in no overload set: no name reaches a closure, so `closure$0(...)` must not resolve
-    REQUIRE(bundle->collector.functions.overloads(body->func_name(), *body->ast_namespace).empty());
+    REQUIRE(bundle->collector.functions.overloads(body->func_name(), *body->ast_namespace, AST::Reach::everything()).empty());
 }
 
 TEST_CASE("a closure's environment parameter is implicit", "[callable]")

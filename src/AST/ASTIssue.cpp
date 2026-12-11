@@ -481,6 +481,15 @@ ISSUE_MESSAGE_FNC(NoMatchingOverload)
     return _message;
 }
 
+std::vector<AST::IssueNote> AST::Issue::NoMatchingOverload::notes() const
+{
+    if (reach_note.empty()) {
+        return {};
+    }
+
+    return { IssueNote { NoteKind::t_help, reach_note } };
+}
+
 ISSUE_MESSAGE_FNC(AmbiguousCall)
 {
     return _message;

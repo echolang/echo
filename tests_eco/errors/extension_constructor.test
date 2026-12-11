@@ -3,7 +3,7 @@ expect: fail
 --- OUT --->
 [error] extension_constructor.eco:5:5
 
-  an 'extension' block holds conversions, and this is not one. declare it in the type itself
+  an 'extension' block holds conversions, operators and functions of another namespace, and this is none of them. declare it in the type itself
 
   4 | {
   5 |     constructor(int32 $n)

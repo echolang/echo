@@ -3,6 +3,7 @@
 #include <AST/ASTBundle.h>
 #include <AST/ASTOperatorSemantics.h>
 #include <AST/ASTOps.h>
+#include <AST/ASTReach.h>
 #include <AST/FunctionDeclNode.h>
 #include <AST/VarDeclNode.h>
 
@@ -597,12 +598,12 @@ TEST_CASE("declares_index_write finds a contract through the template", "[operat
     REQUIRE_FALSE(receiver.is_pointer());
 
     // one index, so arity 3 - which the declaration has
-    REQUIRE(AST::declares_index_write(bundle->collector, receiver, 1));
+    REQUIRE(AST::declares_index_write(bundle->collector, receiver, 1, AST::Reach::everything()));
 
     // **the arity is part of the question**, so a two-index bracket over the same type is a different
     // contract, and so is the append write - neither of which this type declares
-    REQUIRE_FALSE(AST::declares_index_write(bundle->collector, receiver, 2));
-    REQUIRE_FALSE(AST::declares_index_write(bundle->collector, receiver, 0));
+    REQUIRE_FALSE(AST::declares_index_write(bundle->collector, receiver, 2, AST::Reach::everything()));
+    REQUIRE_FALSE(AST::declares_index_write(bundle->collector, receiver, 0, AST::Reach::everything()));
 
     // and asked with the **instantiation's** type it still finds the template's declaration, which is the
     // `template_or_self` redirect on both sides. `Bag<int32>` is a distinct ComplexType from `Bag<T>`, so
@@ -622,7 +623,7 @@ TEST_CASE("declares_index_write finds a contract through the template", "[operat
 
     REQUIRE(instance.has_complex_type());
     REQUIRE(instance.get_complex_type() != receiver.get_complex_type());
-    REQUIRE(AST::declares_index_write(bundle->collector, instance, 1));
+    REQUIRE(AST::declares_index_write(bundle->collector, instance, 1, AST::Reach::everything()));
 }
 
 // **`operator<T>` versus a prefix `<`**, which is the one ambiguity the type-parameter list

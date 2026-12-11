@@ -1,0 +1,16 @@
+modules: extension/lib_plain_key
+expect: fail
+
+--- OUT --->
+[error] NoMatchingOverload  key.eco:12:15
+
+  operator '==' is not supported on operands of type 'const plain::Key' and 'const plain::Key'
+
+  11 | {
+  12 |     return $a == $b;
+     :               ^^^^^^
+  13 | }
+
+  help: 'operator ==(const plain::Key&, const plain::Key&)' is declared in the module 'main', which a generic instance does not see: an instance sees what its template's module and its type arguments' modules see. declare it beside the type it takes, or in an 'extension' of that type
+
+1 error, nothing was compiled.

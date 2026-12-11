@@ -1202,24 +1202,12 @@ void Parser::publish_implicit_conversion(
     owner.add_implicit_conversion(funcdecl);
 }
 
-AST::FunctionDeclNode * Parser::parse_funcdecl(
+std::optional<Parser::MemberModifiers> Parser::take_funcdecl_keyword(
     Parser::Payload &payload,
-    Parser::FuncDeclKind kind,
-    Parser::VisibilityPrefix visibility,
-    const std::vector<AST::AttributeNode *> *block_attributes
+    Parser::VisibilityPrefix visibility
 )
 {
     auto &cursor = payload.cursor;
-    const std::string doc = Parser::take_pending_doc(payload);
-
-    // the declaration pass stops once the signature is registered; the body pass carries on into the
-    // body. read off the payload rather than taken as an argument, so no caller in between has to
-    // know which pass it is forwarding
-    const bool symbol_only = payload.pass == Pass::t_declarations;
-
-    // the member modifier prefix. `const` is read here, before the `function` keyword, because that is
-    // where starts_funcdecl already looks; the visibility arrived from the dispatch that got here, which
-    // had to consume it before it could tell a method from a property - see MemberModifiers
     MemberModifiers modifiers { visibility, std::nullopt, std::nullopt };
 
     // both orders, because starts_funcdecl accepts both - a refusal about the pair is worth more than
@@ -1238,11 +1226,43 @@ AST::FunctionDeclNode * Parser::parse_funcdecl(
     if (!cursor.is_type(Token::Type::t_function)) {
         payload.collect_unexpected_token(Token::Type::t_function);
         cursor.try_skip_to_next_statement();
+        return std::nullopt;
+    }
+
+    cursor.skip();
+    return modifiers;
+}
+
+AST::FunctionDeclNode *Parser::parse_funcdecl(
+    Parser::Payload &payload,
+    Parser::FuncDeclKind kind,
+    Parser::VisibilityPrefix visibility,
+    const std::vector<AST::AttributeNode *> *block_attributes
+)
+{
+    std::optional<MemberModifiers> modifiers = take_funcdecl_keyword(payload, visibility);
+
+    if (!modifiers.has_value()) {
         return nullptr;
     }
 
-    // skip the function keyword
-    cursor.skip();
+    return parse_funcdecl_at_name(payload, kind, *modifiers, block_attributes);
+}
+
+AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
+    Parser::Payload &payload,
+    Parser::FuncDeclKind kind,
+    Parser::MemberModifiers modifiers,
+    const std::vector<AST::AttributeNode *> *block_attributes
+)
+{
+    auto &cursor = payload.cursor;
+    const std::string doc = Parser::take_pending_doc(payload);
+
+    // the declaration pass stops once the signature is registered; the body pass carries on into the
+    // body. read off the payload rather than taken as an argument, so no caller in between has to
+    // know which pass it is forwarding
+    const bool symbol_only = payload.pass == Pass::t_declarations;
 
     // the name: an identifier, or a reserved word. `function namespace()` is unambiguous after
     // `function`. `null` / `true` / `false` stay literals and cannot be names. skip_refused_function,
@@ -1325,6 +1345,7 @@ AST::FunctionDeclNode * Parser::parse_funcdecl(
 
     // set the namespace of the function
     funcdecl->ast_namespace = payload.context.current_namespace;
+    funcdecl->extension_of = payload.context.extension_of;
 
     // who may call it, and where it was written to answer that against. written in both passes, which is
     // safe by construction: they read the same tokens at the same index, so the second computes what the
@@ -1551,7 +1572,6 @@ AST::FunctionDeclNode * Parser::parse_funcdecl(
         // and not as a free function of the enclosing namespace. owner_type is what tells the
         // mangler and every diagnostic that the first parameter is not one the user wrote
         funcdecl->owner_type = &owner_struct->complex_type();
-        funcdecl->from_extension = payload.context.in_extension;
 
         // **two tables, because there are two ways to reach one and they must not overlap.** a static
         // is reached by naming its type and never through a receiver, so putting it in the method

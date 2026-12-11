@@ -3,6 +3,7 @@
 #include "Parser/NamespaceParser.h"
 #include "Parser/IfStatementParser.h"
 #include "AST/ASTConstness.h"
+#include "AST/ASTDeclarationOrigin.h"
 #include "AST/ASTImport.h"
 #include "AST/ASTNullability.h"
 #include "AST/ASTValueType.h"
@@ -10,6 +11,7 @@
 #include "AST/ASTNamespace.h"
 #include "AST/ASTSymbol.h"
 #include "AST/ASTTypeParam.h"
+#include "AST/ASTVisibility.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTLiteralTyping.h"
 #include "AST/ASTConstantExpander.h"
@@ -32,11 +34,54 @@ namespace
         AST::ValueType type;
         std::string spelling;
         const AST::TypeAliasDeclNode *alias = nullptr;
+        std::optional<AST::DeclarationOrigin> hidden_origin;
 
         TypeNameSite(const TokenReference &token, AST::ValueType type, std::string spelling = {})
             : token(token), type(std::move(type)), spelling(std::move(spelling))
         {}
     };
+
+    // an unqualified type name as `reach` sees it: a `use` item first, then outward from `from`
+    AST::Symbol *unqualified_type_seen_by(
+        Parser::Payload &payload,
+        const std::string &name,
+        const AST::Namespace &from,
+        const AST::Reach &reach
+    )
+    {
+        if (const AST::ImportBinding *imp = AST::item_import_for(
+                AST::file_of(payload.context), payload.collector, name)) {
+            return payload.collector.namespaces.find_symbol(imp->target_name, *imp->target_namespace, reach);
+        }
+
+        return payload.collector.namespaces.find_symbol_in_scope(
+            name, from, reach, AST::file_of(payload.context).private_namespace);
+    }
+
+    // a type name the filtered lookup missed, asked of every module: the origin of the declaration
+    // an unfiltered lookup finds. unresolved_type_name_refusal words it
+    std::optional<AST::DeclarationOrigin> hidden_type_origin(
+        Parser::Payload &payload,
+        const std::string &name,
+        const AST::Namespace &from,
+        bool qualified
+    )
+    {
+        if (payload.reach().is_everything()) {
+            return std::nullopt;
+        }
+
+        const AST::Symbol *symbol = qualified
+            ? payload.collector.namespaces.find_symbol(name, from)
+            : unqualified_type_seen_by(payload, name, from, AST::Reach::everything());
+
+        if (symbol == nullptr || symbol->type() != AST::SymbolType::t_type
+            || !symbol->node.has_type<AST::TypeDeclNode>()) {
+            return std::nullopt;
+        }
+
+        return symbol->node.get<AST::TypeDeclNode>().complex_type().declared_in;
+    }
 
     AST::TypeDeclNode *nested_type_in_enclosing(Parser::Payload &payload, const std::string &name)
     {
@@ -81,13 +126,7 @@ static AST::ValueType apply_type_alias(
 
 AST::Symbol *Parser::find_unqualified_type(Parser::Payload &payload, const std::string &name, const AST::Namespace &from)
 {
-    if (const AST::ImportBinding *imp = AST::item_import_for(
-            AST::file_of(payload.context), payload.collector, name)) {
-        return payload.collector.namespaces.find_symbol(imp->target_name, *imp->target_namespace);
-    }
-
-    return payload.collector.namespaces.find_symbol_in_scope(
-        name, from, AST::file_of(payload.context).private_namespace);
+    return unqualified_type_seen_by(payload, name, from, payload.reach());
 }
 
 bool Parser::starts_callable_type(Parser::Cursor &cursor, size_t offset)
@@ -939,6 +978,7 @@ static AST::ValueType parse_array_suffix(Parser::Payload &payload, AST::ValueTyp
                     cursor.current().value(),
                     payload.context.current_namespace,
                     /*qualified=*/false,
+                    payload.reach(),
                     AST::file_of(payload.context).private_namespace) != nullptr;
 
                 payload.collector.collect_issue<AST::Issue::GenericError>(
@@ -1752,6 +1792,7 @@ static std::optional<AST::ValueType> parse_value_type(
     AST::TypeDeclNode *user_type_decl = nullptr;
     const AST::TypeAliasDeclNode *alias_decl = nullptr;
     const AST::TypeParamDecl *type_param = nullptr;
+    std::optional<AST::DeclarationOrigin> hidden_origin;
 
     // if it's not a primitive type, check for type parameters first
     if (!primitive_type.is_primitive() && !primitive_type.is_struct() && !primitive_type.is_class()) {
@@ -1777,7 +1818,7 @@ static std::optional<AST::ValueType> parse_value_type(
             // qualified one names exactly one namespace and must not fall back to an outer type of
             // the same name, or `geometry::Point` would quietly answer with the root's `Point`
             auto struct_symbol = is_qualified
-                ? payload.collector.namespaces.find_symbol(token.value(), *lookup_namespace)
+                ? payload.collector.namespaces.find_symbol(token.value(), *lookup_namespace, payload.reach())
                 : find_unqualified_type(payload, token.value(), *lookup_namespace);
 
             if (struct_symbol && struct_symbol->type() == AST::SymbolType::t_type) {
@@ -1797,6 +1838,10 @@ static std::optional<AST::ValueType> parse_value_type(
                     user_type_decl = nested;
                     primitive_type = nested->value_type();
                 }
+            }
+
+            if (user_type_decl == nullptr && alias_decl == nullptr) {
+                hidden_origin = hidden_type_origin(payload, token.value(), *lookup_namespace, is_qualified);
             }
             // a miss is silent here. a declaration-pass not-yet and a speculative `<` as type
             // args both look the same, and reporting either is a wrong refuse. TypeChecker asks
@@ -1834,6 +1879,7 @@ static std::optional<AST::ValueType> parse_value_type(
 
         names->emplace_back(token, named_type, std::move(spelling));
         names->back().alias = alias_decl;
+        names->back().hidden_origin = hidden_origin;
     }
 
     if (is_const) {
@@ -1858,6 +1904,7 @@ AST::TypeNode *Parser::parse_type(Parser::Payload &payload, bool report)
         AST::TypeNode &leaf = payload.context.emplace_node<AST::TypeNode>(site.type, site.token);
         leaf.written_spelling = site.spelling;
         leaf.alias = site.alias;
+        leaf.hidden_origin = site.hidden_origin;
         node.written_names.push_back(&leaf);
     }
 

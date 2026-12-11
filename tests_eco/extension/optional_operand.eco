@@ -1,0 +1,15 @@
+// an operation whose only operand of the extended type is optional is still anchored on it
+extension plain::Key
+{
+    public function show::of(plain::Key? $k) : string
+    {
+        plain::Key $key = guard $k else {
+            return 'none';
+        };
+
+        return "key {$key->v}";
+    }
+}
+
+echo show::of(plain::Key(4));
+echo show::of(null);

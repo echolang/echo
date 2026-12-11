@@ -14,6 +14,7 @@
 #include "AST/ASTModule.h"
 #include "AST/ASTSimd.h"
 #include "AST/ASTMemberLookup.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTVariadic.h"
 #include "AST/AttributeNode.h"
@@ -507,7 +508,8 @@ void AST::check_exports(
 
 std::vector<AST::FunctionDeclNode *> AST::function_ref_candidates(
     const AST::FunctionRefExprNode &node,
-    AST::Collector &collector
+    AST::Collector &collector,
+    const AST::Reach &reach
 )
 {
     if (node.is_static()) {
@@ -515,7 +517,8 @@ std::vector<AST::FunctionDeclNode *> AST::function_ref_candidates(
             collector,
             node.static_owner,
             node.lookup_name(),
-            node.token_name
+            node.token_name,
+            reach
         );
 
         if (!statics.empty()) {
@@ -525,7 +528,7 @@ std::vector<AST::FunctionDeclNode *> AST::function_ref_candidates(
         // a method of that name, so `&Type::method` is refused by c_function_ref_refusal
         // rather than as an unknown name. after the closed search, never as a receiver walk
         if (node.static_owner.has_complex_type()) {
-            return find_member_functions(node.static_owner.get_complex_type(), node.lookup_name());
+            return reach.members_seen(find_member_functions(node.static_owner.get_complex_type(), node.lookup_name()));
         }
 
         return {};
@@ -536,7 +539,10 @@ std::vector<AST::FunctionDeclNode *> AST::function_ref_candidates(
     }
 
     return collector.functions.overloads(
-        node.lookup_name(), *node.lookup_namespace, private_namespace_of(node.token_name));
+        node.lookup_name(),
+        *node.lookup_namespace,
+        reach,
+        private_namespace_of(node.token_name));
 }
 
 AST::FunctionRefExprNode *AST::function_ref_of(AST::ExprNode *expr)
@@ -558,7 +564,8 @@ const AST::FunctionRefExprNode *AST::function_ref_of(const AST::ExprNode *expr)
 bool AST::bind_function_ref_to(
     AST::ExprNode *expr,
     const AST::ValueType &destination,
-    AST::Collector &collector
+    AST::Collector &collector,
+    const AST::Reach &reach
 )
 {
     FunctionRefExprNode *ref = function_ref_of(expr);
@@ -598,7 +605,7 @@ bool AST::bind_function_ref_to(
 
     std::vector<FunctionDeclNode *> matches;
 
-    for (FunctionDeclNode *candidate : function_ref_candidates(*ref, collector)) {
+    for (FunctionDeclNode *candidate : function_ref_candidates(*ref, collector, reach)) {
         const bool match = want_callable
             ? callable_fits(*candidate, wanted)
             : c_function_signatures_match(candidate->c_function_type().signature(), wanted.signature());

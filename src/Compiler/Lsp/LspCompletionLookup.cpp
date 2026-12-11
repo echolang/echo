@@ -7,6 +7,7 @@
 #include "AST/ASTFunctionRegistry.h"
 #include "AST/ASTImport.h"
 #include "AST/ASTMemberLookup.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTNamespace.h"
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTSymbol.h"
@@ -352,7 +353,8 @@ AST::TypeDeclNode *Compiler::Lsp::CompletionLookup::resolve_type_path(
             }
         }
 
-        return type_of_symbol(namespaces.find_symbol_in_scope(last, *_namespace, private_root()));
+        return type_of_symbol(namespaces.find_symbol_in_scope(
+            last, *_namespace, AST::Reach::of(_origin.module), private_root()));
     }
 
     const std::vector<std::string> prefix(path.begin(), path.end() - 1);
@@ -413,7 +415,8 @@ const AST::FunctionDeclNode *Compiler::Lsp::CompletionLookup::first_overload(
         return nullptr;
     }
 
-    for (AST::FunctionDeclNode *fn : _bundle->collector.functions.overloads(name, ns, private_root())) {
+    for (AST::FunctionDeclNode *fn : _bundle->collector.functions.overloads(
+             name, ns, AST::Reach::of(_origin.module), private_root())) {
         if (fn != nullptr && !fn->is_member()) {
             return fn;
         }
@@ -552,9 +555,11 @@ std::optional<AST::ValueType> Compiler::Lsp::CompletionLookup::type_of_index(
         return std::nullopt;
     }
 
+    // the asker's reach joined with the type's, which is what the call written here resolves with
     const AST::ComplexType *wanted = type->template_or_self();
+    const AST::Reach reach = AST::Reach::of(_origin.module).joined(AST::Reach::of_type(wanted));
     for (AST::FunctionDeclNode *fn : _bundle->collector.functions.overloads(
-        AST::index_operator_name(), _bundle->collector.namespaces.root())) {
+        AST::index_operator_name(), _bundle->collector.namespaces.root(), reach)) {
         if (fn == nullptr || fn->args.size() < 2) {
             continue;
         }
@@ -606,7 +611,8 @@ std::optional<AST::ValueType> Compiler::Lsp::CompletionLookup::type_of_chain(
             }
         }
         else if (segment.kind == ReceiverSegment::Kind::t_method) {
-            for (AST::FunctionDeclNode *fn : AST::find_receiver_functions(type, segment.name)) {
+            for (AST::FunctionDeclNode *fn : AST::find_receiver_functions(
+                     type, segment.name, AST::Reach::of(_origin.module).joined(AST::Reach::of_type(type)))) {
                 current = fn->get_return_type();
                 break;
             }

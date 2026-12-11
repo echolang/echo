@@ -51,6 +51,7 @@ namespace
             ref.lookup_name(),
             ref.lookup_namespace,
             ref.is_qualified,
+            AST::Reach::of_token(ref.token_name),
             AST::private_namespace_of(ref.token_name));
     }
 };
