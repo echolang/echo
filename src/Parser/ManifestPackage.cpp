@@ -1,7 +1,9 @@
 #include "Parser/ManifestPackage.h"
 
+#include "AST/ASTFrameworkAvailability.h"
 #include "Compiler/SettledPath.h"
 
+#include <cstdlib>
 #include <fmt/core.h>
 
 #include <filesystem>
@@ -87,7 +89,7 @@ void Parser::read_manifest_requires(
 
         const AST::AttributeValue *version = reader.require_field(*entry, "version");
         const AST::AttributeValue *source = reader.field(*entry, "source");
-        reader.reject_unknown_fields(*entry, { "version", "source", "rev" });
+        reader.reject_unknown_fields(*entry, { "version", "source", "rev", "spi" });
 
         if (reader.has_refusals() || version == nullptr) {
             continue;
@@ -108,11 +110,36 @@ void Parser::read_manifest_requires(
             { "repository", Parser::RequirementSourceKind::t_repository }
         };
 
-        if (source != nullptr && reader.tag(*source, kinds, "source", "git, repository", kind)) {
+        // a framework's interface carries no address: the SDK is wherever this machine keeps it
+        if (source != nullptr && source->is(AST::AttributeValueKind::t_name) && source->text == "sdk") {
+            requirement.source_kind = Parser::RequirementSourceKind::t_sdk;
+
+            // the oldest image this program runs on, so a range a package manager reads means nothing here
+            if (!AST::parse_framework_version(requirement.version)) {
+                reader.refuse(version->span, fmt::format(
+                    "'{}' is not a framework version: an 'sdk' requirement names the oldest image it "
+                    "runs on, as up to three dot-separated numbers like '0.3'.",
+                    requirement.version
+                ));
+            }
+        }
+        else if (source != nullptr && reader.tag(*source, kinds, "source", "git, repository, sdk", kind)) {
             requirement.source_kind = kind;
 
             if (std::optional<std::string> value = reader.string(*source)) {
                 requirement.source = value.value();
+            }
+        }
+
+        if (const AST::AttributeValue *spi = reader.field(*entry, "spi")) {
+            if (std::optional<bool> value = reader.boolean(*spi)) {
+                requirement.spi = value.value();
+            }
+
+            if (requirement.source_kind != Parser::RequirementSourceKind::t_sdk) {
+                reader.refuse(spi->span,
+                    "'spi' asks for a framework's system interface, and only an 'sdk' requirement reaches a "
+                    "framework.");
             }
         }
 
@@ -135,6 +162,12 @@ std::optional<std::filesystem::path> Parser::manifest_for_requirement(
     const std::filesystem::path &package_dir
 )
 {
+    if (requirement.source_kind == Parser::RequirementSourceKind::t_sdk) {
+        const char *sdk = std::getenv("ECHO_SDK");
+        const std::filesystem::path root = sdk != nullptr && *sdk != '\0' ? std::filesystem::path(sdk) : package_dir;
+        return Parser::manifest_at(root / (requirement.name + ".ecoi"));
+    }
+
     return Parser::manifest_at(package_dir / requirement.name);
 }
 

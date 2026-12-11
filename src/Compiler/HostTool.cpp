@@ -1,6 +1,7 @@
 #include "Compiler/HostTool.h"
 
 #include "Compiler/CodegenTarget.h"
+#include "Compiler/ElfLinker.h"
 
 #include <llvm/Support/FileSystem.h>
 
@@ -235,6 +236,13 @@ bool Compiler::append_codegen_target_args(
         return append_musl_target_args(argv, target, out_error);
     }
 
+    if (!target.sysroot().empty()) {
+        argv.push_back("-target");
+        argv.push_back(target.triple());
+        argv.push_back("--sysroot=" + target.sysroot().string());
+        return true;
+    }
+
     if (target.is_darwin()) {
         return append_apple_target_args(argv, target, out_error);
     }
@@ -245,6 +253,24 @@ bool Compiler::append_codegen_target_args(
     }
 
     return true;
+}
+
+void Compiler::append_linked_images(std::vector<std::string> &argv, const CodegenTarget &target)
+{
+    for (const LinkedImage &image : target.linked_images()) {
+        argv.push_back(image.image.string());
+    }
+
+    for (const LinkedImage &image : target.linked_images()) {
+        if (!image.rpath.empty()) {
+            argv.push_back("-Wl,-rpath," + image.rpath);
+        }
+    }
+
+    // a function a later image no longer has fails at load. dyld binds at launch
+    if (!target.linked_images().empty() && !target.is_darwin()) {
+        argv.push_back("-Wl,-z,now");
+    }
 }
 
 const char *Compiler::darwin_executable_export()
@@ -270,6 +296,8 @@ bool Compiler::append_codegen_link_args(
     else if (!append_codegen_target_args(argv, target, out_error)) {
         return false;
     }
+
+    append_elf_linker_args(argv, target);
 
     // clang turns this into `wasm-ld ... crt1-reactor.o --entry _initialize`. a C
     // compile must not see it: CBuild reuses append_codegen_target_args
@@ -318,14 +346,23 @@ bool Compiler::append_codegen_link_args(
         }
     }
 
-    // a plugin dlsyms this out of the main image. ELF executables keep defined
-    // symbols local unless named; Darwin exports globals by default
-    if (!target.is_library() && target.os() == TargetOs::t_linux) {
-        argv.push_back("-Wl,--export-dynamic-symbol=__eco_hash_seed");
+    // a program linking a framework exports everything: the loader binds an image's identity to the
+    // exe's copy only when the exe exports it, and one the exe kept to itself is a second identity.
+    // Darwin exports globals by default, so there it is the list below that is left out
+    const bool exports_everything = !target.is_library() && target.shares_identity();
+
+    if (exports_everything && target.os() == TargetOs::t_linux) {
+        argv.push_back("-Wl,--export-dynamic");
     }
 
-    if (!target.is_library() && target.is_darwin()) {
-        argv.push_back(std::string("-Wl,-exported_symbol,") + darwin_executable_export());
+    // a plugin dlsyms this out of the main image. ELF executables keep defined symbols local unless named
+    if (!target.is_library() && !exports_everything) {
+        if (target.os() == TargetOs::t_linux) {
+            argv.push_back("-Wl,--export-dynamic-symbol=__eco_hash_seed");
+        }
+        else if (target.is_darwin()) {
+            argv.push_back(std::string("-Wl,-exported_symbol,") + darwin_executable_export());
+        }
     }
 
     if (target.is_wasm() && export_memory) {

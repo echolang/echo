@@ -96,6 +96,10 @@ namespace AST
         t_source_here,
         t_source_caller,
 
+        // `available('widgets', '0.4')`: is the loaded image at least that version. reads the version
+        // the image exports; a missing symbol is version 0
+        t_framework_available,
+
         // the unspellable stop a `guard` without `else` lowers to. no arguments: the headline
         // and the location come from the call site, which is the `guard` keyword. distinct from
         // `die` so `--no-stdlib` can mint one without a `string` type and without the stdlib

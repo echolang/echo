@@ -4,9 +4,13 @@
 #pragma once
 
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <unordered_set>
 #include <utility>
+#include <vector>
+
+struct TokenCollection;
 
 namespace AST
 {
@@ -16,11 +20,19 @@ namespace AST
     class FunctionDeclNode;
     class Module;
 
+    // an object-private function of a module, with its written body's brace span when it has one
+    struct PrivateBody
+    {
+        FunctionDeclNode *fn;
+        std::optional<std::pair<size_t, size_t>> span;
+    };
+
     // **which bodies only their own module's object reads.** answered from tokens and declarations
     // alone, so it is known before any body is analysed - which is when both readers need it:
     // AST::mark_dormant_bodies (a reused module's private bodies are not walked) and
     // AST::interface_digest (a private body's tokens are not part of what a later module is keyed on).
-    // the two must agree, which is why there is one owner.
+    // the two must agree, which is why there is one owner, and every reader of the cut walks it through
+    // private_bodies.
     //
     // built once per bundle, after the parse: the consumable set below is a fixpoint over every type
     class ObjectPrivacy
@@ -44,6 +56,10 @@ namespace AST
         // a new reader of a callee's body, or a new table a body asks the program for, owes an arm here
         bool body_is_object_private(const FunctionDeclNode &fn) const;
 
+        // every object-private function of `module`, closures included. the one walk every reader of
+        // the cut goes through
+        std::vector<PrivateBody> private_bodies(const Module &module) const;
+
         // **may a method of this type leave `$this` partially moved**, which every caller then marks
         // moved (receiver_consumed_paths): a method of it spells `mv $this`. nothing else can - a move
         // a callee made reaches a caller only where the caller's receiver owns its value, so
@@ -56,6 +72,11 @@ namespace AST
         // a body naming `attr::of` - by path, inside namespace `attr`, or through a `use` - the
         // seed of _sees_attr_in_shared_body. `hash::of` alone is not one
         bool may_call_attr_of(const FunctionDeclNode &fn) const;
+
+        // written_body_span, memoized on the opening brace (tokens do not move once parsed)
+        std::optional<std::pair<size_t, size_t>> span_of(const FunctionDeclNode &fn) const;
+
+        mutable std::map<std::pair<const TokenCollection *, size_t>, std::optional<std::pair<size_t, size_t>>> _spans;
 
         std::unordered_set<const ComplexType *> _consumable;
 

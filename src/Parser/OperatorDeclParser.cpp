@@ -958,6 +958,11 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
             AST::FunctionBodyScope body_scope(payload.context, funcdecl);
             Parser::parse_declaration_surface(payload, cursor.current());
         }
+        // a **bodyless** operator's terminator, parse_funcdecl's reason: the declaration's tail
+        // belongs to the parser that knows its shape
+        else if (cursor.is_type(Token::Type::t_semicolon)) {
+            cursor.skip();
+        }
 
         return funcdecl;
     }
@@ -965,6 +970,13 @@ AST::FunctionDeclNode *Parser::parse_operatordecl(Parser::Payload &payload)
     // emitted from the file root like every other declaration - codegen walks `file.root->children`
     // and OwnershipPass resolves drops from the same list
     payload.context.declaration_scope().add_funcdecl(*funcdecl);
+
+    // **a bodyless operator**, as a framework's interface writes every one it ships: the body is in
+    // the image. anywhere else the missing body is reported later, same as a bodyless function
+    if (cursor.is_type(Token::Type::t_semicolon)) {
+        cursor.skip();
+        return funcdecl;
+    }
 
     if (!parse_function_body(payload, *funcdecl, funcscope)) {
         return nullptr;

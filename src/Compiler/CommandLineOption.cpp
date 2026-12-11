@@ -175,6 +175,8 @@ unsigned int Compiler::bit_of(Subcommand id)
         return accepts::profile;
     case Subcommand::t_prove:
         return accepts::prove;
+    case Subcommand::t_abi:
+        return accepts::abi;
     case Subcommand::t_none:
         return 0;
     }
@@ -605,7 +607,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "Look at the code the way another platform sees it. Every '#[if: os == ...]' condition is "
             "evaluated against the name you give here, so the other platform's regions are the ones that "
             "get parsed:\n"
-            "  echoc build --target-os linux -o app main.eco\n"
+            "  echoc run --target-os linux main.eco\n"
             "One of 'darwin', 'linux', 'windows', 'ios', 'android' or 'wasi'. A name outside that list is an "
             "error rather than a condition that is quietly false, because '#[if: os == darwn]' should "
             "not be a region that vanishes in silence.\n"
@@ -616,7 +618,8 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "is a real cross on every host (`wasm32-unknown-wasip1`, needs a WASI SDK or "
             "`WASI_SDK_PATH`). 'wasi' is refused on 'run' and 'test': those would pick wasi "
             "constants and then execute them on the host. 'echoc run --target-os ios' still "
-            "only picks '#[if:]' arms and JITs for this machine.\n"
+            "only picks '#[if:]' arms and JITs for this machine. 'echoc build --target-os linux' "
+            "off Linux, or for another arch, is a real cross too and needs '--sysroot'.\n"
             "'clean' takes it too, because a manifest may hide its '#[depends:]' behind a condition: "
             "without the same flag, the graph 'clean' walks is not the graph your build produced.\n"
             "'lsp' takes 'wasi' so a wasi-only project's '#[wasm:]' is accepted in the editor.\n"
@@ -680,6 +683,24 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
                     "A fully static command. Needs a musl sysroot next to echoc or MUSL_SYSROOT. "
                     "'install' copies it into the install directory." },
             }, nullptr
+        },
+        {
+            Opt::t_sysroot, "sysroot", nullptr, '\0',
+            OptionArity::t_value, OptionCategory::t_target,
+            // not install, for --target-os's reason
+            accepts::build, 0, ExclusionGroup::t_none,
+            "<dir>", "",
+            "the Linux root a linux cross build links against",
+            "Build a Linux program on another machine:\n"
+            "  echoc build --target-os linux --target-arch arm64 --sysroot ~/roots/debian-arm64 -o app\n"
+            "The directory is a Linux root: usr/include, usr/lib with the libc, the C runtime objects "
+            "(crt1.o, crti.o) and gcc's crtbegin, and the dynamic loader. '#[cc:]' sources compile "
+            "against its headers and '#[link: lib]' resolves in its library directories.\n"
+            "A linux build off Linux, or for another arch than this machine's, needs one. On Linux it "
+            "also builds against a root other than '/'. The link goes through the lld inside echoc, so "
+            "no ELF linker has to be installed. x86_64 and arm64 only. Refused with '--target-libc musl', "
+            "which links against a sysroot of its own, and with any '--target-os' but linux.",
+            {}, nullptr
         },
         {
             Opt::t_define, "define", nullptr, '\0',
@@ -1497,6 +1518,25 @@ const std::vector<Compiler::SubcommandInfo> &Compiler::subcommand_table()
             "the .ecoprof file to read",
             "The profile file `echoc run --profile` wrote. If it is still raw, this command "
             "symbolizes it from the binary named inside.",
+            false
+        },
+        {
+            Subcommand::t_abi, "abi", accepts::abi,
+            "compare two interfaces of a framework",
+            "List what changed between two interfaces of one framework, the '.ecoi' directories its "
+            "builds write beside the image:\n"
+            "  echoc abi diff shipped/widgets.ecoi ecobuild/widgets.ecoi\n"
+            "Each change is a line. A breaking one is one a program built against the old interface may "
+            "not survive: a removed or retyped public function, a '#[frozen]' layout that moved, an enum "
+            "case that went, a requirement added with no default, a new abi. The rest is listed and "
+            "allowed: a new function, a new case of an unfrozen enum, a new private field.\n"
+            "It exits 1 when a change breaks, so a release script can refuse to ship one.",
+            true,
+            nullptr,
+            "diff <old> <new>",
+            "the two interfaces to compare",
+            "'diff', then the interface a program was built against and the one it is to run against: "
+            "two '.ecoi' directories, or their module.eco.",
             false
         }
     };

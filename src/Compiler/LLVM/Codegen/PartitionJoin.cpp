@@ -2,6 +2,7 @@
 
 #include "Compiler/ArtifactFile.h"
 #include "Compiler/ArtifactSeal.h"
+#include "Compiler/ElfLinker.h"
 #include "Compiler/HostTool.h"
 
 #include <llvm/TargetParser/Triple.h>
@@ -14,8 +15,11 @@
 
 bool Compiler::LLVM::can_join_relocatable(const PartitionEnv &env)
 {
+    if (env.echoc_lld) {
+        return true;
+    }
+
 #if defined(_WIN32)
-    (void)env;
     return false;
 #else
     return !env.cross;
@@ -53,21 +57,28 @@ bool Compiler::LLVM::join_relocatable(
     }
 
     std::vector<std::string> argv = { "ld", "-r" };
+    std::vector<std::pair<std::string, std::string>> environment;
 
-#if defined(__APPLE__)
-    const std::string arch = llvm::Triple(env.triple).getArchName().str();
-
-    if (arch.empty()) {
-        error = "ld -r needs a target architecture";
-        return false;
+    if (env.echoc_lld) {
+        argv.front() = Compiler::process_executable().string();
+        environment = Compiler::elf_linker_environment();
     }
+    else {
+#if defined(__APPLE__)
+        const std::string arch = llvm::Triple(env.triple).getArchName().str();
 
-    argv.push_back("-arch");
-    argv.push_back(arch);
+        if (arch.empty()) {
+            error = "ld -r needs a target architecture";
+            return false;
+        }
 
-    // ld -r would make hidden symbols local; a native lib's other objects still need them
-    argv.push_back("-keep_private_externs");
+        argv.push_back("-arch");
+        argv.push_back(arch);
+
+        // ld -r would make hidden symbols local; a native lib's other objects still need them
+        argv.push_back("-keep_private_externs");
 #endif
+    }
 
     argv.push_back("-o");
     argv.push_back(output.string());
@@ -76,7 +87,7 @@ bool Compiler::LLVM::join_relocatable(
         argv.push_back(object.string());
     }
 
-    if (!Compiler::run_tool(argv)) {
+    if (!Compiler::run_tool(argv, environment)) {
         error = "ld -r failed";
         return false;
     }

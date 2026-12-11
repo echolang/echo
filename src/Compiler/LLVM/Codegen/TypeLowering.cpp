@@ -1,5 +1,6 @@
 #include "Compiler/LLVM/Codegen/TypeLowering.h"
 
+#include "AST/ASTFrameworkAvailability.h"
 #include "AST/ASTVariadic.h"
 #include "Compiler/LLVM/Codegen/IfaceValue.h"
 #include "Compiler/LLVM/Codegen/ClassCodegen.h"
@@ -9,6 +10,7 @@
 #include "Compiler/LLVM/Codegen/ReturnAbi.h"
 #include "Compiler/LLVM/Codegen/StructureLayout.h"
 #include "Compiler/LLVM/Codegen/DebugInfoCodegen.h"
+#include "Compiler/LLVM/Codegen/FrameworkImage.h"
 #include "Compiler/LLVM/CodegenContext.h"
 #include "Compiler/PhaseTimings.h"
 
@@ -350,10 +352,25 @@ void TypeLowering::apply_function_attributes(
     // `--optimize whole` merges units. extern and `#[export]` stay the ABI
     const AST::FunctionEmission kind = AST::function_emission_kind(node);
 
+    // a framework's own function is defined in its image, and a PIE may not take the address of
+    // another image's symbol as if it were local
+    const bool in_image = kind == AST::FunctionEmission::t_module_local
+        && node->declared_in.module != nullptr
+        && node->declared_in.module->in_framework()
+        && _ctx.options.codegen.provided_by_image(node->declared_in.module->name);
+
     if (kind != AST::FunctionEmission::t_extern_symbol
         && kind != AST::FunctionEmission::t_no_symbol
-        && !node->export_name) {
+        && !node->export_name
+        && !in_image) {
         func->setDSOLocal(true);
+    }
+
+    // newer than the oldest image this program runs on: absent there, so imported weakly. every call
+    // sits behind `available()` (AST::check_framework_availability)
+    if (in_image && func->isDeclaration()
+        && AST::newer_than_minimum(AST::available_since_of(*node), *node->declared_in.module)) {
+        func->setLinkage(llvm::GlobalValue::ExternalWeakLinkage);
     }
 
     if (node->is_inline) {
@@ -916,8 +933,34 @@ void TypeLowering::build_class_box(
     // re-fetched after the initializer: filling vtables calls create_llvm_func_decl, which can intern
     // a method's return type into this unit and grow the table. a Structure& held across that write
     // was the null typeinfo CreateAlignedStore faulted on
+    const std::string typeinfo_symbol = type.mangled_token() + ".typeinfo";
+
+    // **the image's, when the class is**: its conformances and its deinit are the ones the loaded
+    // version has, which this program cannot know
+    if (Compiler::LLVM::class_is_the_images(_ctx, type)) {
+        llvm::GlobalVariable *declared = cmp_unit.llvm_module->getGlobalVariable(typeinfo_symbol, true);
+
+        // a class a later image added is absent from an older one, as its functions are
+        const AST::ComplexType &declared_type = *type.template_or_self();
+        const bool newer = AST::newer_than_minimum(declared_type.available_since, *declared_type.declared_in.module);
+
+        if (declared == nullptr) {
+            declared = new llvm::GlobalVariable(
+                *cmp_unit.llvm_module,
+                typeinfo_llvm_type(),
+                /*isConstant=*/true,
+                newer ? llvm::GlobalValue::ExternalWeakLinkage : llvm::GlobalValue::ExternalLinkage,
+                nullptr,
+                typeinfo_symbol
+            );
+        }
+
+        row_of().typeinfo = declared;
+        return;
+    }
+
     llvm::GlobalVariable *typeinfo = get_or_create_odr_constant(
-        type.mangled_token() + ".typeinfo",
+        typeinfo_symbol,
         [&] {
             // `{ i64 count, ptr conformances }` - see Codegen/ClassLayout.h. it used to be a bare `i8 0`,
             // and the *address* is still all that identity needs; the body is what answers the second
@@ -953,6 +996,7 @@ void TypeLowering::build_class_box(
         },
         cmp_unit);
 
+    Compiler::LLVM::mark_process_identity(*typeinfo);
     row_of().typeinfo = typeinfo;
 }
 
@@ -964,10 +1008,14 @@ llvm::GlobalVariable *TypeLowering::get_or_create_interface_identity(
     // one byte, and only its address is ever read - the same shape a class's typeinfo had before it
     // grew a body, and for the same reason: an interface has nothing to say about itself at runtime
     // beyond being itself
-    return get_or_create_odr_constant(
+    llvm::GlobalVariable *identity = get_or_create_odr_constant(
         interface.mangled_token() + ".itype",
         [&] { return llvm::ConstantInt::get(llvm::Type::getInt8Ty(*_ctx.llvm_context), 0); },
-        cmp_unit);
+        cmp_unit
+    );
+
+    Compiler::LLVM::mark_process_identity(*identity);
+    return identity;
 }
 
 llvm::GlobalVariable *TypeLowering::get_or_create_type_identity(
@@ -994,10 +1042,14 @@ llvm::GlobalVariable *TypeLowering::get_or_create_type_identity(
         return get_or_create_interface_identity(*subject.get_complex_type(), cmp_unit);
     }
 
-    return get_or_create_odr_constant(
+    llvm::GlobalVariable *identity = get_or_create_odr_constant(
         subject.get_mangled_name() + ".typeid",
         [&] { return llvm::ConstantInt::get(llvm::Type::getInt8Ty(*_ctx.llvm_context), 0); },
-        cmp_unit);
+        cmp_unit
+    );
+
+    Compiler::LLVM::mark_process_identity(*identity);
+    return identity;
 }
 
 void TypeLowering::gen_type_id(AST::FunctionCallExprNode &node)

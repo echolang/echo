@@ -54,8 +54,11 @@ namespace
         { "implicit",   k_on_function },
         { "caller",     k_on_function },
         { "deprecated", k_on_function },
+        { "available",  k_on_function | k_on_type },
         { "unique",   k_on_type },
         { "atomic",   k_on_type },
+        { "frozen",   k_on_type },
+        { "spi",      k_on_function | k_on_type },
         { "group",    k_on_test },
         { "tests",    k_on_test },
         { "export",   k_on_function | k_on_type },
@@ -89,7 +92,7 @@ namespace
     // neither name says what it is for beyond the tool it reaches
     constexpr std::string_view k_manifest_attributes[] = {
         "module", "version", "depends", "sources", "target", "link", "cc", "build_dir", "requires", "hook",
-        "workspace", "proofs" };
+        "workspace", "proofs", "interface" };
 
     // and what each of them may do with a `{ ... }` scope. **A column of the table above rather than name
     // comparisons at the point of use**: a ninth manifest attribute has to state this or it does not
@@ -100,6 +103,7 @@ namespace
         { "version",   AST::AttributeScoping::t_module_only },
         { "build_dir", AST::AttributeScoping::t_module_only },
         { "proofs",    AST::AttributeScoping::t_module_only },
+        { "interface", AST::AttributeScoping::t_module_only },
         { "workspace", AST::AttributeScoping::t_module_only },
         { "target",    AST::AttributeScoping::t_opens_a_scope },
         { "hook",      AST::AttributeScoping::t_opens_a_scope },

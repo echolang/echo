@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Token.h"
+#include "AST/ASTFrameworkVersion.h"
 #include "AST/ASTNode.h"
 #include "AST/ASTFile.h"
 #include "AST/ASTNodeReference.h"
@@ -89,6 +90,35 @@ namespace AST
         // is this module the compiler's own (the standard library). **not**
         // writes_compiler_attributes, which is true for every `--no-stdlib` module
         bool compiler_supplied = false;
+
+        // the framework image this module is compiled into, named by the module that declared it, or empty
+        // (Parser::ModuleManifest::framework). same in the framework's own build and in every program
+        // linking its image: surface rules, what a program may bake in, and `internal` across members
+        std::string framework;
+
+        bool in_framework() const {
+            return !framework.empty();
+        }
+
+        // are both compiled into one framework image. false for two modules outside any
+        bool shares_framework_with(const Module &other) const {
+            return in_framework() && framework == other.framework;
+        }
+
+        // `#[interface:]`: declarations, and bodies only where a program compiles one in. a function
+        // without a body here is the image's, and owes nothing
+        bool is_interface = false;
+
+        // listed in `#[target: framework { private: [...] }]`. only the framework's own modules name it
+        bool framework_private = false;
+
+        // this program's `sdk` requirement said `spi: true`: it may call the system interface from the
+        // interface. one answer per framework, like framework_minimum
+        bool spi_allowed = false;
+
+        // oldest version of this framework the program still runs on (`#[requires: { source: sdk }]`).
+        // empty is this version, and then nothing is newer
+        FrameworkVersion framework_minimum;
 
         // does this run check this module's laws, the ones its types inherit from an interface
         // included. written by AST::retire_laws

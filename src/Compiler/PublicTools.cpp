@@ -33,9 +33,23 @@ std::vector<std::string> offered_refs(const Compiler::PublicToolSet &set)
     return refs;
 }
 
-// child build of one tool. `--no-hooks`: the dependency's hooks are its author's. no `--target-os`:
-// the tool runs here
-std::vector<std::string> tool_build_argv(
+
+std::string nothing_else_offered(const Compiler::PublicToolSet &set)
+{
+    if (set.tools.empty()) {
+        return fmt::format(
+            "No module '{}' depends on offers a tool - a dependency offers one with "
+            "'#[target: exe {{ ..., public: true }}]'.",
+            set.consumer
+        );
+    }
+
+    return fmt::format("The tools on offer are: {}.", fmt::join(offered_refs(set), ", "));
+}
+
+};
+
+std::vector<std::string> Compiler::child_build_argv(
     const std::filesystem::path &manifest,
     const std::string &target,
     const std::filesystem::path &package_dir,
@@ -47,9 +61,13 @@ std::vector<std::string> tool_build_argv(
         "build",
         "-m", manifest.string(),
         "--target", target,
-        "--package-dir", package_dir.string(),
         "--no-hooks",
     };
+
+    if (!package_dir.empty()) {
+        argv.push_back("--package-dir");
+        argv.push_back(package_dir.string());
+    }
 
     if (!build_dir_flag.empty()) {
         argv.push_back("--build-dir");
@@ -58,20 +76,6 @@ std::vector<std::string> tool_build_argv(
 
     return argv;
 }
-
-std::string nothing_else_offered(const Compiler::PublicToolSet &set)
-{
-    if (set.tools.empty()) {
-        return fmt::format(
-            "No module '{}' depends on offers a tool - a dependency offers one with "
-            "'#[target: exe {{ ..., public: true }}]'.",
-            set.consumer);
-    }
-
-    return fmt::format("The tools on offer are: {}.", fmt::join(offered_refs(set), ", "));
-}
-
-};
 
 Compiler::ToolConsumer::ToolConsumer(const TargetFacts &facts) :
     root_scratch(facts),
@@ -144,7 +148,7 @@ bool Compiler::ToolConsumer::resolve_tools(const std::filesystem::path &build_di
             tool.manifest = dependency.path;
             tool.binary = host_row.output_path(layout.target_binary(dependency, target.name));
             tool.build_argv =
-                tool_build_argv(dependency.path, target.name, host_scratch.package_dir, build_dir_flag);
+                child_build_argv(dependency.path, target.name, host_scratch.package_dir, build_dir_flag);
 
             out.tools.push_back(std::move(tool));
         }
@@ -196,7 +200,8 @@ const Compiler::PublicTool *Compiler::select_public_tool(
                 "'{}' is one of '{}''s own targets, and a module runs only the tools its dependencies offer. "
                 "Move it into a module of its own and depend on that, or run it with "
                 "'echoc run --target {}'.",
-                ref, set.consumer, target);
+                ref, set.consumer, target
+            );
             return nullptr;
         }
     }
@@ -213,7 +218,8 @@ const Compiler::PublicTool *Compiler::select_public_tool(
         if (sharing.size() > 1) {
             out_refusal = fmt::format(
                 "'{}' is offered by more than one dependency - name the one you mean: {}.",
-                ref, fmt::join(sharing, ", "));
+                ref, fmt::join(sharing, ", ")
+            );
             return nullptr;
         }
     }
@@ -223,7 +229,8 @@ const Compiler::PublicTool *Compiler::select_public_tool(
             out_refusal = fmt::format(
                 "'{}' is a target of a dependency but is not offered to the modules that depend on it - its "
                 "manifest would have to say 'public: true'. {}",
-                held, nothing_else_offered(set));
+                held, nothing_else_offered(set)
+            );
             return nullptr;
         }
     }
@@ -232,7 +239,8 @@ const Compiler::PublicTool *Compiler::select_public_tool(
         && std::find(set.dependencies.begin(), set.dependencies.end(), module) == set.dependencies.end()) {
         out_refusal = fmt::format(
             "'{}' is not a module '{}' depends on directly, so it has nothing to offer here. {}",
-            module, set.consumer, nothing_else_offered(set));
+            module, set.consumer, nothing_else_offered(set)
+        );
         return nullptr;
     }
 

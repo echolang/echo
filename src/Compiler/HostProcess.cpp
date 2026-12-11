@@ -369,7 +369,10 @@ int Compiler::run_wait(
     return status;
 }
 
-int Compiler::run_wait(const std::vector<std::string> &argv)
+int Compiler::run_wait(
+    const std::vector<std::string> &argv,
+    const std::vector<std::pair<std::string, std::string>> &extra_env
+)
 {
     if (argv.empty()) {
         return 127;
@@ -377,12 +380,15 @@ int Compiler::run_wait(const std::vector<std::string> &argv)
 
     std::vector<std::string> resolved = argv;
     resolved.front() = resolve_program(argv.front());
-    return run_wait(resolved.front(), resolved);
+    return run_wait(resolved.front(), resolved, extra_env);
 }
 
-bool Compiler::run_tool(const std::vector<std::string> &argv)
+bool Compiler::run_tool(
+    const std::vector<std::string> &argv,
+    const std::vector<std::pair<std::string, std::string>> &extra_env
+)
 {
-    return run_wait(argv) == 0;
+    return run_wait(argv, extra_env) == 0;
 }
 
 #if defined(_WIN32)

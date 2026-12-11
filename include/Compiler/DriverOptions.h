@@ -83,6 +83,8 @@ namespace Compiler
 
         // `build` only. empty is this machine's libc. `musl` is a static linux command
         std::string target_libc;
+        // `--sysroot`, as written. empty when not given
+        std::filesystem::path sysroot;
 
         // empty means "no --build-dir"; Compiler::BuildLayout::resolve is still the one arm order
         std::filesystem::path build_dir;
@@ -184,6 +186,10 @@ namespace Compiler
         const CommandLine &cli,
         DriverOptions &out,
         std::string &out_error);
+
+    // **can `run` exec a host binary of this program**: one for this machine. `--explain prune` is a jit
+    // question, so it still runs in the compiler
+    bool runs_natively(const DriverOptions &driver, const TargetFacts &facts);
 };
 
 #endif

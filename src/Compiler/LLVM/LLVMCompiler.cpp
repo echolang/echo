@@ -1,5 +1,6 @@
 #include "Compiler/LLVM/LLVMCompiler.h"
 
+#include "Compiler/LLVM/Codegen/FrameworkImage.h"
 #include "Compiler/LLVM/Codegen/Partition.h"
 
 #include "Compiler/LLVM/Codegen/AttrCollectCodegen.h"
@@ -479,6 +480,7 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
     // ODR callee the table references still gets a body in this unit
     _ctx.current_cmp_unit = main_cmp_unit;
     Compiler::LLVM::emit_attr_tables(_ctx);
+    Compiler::LLVM::emit_framework_markers(_ctx);
 
     // a reactor has no entry: crt1-reactor.o provides `_initialize`, and the
     // surface is the module's exports. skip the call rather than wrapping the

@@ -138,6 +138,9 @@ void json_requirement_source(std::ostream &out, const Parser::ModuleRequirement 
         json_escape(out, requirement.source);
         out << " }";
         return;
+    case Parser::RequirementSourceKind::t_sdk:
+        out << "{ \"kind\": \"sdk\" }";
+        return;
     }
 }
 
@@ -171,6 +174,7 @@ const char *target_kind_name(Parser::TargetKind kind)
     case Parser::TargetKind::t_executable: return "exe";
     case Parser::TargetKind::t_test: return "test";
     case Parser::TargetKind::t_library: return "lib";
+    case Parser::TargetKind::t_framework: return "framework";
     }
 
     return "exe";
@@ -228,6 +232,11 @@ std::string Parser::manifest_as_json(const Parser::ModuleManifest &manifest)
         if (target.kind == Parser::TargetKind::t_executable) {
             out << ", \"install\": " << (target.install ? "true" : "false");
             out << ", \"public\": " << (target.is_public ? "true" : "false");
+        }
+
+        if (target.kind == Parser::TargetKind::t_framework) {
+            out << ", \"abi\": " << target.abi << ", \"install_dir\": ";
+            json_escape(out, target.install_dir);
         }
 
         out << ", \"requires\": ";

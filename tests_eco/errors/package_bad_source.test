@@ -4,7 +4,7 @@ expect: fail
 --- OUT --->
 [error] InvalidAttributeValue  module.eco:2:49
 
-  'svn' is not a source, expected one of: git, repository.
+  'svn' is not a source, expected one of: git, repository, sdk.
 
   1 | #[module: "badsource"]
   2 | #[requires: "libhello" { version: "^1", source: svn "https://x" }]

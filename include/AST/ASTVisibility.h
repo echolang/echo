@@ -105,6 +105,15 @@ namespace AST
     // both: reachable_from, then visible_from. naming_refusal words whichever said no
     bool nameable_from(Visibility visibility, const DeclarationOrigin &origin, const DeclarationOrigin &from);
 
+    // **a private framework member, named from its interface.** only the framework's own modules, and
+    // programs built from its source, name what `#[target: framework { private: [...] }]` lists. a
+    // program still names a method or case of a type it already holds, so nameable_as_member_from
+    // skips this
+    bool hidden_in_framework(const DeclarationOrigin &origin, const DeclarationOrigin &from);
+
+    // nameable_from for a member of a type: reach and visibility. framework privacy is hidden_in_framework
+    bool nameable_as_member_from(Visibility visibility, const DeclarationOrigin &origin, const DeclarationOrigin &from);
+
     std::string naming_refusal(
         Visibility visibility,
         const DeclarationOrigin &origin,

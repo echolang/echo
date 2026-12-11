@@ -8,6 +8,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace llvm
@@ -33,6 +34,8 @@ namespace Compiler::LLVM
         bool no_optimize = false;
         bool targeting_windows = false;
         bool cross = false;
+        // CodegenTarget::links_with_echoc_lld: the join is `ld.lld -r` through the lld inside echoc
+        bool echoc_lld = false;
         // Compiler::exec_model_environment
         std::string exec_model;
     };

@@ -1124,11 +1124,56 @@ bool Parser::refuse_type_in_generic_body(Payload &payload, const TokenReference 
     return true;
 }
 
+// `#[frozen]`: this type's layout is promised to every program built against it. a struct, a class or
+// an enum: the three whose layout a program could bake in
+static void bind_frozen_attribute(Parser::Payload &payload, AST::TypeDeclNode *node)
+{
+    auto *frozen_attr = node->attributes.get_first("frozen");
+    if (frozen_attr == nullptr) {
+        return;
+    }
+
+    auto &complex = node->complex_type();
+
+    if (complex.is_interface_kind() || complex.is_extern_interface_kind() || complex.is_opaque_kind()) {
+        payload.collector.collect_issue<AST::Issue::GenericError>(
+            payload.context.code_ref(frozen_attr->attribute_tokens),
+            fmt::format(
+                "'#[frozen]' cannot be written on this {}. It promises a layout, and only a struct, a class "
+                "or an enum has one a program could rely on.",
+                AST::type_kind_keyword(complex.kind)
+            )
+        );
+        return;
+    }
+
+    complex.is_frozen = true;
+}
+
+static void bind_spi_attribute(AST::TypeDeclNode *node)
+{
+    if (node->attributes.get_first("spi") != nullptr) {
+        node->complex_type().is_spi = true;
+    }
+}
+
+static void bind_available_attribute(Parser::Payload &payload, AST::TypeDeclNode *node)
+{
+    if (auto *available_attr = node->attributes.get_first("available")) {
+        if (std::optional<AST::FrameworkVersion> since = Parser::read_available_attribute(payload, available_attr)) {
+            node->complex_type().available_since = std::move(*since);
+        }
+    }
+}
+
 void Parser::bind_type_decl_attributes(Payload &payload, AST::TypeDeclNode &node)
 {
     bind_core_type_attribute(payload, &node);
     bind_unique_attribute(payload, &node);
     bind_atomic_attribute(payload, &node);
+    bind_frozen_attribute(payload, &node);
+    bind_spi_attribute(&node);
+    bind_available_attribute(payload, &node);
 }
 
 AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)

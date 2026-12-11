@@ -29,6 +29,9 @@
 #include "Compiler/CommandLineOption.h"
 #include "Compiler/DeclsJson.h"
 #include "Compiler/DriverOptions.h"
+#include "Compiler/ElfLinker.h"
+#include "Compiler/FrameworkBuild.h"
+#include "Compiler/FrameworkInterface.h"
 #include "Compiler/ParsePipeline.h"
 #include "Compiler/Lsp/LspServer.h"
 #include "Compiler/CompilerException.h"
@@ -414,6 +417,13 @@ static std::unordered_set<std::string> decls_user_modules(const Invocation &invo
         }
     }
 
+    // a framework root's declarations are its whole image's: every module it is made of
+    for (const Parser::ModuleManifest &manifest : invocation.manifests) {
+        if (manifest.framework != manifest.name && names.count(manifest.framework) > 0) {
+            names.insert(manifest.name);
+        }
+    }
+
     return names;
 }
 
@@ -591,6 +601,14 @@ static ModulePlan plan_module_artifacts(
     for (const Parser::ModuleManifest *entry : manifests) {
         const Parser::ModuleManifest &manifest = *entry;
         if (manifest.name == entry_module) {
+            continue;
+        }
+
+        // **its object is the framework image**: no unit of its own, and bodies only a caller's analysis
+        // reads, as for any other module served from elsewhere
+        if (options.codegen.provided_by_image(manifest.name)) {
+            plan.cached.insert(manifest.name);
+            plan.replay.emplace(manifest.name, std::vector<AST::Diagnostic>{});
             continue;
         }
 
@@ -1036,6 +1054,9 @@ struct FrontEnd
     // while the files a span points into still exist - Compiler::module_warnings_record
     std::map<std::string, std::string> warning_records;
 
+    // a framework's interface, planned off the checked parse and written once its image linked
+    Compiler::FrameworkInterface interface;
+
     // **the modules this program compiles, in dependency order** - which is not every module the project
     // has: a dependency reached only through some other target's `#[target: ...] { #[depends:] }` is not
     // one of them. Filled once, in run_front_end.
@@ -1168,17 +1189,19 @@ static bool select_targets(
     }
 
     const auto refuse_lib = [&](const Parser::ModuleTarget &target) {
+        const char *kind = target.kind == Parser::TargetKind::t_framework ? "framework" : "lib";
+
         if (driver.subcommand == Compiler::Subcommand::t_install) {
             diagnostics.render_untyped("Nothing To Install", fmt::format(
-                "'{}' is a lib target, and 'install' installs programs. Build it with "
+                "'{}' is a {} target, and 'install' installs programs. Build it with "
                 "'echoc build --target {}'.",
-                target.name, target.name));
+                target.name, kind, target.name));
             return;
         }
 
         diagnostics.render_untyped("No Entry To Run", fmt::format(
-            "'{}' is a lib target and has no entry to run. Build it with 'echoc build --target {}'.",
-            target.name, target.name));
+            "'{}' is a {} target and has no entry to run. Build it with 'echoc build --target {}'.",
+            target.name, kind, target.name));
     };
 
     // `install: true` is a default, nothing more
@@ -1206,7 +1229,7 @@ static bool select_targets(
             && (driver.subcommand == Compiler::Subcommand::t_run
                 || driver.subcommand == Compiler::Subcommand::t_install)) {
             for (const Parser::ModuleTarget &target : entry.targets) {
-                if (target.kind == Parser::TargetKind::t_library) {
+                if (Parser::is_library_target(target.kind)) {
                     refuse_lib(target);
                     return false;
                 }
@@ -1233,7 +1256,7 @@ static bool select_targets(
         if (!accepts(declared->kind)) {
             if ((driver.subcommand == Compiler::Subcommand::t_run
                     || driver.subcommand == Compiler::Subcommand::t_install)
-                && declared->kind == Parser::TargetKind::t_library) {
+                && Parser::is_library_target(declared->kind)) {
                 refuse_lib(*declared);
                 return false;
             }
@@ -1550,9 +1573,14 @@ static bool resolve_programs(
 
     for (const Parser::ModuleTarget &target : selected) {
         const Compiler::CodegenTarget row = out.codegen.for_program(
-            target.kind == Parser::TargetKind::t_library
-                ? Compiler::ExecModel::t_library
-                : Compiler::ExecModel::t_command);
+            target.kind == Parser::TargetKind::t_framework ? Compiler::ExecModel::t_framework
+            : target.kind == Parser::TargetKind::t_library ? Compiler::ExecModel::t_library
+            : Compiler::ExecModel::t_command);
+
+        if (row.is_framework()
+            && !Compiler::refuse_unshared_image(driver, diagnostics, row, fmt::format("'{}' is a framework", target.name))) {
+            return false;
+        }
 
         if (row.is_library()) {
             if (auto refusal = Compiler::library_refusal(out.target_facts)) {
@@ -1571,7 +1599,9 @@ static bool resolve_programs(
         const std::filesystem::path named = driver.output.empty()
             ? out.layout.target_binary(
                 *entry,
-                row.is_library() ? row.library_file_name(target.name) : target.name)
+                row.is_framework() ? row.framework_file_name(target.name, target.abi)
+                : row.is_library() ? row.library_file_name(target.name)
+                : target.name)
             : driver.output;
 
         Program program {
@@ -1593,7 +1623,6 @@ static bool resolve_programs(
 
     return true;
 }
-
 // a scoped `#[requires:]` nobody vendored, refused now that a program opened its scope
 static bool refuse_unvendored_scopes(
     const AST::DiagnosticRenderer &diagnostics,
@@ -1655,7 +1684,8 @@ static bool resolve_invocation(
                 driver.ios_device,
                 out.codegen,
                 error,
-                driver.target_libc)) {
+                driver.target_libc,
+                driver.sysroot)) {
             diagnostics.render_untyped("Invalid Target", error);
             return false;
         }
@@ -1764,7 +1794,8 @@ static bool resolve_invocation(
 
     if (driver.options.track_allocations || driver.options.report_allocations) {
         for (const Program &program : out.programs) {
-            if (program.codegen.is_library()) {
+            // a framework counts into the counter of the program loading it, which is the one that reports
+            if (program.codegen.is_library() && !program.codegen.is_framework()) {
                 diagnostics.render_untyped(
                     "Nothing To Track",
                     "'--track-allocations' reports from main's epilogue, and a lib has none");
@@ -1784,7 +1815,19 @@ static bool resolve_invocation(
         }
     }
 
-    return true;
+    // last, because it builds every image a program links: a refusal above costs nothing to reach
+    std::vector<Compiler::ImageLinkingProgram> linking;
+
+    for (Program &program : out.programs) {
+        linking.push_back({ program.entry_module, program.output, program.active_targets, program.codegen });
+    }
+
+    return Compiler::link_framework_images(
+        driver,
+        diagnostics,
+        { out.target_facts, out.codegen, out.manifests, out.roots },
+        linking
+    );
 }
 
 // the options one program is compiled with: the driver's, with the program's row and the invocation's facts
@@ -1890,6 +1933,8 @@ static bool run_front_end(
         }
     }
 
+    Compiler::settle_framework_row(out.entry_module(), out.manifests(), out.options.codegen);
+
     if (links_objects && !driver.whole_program) {
         out.plan = plan_module_artifacts(
             out.layout(), out.manifests(), out.cache_keys, out.entry_module(), out.options, bundle);
@@ -1927,6 +1972,21 @@ static bool run_front_end(
 
     // the link flag, read off the checked bundle
     out.options.export_memory = AST::wasm_exports_memory(bundle);
+
+    if (!Compiler::plan_framework_build_interface(
+        driver,
+        diagnostics,
+        bundle,
+        privacy,
+        out.options.codegen,
+        out.manifests(),
+        out.entry_module(),
+        out.program->active_targets,
+        out.program->output,
+        out.interface
+    )) {
+        return false;
+    }
 
     return true;
 }
@@ -2064,6 +2124,11 @@ static bool build_c_modules(
         const Parser::ModuleContribution contribution = front.contribution(manifest);
 
         if (contribution.cc.empty()) {
+            continue;
+        }
+
+        // the framework image holds the module's C as it holds its Echo
+        if (!for_jit && front.options.codegen.provided_by_image(manifest.name)) {
             continue;
         }
 
@@ -2422,6 +2487,15 @@ static std::optional<int> compile_and_link_program(
         }
     }
 
+    if (!front.interface.empty()) {
+        std::string error;
+
+        if (!Compiler::write_framework_interface(front.interface, error)) {
+            diagnostics.render_untyped("Interface Not Written", error);
+            return 1;
+        }
+    }
+
     // only now, and only for what was actually emitted: a record written before the object exists would
     // describe a build that may still have failed
     if (!whole_program) {
@@ -2540,15 +2614,8 @@ int main_run(
     // resolve_programs already refused several, so this is the one it settled on
     const Program &program = invocation.programs.front();
 
-    const Compiler::TargetFacts &facts = invocation.target_facts;
-    const Compiler::TargetFacts host = Compiler::TargetFacts::host();
-    // a host binary we can exec. `--explain prune` still JITs, because prune_to_entry is a JIT
-    // question. a foreign `--target-os` cannot exec here either. settled before the front end, which
-    // plans the reused objects only for a run that links them
-    const bool native_run =
-        facts.operating_system == host.operating_system
-        && facts.architecture == host.architecture
-        && !driver.explains(Compiler::ExplainKind::t_prune);
+    // settled before the front end, which plans the reused objects only for a run that links them
+    const bool native_run = Compiler::runs_natively(driver, invocation.target_facts);
 
     FrontEnd front;
     if (!run_front_end(
@@ -3168,7 +3235,8 @@ static bool build_programs(
 
         // nothing it is built from moved, so nothing is built. what a hook and `epm run` lean on
         if (stamp.has_value()
-            && Compiler::program_stamp_is_current(stamp.value(), invocation.layout, invocation.c_headers)) {
+            && Compiler::program_stamp_is_current(stamp.value(), invocation.layout, invocation.c_headers)
+            && Compiler::framework_interface_is_there(program.codegen, program.output, program.name)) {
             const std::string &shown = program.name.empty() ? program.entry_module : program.name;
 
             Compiler::ProgressReporter::instance().row(
@@ -3662,6 +3730,11 @@ int main(int argc, char *argv[], char *envp[])
     // ahead of everything, so an exception escaping anything below says what it was
     Compiler::install_crash_reporting();
 
+    // a C driver handed a linux cross link to this echoc as its ld.lld
+    if (std::getenv(Compiler::k_elf_linker_env) != nullptr) {
+        return Compiler::run_elf_linker(argc, argv);
+    }
+
     // before any write: on Windows this sets the console to UTF-8 and turns on virtual-terminal
     // processing. A pipe is left alone; see Compiler::prepare_terminal
     Compiler::prepare_terminal();
@@ -3790,6 +3863,9 @@ int main(int argc, char *argv[], char *envp[])
 
     case Compiler::Subcommand::t_prove:
         return main_prove(driver, diagnostics);
+
+    case Compiler::Subcommand::t_abi:
+        return Compiler::main_abi(driver, diagnostics);
 
     case Compiler::Subcommand::t_lsp:
         return main_lsp(driver);

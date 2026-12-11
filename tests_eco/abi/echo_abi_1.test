@@ -1,0 +1,16 @@
+--- OUT --->
+string 40 8
+string::view 16 8
+array 24 8
+slice 16 8
+map 40 8
+int32? 8 4
+string? 48 8
+result 48 8
+status 48 8
+function 16 8
+interface 16 8
+class 8 8
+Handle? 8 8
+weak 8 8
+type_id 8 8

@@ -314,6 +314,7 @@ namespace AST
             case BuiltinKind::t_law_invariant:
             case BuiltinKind::t_source_here:
             case BuiltinKind::t_source_caller:
+            case BuiltinKind::t_framework_available:
                 return false;
         }
 

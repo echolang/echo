@@ -106,6 +106,16 @@ std::string AST::File::debug_description() const
     return root->node_description();
 }
 
+std::optional<size_t> AST::File::offset_of(uint32_t line, uint32_t column) const
+{
+    if (!content.has_value() || line == 0 || line > _line_offsets.size() || column == 0) {
+        return std::nullopt;
+    }
+
+    const size_t offset = _line_offsets[line - 1] + column - 1;
+    return offset < content->size() ? std::optional<size_t>(offset) : std::nullopt;
+}
+
 std::string AST::File::get_content_of_line(uint32_t line) const
 {
     if (!content.has_value()) {

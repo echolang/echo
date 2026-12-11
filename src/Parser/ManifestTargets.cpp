@@ -30,6 +30,7 @@ const std::vector<std::pair<std::string, Parser::TargetKind>> &target_kind_table
         { "exe", Parser::TargetKind::t_executable },
         { "test", Parser::TargetKind::t_test },
         { "lib", Parser::TargetKind::t_library },
+        { "framework", Parser::TargetKind::t_framework },
     };
 
     return table;
@@ -55,6 +56,12 @@ const TargetKindShape &target_kind_shape(Parser::TargetKind kind)
         std::nullopt
     };
 
+    static const TargetKindShape framework = {
+        { "name", "abi", "install_dir", "private" },
+        { "name", "abi" },
+        std::nullopt
+    };
+
     switch (kind) {
     case Parser::TargetKind::t_executable:
         return executable;
@@ -62,6 +69,8 @@ const TargetKindShape &target_kind_shape(Parser::TargetKind kind)
         return test;
     case Parser::TargetKind::t_library:
         return library;
+    case Parser::TargetKind::t_framework:
+        return framework;
     }
 
     return executable;
@@ -179,6 +188,42 @@ void Parser::read_manifest_targets(
                 target.is_public = spelled.value();
             }
 
+            if (const AST::AttributeValue *abi = reader.field(*record, "abi")) {
+                std::optional<int64_t> spelled = reader.integer(*abi);
+
+                if (!spelled.has_value()) {
+                    continue;
+                }
+
+                if (spelled.value() < 1) {
+                    reader.refuse(abi->span, fmt::format(
+                        "a framework's abi is its image's version, 1 or more; {} is not.", spelled.value()
+                    ));
+                    continue;
+                }
+
+                target.abi = spelled.value();
+            }
+
+            if (const AST::AttributeValue *install_dir = reader.field(*record, "install_dir")) {
+                std::optional<std::string> spelled = reader.string(*install_dir);
+
+                if (!spelled.has_value()) {
+                    continue;
+                }
+
+                // a path on the machine that runs the program, so `/` is the only test
+                if (spelled.value().empty() || spelled.value().front() != '/') {
+                    reader.refuse(install_dir->span, fmt::format(
+                        "install_dir is where the image lives on the machine that runs the program, an "
+                        "absolute path; '{}' is not.", spelled.value()
+                    ));
+                    continue;
+                }
+
+                target.install_dir = spelled.value();
+            }
+
             const auto read_strings = [&reader, record](
                 const std::string &key, std::vector<std::string> &into) {
                 const AST::AttributeValue *field = reader.field(*record, key);
@@ -196,6 +241,10 @@ void Parser::read_manifest_targets(
 
             read_strings("groups", target.groups);
             read_strings("files", target.files);
+
+            if (kind == Parser::TargetKind::t_framework) {
+                read_strings("private", target.private_members);
+            }
 
             out_targets.push_back(std::move(target));
         }

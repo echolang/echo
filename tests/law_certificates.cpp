@@ -1,8 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <string>
 
 #include "subprocess.h"
@@ -20,6 +18,7 @@ namespace
 {
 
 using EchoTests::ProcessResult;
+using EchoTests::read_text;
 using EchoTests::write_file;
 
 class ScopedProject : public EchoTests::ScopedProject
@@ -57,14 +56,6 @@ std::string json_field(const std::string &output, const std::string &key)
 
     const size_t start = at + marker.size();
     return output.substr(start, output.find('"', start) - start);
-}
-
-std::string read_text(const fs::path &path)
-{
-    std::ifstream in(path);
-    std::stringstream out;
-    out << in.rdbuf();
-    return out.str();
 }
 
 };

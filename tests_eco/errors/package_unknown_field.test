@@ -4,7 +4,7 @@ expect: fail
 --- OUT --->
 [error] InvalidAttributeValue  module.eco:2:66
 
-  'extra' is not something a 'requires' knows, expected one of: version, source, rev.
+  'extra' is not something a 'requires' knows, expected one of: version, source, rev, spi.
 
   1 | #[module: "badfield"]
   2 | #[requires: "libhello" { version: "^1", source: git "https://x", extra: 1 }]

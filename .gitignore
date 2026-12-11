@@ -27,3 +27,6 @@ build/
 build-test/
 build-release/
 build-linux/
+
+# tools/build_static_lld.sh and other locally built dependencies
+.deps/

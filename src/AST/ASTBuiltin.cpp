@@ -79,6 +79,7 @@ namespace
             { "law_invariant", AST::BuiltinKind::t_law_invariant },
             { "source_here", AST::BuiltinKind::t_source_here },
             { "source_caller", AST::BuiltinKind::t_source_caller },
+            { "framework_available", AST::BuiltinKind::t_framework_available },
         };
         return table;
     }
@@ -207,6 +208,7 @@ AST::BuiltinFoldability AST::builtin_foldability(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
+        case AST::BuiltinKind::t_framework_available:
             return AST::BuiltinFoldability::t_not_a_query;
     }
 
@@ -285,6 +287,7 @@ bool AST::builtin_never_returns(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
+        case AST::BuiltinKind::t_framework_available:
             return false;
     }
 
@@ -365,6 +368,7 @@ bool AST::builtin_owns_raw_storage(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
+        case AST::BuiltinKind::t_framework_available:
             return false;
     }
 
@@ -453,6 +457,7 @@ std::optional<size_t> AST::builtin_message_index(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
+        case AST::BuiltinKind::t_framework_available:
             return std::nullopt;
     }
 
@@ -530,6 +535,7 @@ bool AST::builtin_message_must_be_literal(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
+        case AST::BuiltinKind::t_framework_available:
             return false;
     }
 

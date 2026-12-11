@@ -298,6 +298,7 @@ bool emit_unit_objects(
     env.no_optimize = ctx.options.no_optimize();
     env.targeting_windows = ctx.targeting_windows();
     env.cross = ctx.options.codegen.is_cross();
+    env.echoc_lld = ctx.options.codegen.links_with_echoc_lld();
     env.exec_model = Compiler::exec_model_environment(ctx.options.codegen);
 
     struct Output

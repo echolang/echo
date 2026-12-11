@@ -9,6 +9,7 @@
 #include "Compiler/RuntimeSymbols.h"
 #include "Compiler/LLVM/CompilationUnit.h"
 #include "Compiler/LLVM/Codegen/CodegenValue.h"
+#include "Compiler/LLVM/Codegen/ProcessIdentity.h"
 #include "Compiler/LLVM/Codegen/ReturnAbi.h"
 #include "Compiler/LLVM/Codegen/TbaaTree.h"
 #include "AST/ASTCoreTypes.h"
@@ -506,6 +507,9 @@ namespace Compiler::LLVM
             // an atomic access to a global with unstated alignment is a verifier error at best
             // and two units disagreeing about one linkonce_odr symbol at worst
             global->setAlignment(layout().getABITypeAlign(type));
+
+            // every one of these is the runtime's state, which a process has exactly one of
+            mark_process_identity(*global);
             return global;
         }
 

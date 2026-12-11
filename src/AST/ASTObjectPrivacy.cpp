@@ -63,16 +63,17 @@ namespace
         return false;
     }
 
-    // the files of `tokens` holding a `head` statement (`use`, `namespace`) that mentions `word`
-    void files_whose_statement_names(
+    // the files of `tokens` with a `use` naming `of`, and with a `use` or `namespace` naming `attr`
+    void files_whose_statements_name(
         const TokenCollection &tokens,
-        Token::Type head,
-        std::string_view word,
-        std::unordered_set<const File *> &out
+        std::unordered_set<const File *> &importing_of,
+        std::unordered_set<const File *> &naming_attr
     )
     {
         for (size_t i = 0; i < tokens.tokens.size(); i++) {
-            if (tokens.tokens[i].type != head) {
+            const Token::Type head = tokens.tokens[i].type;
+
+            if (head != Token::Type::t_use && head != Token::Type::t_namespace) {
                 continue;
             }
 
@@ -83,9 +84,11 @@ namespace
                     break;
                 }
 
-                if (tokens.token_values[j] == word) {
-                    out.insert(tokens.tokens[i].file);
-                    break;
+                if (head == Token::Type::t_use && tokens.token_values[j] == "of") {
+                    importing_of.insert(tokens.tokens[i].file);
+                }
+                else if (tokens.token_values[j] == "attr") {
+                    naming_attr.insert(tokens.tokens[i].file);
                 }
             }
         }
@@ -134,9 +137,7 @@ ObjectPrivacy::ObjectPrivacy(const Bundle &bundle)
     for (const auto &module_ptr : bundle.modules) {
         const TokenCollection &tokens = module_ptr->tokens;
 
-        files_whose_statement_names(tokens, Token::Type::t_use, "of", _files_importing_of);
-        files_whose_statement_names(tokens, Token::Type::t_use, "attr", _files_naming_attr);
-        files_whose_statement_names(tokens, Token::Type::t_namespace, "attr", _files_naming_attr);
+        files_whose_statements_name(tokens, _files_importing_of, _files_naming_attr);
 
         for (FunctionDeclNode *fn : module_ptr->nodes.of_type<FunctionDeclNode>()) {
             if (fn == nullptr || fn->template_ref != nullptr) {
@@ -168,9 +169,26 @@ ObjectPrivacy::ObjectPrivacy(const Bundle &bundle)
     }
 }
 
+std::optional<std::pair<size_t, size_t>> ObjectPrivacy::span_of(const FunctionDeclNode &fn) const
+{
+    if (fn.body == nullptr || !fn.body->token_brace.has_value()) {
+        return std::nullopt;
+    }
+
+    const TokenReference &open = *fn.body->token_brace;
+    const auto key = std::make_pair(&open.get_collection_ref(), open.get_handle());
+
+    auto found = _spans.find(key);
+    if (found == _spans.end()) {
+        found = _spans.emplace(key, written_body_span(fn)).first;
+    }
+
+    return found->second;
+}
+
 bool ObjectPrivacy::may_call_attr_of(const FunctionDeclNode &fn) const
 {
-    const auto span = written_body_span(fn);
+    const auto span = span_of(fn);
     if (!span.has_value()) {
         return false;
     }
@@ -219,7 +237,7 @@ bool ObjectPrivacy::body_is_object_private(const FunctionDeclNode &fn) const
     }
 
     if (!fn.is_closure) {
-        const auto span = written_body_span(fn);
+        const auto span = span_of(fn);
 
         return span.has_value() && !body_names(fn, *span, "of")
             && _files_importing_of.count(fn.body->token_brace->token().file) == 0;
@@ -233,7 +251,7 @@ bool ObjectPrivacy::body_is_object_private(const FunctionDeclNode &fn) const
         return false;
     }
 
-    const auto span = written_body_span(*enclosing);
+    const auto span = span_of(*enclosing);
     if (!span.has_value()) {
         return false;
     }
@@ -248,6 +266,19 @@ bool ObjectPrivacy::body_is_object_private(const FunctionDeclNode &fn) const
     return body_is_object_private(*enclosing);
 }
 
+std::vector<PrivateBody> ObjectPrivacy::private_bodies(const Module &module) const
+{
+    std::vector<PrivateBody> out;
+
+    for (FunctionDeclNode *fn : module.nodes.of_type<FunctionDeclNode>()) {
+        if (fn != nullptr && fn->declared_in.module == &module && body_is_object_private(*fn)) {
+            out.push_back(PrivateBody{ fn, span_of(*fn) });
+        }
+    }
+
+    return out;
+}
+
 void mark_dormant_bodies(Bundle &bundle, const ObjectPrivacy &privacy)
 {
     for (auto &module_ptr : bundle.modules) {
@@ -255,11 +286,8 @@ void mark_dormant_bodies(Bundle &bundle, const ObjectPrivacy &privacy)
             continue;
         }
 
-        for (FunctionDeclNode *fn : module_ptr->nodes.of_type<FunctionDeclNode>()) {
-            if (fn != nullptr && fn->declared_in.module == module_ptr.get()
-                && privacy.body_is_object_private(*fn)) {
-                fn->body_dormant = true;
-            }
+        for (const PrivateBody &body : privacy.private_bodies(*module_ptr)) {
+            body.fn->body_dormant = true;
         }
     }
 }

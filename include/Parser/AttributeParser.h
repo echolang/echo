@@ -4,6 +4,7 @@
 #pragma once
 
 #include "AST/ASTAttributeReader.h"
+#include "AST/ASTFrameworkVersion.h"
 #include "AST/AttributeNode.h"
 #include "Parser/ParserPayload.h"
 
@@ -29,6 +30,10 @@ namespace Parser
     // drains a reader's refusals into the collector as located `InvalidAttributeValue` issues.
     // the one drain: a source `#[...]` and a manifest both come through here
     void report_attribute_refusals(Parser::Payload &payload, const AST::AttributeReader &reader);
+
+    // `#[available: "0.4"]`, refused unless it reads as a version (AST::parse_framework_version).
+    // one reading for a function and a type
+    std::optional<AST::FrameworkVersion> read_available_attribute(Parser::Payload &payload, AST::AttributeNode *attribute);
 
     // reads an attribute's one value through a fresh reader and hands back what survived.
     //

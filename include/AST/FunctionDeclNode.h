@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AST/ASTFrameworkVersion.h"
 #include "AST/ASTNode.h"
 #include "AST/ASTRegion.h"
 #include "AST/ASTValueType.h"
@@ -467,6 +468,13 @@ namespace AST
         // engaged empty is the bare form; a non-empty string is the replacement. stored rather than
         // re-read off the attribute so an instance still warns
         std::optional<std::string> deprecated_replacement;
+
+        // `#[available: "0.4"]`: the version that added this function. a program supporting an older
+        // framework imports it weakly and may call it only where `available()` said so. empty is always there
+        FrameworkVersion available_since;
+
+        // `#[spi]`: the framework's system interface (ComplexType::is_spi)
+        bool is_spi = false;
 
         TypeNode *return_type = nullptr;
         Namespace *ast_namespace = nullptr;

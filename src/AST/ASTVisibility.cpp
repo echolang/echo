@@ -101,7 +101,23 @@ bool AST::reachable_from(const AST::DeclarationOrigin &origin, const AST::Declar
     return !in_tests_of_another_module(origin, from) && from.module->reaches(*origin.module);
 }
 
+bool AST::hidden_in_framework(const AST::DeclarationOrigin &origin, const AST::DeclarationOrigin &from)
+{
+    // a private member of an interface: only programs built from the framework's source name it
+    return origin.is_known() && from.is_known() && origin.module->framework_private && origin.module->is_interface
+        && !origin.module->shares_framework_with(*from.module);
+}
+
 bool AST::nameable_from(
+    AST::Visibility visibility,
+    const AST::DeclarationOrigin &origin,
+    const AST::DeclarationOrigin &from
+)
+{
+    return !AST::hidden_in_framework(origin, from) && AST::nameable_as_member_from(visibility, origin, from);
+}
+
+bool AST::nameable_as_member_from(
     AST::Visibility visibility,
     const AST::DeclarationOrigin &origin,
     const AST::DeclarationOrigin &from
@@ -123,8 +139,10 @@ bool AST::visible_from(
         // **an unknown origin on either side reaches everywhere.** the declaration side is a compiler-minted
         // one, which never carries a modifier anyway; the asking side is a site the walk could not place -
         // and refusing there would refuse a program for a reason the program cannot see or fix
+        // a framework is one image of several modules, and `internal` is that image's
         case AST::Visibility::t_module:
-            return !origin.is_known() || !from.is_known() || origin.same_module(from);
+            return !origin.is_known() || !from.is_known() || origin.same_module(from)
+                || origin.module->shares_framework_with(*from.module);
 
         case AST::Visibility::t_file:
             return !origin.is_known() || !from.is_known() || origin.same_file(from);
@@ -144,24 +162,34 @@ std::string AST::reach_refusal(
     const std::string &what
 )
 {
-    if (AST::reachable_from(origin, from)) {
+    if (AST::reachable_from(origin, from) && !AST::hidden_in_framework(origin, from)) {
         return "";
     }
 
     const std::string declared = describe_origin_module(origin);
     const std::string asking = describe_origin_module(from);
 
+    if (AST::hidden_in_framework(origin, from)) {
+        return fmt::format(
+            "'{}' is declared in '{}', a module private to the framework '{}', so a program cannot name it. "
+            "Name what '{}' offers in its place.",
+            what, declared, origin.module->framework, origin.module->framework
+        );
+    }
+
     if (in_tests_of_another_module(origin, from)) {
         return fmt::format(
             "'{}' is declared in a test file of the module '{}', and only that module's own tests can "
             "name it. Built on its own, '{}' has none of the tests of '{}'.",
-            what, declared, asking, declared);
+            what, declared, asking, declared
+        );
     }
 
     return fmt::format(
         "'{}' is declared in the module '{}', which the module '{}' does not depend on, so it cannot "
         "name it. Add '{}' to the '#[depends:]' or '#[requires:]' of '{}'.",
-        what, declared, asking, declared, asking);
+        what, declared, asking, declared, asking
+    );
 }
 
 namespace
@@ -178,7 +206,11 @@ namespace
         }
 
         return functions.out_of_reach(
-            call.lookup_name(), *call.lookup_namespace, reach, AST::private_namespace_of(call.token_function_name));
+            call.lookup_name(),
+            *call.lookup_namespace,
+            reach,
+            AST::private_namespace_of(call.token_function_name)
+        );
     }
 
     // no sentence when `from` reaches it anyway (a minted token, or one another module's file wrote):
@@ -198,7 +230,8 @@ namespace
                 "'{}' is declared in the module '{}', which a generic instance does not see: an instance "
                 "sees what its template's module and its type arguments' modules see. declare it beside "
                 "the type it takes, or in an 'extension' of that type",
-                hidden.signature_description(), hidden.declared_in.module->name);
+                hidden.signature_description(), hidden.declared_in.module->name
+            );
         }
 
         return AST::reach_refusal(hidden.declared_in, from, hidden.signature_description());
@@ -238,7 +271,11 @@ bool AST::report_unreachable_function(
     }
 
     collector.collect_issue<Issue::InaccessibleDeclaration>(
-        at, note, hidden->declared_in, hidden->declaration_site_token());
+        at,
+        note,
+        hidden->declared_in,
+        hidden->declaration_site_token()
+    );
     return true;
 }
 
@@ -270,18 +307,28 @@ std::string AST::visibility_refusal(
     // **the wording names the word that is missing, not one that is wrong**, because at this level nothing
     // was written: a declaration belongs to its own module unless its author said otherwise, so what the
     // reader is looking for is a `public` that is absent
+    if (visibility == AST::Visibility::t_module && origin.module->in_framework()) {
+        return fmt::format(
+            "'{}' is internal to the framework '{}', so the module '{}' cannot name it. Write 'public' on "
+            "the declaration to make it part of what '{}' offers.",
+            what, origin.module->framework, describe_origin_module(from), origin.module->framework
+        );
+    }
+
     if (visibility == AST::Visibility::t_module) {
         return fmt::format(
             "'{}' is internal to the module '{}', so the module '{}' cannot name it. Write 'public' on the "
             "declaration to make it part of what '{}' offers.",
             what, describe_origin_module(origin), describe_origin_module(from),
-            describe_origin_module(origin));
+            describe_origin_module(origin)
+        );
     }
 
     return fmt::format(
         "'{}' is private to '{}', so it can only be named in that file. Remove the 'private' to reach it "
         "from the rest of its module, or write 'public' to reach it from anywhere.",
-        what, describe_origin_file(origin));
+        what, describe_origin_file(origin)
+    );
 }
 
 void AST::refuse_invisible_property(
@@ -305,5 +352,9 @@ void AST::refuse_invisible_property(
     }
 
     collector.collect_issue<Issue::InaccessibleDeclaration>(
-        at, visibility_refusal(visibility, origin, from, what), origin, declaration_token);
+        at,
+        visibility_refusal(visibility, origin, from, what),
+        origin,
+        declaration_token
+    );
 }

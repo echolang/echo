@@ -363,6 +363,9 @@ namespace AST
         // every other call
         void check_abort_message(FunctionCallExprNode &node);
         void check_embed_argument(FunctionCallExprNode &node);
+        // `available('widgets', '0.4')`: both arguments written out, the version reads as one, and
+        // the framework is one this program compiles in or links (AST::framework_availability_asked)
+        void check_framework_available(FunctionCallExprNode &node);
         void check_attr_of_call(FunctionCallExprNode &node);
         void check_ref_count_argument(FunctionCallExprNode &node);
         void check_unsafe_builtin(FunctionCallExprNode &node);

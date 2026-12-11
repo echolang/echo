@@ -1,5 +1,7 @@
 #include "Compiler/DriverOptions.h"
 
+#include "Compiler/TargetFacts.h"
+
 #include <fmt/core.h>
 
 #include <cstddef>
@@ -30,6 +32,15 @@ bool Compiler::DriverOptions::reuses_module_bodies() const
         && !prints(PrintKind::t_instances);
 }
 
+bool Compiler::runs_natively(const DriverOptions &driver, const TargetFacts &facts)
+{
+    const TargetFacts host = TargetFacts::host();
+
+    return facts.operating_system == host.operating_system
+        && facts.architecture == host.architecture
+        && !driver.explains(ExplainKind::t_prune);
+}
+
 bool Compiler::resolve_driver_options(
     const CommandLine &cli,
     DriverOptions &out,
@@ -54,6 +65,7 @@ bool Compiler::resolve_driver_options(
     out.target_arch = cli.value(Opt::t_target_arch);
     out.ios_device = cli.flag(Opt::t_ios_device);
     out.target_libc = cli.value(Opt::t_target_libc);
+    out.sysroot = cli.value(Opt::t_sysroot);
     out.build_dir = cli.value(Opt::t_build_dir);
     out.package_dir = cli.value(Opt::t_package_dir);
     out.output = cli.value(Opt::t_output);

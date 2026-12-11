@@ -210,6 +210,19 @@ namespace EchoTests
         out << content;
     }
 
+    inline std::string read_text(const std::filesystem::path &path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        std::stringstream text;
+        text << in.rdbuf();
+        return text.str();
+    }
+
+    inline bool contains(const std::string &text, const std::string &part)
+    {
+        return text.find(part) != std::string::npos;
+    }
+
     // did a build actually produce this. **Beside write_file and not per suite**, because "the binary is
     // there" is the assertion every target case ends on and two spellings of it is two suites that can
     // disagree about whether a directory counts

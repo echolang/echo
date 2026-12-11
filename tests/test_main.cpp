@@ -1,5 +1,7 @@
 #include <catch2/catch_session.hpp>
 
+#include <Compiler/ElfLinker.h>
+
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -8,6 +10,11 @@
 
 int main(int argc, char *argv[])
 {
+    // a link a test ran in this process hands the C driver this binary as its ld.lld
+    if (std::getenv(Compiler::k_elf_linker_env) != nullptr) {
+        return Compiler::run_elf_linker(argc, argv);
+    }
+
     Catch::Session session;
 
     // **the hash seed, pinned for every program this suite runs.** a seeded `map` iterates in an order

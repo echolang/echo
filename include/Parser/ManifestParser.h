@@ -11,6 +11,7 @@
 #include "Parser/ModuleParser.h"
 #include "Token.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -20,6 +21,8 @@
 
 namespace Parser
 {
+    struct ManifestScratch;
+
     // what one module is made of, read from its `module.eco`. Echo attributes, so the real lexer
     // and the declaration pass collect them. repeated `depends` / `sources` accumulate.
     // what a target produces: a closed vocabulary, tagged in the grammar
@@ -36,13 +39,25 @@ namespace Parser
         // a program with no entry, whose surface is its `#[export]`s. on wasi a
         // *reactor* (`crt1-reactor.o`, `_initialize`); on the host a shared library.
         // `name` is required, `entry` is refused
-        t_library
+        t_library,
+
+        // a shared library other Echo programs link: `lib<name>.so.<abi>`. it shares one identity with
+        // the program that loads it (types, statics, the crash hook), and a dependent links the image
+        // instead of compiling this module in. `name` and `abi` are required; `install_dir` is where
+        // the image lives on the machine that runs the program
+        t_framework
     };
 
     // `echoc build` produces an artifact for these. a test target produces none
     inline bool is_buildable_target(TargetKind kind)
     {
-        return kind == TargetKind::t_executable || kind == TargetKind::t_library;
+        return kind == TargetKind::t_executable || kind == TargetKind::t_library || kind == TargetKind::t_framework;
+    }
+
+    // a program with no entry, loaded into somebody else's process
+    inline bool is_library_target(TargetKind kind)
+    {
+        return kind == TargetKind::t_library || kind == TargetKind::t_framework;
     }
 
     // an exe names a file whose root becomes `main`. a lib and a test do not:
@@ -61,7 +76,11 @@ namespace Parser
     {
         t_none,
         t_git,
-        t_repository
+        t_repository,
+
+        // `source: sdk`: a framework's interface, `<name>.ecoi` in `$ECHO_SDK` or the package directory.
+        // `version` is then the oldest framework the program still runs on
+        t_sdk
     };
 
     struct ModuleRequirement
@@ -72,6 +91,14 @@ namespace Parser
         std::string source;
         std::string rev;
         TokenSpan span;
+
+        // `spi: true` on an `sdk` requirement: this program calls the framework's system interface
+        // (`#[spi]`) from its interface. that surface promises nothing, so it may break with any
+        // version; what the program may do with it is still the system's to grant
+        bool spi = false;
+
+        // the manifest it names, absolute, once the graph resolved it. empty before, and for a scoped one
+        std::filesystem::path resolved;
     };
 
     // a scoped `#[requires:]` nobody vendored. recorded, not refused: a scope nobody opens is
@@ -126,6 +153,18 @@ namespace Parser
         // `public: true` on an exe: a consumer may `epm run` it or name it in a `#[hook:]`.
         // exe only. default false
         bool is_public = false;
+
+        // a framework's image version: the `.so.<abi>` suffix and its soname. framework only, 1 or more
+        int64_t abi = 0;
+
+        // where the image lives on the machine that runs a program linking it (that program's rpath).
+        // absolute, as written; empty is the framework's build directory
+        std::string install_dir;
+
+        // `private: ["proto", "font"]` on a framework: members only the framework itself names. a
+        // program built from the interface reaches them through the framework's public declarations
+        // (an alias, a signature)
+        std::vector<std::string> private_members;
 
         // a `test` target's selection: the groups and the files whose tests it runs, empty meaning all of
         // them. Read by Compiler::select_tests, which is the same function `--filter` goes through - a
@@ -276,7 +315,36 @@ namespace Parser
         // where certificates offered to the kernel are read from, absolute and inside the module's own
         // tree. empty when the manifest declares none, which is `proofs/` beside it
         std::filesystem::path proofs_dir;
+
+        // `#[interface: "libwidgets.so.1"]`: this module is a framework's **interface**, written by its
+        // build (Compiler::write_framework_interface). declarations and shipped bodies live here; the
+        // image beside the manifest defines the rest. empty for a module of source
+        std::filesystem::path interface_image;
+
+        // `#[interface]`, or the above. a member module is one with no image of its own; the framework's
+        // root names it
+        bool is_interface = false;
+
+        // **the framework image this module is compiled into**, named by the module that declared that
+        // target. empty for a module in none. settle_framework_membership writes it over the whole graph
+        std::string framework;
+
+        // on a framework's root, the modules whose `framework` names it, itself included, in graph order.
+        // empty on every other module
+        std::vector<std::string> framework_members;
+
+        // listed in the framework target's `private:`. written beside `framework`
+        bool framework_private = false;
     };
+
+    // the framework target `manifest` declares, or null. settle_framework_membership refuses a second
+    const ModuleTarget *framework_target_of(const ModuleManifest &manifest);
+
+    // **which framework each module of a graph belongs to.** the module declaring a framework target,
+    // plus every module that target's program compiles, short of the standard library and of another
+    // framework (that one is an image of its own). writes ModuleManifest::framework; false, reported,
+    // when a module would land in two images, or declares two framework targets
+    bool settle_framework_membership(std::vector<ModuleManifest> &manifests, ManifestScratch &scratch);
 
     // **what this module compiles, depends on and links, for one program.**
     //

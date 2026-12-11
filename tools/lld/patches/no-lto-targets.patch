@@ -1,0 +1,21 @@
+echoc links only the LLVM targets it emits for (native, AArch64/X86 on
+Darwin, WebAssembly). initLLVM() names every target LLVM was built with,
+for LTO, so a static lld would not link into echoc. echoc never hands
+lld bitcode, so the initialization has nothing to do.
+
+--- a/ELF/Driver.cpp
++++ b/ELF/Driver.cpp
+@@ -348,12 +348,7 @@
+ // LTO calls LLVM functions to compile bitcode files to native code.
+ // Technically this can be delayed until we read bitcode files, but
+ // we don't bother to do lazily because the initialization is fast.
+-static void initLLVM() {
+-  InitializeAllTargets();
+-  InitializeAllTargetMCs();
+-  InitializeAllAsmPrinters();
+-  InitializeAllAsmParsers();
+-}
++static void initLLVM() {}
+ 
+ // Some command line options or some combinations of them are not allowed.
+ // This function checks for such errors.

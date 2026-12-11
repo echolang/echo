@@ -20,6 +20,11 @@ case "$(uname -s)" in
         ;;
 esac
 
+# the lld inside echoc, so a linux cross build needs no ELF linker on the machine that downloads it.
+# built with the compilers echoc is, and cached by the workflow under RUNNER_TEMP
+lld_dir="${RUNNER_TEMP}/static-lld"
+CC="${cc}" CXX="${cxx}" "$(dirname "$0")/build_static_lld.sh" "${lld_dir}" "${LLVM_PATH}/lib/cmake/llvm"
+
 launcher=()
 if command -v ccache >/dev/null 2>&1; then
     launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
@@ -36,6 +41,8 @@ cmake -B build-release -G Ninja \
     -DECO_EMBED_STDLIB=ON \
     -DECO_STATIC_ZSTD=ON \
     -DECO_LAW_CHECKER=ON \
+    -DECO_LLD=ON \
+    -DECO_LLD_DIR="${lld_dir}" \
     -DECO_VERSION_PATCH="${ECO_VERSION_PATCH}" \
     -DECO_VERSION_SUFFIX="${ECO_VERSION_SUFFIX:-}"
 

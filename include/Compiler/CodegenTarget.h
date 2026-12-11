@@ -10,6 +10,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace Compiler
 {
@@ -24,6 +26,8 @@ namespace Compiler
     {
         t_command,
         t_library,
+        // a library that shares one identity with the program loading it. ELF and Mach-O
+        t_framework,
     };
 
     // which libc a linux command is linked against. host is this machine and the default
@@ -110,6 +114,29 @@ namespace Compiler
         t_get_proc_address,
     };
 
+    // a framework image this program links: the file, the rpath, and whose functions it defines
+    struct LinkedImage
+    {
+        // the framework's root module: its marker and version carry this name
+        std::string module;
+        // every module compiled into it, the root included (Parser::ModuleManifest::framework)
+        std::vector<std::string> members;
+        std::filesystem::path image;
+        std::string rpath;
+    };
+
+    // the Echo ABI a framework image and the programs linking it are built to
+    inline constexpr unsigned k_echo_abi_version = 1;
+
+    // **the load-time check**: a framework exports this symbol and every program linking it references
+    // it, so a program built for another Echo ABI fails at load, naming the symbol. what else a
+    // framework may change is AST::check_framework_surface
+    std::string framework_marker_symbol(const std::string &module);
+
+    // packed version the image exports (AST::parse_framework_version). `available()` reads it, imported
+    // weakly so an image without one reads 0
+    std::string framework_version_symbol(const std::string &module);
+
     struct ReservedExportNames
     {
         std::span<const char *const> entry;
@@ -128,6 +155,7 @@ namespace Compiler
         static CodegenTarget ios_simulator(const std::string &arch);
         static CodegenTarget ios_device();
         static CodegenTarget linux_musl(const std::string &arch);
+        static CodegenTarget linux_gnu(const std::string &arch, std::filesystem::path sysroot);
         CodegenTarget for_program(ExecModel model) const;
 
         // the LLVM triple objects are emitted for. empty means the host
@@ -179,6 +207,16 @@ namespace Compiler
             return _libc == TargetLibc::t_musl;
         }
 
+        // the Linux root a linux-gnu cross row compiles C and links against. empty on every other row
+        const std::filesystem::path &sysroot() const {
+            return _sysroot;
+        }
+
+        // the link and the relocatable join go through the lld inside echoc (Compiler::ElfLinker)
+        bool links_with_echoc_lld() const {
+            return _echoc_lld;
+        }
+
         bool is_windows() const {
             return _os == TargetOs::t_windows;
         }
@@ -197,8 +235,44 @@ namespace Compiler
         ReservedExportNames reserved_export_names() const;
 
         bool is_library() const {
-            return _exec_model == ExecModel::t_library;
+            return _exec_model != ExecModel::t_command;
         }
+
+        bool is_framework() const {
+            return _exec_model == ExecModel::t_framework;
+        }
+
+        // **one identity per process**: a framework, or a program that links one, binds types, statics
+        // and runtime state to the copy the process already has (Codegen/ProcessIdentity.h)
+        bool shares_identity() const {
+            return is_framework() || !_images.empty();
+        }
+
+        // this row for a program that links these images: each module's own functions are the image's,
+        // so this program declares them and the image defines them
+        CodegenTarget linking_images(std::vector<LinkedImage> images) const;
+
+        // the images this program links, by module name
+        const std::vector<LinkedImage> &linked_images() const {
+            return _images;
+        }
+
+        bool provided_by_image(const std::string &module) const;
+
+        // a framework row's own modules: every unit whose definitions the image exports. derived from
+        // sources the cache keys already read
+        CodegenTarget with_framework_members(std::vector<std::string> members) const;
+
+        bool is_framework_member(const std::string &module) const;
+
+        // frameworks this program compiles in, each at its packed version: `available()` answers here
+        // (no image to ask), and a framework row exports its own. derived from sources the keys already read
+        CodegenTarget with_compiled_frameworks(std::vector<std::pair<std::string, uint64_t>> frameworks) const;
+
+        std::optional<uint64_t> compiled_framework_version(const std::string &module) const;
+
+        // why a framework cannot be built for this row. empty when it can
+        std::optional<const char *> framework_refusal() const;
 
         // a loadable native image. wasm has no dlclose, so a wasm library is not one
         bool is_native_library() const {
@@ -244,11 +318,21 @@ namespace Compiler
             return uses_pic() && !is_windows();
         }
 
+        // a native lib's C objects export only `visibility("default")`, matching hide_non_exported_symbols.
+        // a framework's stay visible: a consumer's generic instances call its C, as they call its Echo
+        bool c_objects_hide_symbols() const {
+            return is_native_library() && !is_windows() && !is_framework();
+        }
+
         bool snapshots_bitcode() const;
 
         const char *output_extension() const;
         const char *library_suffix() const;
         std::string library_file_name(const std::string &stem) const;
+
+        // a framework image, versioned by abi: `lib<stem>.so.<abi>`, `lib<stem>.<abi>.dylib`. also
+        // the soname, which is the basename of what the link writes
+        std::string framework_file_name(const std::string &stem, int64_t abi) const;
         std::filesystem::path output_path(std::filesystem::path path) const;
 
         bool has_os_threads() const {
@@ -260,11 +344,16 @@ namespace Compiler
 
         std::string _triple;
         std::string _apple_sdk;
+        std::filesystem::path _sysroot;
         ExecModel _exec_model = ExecModel::t_command;
+        std::vector<LinkedImage> _images;
+        std::vector<std::string> _framework_members;
+        std::vector<std::pair<std::string, uint64_t>> _compiled_frameworks;
         TargetOs _os = TargetOs::t_other;
         TargetLibc _libc = TargetLibc::t_host;
         std::optional<LinuxSeedSyscalls> _linux_seed;
         bool _wasm_arch = false;
+        bool _echoc_lld = false;
         unsigned _pointer_bytes = 8;
     };
 
@@ -277,6 +366,7 @@ namespace Compiler
         switch (row.exec_model()) {
             case ExecModel::t_command: return "cmd";
             case ExecModel::t_library: return row.is_wasi() ? "reactor" : "lib";
+            case ExecModel::t_framework: return "framework";
         }
 
         assert(false && "unhandled ExecModel in exec_model_environment");
@@ -287,13 +377,16 @@ namespace Compiler
     // arch implications (wasi is wasm32, ios-device is arm64) live on TargetFacts::resolve.
     // `build` and analysis paths (lsp, emit-only OS) fill a row; `run` / `test` keep the
     // host row so `--target-os ios` stays a facts-only look at another platform's branch
-    // `target_libc` is the `--target-libc` word, empty meaning host
+    // `target_libc` is the `--target-libc` word, empty meaning host. `sysroot` is `--sysroot`: a linux
+    // build for another OS or arch than this machine's needs one
     bool resolve_codegen_target(
         const TargetFacts &facts,
         bool ios_device,
         CodegenTarget &out_target,
         std::string &out_error,
-        const std::string &target_libc = {});
+        const std::string &target_libc = {},
+        const std::filesystem::path &sysroot = {}
+    );
 };
 
 #endif

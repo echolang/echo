@@ -1,3 +1,5 @@
+#include "AST/ASTFramework.h"
+#include "AST/ASTFrameworkAvailability.h"
 #include "AST/ASTTypeChecker.h"
 #include "AST/ASTLaw.h"
 
@@ -278,6 +280,10 @@ void TypeChecker::run()
         accept_semantic_roots(*module_ptr, *this, _current_file);
         AST::check_class_locals(*module_ptr, _collector);
         AST::check_enum_maps(_collector, *module_ptr);
+        AST::check_framework_surface(*module_ptr, _collector);
+        const bool linked_from_image = _options.codegen.provided_by_image(module_ptr->name);
+        AST::check_framework_shipped_bodies(*module_ptr, _collector, linked_from_image);
+        AST::check_framework_availability(*module_ptr, _bundle, _collector, linked_from_image);
     }
 
     AST::check_attr_collects(_collector, _bundle);
@@ -293,6 +299,7 @@ void TypeChecker::run_declarations()
         _current_module = module_ptr.get();
         accept_semantic_roots(*module_ptr, *this, _current_file);
         AST::check_enum_maps(_collector, *module_ptr);
+        AST::check_framework_surface(*module_ptr, _collector);
     }
 }
 
@@ -565,7 +572,14 @@ void TypeChecker::check_named_function_visibility(const FunctionDeclNode &decl, 
 {
     const DeclarationOrigin from = written_origin();
 
-    if (!nameable_from(decl.visibility, decl.declared_in, from)) {
+    // a member of a type is named as that type's: a program holding the type through what its framework
+    // offers names its methods and cases, wherever the type was declared
+    const bool member = enclosing_type_of(decl) != nullptr;
+    const bool nameable = member
+        ? nameable_as_member_from(decl.visibility, decl.declared_in, from)
+        : nameable_from(decl.visibility, decl.declared_in, from);
+
+    if (!nameable) {
         _collector.collect_issue<Issue::InaccessibleDeclaration>(
             code_ref_for(at),
             naming_refusal(decl.visibility, decl.declared_in, from, decl.signature_description()),
@@ -1965,6 +1979,68 @@ void TypeChecker::check_abort_message(FunctionCallExprNode &node)
     }
 }
 
+void TypeChecker::check_framework_available(FunctionCallExprNode &node)
+{
+    if (!node.decl->is_builtin() || builtin_kind_for(node.decl->builtin.value()) != BuiltinKind::t_framework_available
+        || node.arguments.size() != 2) {
+        return;
+    }
+
+    static constexpr const char *k_what[] = { "framework", "version" };
+
+    for (size_t i = 0; i < 2; ++i) {
+        ExprNode *argument = node.arguments[i];
+        const ExprNode *written = strip_implicit_casts(argument);
+
+        // a wrong type is the argument walk's diagnostic
+        if (written == nullptr
+            || (i < node.decl->args.size() && node.decl->args[i]->has_type()
+                && !arg_assignable_to(written->result_type(), argument, node.decl->args[i]->type()))) {
+            return;
+        }
+
+        if (!literal_string_value(argument).has_value()) {
+            _collector.collect_issue<Issue::GenericError>(
+                code_ref_for(location_of_expression(argument)),
+                fmt::format(
+                    "the {} 'available' asks about must be a string literal: which image cell it reads, and "
+                    "what an enclosing 'if' guarantees, are decided at compile time",
+                    k_what[i]
+                )
+            );
+            return;
+        }
+    }
+
+    const auto asked = framework_availability_asked(node);
+
+    if (!asked.has_value()) {
+        _collector.collect_issue<Issue::GenericError>(
+            code_ref_for(location_of_expression(node.arguments[1])),
+            fmt::format(
+                "'{}' is not a framework version: write '1', '0.4' or '1.2.3'",
+                literal_string_value(node.arguments[1]).value_or("")
+            )
+        );
+        return;
+    }
+
+    const bool known = std::any_of(_bundle.modules.begin(), _bundle.modules.end(), [&](const auto &module) {
+        return module->framework == asked->first;
+    });
+
+    if (!known) {
+        _collector.collect_issue<Issue::GenericError>(
+            code_ref_for(location_of_expression(node.arguments[0])),
+            fmt::format(
+                "'{}' is no framework this program compiles in or links, so there is no version to ask "
+                "about: name the module declaring the framework target",
+                asked->first
+            )
+        );
+    }
+}
+
 void TypeChecker::check_embed_argument(FunctionCallExprNode &node)
 {
     if (!node.decl->is_builtin()) {
@@ -2226,6 +2302,7 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
 
         check_abort_message(node);
         check_embed_argument(node);
+        check_framework_available(node);
         check_attr_of_call(node);
         check_ref_count_argument(node);
         check_raw_storage_argument(node);

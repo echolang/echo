@@ -350,6 +350,19 @@ uint64_t Compiler::fold_toolchain_sysroots(const CompilerOptions &options, uint6
         digest = fnv1a64(wasi_resource_dir().string(), digest);
     }
 
+    // a root's path says nothing about what is in it: a refreshed one keeps its path. the libc's
+    // headers and the stamp a sysroot builder may leave stand for its contents
+    if (!options.codegen.sysroot().empty()) {
+        const std::filesystem::path &root = options.codegen.sysroot();
+        digest = fnv1a64(root.string(), digest);
+
+        for (const char *stamp : { "echo-sysroot-version", "usr/include/features.h" }) {
+            if (const std::optional<std::string> text = read_whole_file(root / stamp)) {
+                digest = fnv1a64(*text, digest);
+            }
+        }
+    }
+
     if (options.codegen.uses_musl()) {
         const std::filesystem::path root = musl_sysroot();
         digest = fnv1a64(root.string(), digest);
@@ -635,10 +648,7 @@ bool Compiler::build_c_sources(
             job.argv.push_back("-fPIC");
         }
 
-        // a native lib's C objects would otherwise export every defined global.
-        // Echo units go through hide_non_exported_symbols; C has to say it here.
-        // authors who want a C symbol exported mark it `visibility("default")`
-        if (options.codegen.is_native_library() && !options.codegen.is_windows()) {
+        if (options.codegen.c_objects_hide_symbols()) {
             job.argv.push_back("-fvisibility=hidden");
         }
 

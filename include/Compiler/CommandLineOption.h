@@ -21,7 +21,8 @@ namespace Compiler
         t_lsp,
         t_install,
         t_profile,
-        t_prove
+        t_prove,
+        t_abi
     };
 
     // the bits an option's `subcommands` mask carries. a mask rather than a vector because the only
@@ -36,6 +37,7 @@ namespace Compiler
         constexpr unsigned int install = 1u << 5;
         constexpr unsigned int profile = 1u << 6;
         constexpr unsigned int prove = 1u << 7;
+        constexpr unsigned int abi = 1u << 8;
 
         // the shapes that recur
         // `compiling` is the set that turns source into code, and is what replaced the second
@@ -47,13 +49,13 @@ namespace Compiler
         // what `--explain prune` is about
         constexpr unsigned int compiling = run | build | test | install;
         constexpr unsigned int jitting = run | test;
-        constexpr unsigned int all = run | build | test | clean | lsp | install | profile | prove;
+        constexpr unsigned int all = run | build | test | clean | lsp | install | profile | prove | abi;
         // reads and checks a program, whether or not it goes on to emit one
         constexpr unsigned int checking = compiling | prove;
         // diagnostics, colour, silent: a report, not a compile
-        constexpr unsigned int reporting = compiling | clean | profile | prove;
-        // locates a module graph. `profile` reads a file, not a project
-        constexpr unsigned int project = all & ~profile;
+        constexpr unsigned int reporting = compiling | clean | profile | prove | abi;
+        // locates a module graph. `profile` reads a file, not a project, and `abi` two interfaces
+        constexpr unsigned int project = all & ~profile & ~abi;
         // `--target-os` / `--target-arch`: a project, and not install
         constexpr unsigned int targeting = project & ~install;
     };
@@ -96,6 +98,7 @@ namespace Compiler
         t_target_arch,
         t_ios_device,
         t_target_libc,
+        t_sysroot,
         t_define,
         t_target_cpu,
         t_target_features,

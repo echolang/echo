@@ -1,3 +1,4 @@
+#include "Compiler/LLVM/Codegen/FrameworkImage.h"
 #include "Compiler/LLVM/Codegen/ExprCodegen.h"
 
 #include "AST/ASTEmbed.h"
@@ -1183,6 +1184,10 @@ void ExprCodegen::gen_builtin_call(AST::FunctionCallExprNode &node)
         case AST::BuiltinKind::t_source_caller:
             _ctx.source_loc->gen_builtin(node, kind);
             return;
+
+        case AST::BuiltinKind::t_framework_available:
+            gen_framework_available(_ctx, node);
+            return;
     }
 }
 
@@ -1477,6 +1482,7 @@ void ExprCodegen::gen_type_query_builtin(AST::FunctionCallExprNode &node, AST::B
         case AST::BuiltinKind::t_law_invariant:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
+        case AST::BuiltinKind::t_framework_available:
             throw _ctx.error(fmt::format(
                 "Builtin '{}' is not a type query {}", decl->builtin.value(), _ctx.function_context()));
     }

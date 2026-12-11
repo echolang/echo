@@ -1,4 +1,6 @@
 #include "Compiler/DeclsJson.h"
+#include "Compiler/DeclsJsonType.h"
+#include "AST/ASTFramework.h"
 
 #include "AST/TypeAliasDeclNode.h"
 #include "AST/ASTAccess.h"
@@ -7,6 +9,7 @@
 #include "AST/ASTCoreTypes.h"
 #include "AST/ASTExternInterface.h"
 #include "AST/ASTFile.h"
+#include "AST/ASTMangler.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTNamespace.h"
 #include "AST/ASTSymbol.h"
@@ -313,142 +316,6 @@ Json json_tools(const AST::AttributeList &attributes)
     return out;
 }
 
-Json json_type(const AST::ValueType &type, const AST::CoreTypes &core);
-
-Json json_type_shape(const AST::ValueType &type, const AST::CoreTypes &core)
-{
-    if (type.is_unknown()) {
-        return { { "kind", "named" }, { "name", "unknown" } };
-    }
-
-    if (type.is_wrapped_optional()) {
-        return { { "kind", "optional" }, { "of", json_type(type.optional_payload(), core) } };
-    }
-
-    if (type.is_nullable() && !type.is_pointer() && !type.is_weak() && !type.is_c_function()) {
-        return {
-            { "kind", "optional" },
-            { "of", json_type(AST::ValueType::make_non_nullable(type), core) },
-        };
-    }
-
-    if (type.is_pointer() || type.is_weak()) {
-        const AST::ValueType &inner = type.is_weak() ? type.weak_target() : type.pointee();
-        return {
-            { "kind", "ptr" },
-            { "to", json_type(inner, core) },
-            { "borrow", type.is_pointer() && !type.is_nullable() },
-            { "weak", type.is_weak() },
-            { "const", type.is_const() },
-            { "nullable", type.is_nullable() },
-        };
-    }
-
-    if (type.has_signature()) {
-        const AST::CallableSignature &sig = type.signature();
-        Json params = Json::array();
-
-        for (const AST::ValueType &param : sig.parameter_types) {
-            params.push_back(json_type(param, core));
-        }
-
-        return {
-            { "kind", "function" },
-            { "return", json_type(sig.return_type, core) },
-            { "params", std::move(params) },
-            { "extern", type.is_c_function() },
-        };
-    }
-
-    if (type.is_primitive()) {
-        return {
-            { "kind", "prim" },
-            { "name", AST::get_primitive_name(type.get_primitive_type()) },
-        };
-    }
-
-    if (type.is_type_param()) {
-        return { { "kind", "named" }, { "name", type.get_type_param()->name } };
-    }
-
-    if (type.is_simd()) {
-        return {
-            { "kind", "named" },
-            { "name", "simd" },
-            { "args", Json::array({
-                json_type(type.simd_element(), core),
-                json_type(type.simd_length(), core),
-            }) },
-        };
-    }
-
-    if (type.is_inline_array()) {
-        return {
-            { "kind", "named" },
-            { "name", "inline_array" },
-            { "args", Json::array({
-                json_type(type.array_element(), core),
-                json_type(type.array_length(), core),
-            }) },
-        };
-    }
-
-    if (!type.has_complex_type()) {
-        return { { "kind", "named" }, { "name", "unknown" } };
-    }
-
-    const AST::ComplexType *ct = type.get_complex_type();
-    const AST::ComplexType *tmpl = ct->template_or_self();
-
-    if (core.is_string(AST::ValueType::make_mutable(type))) {
-        return { { "kind", "string" } };
-    }
-
-    if (tmpl == core.declared_template(AST::CoreTypeKind::t_array)) {
-        Json of = ct->instantiation_args.empty()
-            ? Json { { "kind", "named" }, { "name", "unknown" } }
-            : json_type(ct->instantiation_args[0], core);
-        return { { "kind", "array" }, { "of", std::move(of) } };
-    }
-
-    if (tmpl == core.declared_template(AST::CoreTypeKind::t_map)) {
-        Json out = { { "kind", "map" } };
-
-        if (ct->instantiation_args.size() >= 2) {
-            out["key"] = json_type(ct->instantiation_args[0], core);
-            out["value"] = json_type(ct->instantiation_args[1], core);
-        }
-
-        return out;
-    }
-
-    Json out = { { "kind", "named" }, { "name", tmpl->namespaced_name() } };
-
-    if (!ct->instantiation_args.empty()) {
-        Json args = Json::array();
-
-        for (const AST::ValueType &arg : ct->instantiation_args) {
-            args.push_back(json_type(arg, core));
-        }
-
-        out["args"] = std::move(args);
-    }
-
-    return out;
-}
-
-// shape plus pointee const, which is where `const string&` keeps it. omitted when unset
-Json json_type(const AST::ValueType &type, const AST::CoreTypes &core)
-{
-    Json out = json_type_shape(type, core);
-
-    if (type.is_const() && !type.is_pointer() && !type.is_weak() && out.is_object() && !out.contains("const")) {
-        out["const"] = true;
-    }
-
-    return out;
-}
-
 Json json_generics(const std::vector<AST::TypeParamDecl *> &params, size_t skip)
 {
     Json out = Json::array();
@@ -489,8 +356,10 @@ Json json_params(const AST::FunctionDeclNode &fn, const AST::CoreTypes &core)
         out.push_back({
             { "name", arg->name() },
             { "label", arg->label().empty() ? Json(nullptr) : Json(arg->label()) },
-            { "type", json_type(
-                arg->has_type() ? arg->type() : AST::ValueType::make_unknown(), core) },
+            { "type", Compiler::decls_type_json(
+                arg->has_type() ? arg->type() : AST::ValueType::make_unknown(),
+                core
+            ) },
             { "default", arg->init_expr != nullptr },
             { "default_value", arg->init_expr != nullptr ? initializer_text(arg->token_varname) : Json(nullptr) },
             { "mode", mode[0] == '\0' ? Json(nullptr) : Json(mode) },
@@ -538,6 +407,23 @@ const char *function_kind(const AST::FunctionDeclNode &fn)
     return "function";
 }
 
+// the symbol a program calls `fn` by, what `abi diff` keys a callable on. null for a generic (the
+// program mints instances) and for a declaration whose types did not settle
+Json json_symbol(const AST::FunctionDeclNode &fn)
+{
+    if (fn.is_generic()) {
+        return nullptr;
+    }
+
+    for (const AST::VarDeclNode *arg : fn.args) {
+        if (arg == nullptr || !arg->has_type() || arg->type().is_unknown()) {
+            return nullptr;
+        }
+    }
+
+    return AST::mangle_function_name(&fn);
+}
+
 Json json_function(Emit &emit, const AST::FunctionDeclNode &fn)
 {
     const AST::CoreTypes &core = emit.core;
@@ -558,14 +444,16 @@ Json json_function(Emit &emit, const AST::FunctionDeclNode &fn)
         { "owner", owner != nullptr ? Json(owner->namespaced_name()) : Json(nullptr) },
         { "const", AST::receiver_is_const(fn) },
         { "visibility", visibility_name(fn.visibility) },
+        { "spi", AST::is_spi(fn) },
         { "file", loc["file"] },
         { "line", loc["line"] },
         { "column", loc["column"] },
         { "doc", fn.doc_comment.empty() ? Json(nullptr) : Json(fn.doc_comment) },
         { "tools", json_tools(fn.attributes) },
         { "export", fn.export_name.has_value() ? Json(*fn.export_name) : Json(nullptr) },
+        { "symbol", json_symbol(fn) },
         { "params", json_params(fn, core) },
-        { "return", json_type(fn.get_return_type(), core) },
+        { "return", Compiler::decls_type_json(fn.get_return_type(), core) },
         { "generics", json_generics(fn.type_parameters, fn.inherited_type_param_count) },
     };
 
@@ -585,8 +473,10 @@ Json json_field(const AST::VarDeclNode &field, const AST::CoreTypes &core)
         { "name", field.name() },
         { "visibility", visibility_name(field.visibility) },
         { "static", field.is_static() },
-        { "type", json_type(
-            field.has_type() ? field.type() : AST::ValueType::make_unknown(), core) },
+        { "type", Compiler::decls_type_json(
+            field.has_type() ? field.type() : AST::ValueType::make_unknown(),
+            core
+        ) },
         { "line", field.token_varname.line() },
         { "default", field.init_expr != nullptr || !default_value.is_null() },
         { "default_value", default_value },
@@ -610,7 +500,7 @@ Json json_enum_case(
             : type.get_property(index).name;
         payload.push_back({
             { "name", name },
-            { "type", json_type(type.get_property_type(index), core) },
+            { "type", Compiler::decls_type_json(type.get_property_type(index), core) },
         });
     }
 
@@ -698,7 +588,7 @@ Json json_type_alias(Emit &emit, const AST::TypeAliasDeclNode &alias)
         { "column", loc["column"] },
         { "doc", alias.doc_comment.empty() ? Json(nullptr) : Json(alias.doc_comment) },
         { "generics", json_generics(alias.type_parameters, 0) },
-        { "target", target != nullptr ? json_type(target->type, emit.core) : Json(nullptr) },
+        { "target", target != nullptr ? Compiler::decls_type_json(target->type, emit.core) : Json(nullptr) },
     };
 }
 
@@ -711,7 +601,7 @@ Json json_type_decl(Emit &emit, AST::TypeDeclNode &decl)
     Json conforms = Json::array();
 
     for (const AST::ValueType &conformance : type.conformances()) {
-        conforms.push_back(json_type(conformance, core));
+        conforms.push_back(Compiler::decls_type_json(conformance, core));
     }
 
     Json out = {
@@ -719,6 +609,7 @@ Json json_type_decl(Emit &emit, AST::TypeDeclNode &decl)
         { "name", decl.type_name() },
         { "qualified", decl.namespaced_type_name() },
         { "visibility", visibility_name(type.visibility) },
+        { "spi", type.template_or_self()->is_spi },
         { "file", loc["file"] },
         { "line", loc["line"] },
         { "column", loc["column"] },
@@ -727,6 +618,12 @@ Json json_type_decl(Emit &emit, AST::TypeDeclNode &decl)
         { "generics", json_generics(decl.type_parameters(), 0) },
         { "conforms", std::move(conforms) },
     };
+
+    // a layout promised to every program linking the framework that declares it, what `abi diff` holds
+    // a later version to. only written when it is, like a requirement's default
+    if (type.is_frozen) {
+        out["frozen"] = true;
+    }
 
     const auto owned = emit.owned_constants.find(&type);
     if (owned != emit.owned_constants.end()) {
@@ -741,7 +638,7 @@ Json json_type_decl(Emit &emit, AST::TypeDeclNode &decl)
 
     if (type.is_enum_kind()) {
         out["backing"] = type.enum_backing.has_value()
-            ? json_type(type.enum_backing.value(), core)
+            ? Compiler::decls_type_json(type.enum_backing.value(), core)
             : Json(nullptr);
         Json cases = Json::array();
 
@@ -957,6 +854,12 @@ std::string Compiler::decls_as_json(
             { "name", module.name },
             { "declarations", std::move(declarations) },
         });
+
+        // the framework image the module is compiled into, so a reader can take one framework whole
+        if (module.in_framework()) {
+            modules.back()["framework"] = module.framework;
+            modules.back()["framework_private"] = module.framework_private;
+        }
     }
 
     Json root = { { "modules", std::move(modules) } };

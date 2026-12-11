@@ -1,0 +1,19 @@
+/**
+ * Which version of a framework this process loaded.
+ *
+ * A program can target a newer API than the oldest framework it still runs on. The catch is
+ * that a function marked `#[available: "0.4"]` is only callable inside
+ * `if (std::framework::available('widgets', '0.4')) { ... }`. The build refuses a call that
+ * sits outside that `if`.
+ */
+
+namespace std::framework;
+
+/**
+ * True when the loaded framework image is at least `$version`.
+ *
+ * Both arguments are written out: the framework by the module that declared it (`#[module:]`,
+ * which can differ from the target name), and a version like `'0.4'`.
+ */
+#[echoc::builtin: framework_available]
+public function available(string $framework, string $version) : bool;

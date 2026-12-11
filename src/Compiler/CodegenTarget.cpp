@@ -1,5 +1,6 @@
 #include "Compiler/CodegenTarget.h"
 
+#include "Compiler/ElfLinker.h"
 #include "Compiler/RuntimeSymbols.h"
 #include "Compiler/TargetFacts.h"
 
@@ -10,6 +11,7 @@
 
 #include <fmt/core.h>
 
+#include <algorithm>
 #include <cassert>
 #include <filesystem>
 #include <optional>
@@ -117,6 +119,17 @@ CodegenTarget CodegenTarget::linux_musl(const std::string &arch)
 
     assert(echo_arch == "x86_64" && "linux_musl is x86_64 or arm64");
     return for_triple("x86_64-unknown-linux-musl");
+}
+
+CodegenTarget CodegenTarget::linux_gnu(const std::string &arch, std::filesystem::path sysroot)
+{
+    assert((arch == "x86_64" || arch == "arm64") && "linux_gnu is x86_64 or arm64");
+    assert(!sysroot.empty() && "a linux-gnu cross row links against a sysroot");
+
+    CodegenTarget row = for_triple(arch == "arm64" ? "aarch64-unknown-linux-gnu" : "x86_64-unknown-linux-gnu");
+    row._sysroot = std::move(sysroot);
+    row._echoc_lld = true;
+    return row;
 }
 
 CodegenTarget CodegenTarget::for_program(ExecModel model) const
@@ -340,6 +353,93 @@ std::string CodegenTarget::library_file_name(const std::string &stem) const
     return std::string("lib") + stem + ext;
 }
 
+std::string CodegenTarget::framework_file_name(const std::string &stem, int64_t abi) const
+{
+    if (is_darwin()) {
+        return fmt::format("lib{}.{}.dylib", stem, abi);
+    }
+
+    return fmt::format("lib{}.so.{}", stem, abi);
+}
+
+std::string framework_marker_symbol(const std::string &module)
+{
+    return fmt::format("__eco_framework_{}_echo_abi_{}", module, k_echo_abi_version);
+}
+
+CodegenTarget CodegenTarget::linking_images(std::vector<LinkedImage> images) const
+{
+    CodegenTarget row = *this;
+    row._images = std::move(images);
+    std::sort(row._images.begin(), row._images.end(), [](const LinkedImage &a, const LinkedImage &b) {
+        return a.module < b.module;
+    });
+    return row;
+}
+
+bool CodegenTarget::provided_by_image(const std::string &module) const
+{
+    return std::any_of(_images.begin(), _images.end(), [&module](const LinkedImage &image) {
+        return std::find(image.members.begin(), image.members.end(), module) != image.members.end();
+    });
+}
+
+CodegenTarget CodegenTarget::with_compiled_frameworks(std::vector<std::pair<std::string, uint64_t>> frameworks) const
+{
+    CodegenTarget row = *this;
+    row._compiled_frameworks = std::move(frameworks);
+    return row;
+}
+
+std::optional<uint64_t> CodegenTarget::compiled_framework_version(const std::string &module) const
+{
+    for (const auto &[name, version] : _compiled_frameworks) {
+        if (name == module) {
+            return version;
+        }
+    }
+
+    return std::nullopt;
+}
+
+CodegenTarget CodegenTarget::with_framework_members(std::vector<std::string> members) const
+{
+    CodegenTarget row = *this;
+    row._framework_members = std::move(members);
+    return row;
+}
+
+bool CodegenTarget::is_framework_member(const std::string &module) const
+{
+    return std::find(_framework_members.begin(), _framework_members.end(), module) != _framework_members.end();
+}
+
+std::string framework_version_symbol(const std::string &module)
+{
+    return fmt::format("__eco_framework_{}_version", module);
+}
+
+std::optional<const char *> CodegenTarget::framework_refusal() const
+{
+    // one identity is the loader binding every image's copy of a weak definition to one: ELF's
+    // symbol interposition and dyld's weak-definition coalescing. a DLL and a wasm module have neither
+    if (is_wasm()) {
+        return "a framework shares one identity with the program that loads it, and a wasm module "
+            "shares nothing with another";
+    }
+
+    if (is_windows()) {
+        return "a framework shares one identity with the program that loads it, which a Windows DLL "
+            "cannot: its weak definitions are its own";
+    }
+
+    if (uses_musl()) {
+        return "a musl image is a static command, and a framework is a shared library";
+    }
+
+    return std::nullopt;
+}
+
 std::optional<const char *> library_refusal(const TargetFacts &facts)
 {
     // a phone does not dlopen an app-side dylib, host row included
@@ -365,12 +465,61 @@ std::filesystem::path CodegenTarget::output_path(std::filesystem::path path) con
     return path;
 }
 
+// a linux build that is not this machine's: another OS, another arch, or a root named by hand
+static bool resolve_linux_gnu(
+    const std::string &arch,
+    const TargetFacts &host,
+    const std::filesystem::path &sysroot,
+    CodegenTarget &out_target,
+    std::string &out_error
+)
+{
+    if (arch != "x86_64" && arch != "arm64") {
+        out_error = fmt::format("a linux cross build is x86_64 or arm64; '{}' is not", arch);
+        return false;
+    }
+
+    if (sysroot.empty()) {
+        out_error = fmt::format(
+            "building for linux {} on this {} {} machine needs --sysroot <dir>, a Linux root holding "
+            "usr/include, usr/lib and the C runtime objects",
+            arch, host.operating_system, host.architecture
+        );
+        return false;
+    }
+
+    std::error_code ec;
+
+    if (!std::filesystem::is_directory(sysroot, ec)) {
+        out_error = fmt::format("--sysroot '{}' is not a directory", sysroot.string());
+        return false;
+    }
+
+    if (!has_elf_linker()) {
+        out_error = "a linux cross build links through the lld inside echoc, and this echoc was built "
+            "without it (-DECO_LLD=ON, tools/build_static_lld.sh)";
+        return false;
+    }
+
+    const std::filesystem::path absolute = std::filesystem::absolute(sysroot, ec);
+
+    if (ec) {
+        out_error = fmt::format("--sysroot '{}' has no absolute path: {}", sysroot.string(), ec.message());
+        return false;
+    }
+
+    out_target = CodegenTarget::linux_gnu(arch, absolute);
+    return true;
+}
+
 bool resolve_codegen_target(
     const TargetFacts &facts,
     bool ios_device,
     CodegenTarget &out_target,
     std::string &out_error,
-    const std::string &target_libc)
+    const std::string &target_libc,
+    const std::filesystem::path &sysroot
+)
 {
     out_target = CodegenTarget();
 
@@ -379,6 +528,11 @@ bool resolve_codegen_target(
 
     if (!target_libc.empty() && target_libc != "host" && !want_musl) {
         out_error = fmt::format("unknown --target-libc '{}', expected one of: host, musl", target_libc);
+        return false;
+    }
+
+    if (!sysroot.empty() && want_musl) {
+        out_error = "--sysroot names a glibc root; --target-libc musl links against its own";
         return false;
     }
 
@@ -416,6 +570,24 @@ bool resolve_codegen_target(
 
         out_target = CodegenTarget::linux_musl(musl_arch);
         return true;
+    }
+
+    if (facts.operating_system == "linux") {
+        const TargetFacts &host = TargetFacts::host();
+        const std::string arch = facts.architecture.empty() ? host.architecture : facts.architecture;
+        const bool cross = host.operating_system != "linux" || arch != host.architecture;
+
+        if (cross || !sysroot.empty()) {
+            return resolve_linux_gnu(arch, host, sysroot, out_target, out_error);
+        }
+    }
+
+    if (!sysroot.empty()) {
+        out_error = fmt::format(
+            "--sysroot names a Linux root, and this build is for '{}'; it needs --target-os linux",
+            facts.operating_system
+        );
+        return false;
     }
 
     if (ios_device) {

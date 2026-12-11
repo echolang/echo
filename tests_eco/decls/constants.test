@@ -11,6 +11,7 @@ flags: -p decls
           "name": "Box",
           "qualified": "limits::Box",
           "visibility": "public",
+          "spi": false,
           "file": "constants.eco",
           "line": 16,
           "column": 15,

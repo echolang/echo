@@ -653,6 +653,36 @@ bool read_manifest_attributes(
                 out.proofs_dir = resolved;
             }
         }
+        else if (name == "interface") {
+            if (out.is_interface) {
+                payload.collector.collect_issue<AST::Issue::RepeatedManifestAttribute>(
+                    payload.context.code_ref(attribute->attribute_id),
+                    "'interface' is declared twice."
+                );
+                return false;
+            }
+
+            out.is_interface = true;
+
+            // `member`: a module of a framework whose root names the image. otherwise the image, which
+            // ships beside its interface, so it is named from there and stays there
+            const bool member = written.is(AST::AttributeValueKind::t_name) && written.text == "member";
+            const std::optional<std::string> value = member ? std::nullopt : reader.string(written);
+
+            if (value.has_value()) {
+                const std::filesystem::path resolved = (out.directory / value.value()).lexically_normal();
+
+                if (!Compiler::path_is_inside(resolved, out.directory)) {
+                    payload.collector.collect_issue<AST::Issue::InvalidAttributeValue>(
+                        payload.context.code_ref(attribute->attribute_id),
+                        fmt::format("'interface' names '{}', which is outside the module's own directory", value.value())
+                    );
+                    return false;
+                }
+
+                out.interface_image = resolved;
+            }
+        }
         else if (name == "cc") {
             // **which member of the spec a scheme fills is CBuild's question**, not this reader's - so a
             // scheme added there does not need a second arm here
@@ -902,7 +932,7 @@ bool requirement_is_on_path_dep(
 // `depends` vector path dependencies already fill - so the DFS, the cycle report and the cache
 // key never learn that a requirement was not a path
 bool resolve_manifest_require_paths(
-    const std::vector<Parser::ModuleRequirement> &requirements,
+    std::vector<Parser::ModuleRequirement> &requirements,
     const std::filesystem::path &package_dir,
     const std::filesystem::path &module_dir,
     const std::filesystem::path &entry_directory,
@@ -910,21 +940,26 @@ bool resolve_manifest_require_paths(
     const ManifestReport &report
 )
 {
-    for (const Parser::ModuleRequirement &requirement : requirements) {
+    for (Parser::ModuleRequirement &requirement : requirements) {
         const std::optional<std::filesystem::path> resolved =
             Parser::manifest_for_requirement(requirement, package_dir);
 
         if (!resolved.has_value()) {
             const bool on_path = requirement_is_on_path_dep(
                 module_dir, package_dir, entry_directory);
-            report_span<AST::Issue::PackageNotVendored>(
-                report, requirement.span,
-                fmt::format("the package \"{}\" is not in 'vendor/'.", requirement.name),
-                on_path);
+            const std::string sdk_message = fmt::format(
+                "the framework \"{}\" has no interface in the SDK: no '{}.ecoi' in $ECHO_SDK or 'vendor/'.",
+                requirement.name, requirement.name
+            );
+            const std::string message = requirement.source_kind == Parser::RequirementSourceKind::t_sdk
+                ? sdk_message
+                : fmt::format("the package \"{}\" is not in 'vendor/'.", requirement.name);
+            report_span<AST::Issue::PackageNotVendored>(report, requirement.span, message, on_path);
             return false;
         }
 
-        into.push_back(Compiler::canonical_or_absolute(resolved.value()));
+        requirement.resolved = Compiler::canonical_or_absolute(resolved.value());
+        into.push_back(requirement.resolved);
     }
 
     return true;
@@ -1127,6 +1162,9 @@ void record_written_targets(
         settled.kind = target.kind;
         settled.install = target.install;
         settled.is_public = target.is_public;
+        settled.abi = target.abi;
+        settled.install_dir = target.install_dir;
+        settled.private_members = target.private_members;
         settled.groups = target.groups;
         settled.has_scope = target.has_scope;
         settled.line = target.line;
@@ -1495,7 +1533,7 @@ Parser::ActiveTargets Parser::library_targets_active(const Parser::ModuleManifes
     Parser::ActiveTargets active;
 
     for (const Parser::ModuleTarget &target : manifest.targets) {
-        if (target.has_scope && target.kind == Parser::TargetKind::t_library) {
+        if (target.has_scope && Parser::is_library_target(target.kind)) {
             active[manifest.name].insert(target.name);
         }
     }
@@ -1786,5 +1824,5 @@ bool Parser::resolve_module_graph(
         out.push_back(*manifest);
     }
 
-    return true;
+    return Parser::settle_framework_membership(out, scratch);
 }

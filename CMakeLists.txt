@@ -342,7 +342,47 @@ if(NOT "WebAssembly" IN_LIST LLVM_TARGETS_TO_BUILD)
 endif()
 list(APPEND LLVM_COMPONENTS WebAssembly)
 
+# the lld inside echoc, so a linux cross build needs no ELF linker on the machine. static: echoc links
+# LLVM statically, and a packaged liblldELF.dylib loads libLLVM.dylib. two LLVMs in one process abort
+# on the first option both register. off for a plain Debug configure; the test preset, CI and the
+# release scripts turn it on
+option(ECO_LLD "Link a static lld into echoc for linux cross builds (tools/build_static_lld.sh)" OFF)
+set(ECO_LLD_DIR "${CMAKE_SOURCE_DIR}/.deps/lld" CACHE PATH "the prefix tools/build_static_lld.sh wrote")
+set(ECO_LLD_LIBS)
+
+if(ECO_LLD)
+    if(NOT EXISTS "${ECO_LLD_DIR}/lib/liblldELF.a" OR NOT EXISTS "${ECO_LLD_DIR}/lld-version")
+        message(FATAL_ERROR
+            "ECO_LLD needs a static lld in ${ECO_LLD_DIR}. Run\n"
+            "  tools/build_static_lld.sh ${ECO_LLD_DIR} ${LLVM_DIR}\n"
+            "or configure with -DECO_LLD=OFF to build an echoc that cannot cross-link for linux")
+    endif()
+
+    file(READ "${ECO_LLD_DIR}/lld-version" ECO_LLD_VERSION)
+    string(STRIP "${ECO_LLD_VERSION}" ECO_LLD_VERSION)
+
+    if(NOT ECO_LLD_VERSION STREQUAL LLVM_PACKAGE_VERSION)
+        message(FATAL_ERROR
+            "the lld in ${ECO_LLD_DIR} is ${ECO_LLD_VERSION} and LLVM is ${LLVM_PACKAGE_VERSION}; lld is built "
+            "against LLVM's C++ API, so rebuild it with tools/build_static_lld.sh")
+    endif()
+
+    message(STATUS "lld ${ECO_LLD_VERSION}: ${ECO_LLD_DIR}")
+
+    # what lldELF links, less ${LLVM_TARGETS_TO_BUILD}: tools/lld/patches drops the LTO target init
+    list(APPEND LLVM_COMPONENTS BinaryFormat BitWriter Core DebugInfoDWARF Demangle LTO MC Object Option
+        Passes Support TargetParser TransformUtils)
+    set(ECO_LLD_LIBS "${ECO_LLD_DIR}/lib/liblldELF.a" "${ECO_LLD_DIR}/lib/liblldCommon.a")
+
+    foreach(ECO_TARGET ${CORENAME} ${APPNAME} ${LIBNAME})
+        target_compile_definitions(${ECO_TARGET} PRIVATE ECO_HAVE_LLD=1)
+        target_include_directories(${ECO_TARGET} PRIVATE "${ECO_LLD_DIR}/include")
+    endforeach()
+endif()
+
 llvm_map_components_to_libnames(LLVM_LIBS ${LLVM_COMPONENTS})
+# archives before the LLVM libraries they reach
+set(LLVM_LIBS ${ECO_LLD_LIBS} ${LLVM_LIBS})
 # llvm_map_components_to_libnames(LLVM_LIBS support core irreader mcjit native)
 # llvm_map_components_to_libnames(LLVM_LIBS ${LLVM_TARGETS_TO_BUILD} mcjit)
 target_link_libraries(${APPNAME} ${LLVM_LIBS})

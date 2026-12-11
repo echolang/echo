@@ -293,6 +293,14 @@ bool Compiler::compute_module_keys(
     environment = fnv1a64(
         std::string(Compiler::exec_model_environment(options)), environment);
 
+    // **and which modules a linked framework image provides**: a call into one is declared preemptible,
+    // so every module reaching it is a different object. empty when the program links no image
+    for (const Compiler::LinkedImage &image : options.codegen.linked_images()) {
+        for (const std::string &member : image.members) {
+            environment = fnv1a64("image:" + member, environment);
+        }
+    }
+
     // **every `extension` in the program.** an instance over a type sees what an extension gave that
     // type wherever the extension was written (AST::Reach), and an instance is emitted into whichever
     // module references it - so a module's object can call into an extension its module does not

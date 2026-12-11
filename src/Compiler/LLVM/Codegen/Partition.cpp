@@ -877,10 +877,13 @@ std::vector<Compiler::LLVM::UnitPartition> Compiler::LLVM::partition_unit(
 
         // llvm.global_ctors / dtors have to be a root of `__shared` or a
         // lib's `__eco_lib_fini` is extracted into no partition and dlclose
-        // never runs it. other `llvm.*` metadata stays out
+        // never runs it. llvm.used for the same reason: what it keeps is
+        // reachable from nothing else, a framework's marker table included.
+        // other `llvm.*` metadata stays out
         if (is_llvm_global_name(global.getName())
             && global.getName() != "llvm.global_ctors"
-            && global.getName() != "llvm.global_dtors") {
+            && global.getName() != "llvm.global_dtors"
+            && global.getName() != "llvm.used") {
             continue;
         }
 

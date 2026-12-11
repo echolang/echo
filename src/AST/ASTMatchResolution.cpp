@@ -1,3 +1,4 @@
+#include "AST/ASTFramework.h"
 #include "AST/ASTMatchResolution.h"
 
 #include "AST/ASTCFunction.h"
@@ -10,6 +11,7 @@
 #include "AST/ASTModule.h"
 #include "AST/ASTMutation.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTReach.h"
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTRegion.h"
 #include "AST/ASTSourceToken.h"
@@ -406,6 +408,24 @@ void MatchResolution::resolve(MatchExprNode &node)
         }
     }
 
+    // **a framework's enum may grow.** outside the framework, or in a body a program compiles in, the
+    // cases named here are this version's, and a program built now runs against later ones. a `#[spi]`
+    // enum does not: only programs built from the framework's source reach it, and they rebuild with
+    // every version, so their matches stay exhaustive
+    const Module *home = module_of(ct);
+    const bool may_grow = is_resilient_enum(*ct) && !ct->template_or_self()->is_spi
+        && (!home->shares_framework_with(*_current_module)
+            || (_current_function != nullptr && body_is_shipped(*_current_function)));
+
+    if (may_grow && !has_else) {
+        refuse(node, node.token, fmt::format(
+            "this 'match' over '{}' needs an 'else' arm. The enum is a framework's, and a later version of "
+            "the framework may add a case this program has never seen.",
+            subject_type.get_type_desciption()
+        ));
+        return;
+    }
+
     if (!has_else && !missing.empty()) {
         std::string list = missing[0];
 
@@ -425,7 +445,7 @@ void MatchResolution::resolve(MatchExprNode &node)
     // an `else` over a set that is already covered is dead code, and dead code in a match is usually a
     // case that was renamed. reported rather than dropped, since which of the two the author meant is
     // not this pass's to guess
-    if (has_else && missing.empty() && !ct->enum_cases().empty()) {
+    if (has_else && missing.empty() && !ct->enum_cases().empty() && !may_grow) {
         refuse(node, node.token, fmt::format(
             "this 'match' already covers every case of '{}', so its 'else' arm can never run.",
             subject_type.get_type_desciption()));

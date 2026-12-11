@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AST/ASTFrameworkVersion.h"
 #include "AST/ASTVisibility.h"
 #include "Token.h"
 
@@ -1051,6 +1052,18 @@ namespace AST
         // deliberately not on ValueType: it is a property of the declared type, identical for every
         // spelling of it, and a flag on the interning identity would fork `mutex<T>` in two
         bool is_atomic = false;
+
+        // `#[frozen]`: this layout is a promise. a program linking the framework bakes it in (fields,
+        // size, copy, teardown), so a later version keeps it. a framework class without it is resilient
+        // (AST::is_resilient_class). read off the declaration, `template_or_self()`, like the two below
+        bool is_frozen = false;
+
+        // `#[available: "0.4"]`: the version that added this type, its members with it. empty is every version
+        FrameworkVersion available_since;
+
+        // `#[spi]`: the framework's system interface. code built from the framework's source names it;
+        // a program built from the interface does not, so the surface rules leave it alone (AST::is_spi)
+        bool is_spi = false;
 
         // **this layout is a `T?` whose payload has no null value of its own** - two properties,
         // `__has` then `__value`, minted by AST::TypeRegistry::get_or_create_optional.

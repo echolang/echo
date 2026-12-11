@@ -227,6 +227,8 @@ const char *Compiler::progress_phase_label(ProgressPhase phase)
         return "tool";
     case ProgressPhase::t_hook:
         return "hook";
+    case ProgressPhase::t_framework:
+        return "framework";
     case ProgressPhase::t_test:
         return "test";
     }

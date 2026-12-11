@@ -5,6 +5,7 @@
 #include "AST/FunctionDeclNode.h"
 #include "AST/LiteralValueNode.h"
 #include "AST/TypeDeclNode.h"
+#include "AST/ASTFramework.h"
 #include "AST/ASTArgumentFit.h"
 #include "AST/ASTAttributes.h"
 #include "AST/ASTBuiltin.h"
@@ -948,6 +949,14 @@ void Parser::publish_declaration_markers(
         }
         else {
             funcdecl->export_name = nametoken.value();
+        }
+    }
+
+    funcdecl->is_spi = funcdecl->attributes.get_first("spi") != nullptr;
+
+    if (auto *available_attr = funcdecl->attributes.get_first("available")) {
+        if (std::optional<AST::FrameworkVersion> since = read_available_attribute(payload, available_attr)) {
+            funcdecl->available_since = std::move(*since);
         }
     }
 

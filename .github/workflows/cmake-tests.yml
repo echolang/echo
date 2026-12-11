@@ -81,6 +81,18 @@ jobs:
         max-size: 1G
         save: ${{ github.ref == 'refs/heads/master' }}
 
+    # the lld inside echoc, static and patched. see tools/build_static_lld.sh
+    - name: Static lld cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/static-lld
+        key: static-lld-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('tools/build_static_lld.sh', 'tools/lld/patches/*') }}
+
+    - name: Build static lld
+      run: |
+        CC="$LLVM_PATH/bin/clang" CXX="$LLVM_PATH/bin/clang++" \
+          ./tools/build_static_lld.sh "$RUNNER_TEMP/static-lld" "$LLVM_PATH/lib/cmake/llvm"
+
     - name: Configure CMake
       run: |
         cmake -B build -G Ninja \
@@ -90,7 +102,9 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=ccache \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
           -DLLVM_DIR="$LLVM_PATH/lib/cmake/llvm" \
-          -DECO_LAW_CHECKER=ON
+          -DECO_LAW_CHECKER=ON \
+          -DECO_LLD=ON \
+          -DECO_LLD_DIR="$RUNNER_TEMP/static-lld"
 
     - name: Build
       run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}} --target tests
@@ -453,6 +467,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/static-curl
           key: static-curl-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build_static_curl.sh') }}
+
+      - name: Static lld cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/static-lld
+          key: static-lld-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build_static_lld.sh', 'tools/lld/patches/*') }}
 
       - name: Build, smoke and package the release
         run: ./tools/build_release_unix.sh

@@ -35,6 +35,16 @@ namespace Compiler
         std::vector<std::string> build_argv;
     };
 
+    // **a child `echoc build` of one target**, that module as the root. inherits the parent's package
+    // directory and `--build-dir`. `--no-hooks`: the module's hooks are its author's. a framework
+    // image's argv appends what decides its code
+    std::vector<std::string> child_build_argv(
+        const std::filesystem::path &manifest,
+        const std::string &target,
+        const std::filesystem::path &package_dir,
+        const std::filesystem::path &build_dir_flag
+    );
+
     // tools a module's direct dependencies offer, plus the near-misses a refusal names
     struct PublicToolSet
     {

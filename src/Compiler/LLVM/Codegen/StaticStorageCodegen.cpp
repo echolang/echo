@@ -424,11 +424,28 @@ namespace Compiler::LLVM
         auto *done = llvm::BasicBlock::Create(*_ctx.llvm_context, "done", fn);
 
         _ctx.builder->SetInsertPoint(entry);
-        llvm::LoadInst *first = _ctx.builder->CreateLoad(ptr, head, "first");
+
+        // **taken**: images sharing one identity share this head, and the exe's epilogue and a
+        // framework's fini both walk it. whichever walks first ends every static; the other finds null
+        llvm::Value *null_node = llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(ptr));
+        llvm::Value *first = nullptr;
+
         if (_ctx.options.codegen.has_os_threads()) {
-            first->setAtomic(llvm::AtomicOrdering::Acquire);
+            first = _ctx.builder->CreateAtomicRMW(
+                llvm::AtomicRMWInst::Xchg,
+                head,
+                null_node,
+                _ctx.layout().getABITypeAlign(ptr),
+                llvm::AtomicOrdering::Acquire
+            );
         }
-        first->setAlignment(_ctx.layout().getABITypeAlign(ptr));
+        else {
+            llvm::LoadInst *load = _ctx.builder->CreateLoad(ptr, head, "first");
+            load->setAlignment(_ctx.layout().getABITypeAlign(ptr));
+            _ctx.builder->CreateAlignedStore(null_node, head, _ctx.layout().getABITypeAlign(ptr));
+            first = load;
+        }
+
         _ctx.builder->CreateBr(loop);
 
         _ctx.builder->SetInsertPoint(loop);

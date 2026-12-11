@@ -1,0 +1,30 @@
+// Echo ABI 1: the layouts a program and a framework it links must agree on, built by two echoc
+// releases. a line moving here breaks every framework built before it
+
+interface shape
+{
+    function area() : int32;
+}
+
+class Handle {}
+
+function show(string $name, usize $size, usize $align) : void
+{
+    echo "{$name} {$size} {$align}";
+}
+
+show('string', mem::size<string>(), mem::align<string>());
+show('string::view', mem::size<string::view>(), mem::align<string::view>());
+show('array', mem::size<array<int32>>(), mem::align<array<int32>>());
+show('slice', mem::size<slice<int32>>(), mem::align<slice<int32>>());
+show('map', mem::size<map<int32, int32>>(), mem::align<map<int32, int32>>());
+show('int32?', mem::size<int32?>(), mem::align<int32?>());
+show('string?', mem::size<string?>(), mem::align<string?>());
+show('result', mem::size<result<int32, string>>(), mem::align<result<int32, string>>());
+show('status', mem::size<status<string>>(), mem::align<status<string>>());
+show('function', mem::size<function<int32(int32)>>(), mem::align<function<int32(int32)>>());
+show('interface', mem::size<shape>(), mem::align<shape>());
+show('class', mem::size<Handle>(), mem::align<Handle>());
+show('Handle?', mem::size<Handle?>(), mem::align<Handle?>());
+show('weak', mem::size<weak<Handle>>(), mem::align<weak<Handle>>());
+show('type_id', mem::size<type_id>(), mem::align<type_id>());

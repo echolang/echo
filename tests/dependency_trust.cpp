@@ -6,7 +6,6 @@
 #include <Compiler/Lsp/LspSession.h>
 #include <Parser/ManifestParser.h>
 #include <filesystem>
-#include <fstream>
 #include <string>
 
 #include "subprocess.h"
@@ -22,6 +21,7 @@ namespace
 
 using EchoTests::ProcessResult;
 using EchoTests::quoted;
+using EchoTests::read_text;
 using EchoTests::write_file;
 
 class ScopedProject : public EchoTests::ScopedProject
@@ -55,12 +55,6 @@ void write_project(const fs::path &root, const std::string &extra)
         "#[depends: \"../dep\"]\n");
 
     write_file(root / "app" / "main.eco", "echo twice(21);\n");
-}
-
-std::string read_text(const fs::path &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
 // the `--explain cache` line for one module, or empty

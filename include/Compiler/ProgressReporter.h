@@ -41,6 +41,9 @@ namespace Compiler
         t_tool,
         t_hook,
 
+        // a framework image this program links, built by a child echoc before the program is compiled
+        t_framework,
+
         // running a test, which is the one phase that is not a step of a compile - what `echoc test` does
         // *after* every other row has been committed. It shares this vocabulary rather than having one of
         // its own because it shares the line: Compiler::ProgressReporter is the only thing allowed to move

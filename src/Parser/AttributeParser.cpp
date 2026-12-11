@@ -5,10 +5,36 @@
 #include "Token.h"
 
 #include "AST/ASTAttributes.h"
+#include "AST/ASTFrameworkAvailability.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTWasm.h"
 
 #include <fmt/format.h>
+
+std::optional<AST::FrameworkVersion> Parser::read_available_attribute(Parser::Payload &payload, AST::AttributeNode *attribute)
+{
+    std::optional<std::string> since = read_attribute_value(
+        payload, attribute, "available",
+        [](AST::AttributeReader &reader, const AST::AttributeValue &written) {
+            return reader.string(written);
+        }
+    );
+
+    if (!since.has_value()) {
+        return std::nullopt;
+    }
+
+    std::optional<AST::FrameworkVersion> version = AST::framework_version_of(*since);
+
+    if (!version.has_value()) {
+        payload.collector.collect_issue<AST::Issue::InvalidAttributeValue>(
+            payload.context.code_ref(attribute->attribute_tokens),
+            fmt::format("'{}' is not a version - the 'available' attribute wants one like \"0.4\" or \"1.2.3\".", *since)
+        );
+    }
+
+    return version;
+}
 
 void Parser::report_attribute_refusals(Parser::Payload &payload, const AST::AttributeReader &reader)
 {

@@ -14,6 +14,7 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <charconv>
 #include <optional>
 #include <string_view>
@@ -177,22 +178,28 @@ std::string Compiler::module_warnings_record(
     const AST::ObjectPrivacy &privacy
 )
 {
+    std::string record(k_header);
+
+    const auto is_own_warning = [&module](const auto &issue) {
+        return issue->severity == AST::IssueSeverity::Warning && issue->code_ref.module == &module;
+    };
+
+    if (std::none_of(bundle.collector.issues.begin(), bundle.collector.issues.end(), is_own_warning)) {
+        return record;
+    }
+
     // the object-private functions, as spans over their token collections: from the first parameter,
     // whose default a dormant function does not check either, to the closing brace
     std::vector<std::tuple<const TokenCollection *, size_t, size_t>> bodies;
 
-    for (AST::FunctionDeclNode *fn : module.nodes.of_type<AST::FunctionDeclNode>()) {
-        if (fn == nullptr || fn->declared_in.module != &module || !privacy.body_is_object_private(*fn)) {
+    for (const AST::PrivateBody &body : privacy.private_bodies(module)) {
+        if (!body.span.has_value()) {
             continue;
         }
 
-        const auto span = AST::written_body_span(*fn);
-        if (!span.has_value()) {
-            continue;
-        }
-
+        const AST::FunctionDeclNode *fn = body.fn;
         const TokenCollection &tokens = fn->body->token_brace->get_collection_ref();
-        size_t open = span->first;
+        size_t open = body.span->first;
 
         for (const AST::VarDeclNode *arg : fn->args) {
             // the token before the name, since a span's open is exclusive
@@ -202,13 +209,11 @@ std::string Compiler::module_warnings_record(
             }
         }
 
-        bodies.emplace_back(&tokens, open, span->second);
+        bodies.emplace_back(&tokens, open, body.span->second);
     }
 
-    std::string record(k_header);
-
     for (const auto &issue : bundle.collector.issues) {
-        if (issue->severity != AST::IssueSeverity::Warning || issue->code_ref.module != &module) {
+        if (!is_own_warning(issue)) {
             continue;
         }
 

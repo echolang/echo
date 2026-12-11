@@ -1,6 +1,7 @@
 #include "Compiler/ParsePipeline.h"
 
 #include "eco.h"
+#include "AST/ASTFrameworkAvailability.h"
 #include "AST/ASTAccessPass.h"
 #include "AST/ASTConstantExpander.h"
 #include "AST/ASTDiagnostic.h"
@@ -235,6 +236,46 @@ namespace
         std::map<std::filesystem::path, const AST::Module *> module_by_path;
         std::unordered_set<const AST::Module *> compiler_supplied;
 
+        // oldest version of each framework a program built here runs on: the lowest an `sdk`
+        // requirement names. keyed by the framework the requirement resolved to, which its members share
+        std::map<std::string, AST::FrameworkVersion> framework_minimum;
+
+        // the frameworks whose system interface the program asks for (`spi: true`)
+        std::set<std::string> spi_allowed;
+        std::map<std::filesystem::path, const Parser::ModuleManifest *> manifest_by_path;
+
+        for (const Parser::ModuleManifest *entry : manifests) {
+            manifest_by_path.emplace(entry->path, entry);
+        }
+
+        for (const Parser::ModuleManifest *entry : manifests) {
+            for (const Parser::ModuleRequirement &requirement : entry->requirements) {
+                const auto required = manifest_by_path.find(requirement.resolved);
+
+                if (requirement.source_kind != Parser::RequirementSourceKind::t_sdk || required == manifest_by_path.end()
+                    || required->second->framework.empty()) {
+                    continue;
+                }
+
+                if (requirement.spi) {
+                    spi_allowed.insert(required->second->framework);
+                }
+
+                // the manifest refused one that does not parse, so none is kept to shadow a lower one
+                std::optional<AST::FrameworkVersion> wanted = AST::framework_version_of(requirement.version);
+
+                if (!wanted) {
+                    continue;
+                }
+
+                auto [held, inserted] = framework_minimum.emplace(required->second->framework, *wanted);
+
+                if (!inserted && wanted->packed < held->second.packed) {
+                    held->second = std::move(*wanted);
+                }
+            }
+        }
+
         for (const Parser::ModuleManifest *entry : manifests) {
             const Parser::ModuleManifest &manifest = *entry;
 
@@ -246,6 +287,14 @@ namespace
             module.compiler_supplied = Compiler::is_compiler_supplied_module(manifest);
             module.writes_compiler_attributes = module.compiler_supplied || !with_stdlib;
             module.directory = manifest.directory;
+            module.framework = manifest.framework;
+            module.is_interface = manifest.is_interface;
+            module.framework_private = manifest.framework_private;
+            module.spi_allowed = spi_allowed.count(manifest.framework) != 0;
+
+            if (const auto minimum = framework_minimum.find(manifest.framework); minimum != framework_minimum.end()) {
+                module.framework_minimum = minimum->second;
+            }
 
             if (!manifest.directory.empty() && !module.compiler_supplied) {
                 module.proofs_directory = manifest.proofs_dir.empty() ? manifest.directory / "proofs" : manifest.proofs_dir;

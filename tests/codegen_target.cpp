@@ -143,17 +143,24 @@ TEST_CASE("musl libc is this machine's arch", "[target]")
 #endif
 }
 
-TEST_CASE("linux target-os stays the host triple even on build", "[target]")
+TEST_CASE("linux target-os on build is this machine on linux and a cross elsewhere", "[target]")
 {
     Compiler::TargetFacts facts;
     Compiler::CodegenTarget target;
     std::string error;
 
     REQUIRE(Compiler::TargetFacts::resolve("linux", "", {}, facts, error));
+
+#if defined(__linux__)
     REQUIRE(Compiler::resolve_codegen_target(facts, false, target, error));
     REQUIRE_FALSE(target.is_cross());
     REQUIRE(target.triple().empty());
     REQUIRE(target.apple_sdk().empty());
+#else
+    // another OS's binary needs that OS's libc to link against
+    REQUIRE_FALSE(Compiler::resolve_codegen_target(facts, false, target, error));
+    REQUIRE(error.find("--sysroot") != std::string::npos);
+#endif
 }
 
 TEST_CASE("ios build on Darwin is the simulator on this arch", "[target]")

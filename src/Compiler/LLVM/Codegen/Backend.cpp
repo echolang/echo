@@ -8,6 +8,7 @@
 #include "Compiler/AllocRuntime.h"
 #include "Compiler/SpawnRuntime.h"
 #include "Compiler/ArtifactFile.h"
+#include "Compiler/ElfLinker.h"
 #include "Compiler/ArtifactSeal.h"
 #include "Compiler/CodegenTarget.h"
 #include "Compiler/HostTool.h"
@@ -773,7 +774,7 @@ bool Backend::link_program(
         // (the link itself, not its target) the way C objects and `ld -r` already do
         Compiler::clear_artifact_path(executable_name);
 
-        if (!Compiler::run_tool(command)) {
+        if (!Compiler::run_tool(command, Compiler::link_environment(_ctx.options.codegen))) {
             return false;
         }
 
@@ -786,7 +787,10 @@ bool Backend::link_program(
     // driver below is the one that knows `-target` / `-isysroot` for the row.
     // a native library is the other skip: those flags produce a command, and
     // clang -shared is the loadable-object recipe CBuild already trusts
-    if (!_ctx.options.codegen.is_cross() && !_ctx.options.codegen.is_native_library()) {
+    // and a program linking a framework, whose exports the fast path's list would narrow
+    if (!_ctx.options.codegen.is_cross()
+        && !_ctx.options.codegen.is_native_library()
+        && !_ctx.options.codegen.shares_identity()) {
         if (const auto command = host_linker_command(executable_name, objects, link_objects, link_words, _ctx.target_triple)) {
             const std::optional<std::string> digest = digest_of(command.value());
 
@@ -827,6 +831,7 @@ bool Backend::link_program(
 
     append_objects(fallback, objects);
     append_objects(fallback, link_objects);
+    Compiler::append_linked_images(fallback, _ctx.options.codegen);
     if (_ctx.options.codegen.uses_musl()) {
         Compiler::append_musl_link_tail(fallback, link_words);
     } else {

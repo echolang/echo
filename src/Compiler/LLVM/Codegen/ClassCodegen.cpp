@@ -1,3 +1,4 @@
+#include "Compiler/LLVM/Codegen/FrameworkImage.h"
 #include "Compiler/LLVM/Codegen/ClassCodegen.h"
 #include "Compiler/LLVM/Codegen/AbortCodegen.h"
 #include "Compiler/LLVM/Codegen/CountAccess.h"
@@ -835,7 +836,9 @@ llvm::Function *ClassCodegen::build_release_thunk(
             // say so, rather than pointing at memory that has been handed back to malloc
             // **guarded only where a written destructor runs**: that is the one body handed `$this`.
             // a synthesized teardown only drops fields. an environment's teardown is a run-time fact, so it is guarded in its block
-            if (complex == nullptr) {
+            // a class a framework image defines is torn down the way the loaded version says: through
+            // its typeinfo, as an environment is, since this program cannot know its fields
+            if (complex == nullptr || Compiler::LLVM::class_is_the_images(_ctx, *complex)) {
                 gen_typeinfo_deinit_call(handle, access);
             }
             else if (complex->deinit() != nullptr && AST::find_destructor(complex) != nullptr) {

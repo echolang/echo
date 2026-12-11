@@ -21,13 +21,19 @@ namespace Compiler
     //
     // true when the program was found and exited zero. Its own stdout and stderr are inherited, so a
     // clang diagnostic reaches the terminal as clang wrote it rather than through a renderer that would
-    // have to pretend it understood it
-    bool run_tool(const std::vector<std::string> &argv);
+    // have to pretend it understood it. `extra_env` is added to the child's copy of this environment
+    bool run_tool(
+        const std::vector<std::string> &argv,
+        const std::vector<std::pair<std::string, std::string>> &extra_env = {}
+    );
 
     // the same spawn as run_tool, returning the child's exit code. 127 if the program was not found
     // or would not start. `echoc run` on a host that cannot JIT uses this so the program's status is
     // the process's status
-    int run_wait(const std::vector<std::string> &argv);
+    int run_wait(
+        const std::vector<std::string> &argv,
+        const std::vector<std::pair<std::string, std::string>> &extra_env = {}
+    );
 
     // execute `program` with `argv` as the child's argv. argv[0] is the name the child
     // sees, which is not always the path that was exec'd - a JIT-compatible `echoc run`
@@ -162,6 +168,10 @@ namespace Compiler
         std::vector<std::string> &argv,
         const std::vector<std::string> &link_words
     );
+
+    // framework images this program links, and the rpath for each, after the objects so a symbol
+    // only an image defines resolves against it
+    void append_linked_images(std::vector<std::string> &argv, const CodegenTarget &target);
 
     // `-target` / `--sysroot` / `-isysroot` / Windows CRT includes for this row.
     // the dispatcher is the row: WASI, musl, Darwin/iOS, Windows, else nothing.

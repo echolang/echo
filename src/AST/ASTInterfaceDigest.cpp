@@ -161,25 +161,21 @@ uint64_t interface_digest(
         }
     }
 
-    for (FunctionDeclNode *fn : module.nodes.of_type<FunctionDeclNode>()) {
+    for (const PrivateBody &body : privacy.private_bodies(module)) {
+        const FunctionDeclNode &fn = *body.fn;
+
         // a closure is inside its enclosing body, which is elided whole
-        if (fn == nullptr || fn->is_closure || fn->declared_in.module != &module
-            || !privacy.body_is_object_private(*fn)) {
+        if (fn.is_closure || !body.span.has_value() || !fn.body->token_brace->belongs_to(tokens)) {
             continue;
         }
 
-        const auto span = written_body_span(*fn);
-        if (!span.has_value() || !fn->body->token_brace->belongs_to(tokens)) {
-            continue;
-        }
-
-        const auto [open, close] = *span;
+        const auto [open, close] = *body.span;
 
         for (size_t i = open + 1; i < close; i++) {
             roles[i] = TokenRole::t_skipped;
         }
 
-        exempt_private_head(tokens, *fn, open, roles);
+        exempt_private_head(tokens, fn, open, roles);
         demote(roles, open);
         demote(roles, close);
     }

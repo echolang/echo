@@ -1,4 +1,5 @@
 #include "AST/ASTFunctionEmission.h"
+#include "AST/ASTModule.h"
 #include "AST/FunctionDeclNode.h"
 
 // the order of the arms is the whole content of this function, because the properties overlap: a
@@ -76,6 +77,13 @@ bool AST::declaration_owes_a_body(const AST::FunctionDeclNode *decl)
 
     // its parser plants the body, and has already reported one it could not read
     if (decl->is_law_or_proof()) {
+        return false;
+    }
+
+    // a framework's interface: the image defines the body, except of a template or an `#[inline]`,
+    // which each program compiles in from the interface
+    if (decl->declared_in.module != nullptr && decl->declared_in.module->is_interface
+        && !decl->is_generic() && !decl->is_inline) {
         return false;
     }
 

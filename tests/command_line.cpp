@@ -200,7 +200,7 @@ TEST_CASE("a flag carries no value machinery and a valued one carries exactly on
     // valued option with no acceptance rule fails here rather than accepting anything forever
     const std::set<Opt> free_text = {
         Opt::t_output, Opt::t_module, Opt::t_target, Opt::t_build_dir, Opt::t_package_dir, Opt::t_link, Opt::t_define,
-        Opt::t_target_cpu, Opt::t_target_features, Opt::t_dir, Opt::t_report, Opt::t_emit_obligations
+        Opt::t_target_cpu, Opt::t_target_features, Opt::t_dir, Opt::t_report, Opt::t_emit_obligations, Opt::t_sysroot
     };
 
     for (const CommandLineOption &option : Compiler::command_line_options()) {
@@ -462,7 +462,7 @@ TEST_CASE("a refusal says which mistake was made", "[cli]")
     REQUIRE(refusal({}) == "No command given.");
 
     REQUIRE(refusal({ "compile", "a.eco" })
-        == "'compile' is not an echoc command. Write 'run', 'build', 'install', 'test', 'prove', 'clean', 'lsp' or 'profile'.");
+        == "'compile' is not an echoc command. Write 'run', 'build', 'install', 'test', 'prove', 'clean', 'lsp', 'profile' or 'abi'.");
 
     REQUIRE(refusal({ "run", "--nonsense", "a.eco" }) == "Unknown option '--nonsense'.");
 
@@ -555,6 +555,12 @@ TEST_CASE("a refusal says which mistake was made", "[cli]")
     REQUIRE(contains(refusal({ "build", "--target-libc", "glibc", "-o", "out", "a.eco" }), "Unknown '--target-libc'"));
     REQUIRE(refusal({ "build", "--target-libc", "musl", "-o", "out", "a.eco" }) == "<accepted>");
     REQUIRE(resolved({ "build", "--target-libc", "musl", "-o", "out", "a.eco" }).target_libc == "musl");
+
+    REQUIRE(refusal({ "run", "--sysroot", "/r", "a.eco" }) == "'run' does not take '--sysroot'.");
+    REQUIRE(refusal({ "test", "--sysroot", "/r", "a.eco" }) == "'test' does not take '--sysroot'.");
+    REQUIRE(refusal({ "install", "--sysroot", "/r" }) == "'install' does not take '--sysroot'.");
+    REQUIRE(refusal({ "build", "--sysroot", "/r", "-o", "out", "a.eco" }) == "<accepted>");
+    REQUIRE(resolved({ "build", "--sysroot", "/r", "-o", "out", "a.eco" }).sysroot == "/r");
 }
 
 // **a flag a subcommand accepts and silently ignores is worse than one it rejects, and a *value* is no
@@ -1097,7 +1103,8 @@ TEST_CASE("the usage line is built from the table", "[cli]")
         "  echoc prove [options] <sources...>\n"
         "  echoc clean [options]\n"
         "  echoc lsp [options]\n"
-        "  echoc profile [options] <file>\n");
+        "  echoc profile [options] <file>\n"
+        "  echoc abi [options] diff <old> <new>\n");
 }
 
 TEST_CASE("a refusal is the sentence, the usage and where to read more", "[cli]")
