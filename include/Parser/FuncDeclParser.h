@@ -214,6 +214,10 @@ namespace Parser
     {
         Token::Type closing = Token::Type::t_close_paren;
         ParameterListKind kind = ParameterListKind::t_ordinary;
+        // whether the caller keeps this parse. unset is a declaration reconciled by its site, which
+        // keeps the body pass's list. a discarded parse keeps its defaults' closures off the file
+        // root and out of the arena
+        std::optional<bool> kept;
     };
 
     // reads a parameter list up to and *including* its closing token, appending each parameter to

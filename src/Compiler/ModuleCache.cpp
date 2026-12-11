@@ -206,6 +206,7 @@ bool Compiler::compute_module_keys(
     const Parser::ActiveTargets &active_targets,
     bool optimize,
     const BuildLayout &layout,
+    const std::map<std::string, uint64_t> *interface_digests,
     std::map<std::string, ModuleCacheKey> &out_keys,
     std::string &out_error
 )
@@ -331,10 +332,10 @@ bool Compiler::compute_module_keys(
         }
     }
 
-    // name and digest by canonical manifest path, because that is what `depends` holds
+    // name and outward digest by canonical manifest path, because that is what `depends` holds
     std::map<std::filesystem::path, std::pair<std::string, uint64_t>> keyed_by_path;
 
-    // the digest of every module already keyed, in order - see the fold below
+    // the outward digest of every module already keyed, in order - see the fold below
     uint64_t preceding = k_fnv_offset_basis;
     std::vector<std::pair<std::string, std::string>> keyed_before;
 
@@ -344,6 +345,15 @@ bool Compiler::compute_module_keys(
         ModuleCacheKey key;
         key.environment = environment;
         uint64_t hash = environment;
+
+        // **what a later module folds of this one**: everything below except the sources' bytes, which
+        // the interface digest stands in for - see the declaration. folded beside `hash` rather than
+        // after it, so it cannot pick up this module's own dependencies twice
+        const auto interface = interface_digests != nullptr
+            ? interface_digests->find(manifest.name)
+            : std::map<std::string, uint64_t>::const_iterator();
+        const bool has_interface = interface_digests != nullptr && interface != interface_digests->end();
+        uint64_t outward = environment;
 
         hash = fnv1a64(manifest.name, hash);
         hash = fnv1a64(manifest.version, hash);
@@ -368,6 +378,9 @@ bool Compiler::compute_module_keys(
             key.configuration.push_back(options.coverage_stdlib() ? "coverage=stdlib" : "coverage=1");
         }
 
+        // the name, the version and what the parser was told, the same as `hash` has so far
+        outward = fnv1a64(&hash, sizeof(hash), outward);
+
         // the manifest's own bytes: its source list, its dependencies and its comments are all part of what
         // the module is. Hashing the expanded file list instead would miss a pattern that stopped matching
         const std::optional<std::string> manifest_bytes = read_whole_file(manifest.path);
@@ -379,6 +392,7 @@ bool Compiler::compute_module_keys(
         const uint64_t manifest_digest = fnv1a64(manifest_bytes.value(), k_fnv_offset_basis);
         key.inputs.emplace_back(manifest.path, manifest_digest);
         hash = fnv1a64(&manifest_digest, sizeof(manifest_digest), hash);
+        outward = fnv1a64(&manifest_digest, sizeof(manifest_digest), outward);
 
         // **through the one owner of what this module compiles**, which is also what handed the parser its
         // file list. Two merges of "the manifest's sources plus whichever scopes apply" would be a cache
@@ -393,7 +407,12 @@ bool Compiler::compute_module_keys(
         // every existing project's, shared across every target of a build
         for (const std::string &target : contribution.active_targets) {
             hash = fnv1a64(target, hash);
+            outward = fnv1a64(target, outward);
             key.configuration.push_back("target=" + target);
+        }
+
+        if (has_interface) {
+            outward = fnv1a64(&interface->second, sizeof(interface->second), outward);
         }
 
         // `sources` is already sorted by the manifest reader, and a scope's files follow the module's own
@@ -411,6 +430,11 @@ bool Compiler::compute_module_keys(
             // the path as well as the content: renaming a file changes the module even when no byte of it did
             hash = fnv1a64(source.filename().string(), hash);
             hash = fnv1a64(&digest, sizeof(digest), hash);
+
+            if (!has_interface) {
+                outward = fnv1a64(source.filename().string(), outward);
+                outward = fnv1a64(&digest, sizeof(digest), outward);
+            }
         }
 
         // identity of this module's source and configuration, before embed file *contents*.
@@ -444,11 +468,16 @@ bool Compiler::compute_module_keys(
                 key.inputs.emplace_back(embedded, digest);
                 hash = fnv1a64(embedded.filename().string(), hash);
                 hash = fnv1a64(&digest, sizeof(digest), hash);
+
+                // an embedded file a template reads is in every copy of it, so the outward digest keeps
+                // them all
+                outward = fnv1a64(embedded.filename().string(), outward);
+                outward = fnv1a64(&digest, sizeof(digest), outward);
             }
         }
 
-        // and every dependency's key. The topological order guarantees they are already computed - if one is
-        // missing the graph was not ordered, which is a resolver bug rather than a user error
+        // and every dependency's outward digest. The topological order guarantees they are already computed -
+        // if one is missing the graph was not ordered, which is a resolver bug rather than a user error
         for (const std::filesystem::path &dependency : contribution.depends) {
             auto found = keyed_by_path.find(dependency);
             if (found == keyed_by_path.end()) {
@@ -473,7 +502,8 @@ bool Compiler::compute_module_keys(
         //
         // so the key folds in the running digest of everything before it. Conservative - adding an unrelated
         // library ahead of this one invalidates it - but the alternative is a stale object that links
-        // silently, and the conservative direction is the only safe one to be wrong in
+        // silently, and the conservative direction is the only safe one to be wrong in. what it folds of
+        // each is its outward digest, so a body only that module's object reads is not part of it
         hash = fnv1a64(&preceding, sizeof(preceding), hash);
         key.preceding = keyed_before;
 
@@ -484,9 +514,9 @@ bool Compiler::compute_module_keys(
 
         key.hex = to_hex(hash);
 
-        keyed_by_path.emplace(manifest.path, std::make_pair(manifest.name, hash));
-        preceding = fnv1a64(&hash, sizeof(hash), preceding);
-        keyed_before.emplace_back(manifest.name, key.hex);
+        keyed_by_path.emplace(manifest.path, std::make_pair(manifest.name, outward));
+        preceding = fnv1a64(&outward, sizeof(outward), preceding);
+        keyed_before.emplace_back(manifest.name, to_hex(outward));
         out_keys.emplace(manifest.name, std::move(key));
     }
 

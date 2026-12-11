@@ -82,6 +82,11 @@ namespace AST
 
     LiveCalls live_calls(Bundle &bundle);
 
+    // **a body no pass walks this build**: AST::ObjectPrivacy said only its object reads it, and the
+    // driver links that object (Module::object_reused). nothing runs there, like t_generic, and it
+    // never becomes t_owned. FunctionDeclNode::body_dormant, written by AST::mark_dormant_bodies
+    bool body_is_dormant(const FunctionDeclNode &fn);
+
     // a template is never walked; a t_owned body is done for every lowering that mints
     bool function_is_fixpoint_open(const FunctionDeclNode &fn);
 

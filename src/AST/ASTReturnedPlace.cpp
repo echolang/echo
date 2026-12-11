@@ -204,16 +204,16 @@ namespace
 
 };
 
+bool borrow_result_reads_body(const FunctionDeclNode &fn)
+{
+    return fn.has_receiver() && fn.body != nullptr && fn.get_return_type().is_pointer();
+}
+
 BorrowResult borrow_result_of(FunctionDeclNode *fn)
 {
     BorrowResult none;
 
-    if (fn == nullptr || !fn->has_receiver() || fn->body == nullptr || fn->args.empty()
-        || fn->args[0] == nullptr) {
-        return none;
-    }
-
-    if (!fn->get_return_type().is_pointer()) {
+    if (fn == nullptr || !borrow_result_reads_body(*fn) || fn->args.empty() || fn->args[0] == nullptr) {
         return none;
     }
 

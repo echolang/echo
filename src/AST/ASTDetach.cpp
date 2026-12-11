@@ -4,6 +4,7 @@
 #include "AST/ASTNode.h"
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ExprNode.h"
+#include "AST/FunctionDeclNode.h"
 
 #include <unordered_set>
 
@@ -54,6 +55,35 @@ void AST::collect_subtree(AST::Node &root, std::unordered_set<const AST::Node *>
 {
     DetachedNodes detached(gone);
     detached.collect(root);
+}
+
+void AST::forget_discarded_closures(AST::NodeCollection &nodes, AST::Node &root)
+{
+    // the body is not an edge of the expression, so it is walked by hand for the closures it holds
+    struct Discarded : AST::RecursiveVisitor
+    {
+        std::unordered_set<const AST::Node *> gone;
+
+        void visit_closure_expr(AST::ClosureExprNode &node) override {
+            AST::RecursiveVisitor::visit_closure_expr(node);
+
+            if (node.decl == nullptr) {
+                return;
+            }
+
+            AST::FunctionDeclNode *decl = node.decl;
+            node.decl = nullptr;
+            AST::collect_subtree(*decl, gone);
+            decl->accept(*this);
+        }
+    };
+
+    Discarded discarded;
+    root.accept(discarded);
+
+    if (!discarded.gone.empty()) {
+        nodes.forget(discarded.gone);
+    }
 }
 
 void AST::DetachBatch::flush(AST::Bundle &bundle)

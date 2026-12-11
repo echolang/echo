@@ -479,6 +479,10 @@ namespace AST
         // skips. a clone resets it with region_state
         bool body_concrete = false;
 
+        // **no semantic pass walks this body this build** - AST::body_is_dormant. written once, before
+        // the passes, by AST::mark_dormant_bodies; a clone resets it
+        bool body_dormant = false;
+
         // `$this` paths this method moved and did not fill. empty after t_owned is a getter.
         // a clone resets it with region_state. BodyPending waits on t_owned for a method body
         std::vector<std::vector<std::string>> receiver_consumed_paths;

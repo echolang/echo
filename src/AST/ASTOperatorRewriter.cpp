@@ -42,6 +42,7 @@
 #include <cassert>
 #include <stdexcept>
 #include <fmt/core.h>
+#include <utility>
 
 namespace AST
 {
@@ -64,10 +65,10 @@ bool OperatorRewriter::run_round()
         _current_module = module_ptr.get();
 
         for_each_semantic_root(*module_ptr, [&](File &file, ScopeNode &root) {
-            // per file, so a case's hoist names do not move when an unrelated file above it grows a
-            // literal - the locality OwnershipPass::_temporary_count has per body. a round that hoists
-            // nothing new leaves the numbering exactly where the round that did put it, because a
-            // decided literal is never hoisted twice
+            // the file root's own numbering. a function numbers its own, the locality
+            // OwnershipPass::_temporary_count has - see visitFunctionDecl. a round that hoists nothing
+            // new leaves the numbering exactly where the round that did put it, because a decided
+            // literal is never hoisted twice
             _hoist_count = 0;
             _current_file = &file;
             _current_function = nullptr;
@@ -664,12 +665,17 @@ void OperatorRewriter::visitFunctionDecl(FunctionDeclNode &node)
 
         FunctionDeclNode *enclosing = _current_function;
         _current_function = &node;
+
+        // per body, so a sibling that grows a literal, or is not walked at all, cannot renumber this one
+        const size_t enclosing_count = std::exchange(_hoist_count, 0);
+
         // param defaults are not a visitScope child: a hoist left in `_hoisted` would plant on the
         // file root, and the function would read a `$__lit` it never allocated
         const bool was_in_statement = _in_scope_statement;
         _in_scope_statement = false;
         RecursiveVisitor::visitFunctionDecl(node);
         _in_scope_statement = was_in_statement;
+        _hoist_count = enclosing_count;
         _current_function = enclosing;
 
         const bool changed_here = _changed;

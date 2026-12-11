@@ -157,6 +157,12 @@ namespace Compiler
             return _prints != 0;
         }
 
+        // **may a reused module's object-private bodies go unanalysed** (AST::mark_dormant_bodies).
+        // no for a whole-program build, which reuses no object; for a checked run, whose laws read
+        // callee bodies; and for the two dumps of the analysed tree, which would print it half done.
+        // whether the invocation links per-module objects at all - the JIT does not - is the caller's
+        bool reuses_module_bodies() const;
+
     private:
 
         unsigned int _prints = 0;

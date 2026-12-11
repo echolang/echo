@@ -95,6 +95,11 @@ namespace AST
         // included. written by AST::retire_laws
         bool checks_laws = false;
 
+        // does this build link the module's cached object rather than emit one. its object-private
+        // bodies are then dormant - AST::body_is_dormant - and no semantic pass walks them. written
+        // by the driver, before the semantic passes, from the plan that served the object
+        bool object_reused = false;
+
         // the directory a relative `std::embed` path may not leave. a manifest module's own
         // directory; empty for a loose `main` module, where the jail is the calling file's parent
         std::filesystem::path directory;

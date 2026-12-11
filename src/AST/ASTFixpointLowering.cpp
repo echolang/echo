@@ -8,6 +8,8 @@
 #include "AST/FunctionDeclNode.h"
 #include "AST/ScopeNode.h"
 
+#include <utility>
+
 namespace AST
 {
 
@@ -35,8 +37,7 @@ bool FixpointLowering::run_round()
         _current_module = module_ptr.get();
 
         for_each_semantic_root(*module_ptr, [&](File &file, ScopeNode &root) {
-            // the hoist numbering restarts here, and this line is the whole of the per-file rule: a
-            // name minted in one file cannot be renumbered by an unrelated file above it growing one
+            // the file root's own numbering. a function numbers its own - see walk_function
             _hoist_count = 0;
             _current_file = &file;
             root.accept(*this);
@@ -66,10 +67,15 @@ void FixpointLowering::forget(Node &root)
 
 void FixpointLowering::walk_function(FunctionDeclNode &node)
 {
+    // **the hoist numbering is per body**, so a name minted in one cannot be renumbered by a sibling
+    // growing one, or by a sibling not being walked at all - a dormant body, an instance some other
+    // program asked for. an instance's names are then a function of its template alone
+    const size_t enclosing_count = std::exchange(_hoist_count, 0);
     FunctionDeclNode *enclosing = _current_function;
     _current_function = &node;
     RecursiveVisitor::visitFunctionDecl(node);
     _current_function = enclosing;
+    _hoist_count = enclosing_count;
 }
 
 void FixpointLowering::visitFunctionDecl(FunctionDeclNode &node)

@@ -353,8 +353,10 @@ namespace
 
             FunctionDeclNode *consume = node.decl;
 
+            // a dormant callee is never waited on: ObjectPrivacy left it dormant only because its
+            // type moves nothing out of a receiver, so it has no receiver_consumed_paths to wait for
             if (consume != nullptr && consume->has_receiver() && consume->body != nullptr
-                && !consume->is_generic()
+                && !consume->is_generic() && !body_is_dormant(*consume)
                 && consume->region_state != RegionState::t_owned) {
                 // **the same cycle seat as borrow_callee_still_arriving.** a method that is only
                 // waiting on this body (or on a cycle through it) cannot be asked to be `t_owned`
@@ -561,14 +563,19 @@ namespace
 
 }
 
+bool body_is_dormant(const FunctionDeclNode &fn)
+{
+    return fn.body_dormant;
+}
+
 bool function_is_fixpoint_open(const FunctionDeclNode &fn)
 {
-    return !fn.is_generic() && region_accepts_mutation(fn.region_state);
+    return !fn.is_generic() && region_accepts_mutation(fn.region_state) && !body_is_dormant(fn);
 }
 
 bool function_needs_typing(const FunctionDeclNode &fn)
 {
-    return !fn.is_generic();
+    return !fn.is_generic() && !body_is_dormant(fn);
 }
 
 bool function_is_settled(const FunctionDeclNode &fn)

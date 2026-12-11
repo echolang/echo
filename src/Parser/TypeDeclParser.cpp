@@ -9,6 +9,7 @@
 #include "Parser/OperatorDeclParser.h"
 
 #include "AST/ASTAttributes.h"
+#include "AST/ASTClone.h"
 #include "AST/ASTConformance.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTConstructor.h"
@@ -17,7 +18,6 @@
 #include "AST/ASTDetach.h"
 #include "AST/ASTFunctionRegistry.h"
 #include "AST/ASTMemberLookup.h"
-#include "AST/ASTRecursiveVisitor.h"
 #include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
@@ -31,7 +31,6 @@
 #include "Parser/VisibilityParser.h"
 
 #include <fmt/core.h>
-#include <unordered_set>
 #include <vector>
 
 // the node a previous pass already registered for this declaration site, or null when the running
@@ -47,31 +46,6 @@ static AST::FunctionDeclNode *reconciled_member_decl(Parser::Payload &payload, c
     AST::FunctionDeclNode *decl = payload.collector.functions.find_by_declaration_site(site_token);
 
     return decl;
-}
-
-// a property is walked in both passes so they agree on where it ends. only the first walk keeps
-// the node; the discarded parse still allocated a ClosureExprNode and its FunctionDeclNode, and
-// TypeLowering::build_function_maps declares every FunctionDeclNode in the arena - two decls of
-// one mangled name
-static void forget_discarded_closure_decls(AST::Module &module, AST::ExprNode &expr)
-{
-    struct Forget : AST::RecursiveVisitor
-    {
-        std::unordered_set<const AST::Node *> gone;
-
-        void visit_closure_expr(AST::ClosureExprNode &node) override {
-            AST::RecursiveVisitor::visit_closure_expr(node);
-
-            if (node.decl != nullptr) {
-                AST::collect_subtree(*node.decl, gone);
-                node.decl = nullptr;
-            }
-        }
-    };
-
-    Forget forget;
-    expr.accept(forget);
-    module.nodes.forget(forget.gone);
 }
 
 bool Parser::publish_type_symbol(Parser::Payload &payload, AST::Namespace &ns, AST::TypeDeclNode &node)
@@ -1831,7 +1805,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                     payload.context.module, *struct_node, *var, payload.collector);
             }
             else if (var != nullptr && !var->is_static() && var->init_expr != nullptr) {
-                forget_discarded_closure_decls(payload.context.module, *var->init_expr);
+                // only the first walk keeps the node, so this parse's closures are a second set of decls
+                AST::forget_discarded_closures(payload.context.module.nodes, *var->init_expr);
             }
         }
         else if (starts_operatordecl(cursor)) {
@@ -2000,6 +1975,14 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                     }
 
                     payload.context.declaration_scope().add_funcdecl(*member);
+
+                    // a case's defaults were parsed by the first walk, whose root this pass replaced
+                    for (AST::VarDeclNode *arg : member->args) {
+                        if (arg != nullptr && arg->init_expr != nullptr) {
+                            AST::publish_cloned_closures(
+                                *arg->init_expr, &payload.context.declaration_scope(), nullptr, {});
+                        }
+                    }
                 }
             };
 

@@ -60,17 +60,23 @@ namespace Compiler
 
         // those entries joined with `;` and a trailing one: the on-disk `config` line
         static std::string configuration_record(const std::vector<std::string> &entries);
-        // each declared dependency's key, by module name
+        // each declared dependency's outward digest, by module name - see compute_module_keys
         std::vector<std::pair<std::string, std::string>> depends;
-        // every module keyed before this one, in order, with its key
+        // every module keyed before this one, in order, with its outward digest
         std::vector<std::pair<std::string, std::string>> preceding;
         // every file publishing a conversion this module can see, by file name. empty for the stdlib
         std::vector<std::pair<std::string, uint64_t>> conversions;
     };
 
-    // a key per module, by name. `manifests` in dependency order. a dependency contributes its key,
-    // so a leaf edit invalidates everything above it. `modules_with_tests` is per module (only the
-    // roots this invocation pointed at). `active_targets` is read through module_contribution_for
+    // a key per module, by name. `manifests` in dependency order. `modules_with_tests` is per module
+    // (only the roots this invocation pointed at). `active_targets` is read through
+    // module_contribution_for.
+    //
+    // **a module folds every earlier module's outward digest, not its key**: that module's key with its
+    // sources' bytes replaced by AST::interface_digest, so a body only its own object reads invalidates
+    // that object alone. `interface_digests` is those, by module name, and is only known once the bundle
+    // is parsed; without it (the program stamp, asked before any parse) each module's sources stand in
+    // for its interface, which is never laxer
     bool compute_module_keys(
         const std::vector<const Parser::ModuleManifest *> &manifests,
         const CompilerOptions &options,
@@ -79,6 +85,7 @@ namespace Compiler
         const Parser::ActiveTargets &active_targets,
         bool optimize,
         const BuildLayout &layout,
+        const std::map<std::string, uint64_t> *interface_digests,
         std::map<std::string, ModuleCacheKey> &out_keys,
         std::string &out_error);
 

@@ -373,24 +373,52 @@ TEST_CASE("a cache key is stable, and moves only for what changed", "[cache]")
         REQUIRE(line_starting_with(second.output, "stdlib").find("hit") != std::string::npos);
     }
 
-    SECTION("editing the library moves its key and its dependent's, but not the stdlib's")
+    SECTION("editing a body only the library's object reads moves its key and nothing else")
     {
         write_file(project.root() / "lib" / "src" / "lib.eco",
             "namespace cachelib;\n"
             "\n"
             "public function twice(int32 $n) : int32\n"
             "{\n"
-            "    return $n + $n;\n"
+            "    int32 $twice = $n + $n;\n"
+            "\n"
+            "    return $twice;\n"
             "}\n");
 
         const ProcessResult after = project.echoc(args, app_dir);
+        INFO(after.output);
+        REQUIRE(after.output.find("42") != std::string::npos);
 
         REQUIRE(cache_key(line_starting_with(after.output, "cachelib")) != cache_key(lib_before));
 
-        // transitively, without a second graph walk: a dependency contributes its whole key
-        REQUIRE(cache_key(line_starting_with(after.output, "app")) != cache_key(app_before));
+        // a dependent folds the library's interface, which a non-generic body is not part of - lines
+        // added inside it included
+        REQUIRE(cache_key(line_starting_with(after.output, "app")) == cache_key(app_before));
 
         // and nothing below it in the order is disturbed
+        REQUIRE(cache_key(line_starting_with(after.output, "stdlib")) == cache_key(stdlib_before));
+    }
+
+    SECTION("editing the library's interface moves its key and its dependent's, but not the stdlib's")
+    {
+        write_file(project.root() / "lib" / "src" / "lib.eco",
+            "namespace cachelib;\n"
+            "\n"
+            "public function twice(int32 $n, int32 $by = 2) : int32\n"
+            "{\n"
+            "    return $n * $by;\n"
+            "}\n");
+
+        const ProcessResult after = project.echoc(args, app_dir);
+        INFO(after.output);
+        REQUIRE(after.output.find("42") != std::string::npos);
+
+        REQUIRE(cache_key(line_starting_with(after.output, "cachelib")) != cache_key(lib_before));
+
+        // transitively, without a second graph walk: a dependency contributes its interface
+        REQUIRE(cache_key(line_starting_with(after.output, "app")) != cache_key(app_before));
+        REQUIRE(line_starting_with(after.output, "app").find("miss") != std::string::npos);
+
         REQUIRE(cache_key(line_starting_with(after.output, "stdlib")) == cache_key(stdlib_before));
     }
 
@@ -1091,6 +1119,7 @@ TEST_CASE("a miss names a module parsed before it", "[cache]")
     REQUIRE(first.exit_code == 0);
     INFO(first.output);
 
+    // a body only otherlib's object reads is not what cachelib can see of it
     write_file(project.root() / "other" / "src" / "lib.eco",
         "namespace otherlib;\n"
         "\n"
@@ -1099,15 +1128,34 @@ TEST_CASE("a miss names a module parsed before it", "[cache]")
         "    return $n + $n;\n"
         "}\n");
 
+    const ProcessResult body = project.echoc(args, app_dir);
+    REQUIRE(body.exit_code == 0);
+    INFO(body.output);
+
+    REQUIRE(line_starting_with(body.output, "otherlib").find("'lib.eco' changed") != std::string::npos);
+    REQUIRE(line_starting_with(body.output, "cachelib").find("hit") != std::string::npos);
+
+    // one more public declaration is: a module can name anything declared before it
+    write_file(project.root() / "other" / "src" / "lib.eco",
+        "namespace otherlib;\n"
+        "\n"
+        "public function twice(int32 $n) : int32\n"
+        "{\n"
+        "    return $n + $n;\n"
+        "}\n"
+        "\n"
+        "public function thrice(int32 $n) : int32\n"
+        "{\n"
+        "    return $n * 3;\n"
+        "}\n");
+
     const ProcessResult after = project.echoc(args, app_dir);
     REQUIRE(after.exit_code == 0);
     INFO(after.output);
 
-    REQUIRE(line_starting_with(after.output, "otherlib").find("'lib.eco' changed") != std::string::npos);
-
     const std::string line = line_starting_with(after.output, "cachelib");
     REQUIRE(line.find("miss") != std::string::npos);
-    REQUIRE(line.find("'otherlib', parsed before it, changed") != std::string::npos);
+    REQUIRE(line.find("the interface of 'otherlib', parsed before it, changed") != std::string::npos);
 }
 
 TEST_CASE("resolve_package_dir does not pick an ancestor vendor/", "[cache][packages]")

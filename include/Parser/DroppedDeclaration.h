@@ -8,6 +8,8 @@
 #include "Token.h"
 
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace Parser
 {
@@ -45,6 +47,12 @@ namespace Parser
         struct State;
         std::unique_ptr<State> _state;
     };
+
+    // **the extents a build that drops laws would have dropped**, as `[begin, end)` indices into a
+    // collection that kept them: this scanner run dry over each file, attributes included. what
+    // AST::interface_digest leaves out, since `prove` and `test --prove` keep every module's laws and
+    // no object holds one
+    std::vector<std::pair<size_t, size_t>> law_token_ranges(const TokenCollection &tokens);
 };
 
 #endif

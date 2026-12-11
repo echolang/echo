@@ -14,6 +14,7 @@
 #include "AST/ASTCoreTypes.h"
 #include "AST/ASTNode.h"
 #include "AST/ASTAttrCollect.h"
+#include "AST/ASTDiagnostic.h"
 
 #include "Token.h"
 
@@ -32,6 +33,12 @@ namespace AST
     {
     public:
         std::vector<std::unique_ptr<AST::IssueRecord>> issues;
+
+        // warnings a reused module's dormant bodies raised when its object was written, read back from
+        // the record beside it - Compiler::read_module_warnings. already flattened, since nothing
+        // raised them this build. printed ahead of `issues` and counted with them, except one a pass
+        // that still walks a dormant body (the parse, ConstantExpander) raised again - see replayed_only
+        std::vector<Diagnostic> replayed;
         ValueTypeCollection value_types = ValueTypeCollection();
         OperatorRegistry operators = OperatorRegistry();
         NamespaceManager namespaces = NamespaceManager();
@@ -110,6 +117,8 @@ namespace AST
         );
 
     private:
+        // `replayed` less every warning a live issue says again: same severity, code, message and span
+        std::vector<const Diagnostic *> replayed_only() const;
 
         // compiler-minted declarations that are not a module's source: `usize::max()` and
         // `int32::min()`. interned so two use sites share one FunctionDeclNode. AST::integer_bound_decl

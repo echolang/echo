@@ -104,15 +104,16 @@ bool compute_program_echo_key(
     const Compiler::ProgramStampPlan &plan,
     const Compiler::BuildLayout &layout,
     uint64_t &out_key,
-    std::map<std::string, Compiler::ModuleCacheKey> &out_module_keys,
     std::string &out_error
 )
 {
-    std::map<std::string, Compiler::ModuleCacheKey> &keys = out_module_keys;
+    // **as precise as the sources and no more**: no bundle is parsed yet, so each module's sources
+    // stand in for its interface. never laxer than the object keys the build computes after its parse
+    std::map<std::string, Compiler::ModuleCacheKey> keys;
 
     if (!Compiler::compute_module_keys(
             plan.manifests, plan.options, plan.options.facts, plan.test_modules, plan.active_targets,
-            plan.optimize_whole, layout, keys, out_error)) {
+            plan.optimize_whole, layout, /*interface_digests=*/nullptr, keys, out_error)) {
         return false;
     }
 
@@ -373,7 +374,7 @@ bool Compiler::plan_program_stamp(
         return false;
     }
 
-    if (!compute_program_echo_key(plan, request.layout, plan.echo_key, plan.module_keys, out_error)) {
+    if (!compute_program_echo_key(plan, request.layout, plan.echo_key, out_error)) {
         // an unreadable source is a build that is about to say so; no stamp rather than a second refusal
         out_error.clear();
         return true;

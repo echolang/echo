@@ -390,7 +390,7 @@ void AST::check_class_locals(Module &module, Collector &collector)
     });
 
     for (FunctionDeclNode *fn : module.nodes.of_type<FunctionDeclNode>()) {
-        if (fn == nullptr || fn->is_generic() || fn->body == nullptr) {
+        if (fn == nullptr || fn->is_generic() || fn->body == nullptr || body_is_dormant(*fn)) {
             continue;
         }
 

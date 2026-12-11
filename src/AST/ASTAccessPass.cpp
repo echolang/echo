@@ -40,6 +40,10 @@ void AccessPass::visitFunctionCallExpr(FunctionCallExprNode &node)
 
 void AccessPass::visitFunctionDecl(FunctionDeclNode &node)
 {
+    if (body_is_dormant(node)) {
+        return;
+    }
+
     FunctionDeclNode *previous = _current_function;
     _current_function = &node;
 

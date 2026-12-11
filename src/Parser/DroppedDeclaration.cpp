@@ -473,3 +473,60 @@ Parser::DroppedScan Parser::DroppedDeclarationScanner::locate(
 {
     return locate_dropped_declaration(tokens, index, facts, _state->enclosure, write, out_after, out);
 }
+
+std::vector<std::pair<size_t, size_t>> Parser::law_token_ranges(const TokenCollection &tokens)
+{
+    std::vector<std::pair<size_t, size_t>> ranges;
+
+    // a build that keeps its tests and drops its laws: only a law is located
+    Compiler::TargetFacts facts;
+    facts.tests = true;
+    facts.laws = false;
+
+    size_t index = 0;
+
+    while (index < tokens.size()) {
+        // one scan per file, as the filter does: its brace tracking starts at the file
+        const AST::File *file = tokens.tokens[index].file;
+        size_t end = index;
+
+        while (end < tokens.size() && tokens.tokens[end].file == file) {
+            end++;
+        }
+
+        DroppedDeclarationScanner scanner(index);
+        size_t at = index;
+
+        while (at < end) {
+            if (scanner.may_start(tokens, at, facts)) {
+                size_t after = 0;
+                AST::TokenFilterRefusal refusal;
+
+                // nothing is removed, so the write cursor is the read cursor
+                const DroppedScan found = scanner.locate(tokens, at, facts, at, after, refusal);
+
+                if (found == DroppedScan::t_located) {
+                    ranges.emplace_back(at, after);
+                    at = after;
+                    continue;
+                }
+
+                if (found == DroppedScan::t_kept) {
+                    at = after;
+                    continue;
+                }
+            }
+
+            // an attribute is one step, interior included - a `law` inside one is a word
+            const size_t attribute = attribute_name_at(tokens, at).empty()
+                ? std::string::npos
+                : attribute_end(tokens, at);
+
+            at = attribute != std::string::npos && attribute > at ? attribute : at + 1;
+        }
+
+        index = end;
+    }
+
+    return ranges;
+}

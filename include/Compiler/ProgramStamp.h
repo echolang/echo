@@ -30,9 +30,6 @@ namespace Compiler
         std::vector<LinkRequirement> link;
         uint64_t echo_key = 0;
 
-        // Echo key inputs, handed to a build that proceeds
-        std::map<std::string, ModuleCacheKey> module_keys;
-
         Parser::ActiveTargets active_targets;
         std::set<std::string> test_modules;
         bool optimize_whole = false;

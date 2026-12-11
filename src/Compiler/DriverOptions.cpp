@@ -24,6 +24,12 @@ bool Compiler::DriverOptions::explains(ExplainKind what) const
     return (_explains & bit_for(static_cast<unsigned int>(what))) != 0;
 }
 
+bool Compiler::DriverOptions::reuses_module_bodies() const
+{
+    return !whole_program && !checks_laws && !prints(PrintKind::t_ast_resolved)
+        && !prints(PrintKind::t_instances);
+}
+
 bool Compiler::resolve_driver_options(
     const CommandLine &cli,
     DriverOptions &out,

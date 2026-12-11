@@ -15,7 +15,7 @@ namespace
 {
 
 // the record's first word. A record without it is an older echoc's, which kept only the files
-constexpr std::string_view k_inputs_record_version = "v2";
+constexpr std::string_view k_inputs_record_version = "v3";
 
 // one line of the record: `<tag> <first> <rest of the line>`, the rest being a path or a name that may hold
 // spaces
@@ -172,8 +172,8 @@ std::string explain_modules(
 
         if (found->second != hex) {
             return is_dependency
-                ? fmt::format("its dependency '{}' changed", name)
-                : fmt::format("'{}', parsed before it, changed", name);
+                ? fmt::format("the interface of its dependency '{}' changed", name)
+                : fmt::format("the interface of '{}', parsed before it, changed", name);
         }
     }
 

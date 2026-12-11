@@ -477,7 +477,13 @@ void Parser::parse_enum_case(
             // `case unique(string $key = '')` seated `''`
             auto &arg_scope = payload.context.emplace_node<AST::ScopeNode>();
             std::vector<AST::VarDeclNode *> rebuilt;
-            if (!Parser::parse_parameter_list(payload, rebuilt, arg_scope, name_token)) {
+            // a case is collected by the first walk, so a later walk's parse is the discarded one
+            if (!Parser::parse_parameter_list(
+                    payload,
+                    rebuilt,
+                    arg_scope,
+                    name_token,
+                    Parser::ParameterListOptions { .kept = collect_members })) {
                 constructor->replace_args(std::move(rebuilt));
                 return;
             }

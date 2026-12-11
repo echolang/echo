@@ -3,6 +3,9 @@
 #include "AST/ASTLaw.h"
 #include "AST/ASTBundle.h"
 #include "AST/ASTModule.h"
+#include "AST/ASTInterfaceDigest.h"
+#include "AST/ASTObjectPrivacy.h"
+#include "Compiler/ModuleWarnings.h"
 #include "AST/ASTCollector.h"
 #include "AST/ASTFileRoot.h"
 #include "AST/ASTSourceToken.h"
@@ -14,6 +17,7 @@
 #include "AST/ASTWasm.h"
 #include "AST/FunctionDeclNode.h"
 #include "Parser/ManifestParser.h"
+#include "Parser/DroppedDeclaration.h"
 #include "Parser/ModuleParser.h"
 #include "Compiler/LawProver.h"
 #include "Compiler/BuildHooks.h"
@@ -73,6 +77,7 @@
 #include <chrono>
 #include <cstring>
 #include <cstdlib>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -536,6 +541,12 @@ struct ModuleArtifact
 
     // the sidecar to write once that object exists, so the next miss can name what changed
     std::filesystem::path record;
+
+    // the warnings its object-private bodies raised, which a hit replays - Compiler::module_warnings_path
+    std::filesystem::path warnings;
+
+    // why a sealed object under this key was still not reused, for `--explain cache`. empty when none is
+    std::string held_back;
 };
 
 struct ModulePlan
@@ -555,6 +566,10 @@ struct ModulePlan
 
     // name → stored object, only for modules that grow counters
     std::map<std::string, std::filesystem::path> objects;
+
+    // name → the warnings record beside each reused object, read while planning so one that does not
+    // read is a miss. replayed in place of its dormant bodies
+    std::map<std::string, std::vector<AST::Diagnostic>> replay;
 };
 
 // decides, per manifest module, whether its object can be reused.
@@ -567,7 +582,8 @@ static ModulePlan plan_module_artifacts(
     const std::vector<const Parser::ModuleManifest *> &manifests,
     const std::map<std::string, Compiler::ModuleCacheKey> &keys,
     const std::string &entry_module,
-    const Compiler::CompilerOptions &options
+    const Compiler::CompilerOptions &options,
+    AST::Bundle &bundle
 )
 {
     ModulePlan plan;
@@ -584,6 +600,7 @@ static ModulePlan plan_module_artifacts(
         }
 
         const std::filesystem::path object = Compiler::module_object_path(manifest, found->second, layout);
+        const std::filesystem::path warnings = Compiler::module_warnings_path(manifest, found->second, layout);
 
         // **before the hit, so a store in use always carries its marker**, not only one that was written to
         // today. Preparing on the miss path alone leaves a fully-cached project's directory unmarked and
@@ -595,10 +612,28 @@ static ModulePlan plan_module_artifacts(
 
         // deliberately not gated on that: a read-only store still serves what is already in it, and a build
         // that refused to reuse an object it can see would be slower for no reason at all
-        if (Compiler::cached_object_is_hit(object)
-            && Compiler::coverage_allows_reuse(options, compiler_supplied, object)) {
+        // the warnings record is part of the hit, read and not only found: a reused module's private bodies
+        // are not analysed, so an object without it would build silently where its compile warned
+        const bool object_hit = Compiler::cached_object_is_hit(object);
+        std::vector<AST::Diagnostic> replayed;
+        std::string held_back;
+
+        if (object_hit) {
+            if (!Compiler::module_warnings_are_stored(warnings)) {
+                held_back = "its object is there, but not the record of the warnings it raised";
+            }
+            else if (!Compiler::coverage_allows_reuse(options, compiler_supplied, object)) {
+                held_back = "its object is there, but not the coverage map a --coverage build reads";
+            }
+            else if (!Compiler::read_module_warnings(warnings, bundle, replayed)) {
+                held_back = "its object is there, but the record of the warnings it raised does not read";
+            }
+        }
+
+        if (object_hit && held_back.empty()) {
             plan.cached.insert(manifest.name);
             plan.reused.push_back(object);
+            plan.replay.emplace(manifest.name, std::move(replayed));
             if (stores_coverage) {
                 plan.objects.emplace(manifest.name, object);
             }
@@ -613,7 +648,7 @@ static ModulePlan plan_module_artifacts(
         }
 
         plan.emit_to[manifest.name] = ModuleArtifact{
-            object, Compiler::module_inputs_path(manifest, layout) };
+            object, Compiler::module_inputs_path(manifest, layout), warnings, std::move(held_back) };
         if (stores_coverage) {
             plan.objects.emplace(manifest.name, object);
         }
@@ -638,15 +673,28 @@ static bool compute_cache_keys(
     const std::set<std::string> &test_modules,
     const Parser::ActiveTargets &active_targets,
     const Compiler::BuildLayout &layout,
+    AST::Bundle &bundle,
+    const AST::ObjectPrivacy &privacy,
     std::map<std::string, Compiler::ModuleCacheKey> &out_keys
 )
 {
     Compiler::ScopedPhase phase("cache keys");
 
+    // what a later module is keyed on of each one, read off the parse - see AST::interface_digest. only a
+    // checked run kept any law tokens to leave out
+    std::map<std::string, uint64_t> interfaces;
+    for (auto &module_ptr : bundle.modules) {
+        const std::vector<std::pair<size_t, size_t>> laws = driver.checks_laws
+            ? Parser::law_token_ranges(module_ptr->tokens)
+            : std::vector<std::pair<size_t, size_t>>{};
+
+        interfaces.emplace(module_ptr->name, AST::interface_digest(*module_ptr, privacy, laws));
+    }
+
     std::string error;
     if (!Compiler::compute_module_keys(
             manifests, options, facts, test_modules, active_targets,
-            driver.optimize_is_whole_program(), layout, out_keys, error)) {
+            driver.optimize_is_whole_program(), layout, &interfaces, out_keys, error)) {
         diagnostics.render_untyped("Module Cache Error", error);
         return false;
     }
@@ -678,6 +726,14 @@ static void report_cache_plan(
         std::cout << "  bypassed: an optimized or dumped build is whole-program, so no module object is "
                      "reusable" << std::endl;
     }
+    else if (!plan.cached.empty() && !driver.reuses_module_bodies()) {
+        // the one reason a reused module is still analysed in full, said once rather than per line
+        std::cout << "  analysed in full: "
+                  << (driver.checks_laws
+                      ? "a law reads the bodies it calls"
+                      : "a dump of the analysed tree prints every body")
+                  << std::endl;
+    }
 
     for (const Parser::ModuleManifest *entry : manifests) {
         const Parser::ModuleManifest &manifest = *entry;
@@ -692,7 +748,13 @@ static void report_cache_plan(
         std::cout << "  " << manifest.name << "  " << key.hex << "  ";
 
         if (plan.cached.count(manifest.name) > 0) {
-            std::cout << "hit" << std::endl;
+            std::cout << "hit";
+
+            if (!bypassed && driver.reuses_module_bodies()) {
+                std::cout << "  (its private bodies were not analysed)";
+            }
+
+            std::cout << std::endl;
             continue;
         }
 
@@ -714,10 +776,13 @@ static void report_cache_plan(
             continue;
         }
 
-        // an object under the key's own name that was still a miss is one this user's echoc did not seal,
-        // which explain_miss, comparing inputs, would otherwise call a compiler change
+        // a sealed object the plan held back says why. one under the key's own name that was not sealed
+        // is one this user's echoc did not write, which explain_miss, comparing inputs, would otherwise
+        // call a compiler change
         std::error_code ec;
-        const std::string why = std::filesystem::is_regular_file(artifact->second.object, ec)
+        const std::string why = !artifact->second.held_back.empty()
+            ? artifact->second.held_back
+            : std::filesystem::is_regular_file(artifact->second.object, ec)
             ? "an object is there, but this user's echoc did not seal it"
             : Compiler::explain_miss(artifact->second.record, key);
 
@@ -786,6 +851,7 @@ static bool emit_and_link_modules(
 // `std::embed` file
 static void store_module_records(
     const ModulePlan &plan,
+    const std::map<std::string, std::string> &warning_records,
     const std::map<std::string, Compiler::ModuleCacheKey> &keys,
     const std::map<std::string, std::vector<std::filesystem::path>> &embedded_paths,
     const Compiler::BuildLayout &layout,
@@ -802,6 +868,18 @@ static void store_module_records(
         auto artifact = plan.emit_to.find(manifest.name);
         if (artifact != plan.emit_to.end()) {
             Compiler::write_inputs_record(artifact->second.record, found->second);
+
+            // none means the front end did not flatten one, and the next build misses rather than guess
+            auto warnings = warning_records.find(manifest.name);
+            if (warnings != warning_records.end()) {
+                Compiler::write_module_warnings(artifact->second.warnings, warnings->second);
+            }
+        }
+
+        // **a reused module keeps the list its own compile wrote.** its bodies were dormant this build, so
+        // no `std::embed` in them was read - writing what was would truncate the list its key folds
+        if (plan.cached.count(manifest.name) > 0) {
+            continue;
         }
 
         auto embedded = embedded_paths.find(manifest.name);
@@ -948,6 +1026,15 @@ struct FrontEnd
 
     // empty unless something downstream reads one - see needs_cache_keys
     std::map<std::string, Compiler::ModuleCacheKey> cache_keys;
+
+    // **which objects this program reuses, decided once, before the semantic passes** - the passes skip
+    // a reused module's private bodies, so codegen planning again could disagree with what was analysed.
+    // empty for a whole-program build and for a front end that links no per-module objects
+    ModulePlan plan;
+
+    // the warnings record each module the plan emits owes, flattened right after the semantic passes,
+    // while the files a span points into still exist - Compiler::module_warnings_record
+    std::map<std::string, std::string> warning_records;
 
     // **the modules this program compiles, in dependency order** - which is not every module the project
     // has: a dependency reached only through some other target's `#[target: ...] { #[depends:] }` is not
@@ -1755,7 +1842,7 @@ static bool run_front_end(
     const Program &program,
     AST::Bundle &bundle,
     FrontEnd &out,
-    const std::map<std::string, Compiler::ModuleCacheKey> *module_keys = nullptr
+    bool links_objects
 )
 {
     out.invocation = &invocation;
@@ -1787,6 +1874,40 @@ static bool run_front_end(
     // `test --prove` the token filter already dropped them; this retires a dependency's under those two
     AST::retire_laws(bundle, out.checked_modules());
 
+    // **the keys and the plan come before the semantic passes**, which is what lets a reused module's
+    // object-private bodies go unwalked: an object the plan links is one nothing needs analysed again.
+    // and after the parse, which the interface digests are read off: the program stamp's keys, taken
+    // before it, are only ever as precise as the sources. `export_memory`, set below, is in no key
+    std::optional<AST::ObjectPrivacy> privacy;
+
+    if (needs_cache_keys(driver)) {
+        privacy.emplace(bundle);
+
+        if (!compute_cache_keys(
+                driver, diagnostics, out.manifests(), out.options, out.target_facts(), out.test_modules(),
+                program.active_targets, out.layout(), bundle, *privacy, out.cache_keys)) {
+            return false;
+        }
+    }
+
+    if (links_objects && !driver.whole_program) {
+        out.plan = plan_module_artifacts(
+            out.layout(), out.manifests(), out.cache_keys, out.entry_module(), out.options, bundle);
+
+        if (driver.reuses_module_bodies()) {
+            for (auto &module_ptr : bundle.modules) {
+                module_ptr->object_reused = out.plan.cached.count(module_ptr->name) > 0;
+            }
+
+            AST::mark_dormant_bodies(bundle, *privacy);
+
+            // before the passes, which print: a replayed warning reads as the live ones do
+            for (auto &[name, replayed] : out.plan.replay) {
+                std::move(replayed.begin(), replayed.end(), std::back_inserter(bundle.collector.replayed));
+            }
+        }
+    }
+
     {
         Compiler::ScopedPhase phase("semantic passes");
         if (run_semantic_passes(driver, diagnostics, bundle, out.options, invocation, out.laws) != 0) {
@@ -1794,22 +1915,20 @@ static bool run_front_end(
         }
     }
 
+    // the same privacy dormancy asked, so what a record holds and what a hit skips cannot disagree
+    if (!out.plan.emit_to.empty()) {
+        for (auto &module_ptr : bundle.modules) {
+            if (out.plan.emit_to.count(module_ptr->name) > 0) {
+                out.warning_records.emplace(
+                    module_ptr->name, Compiler::module_warnings_record(bundle, *module_ptr, *privacy));
+            }
+        }
+    }
+
     // the link flag, read off the checked bundle
     out.options.export_memory = AST::wasm_exports_memory(bundle);
 
-    if (!needs_cache_keys(driver)) {
-        return true;
-    }
-
-    // the stamp already hashed every source from these manifests. `export_memory` is the one field set since
-    if (module_keys != nullptr) {
-        out.cache_keys = *module_keys;
-        return true;
-    }
-
-    return compute_cache_keys(
-        driver, diagnostics, out.manifests(), out.options, out.target_facts(), out.test_modules(),
-        program.active_targets, out.layout(), out.cache_keys);
+    return true;
 }
 
 // one library `run` has to open, and who to blame if it will not
@@ -2146,10 +2265,9 @@ static std::optional<int> compile_and_link_program(
 {
     const bool whole_program = driver.whole_program;
     const std::string &entry_module = front.entry_module();
-    const ModulePlan plan = whole_program
-        ? ModulePlan{}
-        : plan_module_artifacts(
-            front.layout(), front.manifests(), front.cache_keys, entry_module, front.options);
+
+    // planned by run_front_end, before the passes - see FrontEnd::plan
+    const ModulePlan &plan = front.plan;
 
     report_cache_plan(
         driver, front.manifests(), front.cache_keys, plan, entry_module, whole_program);
@@ -2308,7 +2426,7 @@ static std::optional<int> compile_and_link_program(
     // describe a build that may still have failed
     if (!whole_program) {
         store_module_records(
-            plan, front.cache_keys, embedded_paths, front.layout(), front.manifests());
+            plan, front.warning_records, front.cache_keys, embedded_paths, front.layout(), front.manifests());
     }
 
     return std::nullopt;
@@ -2422,8 +2540,20 @@ int main_run(
     // resolve_programs already refused several, so this is the one it settled on
     const Program &program = invocation.programs.front();
 
+    const Compiler::TargetFacts &facts = invocation.target_facts;
+    const Compiler::TargetFacts host = Compiler::TargetFacts::host();
+    // a host binary we can exec. `--explain prune` still JITs, because prune_to_entry is a JIT
+    // question. a foreign `--target-os` cannot exec here either. settled before the front end, which
+    // plans the reused objects only for a run that links them
+    const bool native_run =
+        facts.operating_system == host.operating_system
+        && facts.architecture == host.architecture
+        && !driver.explains(Compiler::ExplainKind::t_prune);
+
     FrontEnd front;
-    if (!run_front_end(driver, diagnostics, invocation, program, bundle, front)) {
+    if (!run_front_end(
+            driver, diagnostics, invocation, program, bundle, front,
+            native_run && !answered_by_the_front_end(driver))) {
         return 1;
     }
 
@@ -2436,15 +2566,6 @@ int main_run(
 
     LLVMCompiler compiler(front.options);
     int status = 0;
-
-    const Compiler::TargetFacts &facts = front.target_facts();
-    const Compiler::TargetFacts host = Compiler::TargetFacts::host();
-    // a host binary we can exec. `--explain prune` still JITs, because prune_to_entry is a JIT
-    // question. a foreign `--target-os` cannot exec here either
-    const bool native_run =
-        facts.operating_system == host.operating_system
-        && facts.architecture == host.architecture
-        && !driver.explains(Compiler::ExplainKind::t_prune);
 
     if (driver.options.profiling()) {
         if (const auto issue = Compiler::profile_refuse_native_run(native_run)) {
@@ -2737,7 +2858,8 @@ int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
     const Program &program = invocation.programs.front();
 
     FrontEnd front;
-    const bool checked = run_front_end(driver, diagnostics, invocation, program, bundle, front);
+    const bool checked = run_front_end(
+        driver, diagnostics, invocation, program, bundle, front, /*links_objects=*/false);
 
     invocation.layout.discard_temporary_scratch();
 
@@ -2839,7 +2961,8 @@ int main_test(
     const Program &program = invocation.programs.front();
 
     FrontEnd front;
-    if (!run_front_end(driver, diagnostics, invocation, program, bundle, front)) {
+    if (!run_front_end(
+            driver, diagnostics, invocation, program, bundle, front, !answered_by_the_front_end(driver))) {
         return 1;
     }
 
@@ -2976,14 +3099,14 @@ static int build_one_program(
     const Compiler::DriverOptions &driver,
     const AST::DiagnosticRenderer &diagnostics,
     const Invocation &invocation,
-    const Program &program,
-    const std::map<std::string, Compiler::ModuleCacheKey> *module_keys
+    const Program &program
 )
 {
     AST::Bundle bundle;
 
     FrontEnd front;
-    if (!run_front_end(driver, diagnostics, invocation, program, bundle, front, module_keys)) {
+    if (!run_front_end(
+            driver, diagnostics, invocation, program, bundle, front, !answered_by_the_front_end(driver))) {
         return 1;
     }
 
@@ -3060,7 +3183,7 @@ static bool build_programs(
         }
 
         if (build_one_program(
-                driver, diagnostics, invocation, program, stamp ? &stamp->module_keys : nullptr) != 0) {
+                driver, diagnostics, invocation, program) != 0) {
             // **the first failure stops the build.** run_semantic_passes renders one summary per program
             // and `--diagnostics json` promises diagnostics then *one* of them - and an error in code the
             // targets share would otherwise be reported once per target, which is the same mistake said

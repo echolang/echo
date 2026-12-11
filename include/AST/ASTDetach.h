@@ -9,6 +9,7 @@ namespace AST
 {
     class Bundle;
     class Node;
+    class NodeCollection;
 
     // **the arena stops answering for a subtree that has left the tree.**
     //
@@ -32,6 +33,12 @@ namespace AST
     // subtree is one whole-arena sweep per subtree - and AST::ConstFolding discards one per `const if` and
     // one per `const(...)`, on every round of the monomorphizer's fixpoint. the same obligation applies
     void collect_subtree(Node &root, std::unordered_set<const Node *> &gone);
+
+    // the closures of a parse the next pass replaces. each FunctionDeclNode hangs off no edge of its
+    // expression, and TypeLowering::build_function_maps declares every one left in the arena, so a
+    // discarded parse is two decls of one symbol. forgets them, nested ones included, and nulls each
+    // expression's decl. the parse that made them must not have published them
+    void forget_discarded_closures(NodeCollection &nodes, Node &root);
 
     // **a round's worth of discards, told to the arena once.**
     //

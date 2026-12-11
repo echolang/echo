@@ -51,6 +51,10 @@ namespace AST
     // carries the match the template has not resolved
     BorrowResult borrow_result_of(FunctionDeclNode *fn);
 
+    // would borrow_result_of read this callee's body: a method with a body returning an address.
+    // AST::body_is_object_private asks it too, since a body a caller reads is not its object's alone
+    bool borrow_result_reads_body(const FunctionDeclNode &fn);
+
     // peels Deref, implicit casts, and T& calls `borrow_result_of` answers, down to the
     // value the chain names. none when a link does not name its receiver
     std::optional<BorrowChain> borrow_chain_of(ExprNode *expr);

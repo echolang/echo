@@ -23,7 +23,8 @@ namespace AST
     // the walk, the hoist counter, finalize, and `_changed`. none of those fail loudly:
     //
     //   - finalize() is one more round, not an `of_type` sweep (detached nodes stay in the arena)
-    //   - hoist indices are per file, so a golden's `$__guard0` does not move
+    //   - hoist indices are per body, so a `$__guard0` does not move when a sibling grows one or is
+    //     not walked at all - a dormant body, an instance only another program asked for
     //   - `_changed` is what the fixpoint reads: mutate and forget it, and the round stalls
     //   - a subtree that leaves the tree goes through forget()
     //
@@ -48,8 +49,8 @@ namespace AST
 
         CodeRef code_ref_for(const TokenReference &token);
 
-        // the next index for a local this pass mints - `$__guard0`, `$__guard1`. **per file**, reset
-        // by run_round, which is the whole of the second invariant above
+        // the next index for a local this pass mints - `$__guard0`, `$__guard1`. **per body**, restarted
+        // by walk_function and, for the file root, by run_round - the whole of the second invariant above
         size_t next_hoist_index();
 
         // a template's body is only meaningful once cloned into a concrete instance, and a t_owned

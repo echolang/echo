@@ -1,0 +1,52 @@
+// a closure written as a parameter default, on every declaration that has a parameter list.
+// each is parsed in more than one pass, and only one parse may leave a function behind
+struct Acc
+{
+    public int32 $base = 0;
+
+    constructor(int32 $b, function<int32(int32)> $f = (int32 $x) => $x * 2)
+    {
+        $this->base = $f($b);
+    }
+
+    public function apply(int32 $v, function<int32(int32)> $f = (int32 $x) => $x + 100) : int32
+    {
+        return $f($v) + $this->base;
+    }
+
+    public static function make(function<int32()> $f = () => 7) : Acc
+    {
+        return Acc($f());
+    }
+}
+
+enum Op
+{
+    case run(function<int32(int32)> $f = (int32 $x) => $x - 1);
+}
+
+function call1(int32 $v, function<int32(int32)> $g) : int32
+{
+    return $g($v);
+}
+
+function nest(int32 $v, function<int32(int32)> $f = (int32 $x) => call1($x, (int32 $y) => $y + 5)) : int32
+{
+    return $f($v);
+}
+
+function unused(int32 $v, function<int32(int32)> $f = (int32 $x) => $x) : int32
+{
+    return $f($v);
+}
+
+$a = Acc(5);
+echo $a->base;
+echo $a->apply(1);
+echo $a->apply(1, (int32 $x) => $x);
+echo Acc::make()->base;
+$o = Op::run();
+echo match ($o) { .run($f) => $f(10) };
+echo nest(1);
+echo nest(1, (int32 $x) => $x * 4);
+echo unused(3, (int32 $x) => -$x);

@@ -379,8 +379,9 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
     walk_function_signature_types(node);
 
     // a generic template's body legitimately mentions its type parameters; it is only
-    // meaningful once cloned into a concrete instance, which is checked separately
-    if (node.is_generic()) {
+    // meaningful once cloned into a concrete instance, which is checked separately. a dormant
+    // body was checked when its object was written, under a key covering its source
+    if (node.is_generic() || body_is_dormant(node)) {
         return;
     }
 
@@ -1107,8 +1108,9 @@ void TypeChecker::visit_type_decl(TypeDeclNode &node)
 
     // construction is names, not types: which fields `init` assigns, which a constructor still
     // owes. a generic template is checked here rather than per instance, the same reason
-    // check_conformances sits ahead of the return
-    if (_current_module != nullptr && !_declarations_only) {
+    // check_conformances sits ahead of the return. a reused module's constructors were checked
+    // when its object was written, and their bodies may be dormant
+    if (_current_module != nullptr && !_declarations_only && !_current_module->object_reused) {
         AST::check_construction(node, _collector, *_current_module);
     }
 

@@ -10,6 +10,7 @@
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTCoreTypes.h"
 #include "AST/ASTDestruction.h"
+#include "AST/ASTDetach.h"
 #include "AST/ASTAccess.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTVisibility.h"
@@ -199,6 +200,10 @@ bool Parser::parse_parameter_list(
     auto &cursor = payload.cursor;
     const bool allow_property_promotion = options.kind == ParameterListKind::t_constructor;
 
+    const bool kept = options.kept.value_or(payload.pass != Pass::t_declarations);
+    AST::DeclarationPublishScope defaults_publish(
+        payload.context, payload.context.publish_declarations && kept);
+
     while (!cursor.is_type(options.closing)) {
         if (cursor.is_done()) {
             payload.collector.collect_issue<AST::Issue::UnexpectedToken>(
@@ -337,6 +342,10 @@ bool Parser::parse_parameter_list(
                         break;
                     }
                 }
+            }
+
+            if (!kept && param->init_expr != nullptr) {
+                AST::forget_discarded_closures(payload.context.module.nodes, *param->init_expr);
             }
         }
 
@@ -687,7 +696,9 @@ AST::ClosureExprNode *Parser::parse_closure_literal(Parser::Payload &payload)
 
     cursor.skip(); // the open paren
 
-    if (!parse_parameter_list(payload, rebuilt, closure_scope, function_token)) {
+    // a closure's list is kept or discarded with the parse that holds the closure
+    if (!parse_parameter_list(
+            payload, rebuilt, closure_scope, function_token, ParameterListOptions { .kept = true })) {
         closure_decl->replace_args(std::move(rebuilt));
         return nullptr;
     }
@@ -753,7 +764,8 @@ AST::ClosureExprNode *Parser::parse_arrow_closure(Parser::Payload &payload, AST:
     std::vector<AST::VarDeclNode *> rebuilt;
     push_environment_param(payload, rebuilt, closure_scope, environment, site_token);
 
-    if (!parse_parameter_list(payload, rebuilt, closure_scope, site_token)) {
+    if (!parse_parameter_list(
+            payload, rebuilt, closure_scope, site_token, ParameterListOptions { .kept = true })) {
         closure_decl->replace_args(std::move(rebuilt));
         return nullptr;
     }
