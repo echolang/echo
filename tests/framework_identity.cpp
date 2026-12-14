@@ -144,6 +144,12 @@ public:
 
 void refuse_surface(const std::string &name, const std::string &source, const std::string &says)
 {
+#if defined(_WIN32)
+    (void)name;
+    (void)source;
+    (void)says;
+    SKIP("a framework is ELF or Mach-O");
+#else
     EchoTests::ScopedProject project("framework_identity", name);
     write_file(project.root() / "module.eco", k_framework_manifest);
     write_file(project.root() / "src/widgets.eco", "namespace widgets;\n\n" + source);
@@ -151,6 +157,7 @@ void refuse_surface(const std::string &name, const std::string &source, const st
     INFO(built.output);
     REQUIRE(built.exit_code != 0);
     REQUIRE(contains(built.output, says));
+#endif
 }
 
 void declare_framework(EchoTests::ScopedProject &project, const std::string &target)
@@ -443,6 +450,9 @@ TEST_CASE("a framework enum over no declared integer is refused", "[framework]")
 
 TEST_CASE("a frozen struct and a frozen class are promises, and pass", "[framework]")
 {
+#if defined(_WIN32)
+    SKIP("a framework is ELF or Mach-O");
+#else
     EchoTests::ScopedProject project("framework_identity", "surface_frozen");
     write_file(project.root() / "module.eco", k_framework_manifest);
     write_file(
@@ -454,6 +464,7 @@ TEST_CASE("a frozen struct and a frozen class are promises, and pass", "[framewo
     const ProcessResult built = project.echoc("build");
     INFO(built.output);
     REQUIRE(built.exit_code == 0);
+#endif
 }
 
 TEST_CASE("a match over a framework's enum owes an else", "[framework]")

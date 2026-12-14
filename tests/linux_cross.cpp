@@ -216,10 +216,10 @@ TEST_CASE("the linux-gnu row hands clang its triple, its sysroot and echoc as ld
     REQUIRE(environment.size() == 1);
     REQUIRE(environment[0].first == Compiler::k_elf_linker_env);
 
-    // a host link names neither
+    // a host link names neither. Windows' own link is lld-link, so `-fuse-ld=lld` alone says nothing
     std::vector<std::string> host_link;
     REQUIRE(Compiler::append_codegen_link_args(host_link, Compiler::CodegenTarget(), false, error));
-    REQUIRE_FALSE(contains(host_link, "-fuse-ld=lld"));
+    REQUIRE_FALSE(contains(host_link, "--ld-path=" + Compiler::process_executable().string()));
     REQUIRE(Compiler::link_environment(Compiler::CodegenTarget()).empty());
 }
 
