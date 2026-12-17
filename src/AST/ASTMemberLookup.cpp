@@ -384,7 +384,8 @@ AST::FunctionDeclNode *AST::find_implicit_conversion(const AST::ValueType &from,
     // publish_implicit_conversion accepted, so there is nothing left to check but the target (outbound)
     // or the source (inbound). a pair has one conversion: the publisher refuses a second in either
     // direction, so the order here no longer picks a winner
-    if (from.has_complex_type()) {
+    // a receiver is a non-nullable borrow, so a `Feet?` handle never reaches `Feet`'s conversion
+    if (from.has_complex_type() && !from.is_nullable()) {
         if (auto *found = find_outbound_implicit_conversion(from.get_complex_type(), to)) {
             return found;
         }

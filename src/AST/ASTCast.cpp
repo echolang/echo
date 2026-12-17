@@ -159,13 +159,18 @@ namespace AST
 
         // inbound is a static of the destination: no receiver, one by-value argument.
         // implicit_conversion_for already peeled a T& source; the argument is a value
-        // edge and PointerAdjuster inserts the deref. no second fit
+        // edge and PointerAdjuster inserts the deref. no second fit. an optional layout declares
+        // no conversion, so one found for a tagged `T?` is the payload's; the caller wraps it
         if (!conversion->has_receiver()) {
             auto &conversion_call = nodes.emplace_back<FunctionCallExprNode>(
                 at, std::vector<ExprNode *>{ arg });
 
+            const ValueType owner = destination.is_wrapped_optional()
+                ? destination.optional_payload()
+                : destination;
+
             conversion_call.decl = conversion;
-            conversion_call.static_owner = implicit_conversion_target(destination);
+            conversion_call.static_owner = implicit_conversion_target(owner);
             conversion_call.settlement = CallSettlement::t_settled;
 
             return &conversion_call;

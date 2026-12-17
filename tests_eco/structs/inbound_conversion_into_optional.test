@@ -1,0 +1,11 @@
+# Quantity::from reaches a Quantity? at an argument, a declaration, a return and an `as` of a literal and a variable. used to crash echoc
+stdlib: off
+
+--- OUT --->
+1
+2
+3
+4
+5
+2
+-1

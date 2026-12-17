@@ -1,0 +1,38 @@
+// two generic overloads that both accept an int32 through a declared conversion: the one that
+// does not also wrap into an optional wins, as `g(string)` beats `g(string?)`
+
+struct Quantity
+{
+    int32 $v;
+
+    #[implicit]
+    static function from(int32 $n) : Quantity
+    {
+        return Quantity($n);
+    }
+}
+
+struct Other
+{
+    int32 $v;
+
+    #[implicit]
+    static function from(int32 $n) : Other
+    {
+        return Other($n);
+    }
+}
+
+function f<T>(T $a, Quantity? $q) : int32
+{
+    return 1;
+}
+
+function f<T>(T $a, Other $o) : int32
+{
+    return 2;
+}
+
+int32 $n = 5;
+echo f(1, $n);
+echo f(1, 7);

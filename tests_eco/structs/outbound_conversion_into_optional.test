@@ -1,0 +1,8 @@
+# Feet::to_meters reaches a Meters? at an argument and a declaration. used to crash echoc
+stdlib: off
+
+--- OUT --->
+3
+6
+9
+-1

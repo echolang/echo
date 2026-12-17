@@ -1,0 +1,50 @@
+// a conversion cannot carry absence: a `Feet?` handle reaches neither `Feet`'s outbound
+// conversion nor an inbound one that takes a `Feet`, even when the destination is a `T?`
+
+struct Meters
+{
+    int32 $v;
+}
+
+class Feet
+{
+    int32 $v;
+
+    constructor(int32 $v)
+    {
+        $this->v = $v;
+    }
+
+    #[implicit]
+    const function to_meters() : Meters
+    {
+        return Meters($this->v * 3);
+    }
+}
+
+struct Stride
+{
+    int32 $v;
+
+    #[implicit]
+    static function from(Feet $f) : Stride
+    {
+        return Stride($f->v);
+    }
+}
+
+function show(Meters? $m) : void
+{
+}
+
+function walk(Stride? $s) : void
+{
+}
+
+Feet? $f = null;
+
+show($f);
+walk($f);
+
+Meters? $m = $f;
+Meters? $n = $f as Meters?;

@@ -1,0 +1,37 @@
+// a declared conversion *from* the argument's type also reaches a `T?` of its result
+
+struct Meters
+{
+    int32 $v;
+}
+
+struct Feet
+{
+    int32 $v;
+
+    #[implicit]
+    const function to_meters() : Meters
+    {
+        return Meters($this->v * 3 / 10);
+    }
+}
+
+function show(Meters? $m) : void
+{
+    Meters $v = guard $m else {
+        echo -1;
+        return;
+    };
+
+    echo $v->v;
+}
+
+show(Feet(10));
+
+Feet $f = Feet(20);
+show($f);
+
+Meters? $m = Feet(30);
+show($m);
+
+show(null);

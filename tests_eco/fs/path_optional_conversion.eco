@@ -1,0 +1,23 @@
+// a string reaches an `fs::path?` through `path::from`, then the wrap
+
+use std::fs;
+
+function show(fs::path? $p) : void
+{
+    fs::path $v = guard $p else {
+        echo 'none';
+        return;
+    };
+
+    echo $v->string();
+}
+
+fs::path? $p = 'var/a';
+show($p);
+
+show('var/b');
+
+string $s = 'var/c';
+show($s);
+
+show(null);

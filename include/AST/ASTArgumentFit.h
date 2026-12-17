@@ -345,10 +345,14 @@ namespace AST
         const ValueType &to
     )
     {
+        // a tagged `T?` accepts whatever its payload accepts, so the target is the payload. the
+        // source keeps its `?`: a conversion cannot carry absence, and neither lookup admits one
+        const ValueType wanted = arrival_destination_of(from, to);
+
         const ValueType source = implicit_conversion_source(from, expr);
 
         FunctionDeclNode *conversion =
-            find_implicit_conversion(source, implicit_conversion_target(to));
+            find_implicit_conversion(source, implicit_conversion_target(wanted));
 
         if (conversion == nullptr) {
             return nullptr;
@@ -478,8 +482,19 @@ namespace AST
         // a flag-nullable class into a tagged dest peels the source too: `Hatak?` at `Vessel?` is
         // `Hatak` at `Vessel`, not `Hatak?` at `Vessel` - that second pair would also rank a
         // non-null interface parameter, which discards absence
+        //
+        // the peeled pair would rank `Feet?` at `Meters?` through `Feet`'s conversion, which cannot
+        // take the absence. implicit_conversion_for is asked the unpeeled pair and is the retrieval
         if (arrival_wraps_optional(from, to)) {
-            return argument_fit(arrival_source_of(from, to), expr, arrival_destination_of(from, to));
+            const ArgumentFit fit =
+                argument_fit(arrival_source_of(from, to), expr, arrival_destination_of(from, to));
+
+            if (fit == ArgumentFit::t_declared_conversion
+                && implicit_conversion_for(from, expr, to) == nullptr) {
+                return ArgumentFit::t_none;
+            }
+
+            return fit;
         }
 
         // before the borrow rule, so an argument that already fits a borrow parameter is not

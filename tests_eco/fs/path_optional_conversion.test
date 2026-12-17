@@ -1,0 +1,7 @@
+# a string and a literal reach an fs::path? through path::from. used to crash echoc
+
+--- OUT --->
+var/a
+var/b
+var/c
+none

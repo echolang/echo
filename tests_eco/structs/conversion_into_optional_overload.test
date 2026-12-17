@@ -1,0 +1,6 @@
+# a declared conversion into a `T?` instantiates, and the overload needing no wrap still wins
+stdlib: off
+
+--- OUT --->
+2
+2

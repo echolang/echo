@@ -1,0 +1,42 @@
+# a nullable class source is refused at the user's line, not at a conversion call nobody wrote
+stdlib: off
+expect: fail
+
+--- OUT --->
+[error] InvalidTypeConversion  conversion_from_nullable_class.eco:50:17
+
+  Invalid type conversion: 'Feet?' cannot be read as a 'Meters?'
+
+  49 | Meters? $m = $f;
+  50 | Meters? $n = $f as Meters?;
+     :                 ^^
+  51 | 
+
+[error] InvalidTypeConversion  conversion_from_nullable_class.eco:46:1
+
+  Invalid type conversion: cannot implicitly convert 'Feet?' to 'Meters?'
+
+  45 | 
+  46 | show($f);
+     : ^^^^
+  47 | walk($f);
+
+[error] InvalidTypeConversion  conversion_from_nullable_class.eco:47:1
+
+  Invalid type conversion: cannot implicitly convert 'Feet?' to 'Stride?'
+
+  46 | show($f);
+  47 | walk($f);
+     : ^^^^
+  48 | 
+
+[error] InvalidTypeConversion  conversion_from_nullable_class.eco:49:9
+
+  Invalid type conversion: cannot implicitly convert 'Feet?' to 'Meters?'
+
+  48 | 
+  49 | Meters? $m = $f;
+     :         ^^
+  50 | Meters? $n = $f as Meters?;
+
+4 errors, nothing was compiled.

@@ -50,9 +50,7 @@ namespace AST
 
             // argument_fit needs the expression for t_declared_conversion; instantiate has types
             // only. the instance still coerces, the same as a wrap into an existing binding
-            return find_implicit_conversion(
-                implicit_conversion_source(argument, nullptr),
-                implicit_conversion_target(expected)) != nullptr;
+            return implicit_conversion_for(argument, nullptr, expected) != nullptr;
         }
 
         bool substitutions_agree(const TypeSubstitution &a, const TypeSubstitution &b)

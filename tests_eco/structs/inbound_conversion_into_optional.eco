@@ -1,0 +1,46 @@
+// a `T?` destination accepts whatever its payload accepts, a declared conversion included:
+// the static of the payload runs, then the result is wrapped
+
+struct Quantity
+{
+    int64 $n;
+
+    #[implicit]
+    static function from(int32 $n) : Quantity
+    {
+        return Quantity($n);
+    }
+}
+
+function put(Quantity? $q) : void
+{
+    Quantity $v = guard $q else {
+        echo -1;
+        return;
+    };
+
+    echo $v->n;
+}
+
+function make() : Quantity?
+{
+    return 4;
+}
+
+put(1);
+
+int32 $two = 2;
+put($two);
+
+Quantity? $three = 3;
+put($three);
+
+put(make());
+
+Quantity? $five = 5 as Quantity?;
+put($five);
+
+Quantity? $six = $two as Quantity?;
+put($six);
+
+put(null);
