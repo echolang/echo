@@ -1,0 +1,40 @@
+expect: fail
+
+--- OUT --->
+[error] ConstructionLeavesFieldUnassigned  unassigned_on_a_way_out_of_a_loop.eco:56:5
+
+  '$t' is not assigned on all paths of this constructor.
+
+  55 | 
+  56 |     constructor(bool $b)
+     :     ^^^^^^^^^^^
+  57 |     {
+
+[error] NoValueToStartWith  unassigned_on_a_way_out_of_a_loop.eco:22:12
+
+  '$t' is read before it is assigned: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  21 | 
+  22 |     return $t->value();
+     :            ^^
+  23 | }
+
+[error] NoValueToStartWith  unassigned_on_a_way_out_of_a_loop.eco:34:12
+
+  '$t' is read before it is assigned: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  33 | 
+  34 |     return $t->value();
+     :            ^^
+  35 | }
+
+[error] NoValueToStartWith  unassigned_on_a_way_out_of_a_loop.eco:41:43
+
+  '$t' is read before it is assigned: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  40 | 
+  41 |     for (int32 $i = 0; $i < $n; $i = $i + $t->value()) {
+     :                                           ^^
+  42 |         if ($i == 0) {
+
+4 errors, nothing was compiled.

@@ -58,6 +58,10 @@ namespace Compiler
 
             // two laws share a name, or one states different things in two programs: nothing is written
             bool refused = false;
+
+            // the lock does not read, and a law of the module already says so
+            bool unreadable = false;
+
             std::vector<std::string> disagreeing;
         };
 
@@ -77,6 +81,7 @@ namespace Compiler
     bool write_law_lock(const std::filesystem::path &path, const LawLock &lock);
 
     // each checked module's lock, at the width this run reads `usize` at: compared, unless `approve`.
+    // a module with no law left is one too, its lock may still approve some.
     // `ledger` takes what settle_law_locks writes or holds against it. `waived` is what each result's
     // waived law states, empty for the others
     void check_law_locks(

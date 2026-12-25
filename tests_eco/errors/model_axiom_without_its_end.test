@@ -1,0 +1,23 @@
+stdlib: off
+expect: fail
+
+--- OUT --->
+[error] UnexpectedToken  model_axiom_without_its_end.eco:24:27
+
+  Unexpected token 'identifier' found. Expected 'semicolon (;)'
+
+  23 | 
+  24 | axiom one : cursor<int32> nonsense here;
+     :                           ^^^^^^^^ expected semicolon (;)
+  25 | axiom one : cursor<int32>
+
+[error] UnexpectedToken  model_axiom_without_its_end.eco:26:1
+
+  Unexpected token 'identifier' found. Expected 'semicolon (;)'
+
+  25 | axiom one : cursor<int32>
+  26 | axiom two : cursor<int32>;
+     : ^^^^^ expected semicolon (;)
+  27 | 
+
+2 errors, nothing was compiled.

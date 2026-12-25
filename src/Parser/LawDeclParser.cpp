@@ -1153,6 +1153,11 @@ namespace
             return;
         }
 
+        if (!cursor.is_type(Token::Type::t_semicolon)) {
+            payload.collect_unexpected_token(Token::Type::t_semicolon);
+            return;
+        }
+
         if (!AST::is_container_model(payload.collector.core_types, model->type)) {
             refuse(fmt::format("'{}' is not a model a law reads a container as.", model->type.get_type_desciption()));
             return;

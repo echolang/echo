@@ -203,14 +203,6 @@ namespace
         return true;
     }
 
-    bool is_always_true(ExprNode *condition)
-    {
-        const ExprNode *asked = condition != nullptr ? strip_implicit_casts(condition) : nullptr;
-
-        return asked != nullptr && asked->get_node_type() == NodeType::n_literal_bool
-            && static_cast<const LiteralBoolExprNode *>(asked)->get_bool_value();
-    }
-
     bool mentions(ExprNode *expr, const VarDeclNode &decl)
     {
         struct Finder : public RecursiveVisitor
@@ -1756,7 +1748,7 @@ void OwnershipPass::walk_loop(ExprNode *&condition, ScopeNode *body, ScopeNode *
 
     std::vector<StorageState> after = frame.breaks;
 
-    if (!is_always_true(condition)) {
+    if (!condition_is_always_true(condition)) {
         after.push_back(tested);
     }
 

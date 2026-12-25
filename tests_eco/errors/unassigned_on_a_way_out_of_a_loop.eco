@@ -1,0 +1,72 @@
+// one way out of a loop, or into a `for`'s step, that assigned nothing is enough to refuse the read
+
+enum Two : int32
+{
+    case one = 1;
+    case two = 2;
+}
+
+function one_break_without(bool $b) : int32
+{
+    Two $t;
+
+    while (true) {
+        if ($b) {
+            break;
+        }
+
+        $t = .one;
+        break;
+    }
+
+    return $t->value();
+}
+
+function may_run_no_round(bool $b) : int32
+{
+    Two $t;
+
+    while ($b) {
+        $t = .one;
+        break;
+    }
+
+    return $t->value();
+}
+
+function continue_without(int32 $n) : int32
+{
+    Two $t;
+
+    for (int32 $i = 0; $i < $n; $i = $i + $t->value()) {
+        if ($i == 0) {
+            continue;
+        }
+
+        $t = .one;
+    }
+
+    return 0;
+}
+
+struct Holder
+{
+    public Two $t;
+
+    constructor(bool $b)
+    {
+        while (true) {
+            if ($b) {
+                break;
+            }
+
+            $this->t = .one;
+            break;
+        }
+    }
+}
+
+echo one_break_without(true);
+echo may_run_no_round(false);
+echo continue_without(2);
+echo Holder(true)->t->value();

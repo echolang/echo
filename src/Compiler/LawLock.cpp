@@ -10,7 +10,6 @@
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/StringExtras.h>
 
-#include <algorithm>
 #include <map>
 #include <set>
 #include <sstream>
@@ -199,15 +198,13 @@ void Compiler::check_law_locks(
     Compiler::LawLockLedger &ledger
 )
 {
-    std::vector<const AST::Module *> seen;
+    for (const auto &checked : bundle.modules) {
+        const AST::Module *module = checked.get();
 
-    for (const AST::Module *module : modules) {
-        if (module == nullptr || !module->checks_laws || module->directory.empty()
-            || std::find(seen.begin(), seen.end(), module) != seen.end()) {
+        if (!module->checks_laws || module->directory.empty()) {
             continue;
         }
 
-        seen.push_back(module);
         const std::filesystem::path path = Compiler::law_lock_path(module->directory, AST::target_pointer_size());
         const std::string lock_name = path.filename().string();
 
@@ -231,10 +228,13 @@ void Compiler::check_law_locks(
                 for (size_t i = 0; i < results.size(); i++) {
                     if (modules[i] == module && sites[i].has_value()) {
                         bundle.collector.collect_issue<AST::Issue::LawLockUnreadable>(*sites[i], lock_name, error);
+                        ledger.modules[path].unreadable = true;
                         break;
                     }
                 }
 
+                // with no law to report it at, settle_law_locks does
+                ledger.modules.try_emplace(path);
                 continue;
             }
 
@@ -347,7 +347,10 @@ std::vector<std::string> Compiler::settle_law_locks(const Compiler::LawLockLedge
         }
 
         if (approve) {
-            if (!module.refused && module.disagreeing.empty()) {
+            // a module that has no law and kept no lock is given none
+            const bool has_lines = !module.now.laws.empty() || !module.now.waivers.empty();
+
+            if (!module.refused && module.disagreeing.empty() && (has_lines || std::filesystem::exists(path))) {
                 Compiler::write_law_lock(path, module.now);
             }
 
@@ -356,6 +359,10 @@ std::vector<std::string> Compiler::settle_law_locks(const Compiler::LawLockLedge
 
         std::string error;
         const std::optional<Compiler::LawLock> lock = Compiler::read_law_lock(path, error);
+
+        if (!error.empty() && !module.unreadable) {
+            problems.push_back(fmt::format("'{}' does not read: {}.", path.string(), error));
+        }
 
         if (!lock.has_value()) {
             continue;

@@ -5,6 +5,7 @@
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/IfStatementNode.h"
+#include "AST/LiteralValueNode.h"
 #include "AST/ConstIfNode.h"
 #include "AST/ConstExprNode.h"
 #include "AST/LoopControlNode.h"
@@ -128,6 +129,14 @@ bool AST::expression_never_returns(const AST::ExprNode &expr)
     }
 
     return builtin_never_returns(builtin_kind_for(call.decl->builtin.value()));
+}
+
+bool AST::condition_is_always_true(const AST::ExprNode *condition)
+{
+    const ExprNode *asked = condition != nullptr ? strip_implicit_casts(condition) : nullptr;
+
+    return asked != nullptr && asked->get_node_type() == NodeType::n_literal_bool
+        && static_cast<const LiteralBoolExprNode *>(asked)->get_bool_value();
 }
 
 bool AST::match_never_answers(const AST::ExprNode &expr)

@@ -31,8 +31,10 @@
 
 #include <fmt/core.h>
 
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace
@@ -170,6 +172,18 @@ namespace
         return out;
     }
 
+    // the ways out of a loop's body other than its end. none where nothing gets there
+    struct LoopWays
+    {
+        std::optional<FieldSet> breaks;
+        std::optional<FieldSet> continues;
+    };
+
+    void join_way(std::optional<FieldSet> &into, const FieldSet &way)
+    {
+        into = into.has_value() ? intersect(*into, way) : way;
+    }
+
     void join_completed(PathResult &into, const PathResult &from)
     {
         into.completed.insert(into.completed.end(), from.completed.begin(), from.completed.end());
@@ -260,6 +274,9 @@ namespace
         bool returning = false;
         WalkEnv &env;
 
+        // the innermost loop around what is walked
+        LoopWays *loop = nullptr;
+
         // the fields whose zeroes are no value. engaged, only those are read, and `$this` whole is a
         // read of each
         const FieldSet *no_zero = nullptr;
@@ -349,8 +366,12 @@ namespace
             result.falls_through = false;
         }
 
-        void visit_loop_control(AST::LoopControlNode &) override
+        void visit_loop_control(AST::LoopControlNode &node) override
         {
+            if (loop != nullptr) {
+                join_way(node.kind == AST::LoopControlKind::t_break ? loop->breaks : loop->continues, result.fallthrough);
+            }
+
             result.falls_through = false;
         }
 
@@ -456,29 +477,55 @@ namespace
 
         void visitWhileStatement(AST::WhileStatementNode &node) override
         {
-            collect_value(node.condition);
-            PathResult body_r = walk_statement(node.loop_scope, result.fallthrough);
-            join_from(result, body_r);
+            walk_loop(node.condition, node.loop_scope, nullptr);
         }
 
         void visit_for_statement(AST::ForStatementNode &node) override
         {
-            const FieldSet incoming = result.fallthrough;
-            collect_value(node.condition);
-            PathResult body_r = walk_statement(node.loop_scope, incoming);
-            join_from(result, body_r);
-            PathResult step_r = walk_statement(node.step, incoming);
-            join_from(result, step_r);
+            walk_loop(node.condition, node.loop_scope, node.step);
         }
 
         void visit_foreach(AST::ForeachNode &node) override
         {
-            collect_value(node.source);
-            PathResult body_r = walk_statement(node.body, result.fallthrough);
-            join_from(result, body_r);
+            walk_loop(node.source, node.body, nullptr);
         }
 
     private:
+        // the same walk AST::check_unassigned_locals makes of one, over the fields that are assigned
+        void walk_loop(AST::ExprNode *head, AST::ScopeNode *body, AST::ScopeNode *step)
+        {
+            LoopWays ways;
+            LoopWays *outer = std::exchange(loop, &ways);
+
+            collect_value(head);
+            const PathResult round = walk_statement(body, result.fallthrough);
+            join_from(result, round);
+
+            if (round.falls_through) {
+                join_way(ways.continues, round.fallthrough);
+            }
+
+            // the step runs behind the body, never ahead of it
+            if (step != nullptr && ways.continues.has_value()) {
+                join_from(result, walk_statement(step, *ways.continues));
+            }
+
+            loop = outer;
+
+            if (!AST::condition_is_always_true(head)) {
+                return;
+            }
+
+            if (ways.breaks.has_value()) {
+                result.fallthrough = *ways.breaks;
+                return;
+            }
+
+            // never left, so it hands nothing back, as a `die` does not
+            result.died_with.push_back(result.fallthrough);
+            result.falls_through = false;
+        }
+
         void collect_value(AST::ExprNode *expr)
         {
             collect_node(expr);
@@ -525,6 +572,7 @@ namespace
         PathResult walk_statement(AST::Node *node, FieldSet incoming)
         {
             ConstructionWalk inner(std::move(incoming), self, reads, env, no_zero);
+            inner.loop = loop;
             inner.statement_edge(node);
             return inner.result;
         }

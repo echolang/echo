@@ -53,6 +53,22 @@ namespace
         bool falls_through = true;
     };
 
+    // the ways out of a loop's body other than its end. none where nothing gets there
+    struct LoopWays
+    {
+        std::optional<UninitSet> breaks;
+        std::optional<UninitSet> continues;
+    };
+
+    void join_way(std::optional<UninitSet> &into, const UninitSet &way)
+    {
+        if (!into.has_value()) {
+            into.emplace();
+        }
+
+        into->insert(way.begin(), way.end());
+    }
+
     AST::CodeRef code_ref(AST::Module &module, const TokenReference &token)
     {
         return AST::CodeRef { &module, token.make_slice() };
@@ -165,6 +181,9 @@ namespace
 
         // inside an `unsafe` block of this body
         bool in_unsafe;
+
+        // the innermost loop around what is walked
+        LoopWays *loop = nullptr;
 
         // the body is the compiler's, so only what an author wrote inside it is asked about
         bool synthesized;
@@ -397,8 +416,12 @@ namespace
             result.falls_through = false;
         }
 
-        void visit_loop_control(AST::LoopControlNode &) override
+        void visit_loop_control(AST::LoopControlNode &node) override
         {
+            if (loop != nullptr) {
+                join_way(node.kind == AST::LoopControlKind::t_break ? loop->breaks : loop->continues, result.fallthrough);
+            }
+
             result.falls_through = false;
         }
 
@@ -496,34 +519,51 @@ namespace
 
         void visitWhileStatement(AST::WhileStatementNode &node) override
         {
-            const UninitSet incoming = result.fallthrough;
-            collect_value(node.condition);
-            UninitPath body_r = walk_statement(node.loop_scope, incoming);
-            result.fallthrough = incoming;
-            result.fallthrough.insert(body_r.fallthrough.begin(), body_r.fallthrough.end());
+            walk_loop(node.condition, node.loop_scope, nullptr);
         }
 
         void visit_for_statement(AST::ForStatementNode &node) override
         {
-            const UninitSet incoming = result.fallthrough;
-            collect_value(node.condition);
-            UninitPath body_r = walk_statement(node.loop_scope, incoming);
-            UninitPath step_r = walk_statement(node.step, incoming);
-            result.fallthrough = incoming;
-            result.fallthrough.insert(body_r.fallthrough.begin(), body_r.fallthrough.end());
-            result.fallthrough.insert(step_r.fallthrough.begin(), step_r.fallthrough.end());
+            walk_loop(node.condition, node.loop_scope, node.step);
         }
 
         void visit_foreach(AST::ForeachNode &node) override
         {
-            const UninitSet incoming = result.fallthrough;
-            collect_value(node.source);
-            UninitPath body_r = walk_statement(node.body, incoming);
-            result.fallthrough = incoming;
-            result.fallthrough.insert(body_r.fallthrough.begin(), body_r.fallthrough.end());
+            walk_loop(node.source, node.body, nullptr);
         }
 
     private:
+        // `head` is what a round begins with. a round assigns at most, so what is unassigned ahead of the loop
+        // is all that may be at the head of any round and behind the loop
+        void walk_loop(AST::ExprNode *head, AST::ScopeNode *body, AST::ScopeNode *step)
+        {
+            const UninitSet incoming = result.fallthrough;
+            LoopWays ways;
+            LoopWays *outer = std::exchange(loop, &ways);
+
+            collect_value(head);
+            const UninitPath round = walk_statement(body, incoming);
+
+            if (round.falls_through) {
+                join_way(ways.continues, round.fallthrough);
+            }
+
+            // the step runs behind the body, never ahead of it
+            if (step != nullptr && ways.continues.has_value()) {
+                walk_statement(step, *ways.continues);
+            }
+
+            loop = outer;
+
+            if (!AST::condition_is_always_true(head)) {
+                result.fallthrough = incoming;
+                return;
+            }
+
+            result.falls_through = ways.breaks.has_value();
+            result.fallthrough = ways.breaks.value_or(incoming);
+        }
+
         // the declaration one of whose literal's elements this statement writes
         AST::VarDeclNode *filled_by(const AST::AssignNode &node)
         {
@@ -587,6 +627,7 @@ namespace
         UninitPath walk_statement(AST::Node *node, UninitSet incoming)
         {
             UnassignedWalk inner(std::move(incoming), collector, module, fills, reported, synthesized, in_unsafe);
+            inner.loop = loop;
             inner.statement_edge(node);
             return std::move(inner.result);
         }

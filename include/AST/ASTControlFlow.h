@@ -53,6 +53,9 @@ namespace AST
     // MatchResolution and `??` skip its type; a bare `die` ends its scope
     bool expression_never_returns(const ExprNode &expr);
 
+    // a literal `true`: a loop over it is left through a `break` and nothing else
+    bool condition_is_always_true(const ExprNode *condition);
+
     // **can control fall out of the bottom of this scope?** the scope-boundary question, and the one two of
     // the three callers want:
     //

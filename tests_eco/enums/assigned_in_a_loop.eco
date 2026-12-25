@@ -1,0 +1,105 @@
+// a `for`'s step runs behind the body, and a `while (true)` is left through its `break`s alone
+
+enum Two : int32
+{
+    case one = 1;
+    case two = 2;
+}
+
+class Node
+{
+    public int32 $n;
+}
+
+struct Seated
+{
+    public Two $t;
+    public int32 $n;
+
+    constructor(int32 $count)
+    {
+        while (true) {
+            $this->t = .two;
+            break;
+        }
+
+        $this->n = 0;
+
+        for (int32 $i = 0; $i < $count; $i = $i + $this->t->value()) {
+            $this->n = $this->n + 1;
+        }
+    }
+}
+
+struct Stepped
+{
+    public Two $t;
+
+    constructor(int32 $count)
+    {
+        for (int32 $i = 0; $i < $count; $i = $i + $this->t->value()) {
+            $this->t = .one;
+        }
+
+        $this->t = .two;
+    }
+}
+
+function endless(int32 $n) : int32
+{
+    Two $t;
+    int32 $i = 0;
+
+    while (true) {
+        $i = $i + 1;
+
+        if ($i > $n) {
+            $t = .two;
+            break;
+        }
+
+        // the inner loop's `break` is no way out of the outer one
+        while (true) {
+            break;
+        }
+    }
+
+    return $t->value() + $i;
+}
+
+function stepped(int32 $n) : int32
+{
+    Two $t;
+    int32 $rounds = 0;
+
+    for (int32 $i = 0; $i < $n; $i = $i + $t->value()) {
+        $rounds = $rounds + 1;
+
+        if ($i == 0) {
+            $t = .one;
+            continue;
+        }
+
+        $t = .two;
+    }
+
+    return $rounds;
+}
+
+function object() : int32
+{
+    Node $node;
+
+    while (true) {
+        $node = Node(7);
+        break;
+    }
+
+    return $node->n;
+}
+
+echo endless(3);
+echo stepped(6);
+echo object();
+echo Seated(5)->n;
+echo Stepped(3)->t->value();

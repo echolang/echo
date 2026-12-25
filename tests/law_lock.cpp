@@ -364,6 +364,41 @@ TEST_CASE("an approved law that is gone is reported until that is approved", "[l
     REQUIRE(project.echoc("prove").exit_code == 0);
 }
 
+TEST_CASE("the last law of a module that is gone is reported as any other", "[law_lock]")
+{
+    ScopedProject project("last_law_removed");
+    write_project(project, k_halve, k_is_small);
+    REQUIRE(project.echoc("prove --approve-spec").exit_code == 0);
+
+    write_file(project.root() / "src/laws.eco", "public function halve(int32 $x) : int32 { return $x / 2; }\n");
+
+    const ProcessResult proven = project.echoc("prove");
+    INFO(proven.output);
+    REQUIRE(proven.exit_code != 0);
+    REQUIRE(proven.output.find("approves the law 'halve::below'") != std::string::npos);
+
+    REQUIRE(project.echoc("prove --approve-spec").exit_code == 0);
+    REQUIRE(project.echoc("prove").exit_code == 0);
+
+    // with no law to report it at, a lock that does not read is still an error
+    write_file(project.root() / "laws.lock", "nonsense\n");
+
+    const ProcessResult unreadable = project.echoc("prove");
+    INFO(unreadable.output);
+    REQUIRE(unreadable.exit_code != 0);
+    REQUIRE(unreadable.output.find("does not read") != std::string::npos);
+}
+
+TEST_CASE("approving a module with no law and no lock writes none", "[law_lock]")
+{
+    ScopedProject project("no_law_no_lock");
+    write_project(project, k_halve, k_is_small);
+    write_file(project.root() / "src/laws.eco", "public function halve(int32 $x) : int32 { return $x / 2; }\n");
+
+    REQUIRE(project.echoc("prove --approve-spec").exit_code == 0);
+    REQUIRE_FALSE(EchoTests::file_exists(project.root() / "laws.lock"));
+}
+
 TEST_CASE("a waiver's line holds the reason and what the waived law states", "[law_lock]")
 {
     ScopedProject project("waiver_statement");
