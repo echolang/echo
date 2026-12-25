@@ -498,10 +498,21 @@ bool AST::ArgumentStorage::holds(const AST::ValueType &outer, const AST::ValueTy
 {
     auto &asked = _holds[outer];
     const auto known = asked.find(inner);
-    return known != asked.end() ? known->second : asked.emplace(inner, holds(outer, inner, 0)).first->second;
+
+    if (known != asked.end()) {
+        return known->second;
+    }
+
+    std::vector<const ComplexType *> seen;
+    return asked.emplace(inner, holds(outer, inner, seen, 0)).first->second;
 }
 
-bool AST::ArgumentStorage::holds(const AST::ValueType &outer, const AST::ValueType &inner, size_t depth)
+bool AST::ArgumentStorage::holds(
+    const AST::ValueType &outer,
+    const AST::ValueType &inner,
+    std::vector<const AST::ComplexType *> &seen,
+    size_t depth
+)
 {
     if (same_type(outer, inner)) {
         return true;
@@ -513,7 +524,7 @@ bool AST::ArgumentStorage::holds(const AST::ValueType &outer, const AST::ValueTy
     }
 
     if (outer.is_inline_array()) {
-        return holds(outer.array_element(), inner, depth + 1);
+        return holds(outer.array_element(), inner, seen, depth + 1);
     }
 
     // a word that names storage is not that storage
@@ -523,6 +534,13 @@ bool AST::ArgumentStorage::holds(const AST::ValueType &outer, const AST::ValueTy
     }
 
     const ComplexType *complex = outer.get_complex_type();
+
+    // a type inside itself holds nothing it was not asked for already
+    if (std::find(seen.begin(), seen.end(), complex) != seen.end()) {
+        return false;
+    }
+
+    seen.push_back(complex);
     const ContainerKind container = _ask.container(outer);
 
     if (container == ContainerKind::t_views) {
@@ -536,7 +554,7 @@ bool AST::ArgumentStorage::holds(const AST::ValueType &outer, const AST::ValueTy
     }
 
     for (const ValueType &argument : complex->instantiation_args) {
-        if (holds(argument, inner, depth + 1)) {
+        if (holds(argument, inner, seen, depth + 1)) {
             return true;
         }
     }
@@ -545,7 +563,7 @@ bool AST::ArgumentStorage::holds(const AST::ValueType &outer, const AST::ValueTy
         const ValueType property = complex->get_property_type(i);
 
         // storage a raw pointer names may be its own
-        if (holds(property.is_pointer() && property.is_nullable() ? property.pointee() : property, inner, depth + 1)) {
+        if (holds(property.is_pointer() && property.is_nullable() ? property.pointee() : property, inner, seen, depth + 1)) {
             return true;
         }
     }

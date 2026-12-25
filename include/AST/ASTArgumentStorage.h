@@ -217,7 +217,7 @@ namespace AST
         // what a body answers and what it stores, wherever that is
         Regions left_by(Facts &facts);
 
-        bool holds(const ValueType &outer, const ValueType &inner, size_t depth);
+        bool holds(const ValueType &outer, const ValueType &inner, std::vector<const ComplexType *> &seen, size_t depth);
         void collect_heap(const ValueType &type, std::vector<ValueType> &into, std::vector<const ComplexType *> &seen);
         std::vector<ValueType> read_types(const ValueType &type, const HeldAddressReading &reading) const;
         bool ends_a_borrower(const ValueType &type, std::vector<const ComplexType *> &seen);

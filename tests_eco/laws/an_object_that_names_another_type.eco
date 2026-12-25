@@ -1,0 +1,38 @@
+// an object keeps the address of a `Far`, which no `Ex` is or holds. moving an `Ex` leaves that borrow alone,
+// however often an `Ex` is inside itself
+struct Far { public uint16 $n; }
+
+class Keeper
+{
+    public ptr<Far> $far;
+
+    constructor(ptr<Far> $far) { $this->far:$ = $far; }
+}
+
+enum Ex
+{
+    case lit(int64 $v);
+    indirect case neg(Ex $e);
+}
+
+function size(const Ex& $e) : uint64
+{
+    return match ($e) { .lit($v) => 1, .neg($a) => 1 + size($a) };
+}
+
+function same(const Ex& $e) : Ex
+{
+    return match ($e) { .lit($v) => .lit($v), .neg($a) => .neg(same($a)) };
+}
+
+function swap(Ex& $a, Ex& $b) : void { $t = $a; $a = $b; $b = $t; }
+
+law same::one(int64 $v) => size(same(.lit($v))) == 1;
+
+Far $far = Far(3);
+Keeper $k = Keeper(&$far);
+Ex $a = .lit(1);
+Ex $b = .neg(.lit(2));
+swap($a, $b);
+echo size(same($a));
+echo $k->far->n;
