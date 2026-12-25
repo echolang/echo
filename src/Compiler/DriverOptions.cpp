@@ -201,7 +201,8 @@ bool Compiler::resolve_driver_options(
         if (others != 0) {
             out_error = fmt::format(
                 "'--print {}' is an answer, not a dump, and cannot be combined with other --print values.",
-                spelled);
+                spelled
+            );
             return false;
         }
     }

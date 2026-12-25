@@ -1435,7 +1435,8 @@ Compiler::KernelStatement::SpecificationParts Compiler::KernelStatement::specifi
     parts.axioms = Compiler::blake3_hex(axioms);
     parts.identity = Compiler::blake3_hex(fmt::format(
         "{}\n{}\n{}\n{}\n{}\n",
-        k_core_semantics, parts.statement, parts.definitions, parts.targets, parts.axioms)
+        k_core_semantics, parts.statement, parts.definitions, parts.targets, parts.axioms
+    )
     );
 
     return parts;

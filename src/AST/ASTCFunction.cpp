@@ -54,12 +54,14 @@ namespace
 
         if (runtime) {
             return fmt::format(
-                "cannot export as '{}' - that name is a compiler runtime symbol", name);
+                "cannot export as '{}' - that name is a compiler runtime symbol", name
+            );
         }
 
         if (name_is_listed(reserved_wasm_crt, name)) {
             return fmt::format(
-                "cannot export as '{}' - that name is a wasm C runtime symbol", name);
+                "cannot export as '{}' - that name is a wasm C runtime symbol", name
+            );
         }
 
         return std::nullopt;
@@ -85,7 +87,8 @@ namespace
 
         if (type.is_pointer()) {
             const AST::ValueType pointee = AST::ValueType::make_mutable(
-                AST::ValueType::make_non_nullable(type.pointee()));
+                AST::ValueType::make_non_nullable(type.pointee())
+            );
 
             if (pointee.is_pointer()) {
                 return component_refusal(pointee, is_return, core);
@@ -100,14 +103,16 @@ namespace
                 return fmt::format(
                     "'{}' names Echo-owned storage a C caller cannot keep alive or free. "
                     "Pass a scalar or a pointer to bytes.",
-                    type.get_type_desciption());
+                    type.get_type_desciption()
+                );
             }
 
             if (pointee.is_enum() && pointee.has_complex_type()
                 && pointee.get_complex_type()->has_payload_case()) {
                 return fmt::format(
                     "'{}' names an enum payload a C caller cannot copy. Pass a scalar.",
-                    type.get_type_desciption());
+                    type.get_type_desciption()
+                );
             }
 
             return std::nullopt;
@@ -120,7 +125,8 @@ namespace
         if (AST::is_variadic_args(type, core)) {
             return std::string(
                 "a C function pointer cannot end in a variadic tail - Echo has no spelling for "
-                "C's '...'.");
+                "C's '...'."
+            );
         }
 
         // a type parameter is not a refusal - the signature is not concrete yet. the
@@ -134,14 +140,16 @@ namespace
         if (type.is_callable() || type.is_interface()) {
             return fmt::format(
                 "'{}' has no C spelling - it is two words the other side has no declaration for.",
-                type.get_type_desciption());
+                type.get_type_desciption()
+            );
         }
 
         if (type.is_class() || type.is_weak()) {
             return fmt::format(
                 "'{}' is a reference counted handle, and handing its address to C leaves nothing "
                 "holding a reference. Pass a 'ptr<...>' instead.",
-                type.get_type_desciption());
+                type.get_type_desciption()
+            );
         }
 
         if (AST::type_completeness(type) == AST::TypeCompleteness::t_incomplete) {
@@ -149,7 +157,8 @@ namespace
                 "'{}' is an incomplete type, so it cannot cross a C function-pointer boundary by "
                 "value. Pass a 'ptr<{}>' instead.",
                 type.get_type_desciption(),
-                type.get_type_desciption());
+                type.get_type_desciption()
+            );
         }
 
         if (type.is_struct() || type.is_enum()) {
@@ -157,19 +166,22 @@ namespace
                 "'{}' cannot cross a C function-pointer boundary by value - echoc and clang "
                 "classify a struct differently, and the disagreement is silent. Pass a scalar "
                 "or a pointer to bytes.",
-                type.get_type_desciption());
+                type.get_type_desciption()
+            );
         }
 
         return fmt::format(
             "'{}' has no C spelling.",
-            type.get_type_desciption());
+            type.get_type_desciption()
+        );
     }
 
     std::optional<std::string> type_refusal_walk(
         const AST::ValueType &type,
         const AST::CoreTypes &core,
         std::unordered_set<const AST::ComplexType *> &seen,
-        const std::unordered_set<const AST::ComplexType *> &clean)
+        const std::unordered_set<const AST::ComplexType *> &clean
+    )
     {
         if (type.is_pointer()) {
             return type_refusal_walk(type.pointee(), core, seen, clean);
@@ -185,7 +197,8 @@ namespace
                     return fmt::format(
                         "'{}' is not a C-callable signature - {}",
                         type.get_type_desciption(),
-                        reason.value());
+                        reason.value()
+                    );
                 }
             }
 
@@ -260,13 +273,15 @@ AST::CallableSignature AST::c_abi_erased(const AST::CallableSignature &signature
 {
     AST::CallableSignature erased;
     erased.return_type = AST::ValueType::make_mutable(
-        AST::ValueType::make_non_nullable(signature.return_type));
+        AST::ValueType::make_non_nullable(signature.return_type)
+    );
 
     erased.parameter_types.reserve(signature.parameter_types.size());
 
     for (const auto &parameter : signature.parameter_types) {
         erased.parameter_types.push_back(
-            AST::ValueType::make_mutable(AST::ValueType::make_non_nullable(parameter)));
+            AST::ValueType::make_mutable(AST::ValueType::make_non_nullable(parameter))
+        );
     }
 
     return erased;
@@ -304,21 +319,25 @@ std::optional<std::string> AST::c_function_ref_refusal(const AST::FunctionDeclNo
         if (decl.is_closure) {
             return std::string(
                 "a closure has an environment C has nowhere to put - name the function and "
-                "pass '&name'.");
+                "pass '&name'."
+            );
         }
 
         if (decl.tracks_caller) {
             return std::string(
-                "a function marked '#[caller]' has a hidden location C has nowhere to put.");
+                "a function marked '#[caller]' has a hidden location C has nowhere to put."
+            );
         }
 
         return std::string(
-            "a method or constructor has a receiver C has nowhere to put.");
+            "a method or constructor has a receiver C has nowhere to put."
+        );
     }
 
     if (decl.is_generic()) {
         return std::string(
-            "a generic function has no single symbol to take the address of.");
+            "a generic function has no single symbol to take the address of."
+        );
     }
 
     if (decl.is_specification) {
@@ -331,12 +350,14 @@ std::optional<std::string> AST::c_function_ref_refusal(const AST::FunctionDeclNo
 
     if (emission == FunctionEmission::t_no_symbol) {
         return std::string(
-            "a builtin has no symbol at all - there is nothing to take the address of.");
+            "a builtin has no symbol at all - there is nothing to take the address of."
+        );
     }
 
     if (emission == FunctionEmission::t_intrinsic) {
         return std::string(
-            "an intrinsic is an LLVM name, not a function C can call.");
+            "an intrinsic is an LLVM name, not a function C can call."
+        );
     }
 
     return std::nullopt;
@@ -349,18 +370,21 @@ std::optional<std::string> AST::export_refusal(
 {
     if (decl.is_static_method()) {
         return std::string(
-            "cannot be exported because a static method belongs to a type C has no receiver for.");
+            "cannot be exported because a static method belongs to a type C has no receiver for."
+        );
     }
 
     if (decl.is_extern()) {
         return std::string(
-            "an 'extern' function is imported, not exported");
+            "an 'extern' function is imported, not exported"
+        );
     }
 
     if (decl.is_inline) {
         return std::string(
             "an exported function cannot be '#[inline]' - that would emit it into every unit "
-            "rather than once under a raw symbol");
+            "rather than once under a raw symbol"
+        );
     }
 
     if (decl.is_implicitly_generated) {
@@ -389,7 +413,8 @@ void AST::check_exports(
 )
 {
     const std::string export_without_declaration = fmt::format(
-        "'#[export]' has no declaration after it. It belongs on {}.", attribute_site_list("export"));
+        "'#[export]' has no declaration after it. It belongs on {}.", attribute_site_list("export")
+    );
 
     auto attr_ref = [](const Module &module, const AttributeNode &attr) {
         return CodeRef { &module, attr.attribute_id.make_slice() };
@@ -423,7 +448,8 @@ void AST::check_exports(
                 if (attr != nullptr && attr->attribute_id.value() == "export") {
                     collector.collect_issue<Issue::GenericError>(
                         attr_ref(module, *attr),
-                        export_without_declaration);
+                        export_without_declaration
+                    );
                 }
             }
         }
@@ -448,7 +474,8 @@ void AST::check_exports(
                     collector.collect_issue<Issue::DuplicateExportName>(
                         CodeRef { &module, node->name_token.value().make_slice() },
                         symbol,
-                        it->second);
+                        it->second
+                    );
                 }
             }
         }
@@ -465,18 +492,21 @@ void AST::check_exports(
             if (auto refusal = export_refusal(*node, collector.core_types)) {
                 collector.collect_issue<Issue::GenericError>(
                     name_ref(module, *node),
-                    std::move(refusal.value()));
+                    std::move(refusal.value())
+                );
                 continue;
             }
 
             if (const auto reserved = reserved_c_export_refusal(
-                    *node->export_name,
-                    reserved_runtime,
-                    reserved_runtime_prefix,
-                    reserved_wasm_crt)) {
+                *node->export_name,
+                reserved_runtime,
+                reserved_runtime_prefix,
+                reserved_wasm_crt
+            )) {
                 collector.collect_issue<Issue::GenericError>(
                     name_ref(module, *node),
-                    *reserved);
+                    *reserved
+                );
                 continue;
             }
 
@@ -486,7 +516,9 @@ void AST::check_exports(
                     fmt::format(
                         "cannot export as '{}' - an 'extern' in this program already binds that "
                         "C symbol",
-                        *node->export_name));
+                        *node->export_name
+                    )
+                );
                 continue;
             }
 
@@ -495,18 +527,23 @@ void AST::check_exports(
                     name_ref(module, *node),
                     fmt::format(
                         "cannot export as '{}' - that name is the program's entry symbol",
-                        *node->export_name));
+                        *node->export_name
+                    )
+                );
                 continue;
             }
 
             auto [it, inserted] = exported_names.emplace(
-                *node->export_name, node->name_token.value());
+                *node->export_name,
+                node->name_token.value()
+            );
 
             if (!inserted) {
                 collector.collect_issue<Issue::DuplicateExportName>(
                     name_ref(module, *node),
                     *node->export_name,
-                    it->second);
+                    it->second
+                );
             }
         }
     }
@@ -548,7 +585,8 @@ std::vector<AST::FunctionDeclNode *> AST::function_ref_candidates(
         node.lookup_name(),
         *node.lookup_namespace,
         reach,
-        private_namespace_of(node.token_name));
+        private_namespace_of(node.token_name)
+    );
 }
 
 AST::FunctionRefExprNode *AST::function_ref_of(AST::ExprNode *expr)

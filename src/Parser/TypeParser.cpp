@@ -50,12 +50,19 @@ namespace
     )
     {
         if (const AST::ImportBinding *imp = AST::item_import_for(
-                AST::file_of(payload.context), payload.collector, name)) {
+            AST::file_of(payload.context),
+            payload.collector,
+            name
+        )) {
             return payload.collector.namespaces.find_symbol(imp->target_name, *imp->target_namespace, reach);
         }
 
         return payload.collector.namespaces.find_symbol_in_scope(
-            name, from, reach, AST::file_of(payload.context).private_namespace);
+            name,
+            from,
+            reach,
+            AST::file_of(payload.context).private_namespace
+        );
     }
 
     // a type name the filtered lookup missed, asked of every module: the origin of the declaration
@@ -644,7 +651,10 @@ static AST::TypeDeclNode *try_parse_member_type_chain(
     // including from inside another nested type's body, which parses in a namespace named after its own
     // owner, and including a block-local owner declared beside this use
     auto *symbol = find_unqualified_type(
-        payload, cursor.current().value(), *payload.context.current_namespace);
+        payload,
+        cursor.current().value(),
+        *payload.context.current_namespace
+    );
 
     if (symbol == nullptr || !symbol->names_type()) {
         return nullptr;
@@ -734,7 +744,8 @@ static AST::TypeDeclNode *try_parse_member_type_chain(
             if (report) {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(name_token),
-                    fmt::format("'{}' has no nested type '{}'.", owner_display, name_token.value()));
+                    fmt::format("'{}' has no nested type '{}'.", owner_display, name_token.value())
+                );
             }
 
             cursor.restore(start);
@@ -837,7 +848,8 @@ static AST::ValueType parse_const_generic_arg(
         if (param != nullptr && !AST::const_generic_token_fits(param->value_type, bits)) {
             payload.collector.collect_issue<AST::Issue::IntegerOverflow>(
                 payload.context.code_ref(integer_token),
-                AST::const_generic_token_refusal(param->value_type, bits));
+                AST::const_generic_token_refusal(param->value_type, bits)
+            );
             return AST::ValueType::make_unknown();
         }
 
@@ -846,7 +858,8 @@ static AST::ValueType parse_const_generic_arg(
     case IntegerConstRead::t_invalid:
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(integer_token),
-            "This integer is not a valid const generic argument");
+            "This integer is not a valid const generic argument"
+        );
         return AST::ValueType::make_unknown();
 
     case IntegerConstRead::t_absent:
@@ -862,7 +875,9 @@ static AST::ValueType parse_const_generic_arg(
         fmt::format(
             "Type parameter '{}' is a value of type '{}', not a type",
             param != nullptr ? param->name : "<value>",
-            param != nullptr ? param->value_type.get_type_desciption() : "usize"));
+            param != nullptr ? param->value_type.get_type_desciption() : "usize"
+        )
+    );
 
     if (!cursor.is_done() && !cursor.is_generic_close() && !cursor.is_type(Token::Type::t_comma)) {
         cursor.skip();
@@ -906,17 +921,23 @@ static std::optional<AST::ValueType> parse_simd_type(
             payload.collector.collect_issue<AST::Issue::IntegerOverflow>(
                 payload.context.code_ref(integer_token),
                 AST::const_generic_token_refusal(
-                    AST::ValueType(AST::ValueTypePrimitive::t_usize), bits));
+                    AST::ValueType(AST::ValueTypePrimitive::t_usize),
+                    bits
+                )
+            );
             return std::nullopt;
         }
         length = AST::ValueType::make_const_value(
-            AST::ValueTypePrimitive::t_usize, AST::integer_token_stored_bits(bits));
+            AST::ValueTypePrimitive::t_usize,
+            AST::integer_token_stored_bits(bits)
+        );
         break;
 
     case IntegerConstRead::t_invalid:
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(integer_token),
-            "This integer is not a valid lane count");
+            "This integer is not a valid lane count"
+        );
         return std::nullopt;
 
     case IntegerConstRead::t_absent:
@@ -925,7 +946,8 @@ static std::optional<AST::ValueType> parse_simd_type(
         } else {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(at),
-                "Expected a lane count after the comma - a compile-time integer or a value parameter");
+                "Expected a lane count after the comma - a compile-time integer or a value parameter"
+            );
             return std::nullopt;
         }
         break;
@@ -968,17 +990,23 @@ static AST::ValueType parse_array_suffix(Parser::Payload &payload, AST::ValueTyp
                 payload.collector.collect_issue<AST::Issue::IntegerOverflow>(
                     payload.context.code_ref(integer_token),
                     AST::const_generic_token_refusal(
-                        AST::ValueType(AST::ValueTypePrimitive::t_usize), bits));
+                        AST::ValueType(AST::ValueTypePrimitive::t_usize),
+                        bits
+                    )
+                );
                 return AST::ValueType::make_unknown();
             }
             length = AST::ValueType::make_const_value(
-                AST::ValueTypePrimitive::t_usize, AST::integer_token_stored_bits(bits));
+                AST::ValueTypePrimitive::t_usize,
+                AST::integer_token_stored_bits(bits)
+            );
             break;
 
         case IntegerConstRead::t_invalid:
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(integer_token),
-                "This integer is not a valid array length");
+                "This integer is not a valid array length"
+            );
             return AST::ValueType::make_unknown();
 
         case IntegerConstRead::t_absent:
@@ -991,19 +1019,22 @@ static AST::ValueType parse_array_suffix(Parser::Payload &payload, AST::ValueTyp
                     payload.context.current_namespace,
                     /*qualified=*/false,
                     payload.reach(),
-                    AST::file_of(payload.context).private_namespace) != nullptr;
+                    AST::file_of(payload.context).private_namespace
+                ) != nullptr;
 
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(cursor.current()),
                     named_constant
                         ? "Named constants are not supported as an array length yet - write a literal, or a value parameter"
-                        : "An inline array's length must be a compile-time integer or a value parameter");
+                        : "An inline array's length must be a compile-time integer or a value parameter"
+                );
                 cursor.skip();
                 // length stays unknown; still consume `]` so `$s` is the declaration, not a cascade
             } else {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(at),
-                    "Expected an array length inside the brackets");
+                    "Expected an array length inside the brackets"
+                );
                 return AST::ValueType::make_unknown();
             }
             break;
@@ -1018,7 +1049,8 @@ static AST::ValueType parse_array_suffix(Parser::Payload &payload, AST::ValueTyp
         if (type.is_void()) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(at),
-                "void has no size, so it cannot be an array element");
+                "void has no size, so it cannot be an array element"
+            );
             return AST::ValueType::make_unknown();
         }
 
@@ -1061,7 +1093,9 @@ static std::optional<std::vector<AST::ValueType>> parse_type_arguments(
                 fmt::format(
                     "Type parameter '{}' of '{}' is a type, not a value",
                     slot != nullptr ? slot->name : std::to_string(index),
-                    display));
+                    display
+                )
+            );
             arg_sites.push_back(cursor.current());
             cursor.skip();
             args.push_back(AST::ValueType::make_unknown());
@@ -1096,7 +1130,8 @@ static std::optional<std::vector<AST::ValueType>> parse_type_arguments(
         if (auto refusal = AST::void_as_value_refusal(args[i])) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(name_token),
-                std::move(refusal.value()));
+                std::move(refusal.value())
+            );
             return std::nullopt;
         }
 
@@ -1105,7 +1140,8 @@ static std::optional<std::vector<AST::ValueType>> parse_type_arguments(
         if (auto refusal = AST::bare_generic_type_refusal(args[i])) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(arg_sites[i]),
-                std::move(refusal.value()));
+                std::move(refusal.value())
+            );
             return std::nullopt;
         }
     }
@@ -1135,7 +1171,10 @@ static bool type_arguments_fit(
     // the registry substitutes an atom that names one of these parameters (`T : Cmp<T>`),
     // which is still the parameter until this application binds it
     const AST::ConstraintJudgement judged = AST::first_constraint_violation(
-        params, args, payload.collector.type_registry);
+        params,
+        args,
+        payload.collector.type_registry
+    );
 
     if (judged.violation.has_value()) {
         const size_t violation = *judged.violation;
@@ -1146,7 +1185,8 @@ static bool type_arguments_fit(
             if (!AST::const_generic_token_fits(param->value_type, written)) {
                 payload.collector.collect_issue<AST::Issue::IntegerOverflow>(
                     payload.context.code_ref(name_token),
-                    AST::const_generic_token_refusal(param->value_type, written));
+                    AST::const_generic_token_refusal(param->value_type, written)
+                );
                 return false;
             }
         }
@@ -1160,7 +1200,12 @@ static bool type_arguments_fit(
         payload.collector.collect_issue<AST::Issue::UnsatisfiedTypeConstraint>(
             payload.context.code_ref(name_token),
             AST::unsatisfied_constraint_sentence(
-                param->name, display, param->constraint_spelling, args[violation])
+                param->name,
+                display,
+                param->constraint_spelling,
+                param->constraint,
+                args[violation]
+            )
         );
         return false;
     }
@@ -1222,7 +1267,9 @@ static AST::ValueType apply_type_alias(
                     "'{}' is a type alias with no type parameters, so it takes no type arguments - it "
                     "names '{}' already.",
                     alias.name(),
-                    target->type.get_type_desciption()));
+                    target->type.get_type_desciption()
+                )
+            );
             parse_type_arguments(payload, alias.type_parameters, alias.name(), name_token, names);
             return AST::ValueType::make_unknown();
         }
@@ -1235,7 +1282,9 @@ static AST::ValueType apply_type_alias(
             payload.context.code_ref(name_token),
             fmt::format(
                 "'{}' is generic, so it needs its type arguments - write '{}<...>'.",
-                alias.name(), alias.name()));
+                alias.name(), alias.name()
+            )
+        );
         return AST::ValueType::make_unknown();
     }
 
@@ -1249,7 +1298,8 @@ static AST::ValueType apply_type_alias(
     return AST::substitute_type(
         target->type,
         AST::TypeSubstitution::positional(alias.type_parameters, args.value()),
-        payload.collector.type_registry);
+        payload.collector.type_registry
+    );
 }
 
 // a *generic* type named bare is refused rather than pushed: it resolves to the template, which no
@@ -1275,7 +1325,8 @@ static void collect_bare_generic_refusal(
         fmt::format(
             "'{}' is generic, so it needs its type arguments in the constraint of "
             "type parameter '{}' - write '{}<...>'.",
-            spelling, param_name, spelling)
+            spelling, param_name, spelling
+        )
     );
 }
 
@@ -1465,7 +1516,9 @@ std::vector<Parser::ParsedTypeParam> Parser::parse_type_param_list(Parser::Paylo
                     payload.context.code_ref(type_token),
                     fmt::format(
                         "A value parameter's type must be an integer, not '{}'",
-                        value_type->get_type_desciption()));
+                        value_type->get_type_desciption()
+                    )
+                );
                 if (cursor.is_type(Token::Type::t_identifier)) {
                     cursor.skip();
                 }
@@ -1479,7 +1532,12 @@ std::vector<Parser::ParsedTypeParam> Parser::parse_type_param_list(Parser::Paylo
             }
 
             ParsedTypeParam param(
-                cursor.current(), {}, "", AST::TypeParamKind::t_value, *value_type);
+                cursor.current(),
+                {},
+                "",
+                AST::TypeParamKind::t_value,
+                *value_type
+            );
             cursor.skip();
 
             if (!record_type_param(payload, type_parameters, std::move(param))) {
@@ -1687,7 +1745,8 @@ static std::optional<AST::ValueType> parse_value_type(
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(ptr_token),
                 "'ptr<void>' is not an untyped pointer - write 'ptr<Handle>' over an "
-                "'extern struct' for a C handle.");
+                "'extern struct' for a C handle."
+            );
             return std::nullopt;
         }
 
@@ -1745,7 +1804,9 @@ static std::optional<AST::ValueType> parse_value_type(
                 fmt::format(
                     "'weak<{}>' is not a weak reference to anything - only a class is reference counted, "
                     "so only a class has a count to opt out of",
-                    target->get_type_desciption()));
+                    target->get_type_desciption()
+                )
+            );
 
             return std::nullopt;
         }
@@ -1818,7 +1879,9 @@ static std::optional<AST::ValueType> parse_value_type(
                     fmt::format(
                         "Type parameter '{}' is a value of type '{}', not a type",
                         type_param->name,
-                        type_param->value_type.get_type_desciption()));
+                        type_param->value_type.get_type_desciption()
+                    )
+                );
             }
             // the identifier resolved. a value param still plants that leaf so visitType
             // does not say Unknown type beside the sentence above; the TypeNode itself

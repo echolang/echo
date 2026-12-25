@@ -138,7 +138,8 @@ std::string AST::const_generic_token_refusal(const ValueType &dest, const Intege
         return fmt::format(
             "The literal '{}' is negative, so it cannot be a '{}'. The minimum value is '0'.",
             written,
-            get_primitive_name(dest.get_primitive_type()));
+            get_primitive_name(dest.get_primitive_type())
+        );
     }
 
     if (value.negative) {
@@ -146,7 +147,8 @@ std::string AST::const_generic_token_refusal(const ValueType &dest, const Intege
             "The literal '{}' is too small for the integer type '{}'. The minimum value is '{}'.",
             written,
             get_primitive_name(dest.get_primitive_type()),
-            size.get_max_negative_value());
+            size.get_max_negative_value()
+        );
     }
 
     return const_generic_overflow_sentence(dest, value.magnitude);
@@ -162,7 +164,9 @@ AST::ValueType AST::retype_const_generic(const TypeParamDecl &param, ValueType a
         }
 
         return ValueType::make_const_value(
-            param.value_type.get_primitive_type(), integer_token_stored_bits(written));
+            param.value_type.get_primitive_type(),
+            integer_token_stored_bits(written)
+        );
     }
 
     return arg;
@@ -175,21 +179,24 @@ std::string AST::const_generic_overflow_sentence(const ValueType &dest, uint64_t
         "The literal '{}' is too large for the integer type '{}'. The maximum value is '{}'.",
         bits,
         get_primitive_name(dest.get_primitive_type()),
-        size.get_max_positive_value());
+        size.get_max_positive_value()
+    );
 }
 
 std::string AST::unsatisfied_constraint_sentence(
     const std::string &param,
     const std::string &display,
     const std::string &constraint,
-    const ValueType &given)
+    const std::vector<ValueType> &atoms,
+    const ValueType &given
+)
 {
     std::string sentence = "Type parameter '" + param + "' of '" + display +
         "' is constrained to '" + constraint +
         "' but was given '" + given.get_type_desciption() + "'";
 
     // the one atom whose name does not say what is wrong with the type
-    if (constraint == "plain") {
+    if (atoms.size() == 1 && atoms.front().is_plain_kind_constraint()) {
         if (const std::optional<std::string> reason = plain_refusal(given)) {
             sentence += ": " + *reason + ", so not every byte pattern is one";
         }

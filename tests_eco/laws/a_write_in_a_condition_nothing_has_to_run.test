@@ -23,7 +23,7 @@ unprovable  main/a_write_in_a_condition_nothing_has_to_run.eco::decreasing::one
 
 [error] LawReachesUnprovable  a_write_in_a_condition_nothing_has_to_run.eco:44:5
 
-  The law 'stepped::one_on' cannot be checked: it reaches a call to 'next', which writes through an argument, inside 'law::assert', whose condition may change nothing in 'stepped'.
+  The law 'stepped::one_on' cannot be checked: it reaches a call to 'next', which writes through an argument, inside 'law::shows', whose condition may change nothing in 'stepped'.
 
   43 | law asserted::one_on(int32 $k) => asserted($k) == $k + 1;
   44 | law stepped::one_on(int32 $k) => stepped($k) == $k + 1;
@@ -31,8 +31,8 @@ unprovable  main/a_write_in_a_condition_nothing_has_to_run.eco::decreasing::one
   45 | law invariant::four() => invariant() == 4;
 
   15 | {
-  16 |     law::assert(next($k) == $k);
-     :                 ---- reached here
+  16 |     law::shows(next($k) == $k);
+     :                ---- reached here
   17 |     return $k;
 
 [error] LawReachesUnprovable  a_write_in_a_condition_nothing_has_to_run.eco:45:5

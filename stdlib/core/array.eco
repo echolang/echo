@@ -346,7 +346,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      *
      * **Only for a `T` that is bytes.** C cannot construct an owning Echo value,
      * and bumping `len` over bits it wrote would be a destructor over uninitialized
-     * storage. `slot()` is the Echo-side fill for that `T`.
+     * storage. `slot()` is the Echo-side fill where `T` is `plain`.
      */
     function spare() : ptr<T>
     {
@@ -646,7 +646,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * part of the contract rather than an option. **`T` is `plain`**, so whatever is there is one:
      * for any other, `$a[] = $v` is the fill.
      */
-    #[echoc::element]
     function slot() : T& where T : plain
     {
         unsafe {
@@ -772,7 +771,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * the bounds rule and its message have one implementation, and `$a->at($i)` cannot come to mean
      * something `$a[$i]` does not.
      */
-    #[echoc::element]
     function at(usize $index) : T&
     {
         return &$this[$index];
@@ -784,7 +782,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * The two are one overload set told apart by the receiver: `$a->at($i)` on a mutable array picks
      * the borrow above because its receiver matches exactly, and on a `const` one only this reaches.
      */
-    #[echoc::element]
     const function at(usize $index) : const T&
     {
         return &$this[$index];
@@ -1018,7 +1015,6 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
  * Bounds-checked with `assert`, so a debug build catches the mistake and a release build pays
  * nothing - the same bargain `->at()` and `string::view::byte` make.
  */
-#[echoc::element]
 operator<T> (array<T>& $a)[usize $index] : T&
 {
     assert($index < $a->len, 'array index out of range');
@@ -1039,7 +1035,6 @@ operator<T> (array<T>& $a)[usize $index] : T&
  * `const T&` is what makes it read-only all the way through: `$c[$i] = v` is then a write through a
  * const pointee, which the compiler refuses by naming exactly that.
  */
-#[echoc::element]
 operator<T> (const array<T>& $a)[usize $index] : const T&
 {
     assert($index < $a->len, 'array index out of range');
@@ -1078,7 +1073,6 @@ operator<T> (array<T>& $a)[] = (T $value) : void
  * `$a[] = $v` is the fill, through `[]=` above.
  */
 #[inline]
-#[echoc::element]
 operator<T : plain> (array<T>& $a)[] : T&
 {
     unsafe {

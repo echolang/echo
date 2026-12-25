@@ -1,4 +1,4 @@
-// an invariant's producer is assumed to stop only where every build stops: past a `law::assert`, an
+// an invariant's producer is assumed to stop only where every build stops: past a `law::shows`, an
 // `assert` and a debug-only check of a division a release build goes on, so those are owed. a value
 // nothing reads is still owed one, so a release build that skips its division is not shown to keep it
 struct Pos
@@ -15,7 +15,7 @@ struct Pos
     function set_spec(int32 $v) : void
     {
         $this->x = $v;
-        law::assert($this->x >= 0);
+        law::shows($this->x >= 0);
     }
 
     function set_assert(int32 $v) : void

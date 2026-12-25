@@ -290,8 +290,8 @@ namespace AST
         // `law::invariant`: what holds each time a loop's condition is tested. run as an `assert`
         t_law_invariant,
 
-        // `law::assert`: a fact the prover shows where it stands and uses after it. never run
-        t_law_assert,
+        // `law::shows`: a fact the prover shows where it stands and uses after it. never run
+        t_law_shows,
     };
 
     // **can this builtin be answered before codegen, and if not, why not?**

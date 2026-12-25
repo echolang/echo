@@ -96,12 +96,16 @@ namespace AST
     // `: Comparable<int32>, Comparable<float64>` is two legitimate entries over one template, so "the"
     // conformance is a question with two answers and the caller is the one who has to word that
     std::vector<ValueType> conformances_matching_template(
-        const ComplexType *ct, const ComplexType *interface_template);
+        const ComplexType *ct,
+        const ComplexType *interface_template
+    );
 
     // the single-answer form. nullopt when none matches **and** when more than one does - a caller that
     // needs to tell those apart asks the vector form above
     std::optional<ValueType> conformance_matching_template(
-        const ComplexType *ct, const ComplexType *interface_template);
+        const ComplexType *ct,
+        const ComplexType *interface_template
+    );
 
     // **the one type argument a single-parameter conformance carries** - `contract::keyed<K>`'s K,
     // `contract::failable<E>`'s E - or nothing.
@@ -113,7 +117,9 @@ namespace AST
     // failure are both absent-is-fine until a `=>` or an `else ($e)` asks, and each of those refusals
     // belongs at the asker's token rather than here
     std::optional<ValueType> sole_conformance_argument(
-        const ValueType &type, const ComplexType *interface_template);
+        const ValueType &type,
+        const ComplexType *interface_template
+    );
 
     // a conformance as the *template* spells it, and the way back to the instance
     struct TemplateConformance
@@ -188,7 +194,10 @@ namespace AST
     TypeSubstitution interface_parameter_substitution(const ValueType &interface);
 
     ConformanceBinding conformance_bindings(
-        const ComplexType *ct, const ValueType &interface, TypeRegistry &types);
+        const ComplexType *ct,
+        const ValueType &interface,
+        TypeRegistry &types
+    );
 
     // why a conformance is not satisfied, or nullopt when it is. the *declaration site's* question, and
     // the only thing that turns a declared conformance into a checked one
@@ -215,7 +224,8 @@ namespace AST
         const ComplexType *ct,
         const ValueType &interface,
         TypeRegistry &types,
-        const FunctionRegistry *functions);
+        const FunctionRegistry *functions
+    );
 
     // **which template methods a vtable for `ct` as `interface` would name**, aligned index-for-index
     // with interface_requirements(). empty when any requirement is unanswered. the candidate is always

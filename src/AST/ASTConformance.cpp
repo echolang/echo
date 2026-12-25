@@ -232,7 +232,10 @@ namespace
     // the interface itself was parsed, and the conformance's own arguments were interned by the clause.
     // so an empty substitution short-circuits and a bound one only ever hits the cache
     AST::ValueType wanted_type(
-        const AST::ValueType &declared, const AST::TypeSubstitution &subst, AST::TypeRegistry &registry)
+        const AST::ValueType &declared,
+        const AST::TypeSubstitution &subst,
+        AST::TypeRegistry &registry
+    )
     {
         if (subst.empty()) {
             return declared;
@@ -293,7 +296,8 @@ namespace
     WantedSignature wanted_signature(
         const AST::FunctionDeclNode *requirement,
         const AST::TypeSubstitution &subst,
-        AST::TypeRegistry &registry)
+        AST::TypeRegistry &registry
+    )
     {
         WantedSignature wanted;
         wanted.requirement = requirement;
@@ -305,7 +309,8 @@ namespace
         wanted.parameters.reserve(
             requirement->args.size() > wanted.parameter_offset
                 ? requirement->args.size() - wanted.parameter_offset
-                : 0);
+                : 0
+        );
 
         for (size_t i = wanted.parameter_offset; i < requirement->args.size(); i++) {
             wanted.parameters.push_back(wanted_type(requirement->parameter_type(i), subst, registry));
@@ -391,26 +396,31 @@ namespace
             // Door::U vs Gate::U, or an operator's E: unify so the exact compare sees one binding
             for (size_t i = 0; i < wanted.parameters.size(); i++) {
                 if (!AST::unify_type(
-                        candidate->parameter_type(wanted.parameter_offset + i),
-                        wanted.parameters[i],
-                        subst,
-                        /*allow_decay=*/false)) {
+                    candidate->parameter_type(wanted.parameter_offset + i),
+                    wanted.parameters[i],
+                    subst,
+                    /*allow_decay=*/false
+                )) {
                     return false;
                 }
             }
 
             if (!AST::unify_type(
-                    candidate->get_return_type(),
-                    wanted.return_type,
-                    subst,
-                    /*allow_decay=*/false)) {
+                candidate->get_return_type(),
+                wanted.return_type,
+                subst,
+                /*allow_decay=*/false
+            )) {
                 return false;
             }
         }
 
         for (size_t i = 0; i < wanted.parameters.size(); i++) {
             const AST::ValueType have = wanted_type(
-                candidate->parameter_type(wanted.parameter_offset + i), subst, types);
+                candidate->parameter_type(wanted.parameter_offset + i),
+                subst,
+                types
+            );
 
             if (!(have == wanted.parameters[i])) {
                 return false;
@@ -434,7 +444,9 @@ namespace
         }
 
         return AST::TypeSubstitution::positional(
-            ct->template_ref->type_parameters, ct->instantiation_args);
+            ct->template_ref->type_parameters,
+            ct->instantiation_args
+        );
     }
 
     // **the one search** for the member of `ct` that answers a requirement, or null.
@@ -582,14 +594,16 @@ AST::ConformanceBinding AST::conformance_bindings(
                 wanted.return_type,
                 candidate->get_return_type(),
                 trial,
-                /*allow_decay=*/false);
+                /*allow_decay=*/false
+            );
 
             for (size_t i = 0; unified && i < wanted.parameters.size(); i++) {
                 unified = AST::unify_type(
                     wanted.parameters[i],
                     candidate->parameter_type(wanted.parameter_offset + i),
                     trial,
-                    /*allow_decay=*/false);
+                    /*allow_decay=*/false
+                );
             }
 
             if (!unified) {
@@ -772,7 +786,8 @@ std::string AST::interface_erasure_refusal(const AST::ValueType &from, const AST
             keyword,
             interface.get_type_desciption(),
             keyword,
-            interface.get_complex_type()->name.value_or("TheInterface"));
+            interface.get_complex_type()->name.value_or("TheInterface")
+        );
     }
 
     if (!from.is_class()) {
@@ -806,7 +821,8 @@ std::string AST::interface_storage_refusal(const AST::ValueType &interface)
             interface.get_type_desciption(),
             assoc->name,
             assoc->name,
-            assoc->constraint_spelling);
+            assoc->constraint_spelling
+        );
     }
 
     // **an operator requirement has no vtable slot.** an operator is a free declaration in the root
@@ -820,7 +836,8 @@ std::string AST::interface_storage_refusal(const AST::ValueType &interface)
                 "be stored as a value. Use it as a constraint or with 'instanceof' instead.",
                 interface.get_type_desciption(),
                 requirement->func_name(),
-                interface.get_type_desciption());
+                interface.get_type_desciption()
+            );
         }
     }
 

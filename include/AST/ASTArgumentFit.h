@@ -622,7 +622,11 @@ namespace AST
         if (parameter_auto_borrows(to) && expr != nullptr && !from.is_pointer()
             && can_bind_temporary(*expr) && borrow_type_matches(from, to)) {
             return borrow_rank(
-                from, to, ArgumentFit::t_borrow_temporary, ArgumentFit::t_borrow_temporary_const);
+                from,
+                to,
+                ArgumentFit::t_borrow_temporary,
+                ArgumentFit::t_borrow_temporary_const
+            );
         }
 
         return ArgumentFit::t_none;

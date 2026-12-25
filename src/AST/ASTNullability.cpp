@@ -72,21 +72,24 @@ std::string AST::certainly_present_refusal(
             return fmt::format(
                 "'guard' needs a value that may be absent, and '{}' always is one - write '{}?' if it "
                 "may not be, or drop the guard",
-                spelled, spelled);
+                spelled, spelled
+            );
 
         case OptionalForm::t_null_coalesce:
             // the right side is dead code. reported rather than folded away, for guard's reason
             return fmt::format(
                 "'??' needs a value that may be absent on its left, and '{}' always is one - the "
                 "right side could never be reached",
-                spelled);
+                spelled
+            );
 
         case OptionalForm::t_optional_chain:
             // the `?` is a lie: the short circuit could never fire, and the reader is being told to
             // expect an absence that cannot happen
             return fmt::format(
                 "'?->' needs a value that may be absent, and '{}' always is one - write '->'",
-                spelled);
+                spelled
+            );
     }
 
     return {};
@@ -204,5 +207,6 @@ std::string AST::null_operand_refusal(const std::string &operator_spelling)
     return fmt::format(
         "no overload of operator '{}' accepts a null operand. If the value may be absent, give it a "
         "nullable type ('T?'); if it is always there, there is nothing to compare against null.",
-        operator_spelling);
+        operator_spelling
+    );
 }

@@ -168,7 +168,8 @@ namespace
                     && node.arguments[0]->get_node_type() == AST::NodeType::n_expr_addrof
                     && is_active_chain_base(node.arguments[0])) {
                     _parser_receivers.insert(
-                        static_cast<AST::AddrOfExprNode *>(node.arguments[0]));
+                        static_cast<AST::AddrOfExprNode *>(node.arguments[0])
+                    );
                 }
 
                 std::vector<AST::FunctionDeclNode *> candidates;

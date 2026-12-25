@@ -33,7 +33,8 @@ void write_project(const ScopedProject &project, const std::string &halve_body, 
     write_file(
         project.root() / "module.eco",
         "#[module: \"locked\"]\n"
-        "#[sources: \"src/*.eco\"]\n");
+        "#[sources: \"src/*.eco\"]\n"
+    );
 
     write_file(
         project.root() / "src/laws.eco",
@@ -41,7 +42,8 @@ void write_project(const ScopedProject &project, const std::string &halve_body, 
         "{\n" + halve_body + "\n}\n\n"
         "public function is_small(int32 $x) : bool\n"
         "{\n" + is_small_body + "\n}\n\n"
-        "law halve::below(int32 $x) where $x >= 0, is_small($x) => halve($x) <= $x;\n");
+        "law halve::below(int32 $x) where $x >= 0, is_small($x) => halve($x) <= $x;\n"
+    );
 }
 
 const std::string k_halve = "    return $x / 2;";
@@ -194,7 +196,8 @@ TEST_CASE("two laws of one name in two namespaces keep a lock line each", "[law_
     write_file(
         project.root() / "module.eco",
         "#[module: \"locked\"]\n"
-        "#[sources: \"src/*.eco\"]\n");
+        "#[sources: \"src/*.eco\"]\n"
+    );
     write_file(project.root() / "src/a.eco", "namespace a;\n\nlaw commutes(int32 $x, int32 $y) => $x + $y == $y + $x;\n");
     write_file(project.root() / "src/b.eco", "namespace b;\n\nlaw commutes(int32 $x, int32 $y) => $x * $y == $y * $x;\n");
 
@@ -217,7 +220,8 @@ TEST_CASE("two laws of one name in two namespaces write a certificate each", "[l
     write_file(
         project.root() / "module.eco",
         "#[module: \"locked\"]\n"
-        "#[sources: \"src/*.eco\"]\n");
+        "#[sources: \"src/*.eco\"]\n"
+    );
     write_file(project.root() / "src/a.eco", "namespace a;\n\nlaw commutes(int32 $x, int32 $y) => $x + $y == $y + $x;\n");
     write_file(project.root() / "src/b.eco", "namespace b;\n\nlaw commutes(int32 $x, int32 $y) => $x * $y == $y * $x;\n");
 
@@ -244,7 +248,8 @@ TEST_CASE("two inherited laws of one name pass, and only a lock refuses them", "
     write_file(
         project.root() / "module.eco",
         "#[module: \"locked\"]\n"
-        "#[sources: \"src/*.eco\"]\n");
+        "#[sources: \"src/*.eco\"]\n"
+    );
     write_file(
         project.root() / "src/gate.eco",
         "interface ordered<T>\n"
@@ -262,7 +267,8 @@ TEST_CASE("two inherited laws of one name pass, and only a lock refuses them", "
         "operator (const Gate& $a) < (const Gate& $b) : bool\n"
         "{\n"
         "    return $a->n < $b->n;\n"
-        "}\n");
+        "}\n"
+    );
 
     const ProcessResult proven = project.echoc("prove");
     INFO(proven.output);
@@ -283,14 +289,16 @@ TEST_CASE("a law about usize is approved at each width on its own", "[law_lock]"
     write_file(
         project.root() / "module.eco",
         "#[module: \"locked\"]\n"
-        "#[sources: \"src/*.eco\"]\n");
+        "#[sources: \"src/*.eco\"]\n"
+    );
     write_file(
         project.root() / "src/next.eco",
         "public function next(uint16 $x) : usize\n"
         "{\n"
         "    return ($x as usize) + 1;\n"
         "}\n\n"
-        "law next_nonzero(uint16 $x) => next($x) != 0;\n");
+        "law next_nonzero(uint16 $x) => next($x) != 0;\n"
+    );
 
     REQUIRE(project.echoc("prove --approve-spec").exit_code == 0);
     REQUIRE(project.echoc("prove --target-os wasi --approve-spec").exit_code == 0);

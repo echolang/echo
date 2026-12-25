@@ -13,7 +13,7 @@ namespace str;
  * Its own function so the loop has no `push` inside it. Fields here are a
  * handful of bytes; a `memchr` call per field is slower than this walk.
  */
-private function walk_to(const string::view& $v, uint8 $b, usize $from) : usize
+internal function walk_to(const string::view& $v, uint8 $b, usize $from) : usize
 {
     usize $i = $from;
 
@@ -104,7 +104,7 @@ public function split(const string& $text, const string& $sep, usize $limit) : p
  * A one byte separator is a byte scan of its own: fields are short, and a walk beats a search there.
  */
 #[inline]
-private function next_cut(const string::view& $all, string::view $needle, usize $start) : usize
+internal function next_cut(const string::view& $all, string::view $needle, usize $start) : usize
 {
     if ($needle->size == 1) {
         return walk_to($all, $needle->byte(0), $start);
@@ -113,69 +113,23 @@ private function next_cut(const string::view& $all, string::view $needle, usize 
     return find_from($all, $needle, $start);
 }
 
-// what the next cut answers: `split` reads these, never the search under it
-law one_byte_same(string $a, string $b) where $a->size() == 1, $b->size() == 1, $a->byte(0) == $b->byte(0) => $a == $b;
-
-law stands::one_byte(string $t, string $n, usize $at)
-    where $n->size() == 1, $at < $t->size(), $t->byte($at) == $n->byte(0)
-    => stands($t, $n, $at)
+/**
+ * Joining what was cut gives the text back, whatever the separator and however many parts were
+ * allowed. An empty separator cuts nothing.
+ */
+public law split_then_join(string $t, string $s) where law::fits(split($t, $s)) => join(split($t, $s), $s) == $t
 {
-    of_a_sub($t, $at, 1, 0);
-    one_byte_same($t->sub($at, 1), $n);
+    split_then_join_upto($t, $s, std::math::MAX_USIZE);
 }
 
-law walk_to::tells(string $t, uint8 $b, usize $from)
-    where $from <= $t->size()
-    => walk_to($t, $b, $from) <= $t->size()
-        && (walk_to($t, $b, $from) < $t->size() ==> $from <= walk_to($t, $b, $from)
-            && $t->byte(walk_to($t, $b, $from)) == $b);
-
-law next_cut_tells(string $t, string $n, usize $start)
-    where $n->size() > 0, $start <= $t->size()
-    => next_cut($t, $n, $start) <= $t->size()
-        && (next_cut($t, $n, $start) < $t->size() ==> $start <= next_cut($t, $n, $start)
-            && stands($t, $n, next_cut($t, $n, $start)))
+public law split_then_join_upto(string $t, string $s, usize $limit) where law::fits(split($t, $s, $limit))
+    => join(split($t, $s, $limit), $s) == $t
 {
-    if ($n->size() == 1) {
-        walk_to::tells($t, $n->byte(0), $start);
-
-        if (walk_to($t, $n->byte(0), $start) < $t->size()) {
-            stands::one_byte($t, $n, walk_to($t, $n->byte(0), $start));
-        }
-    }
-    else {
-        find_from::tells($t, $n, $start);
-    }
-}
-
-law stands_fits(string $t, string $n, usize $at)
-    where stands($t, $n, $at)
-    => $n->size() <= $t->size() && $at <= $t->size() - $n->size();
-
-law tiles_with(string $t, string $n, array<part> $spans, usize $start, usize $at)
-    where $start <= $at, $at <= $t->size(), $start <= $t->size(), stands($t, $n, $at), tiles($t, $n, $spans, $start)
-    => tiles($t, $n, with_part($spans, part($start, $at - $start)), $at + $n->size());
-
-law next_cut::fits(string $t, string $n, usize $start)
-    where $n->size() > 0, $start <= $t->size()
-    => next_cut($t, $n, $start) <= $t->size()
-        && (next_cut($t, $n, $start) < $t->size() ==> $start <= next_cut($t, $n, $start)
-            && next_cut($t, $n, $start) + $n->size() <= $t->size())
-{
-    next_cut_tells($t, $n, $start);
-
-    if (next_cut($t, $n, $start) < $t->size()) {
-        stands_fits($t, $n, next_cut($t, $n, $start));
-    }
-}
-
-law next_cut::lays(string $t, string $n, usize $start, array<part> $spans)
-    where $n->size() > 0, $start <= $t->size(), tiles($t, $n, $spans, $start), next_cut($t, $n, $start) < $t->size()
-    => tiles($t, $n, with_part($spans, part($start, next_cut($t, $n, $start) - $start)),
-        next_cut($t, $n, $start) + $n->size())
-{
-    next_cut_tells($t, $n, $start);
-    tiles_with($t, $n, $spans, $start, next_cut($t, $n, $start));
+    split_covers($t, $s, $limit);
+    split_keeps_text($t, $s, $limit);
+    covers_within($t, $s, split($t, $s, $limit)->spans);
+    join_is_glued(split($t, $s, $limit), $s);
+    covers_glued($t, $s, split($t, $s, $limit)->spans);
 }
 
 /**

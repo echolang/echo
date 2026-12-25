@@ -73,7 +73,8 @@ namespace AST
             size_t first,
             size_t second,
             AccessEffect first_effect,
-            AccessEffect second_effect);
+            AccessEffect second_effect
+        );
     };
 };
 

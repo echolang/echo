@@ -222,7 +222,9 @@ bool fill_aggregate_llvm_type(
 
             for (size_t i = 0; i < entry.payload_field_count; i++) {
                 llvm::Type *field = lowered_field(
-                    lower, type.get_property_type(entry.first_payload_property + i));
+                    lower,
+                    type.get_property_type(entry.first_payload_property + i)
+                );
                 if (field == nullptr) {
                     return false;
                 }
@@ -239,7 +241,9 @@ bool fill_aggregate_llvm_type(
 
             max_size = std::max<uint64_t>(max_size, layout.getTypeAllocSize(case_ty));
             max_align = std::max<uint64_t>(
-                max_align, layout.getStructLayout(case_ty)->getAlignment().value());
+                max_align,
+                layout.getStructLayout(case_ty)->getAlignment().value()
+            );
         }
 
         if (max_size == 0) {
@@ -392,7 +396,12 @@ void fill_body(
             for (size_t i = 0; i < entry.payload_field_count; i++) {
                 const size_t prop_i = entry.first_payload_property + i;
                 field_types.push_back(require_lowered(
-                    lower, type.get_property_type(prop_i), type, prop_i, ctx));
+                    lower,
+                    type.get_property_type(prop_i),
+                    type,
+                    prop_i,
+                    ctx
+                ));
             }
 
             // a throwaway struct of this case's fields, so the DataLayout is the one answer

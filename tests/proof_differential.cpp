@@ -261,7 +261,8 @@ TEST_CASE("the kernel folds an integer operation to what the compiled program pr
             }
 
             program += fmt::format(
-                "{{ {0} $a = {1}; single_{0}($a); }}\n", width.name, spelled(store, a, width.sort));
+                "{{ {0} $a = {1}; single_{0}($a); }}\n", width.name, spelled(store, a, width.sort)
+            );
 
             expect(store.op(Op::t_neg, width.sort, { left }));
             expect(store.op(Op::t_bit_not, width.sort, { left }));

@@ -3,6 +3,6 @@ expect: fail
 --- OUT --->
 1
 assertion failed: stable_array index out of range
-  at core/stable_array.eco:631
+  at core/stable_array.eco:623
 --- IR --->
 CHECK: at core/stable_array.eco:

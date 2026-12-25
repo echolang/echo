@@ -6,11 +6,11 @@ function f(int64 $x) : int32 { return 2; }
 function g(int64 $x) : int32 { return 2; }
 function h(int64 $x) : int32 { return 2; }
 
-law of_a_type(int32 $k) => typed<function<int32()>>($k) == $k { law::assert($k == $k); }
+law of_a_type(int32 $k) => typed<function<int32()>>($k) == $k { law::shows($k == $k); }
 
 function f(int32 $x) : int32 { return 1; }
 
-law of_a_name(const Named& $k) => $k->match + $k->function == $k->function + $k->match { law::assert(1 == 1); }
+law of_a_name(const Named& $k) => $k->match + $k->function == $k->function + $k->match { law::shows(1 == 1); }
 
 function g(int32 $x) : int32 { return 1; }
 

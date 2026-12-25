@@ -107,12 +107,14 @@ namespace AST
             if (leaf->hidden_origin != nullptr) {
                 return UnresolvedTypeName(
                     reach_refusal(*leaf->hidden_origin, origin_of(leaf->type_token.value()), name),
-                    leaf->type_token.value());
+                    leaf->type_token.value()
+                );
             }
 
             return UnresolvedTypeName(
                 "Unknown type '" + name + "'",
-                leaf->type_token.value());
+                leaf->type_token.value()
+            );
         }
 
         return std::nullopt;

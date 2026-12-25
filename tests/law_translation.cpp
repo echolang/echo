@@ -417,7 +417,8 @@ function shares(Nat $n, int32 $d) : int32
                         mark(Feature::t_match);
 
                         return fmt::format(
-                            "match ({}) {{ Color::red => {}, Color::green => {}, Color::blue => {}, }}", subject, red, green, blue);
+                            "match ({}) {{ Color::red => {}, Color::green => {}, Color::blue => {}, }}", subject, red, green, blue
+                        );
                     }
 
                     break;
@@ -438,7 +439,8 @@ function shares(Nat $n, int32 $d) : int32
                         _scope.resize(mark_at);
 
                         return fmt::format(
-                            "match ({}) {{ Shape::dot => {}, Shape::box({}, {}) => {}, }}", subject, dot, w, h, box);
+                            "match ({}) {{ Shape::dot => {}, Shape::box({}, {}) => {}, }}", subject, dot, w, h, box
+                        );
                     }
 
                     break;
@@ -671,7 +673,8 @@ function shares(Nat $n, int32 $d) : int32
                     mark(Feature::t_struct);
                     const std::string name = fresh("p");
                     const std::string text = fmt::format(
-                        "{}Pair {} = Pair({}, {});", at, name, int_expr(Type::t_int16, 2), int_expr(Type::t_int16, 2));
+                        "{}Pair {} = Pair({}, {});", at, name, int_expr(Type::t_int16, 2), int_expr(Type::t_int16, 2)
+                    );
 
                     _scope.push_back({ name, Type::t_pair, true });
                     return text;
@@ -688,7 +691,8 @@ function shares(Nat $n, int32 $d) : int32
                     const std::string from = source->name;
                     const std::string name = fresh("p");
                     const std::string text = fmt::format(
-                        "{0}Pair {1} = {2};\n{0}{1}->{3} = {4};", at, name, from, below(2) == 0 ? "x" : "y", int_expr(Type::t_int16, 2));
+                        "{0}Pair {1} = {2};\n{0}{1}->{3} = {4};", at, name, from, below(2) == 0 ? "x" : "y", int_expr(Type::t_int16, 2)
+                    );
 
                     _scope.push_back({ name, Type::t_pair, true });
                     return text;
@@ -698,7 +702,8 @@ function shares(Nat $n, int32 $d) : int32
                     mark(Feature::t_constructor);
                     const std::string name = fresh("s");
                     const std::string text = fmt::format(
-                        "{}Span {} = Span({}, {});", at, name, int_expr(Type::t_int32, 2), int_expr(Type::t_int32, 2));
+                        "{}Span {} = Span({}, {});", at, name, int_expr(Type::t_int32, 2), int_expr(Type::t_int32, 2)
+                    );
 
                     _scope.push_back({ name, Type::t_span, false });
                     return text;
@@ -922,7 +927,8 @@ function shares(Nat $n, int32 $d) : int32
             }
 
             out += fmt::format(
-                "law obs_{0}({1}) => {0}({2}) == {0}({2});\n", function.name, params, names);
+                "law obs_{0}({1}) => {0}({2}) == {0}({2});\n", function.name, params, names
+            );
         }
 
         return out;
@@ -1209,7 +1215,8 @@ function shares(Nat $n, int32 $d) : int32
                 outcome.value_checked++;
                 outcome.value_failures.push_back(fmt::format(
                     "the translator says every operation is defined, but the program stopped\n  call: {}\n  the program: {}\n{}",
-                    call_text(function, row), row.printed, with_numbers(function.source()))
+                    call_text(function, row), row.printed, with_numbers(function.source())
+                )
                 );
                 continue;
             }
@@ -1257,7 +1264,8 @@ function shares(Nat $n, int32 $d) : int32
                     "the translator's term has another value than the program computes\n  call: {}\n  the program printed: {}\n"
                     "  the term reads: {}\n{}",
                     call_text(function, row), row.printed, store.render(context.normalize(row.call)),
-                    with_numbers(function.source()))
+                    with_numbers(function.source())
+                )
                 );
             }
             else {
@@ -1290,12 +1298,14 @@ function shares(Nat $n, int32 $d) : int32
             else if (result.exit_code == 0) {
                 outcome.needed_failures.push_back(fmt::format(
                     "the translator says an operation is undefined, but the program completed\n  call: {}\n  the program: {}\n{}",
-                    call_text(function, row), result.output.substr(result.output.find('\n') + 1), with_numbers(function.source()))
+                    call_text(function, row), result.output.substr(result.output.find('\n') + 1), with_numbers(function.source())
+                )
                 );
             }
             else {
                 outcome.harness.push_back(fmt::format(
-                    "{} did not run on its own:\n{}", call_text(function, row), result.output.substr(0, 2000)));
+                    "{} did not run on its own:\n{}", call_text(function, row), result.output.substr(0, 2000)
+                ));
             }
         }
     }

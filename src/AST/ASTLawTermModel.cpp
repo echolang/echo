@@ -821,7 +821,8 @@ Proof::term_id_t AST::LawTranslator::model_call(
         fmt::format(
             "'{}' over '{}', which a law does not read",
             node.decl->func_name(),
-            node.decl->args.empty() ? std::string() : node.decl->args[0]->type().get_type_desciption()),
+            node.decl->args.empty() ? std::string() : node.decl->args[0]->type().get_type_desciption()
+        ),
         &node
     );
 }

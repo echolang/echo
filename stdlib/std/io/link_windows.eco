@@ -18,9 +18,9 @@ private struct link_bytes
     }
 }
 
-// the words at an offset in a buffer the system wrote
+// the words at an offset in a buffer the system wrote. the caller promises that they lie in it
 #[inline]
-internal function words_at<T>(ptr<uint8> $buf, usize $offset) : ptr<T>
+internal unsafe function words_at<T : plain>(ptr<uint8> $buf, usize $offset) : ptr<T>
 {
     unsafe {
         return ptr<T>($buf:$ + $offset);
@@ -90,8 +90,13 @@ internal function readlink_of(const std::fs::path& $path) : result<string, ioerr
         return .error(ioerror(EINVAL));
     }
 
-    ptr<uint32> $tagp = words_at<uint32>($buf, 0);
-    uint32 $tag = $tagp:$[0];
+    uint32 $tag = 0;
+
+    // the answer is longer than its header, tested above
+    unsafe {
+        ptr<uint32> $head = words_at<uint32>($buf, 0);
+        $tag = $head:$[0];
+    }
 
     if ($tag != IO_REPARSE_TAG_SYMLINK && $tag != IO_REPARSE_TAG_MOUNT_POINT) {
         return .error(ioerror(EINVAL));
@@ -105,7 +110,13 @@ internal function readlink_of(const std::fs::path& $path) : result<string, ioerr
         $path_off = REPARSE_SYMLINK_PATH;
     }
 
-    ptr<uint16> $hdr = words_at<uint16>($buf, $name_base);
+    ptr<uint16> $hdr = ptr<uint16>(null);
+
+    // the four words of a name are part of that header
+    unsafe {
+        $hdr:$ = words_at<uint16>($buf, $name_base);
+    }
+
     uint16 $print_off = $hdr:$[2];
     uint16 $print_len = $hdr:$[3];
     uint16 $sub_off = $hdr:$[0];
@@ -119,7 +130,13 @@ internal function readlink_of(const std::fs::path& $path) : result<string, ioerr
     }
 
     int32 $chars = ($use_len as int32) / 2;
-    ptr<uint16> $wname = words_at<uint16>($buf, $path_off + ($use_off as usize));
+    ptr<uint16> $wname = ptr<uint16>(null);
+
+    // the system says where in the buffer it put the name
+    unsafe {
+        $wname:$ = words_at<uint16>($buf, $path_off + ($use_off as usize));
+    }
+
     string $name = guard std::env::wide_to_utf8($wname, $chars) else {
         return .error(wide_error());
     };

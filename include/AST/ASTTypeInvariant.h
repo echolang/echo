@@ -25,6 +25,9 @@ namespace AST
     // the invariants a struct states, in the order written. empty for any other type
     std::vector<FunctionDeclNode *> type_invariants(const ComplexType &type);
 
+    // the first invariant a plain type keeps at any depth, which bytes nobody checked may break. null for none
+    const FunctionDeclNode *invariant_any_bytes_break(const ValueType &type);
+
     // one way a value of a type with an invariant is made or changed, which has to establish it
     struct InvariantProducer
     {

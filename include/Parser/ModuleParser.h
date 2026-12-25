@@ -103,7 +103,8 @@ namespace Parser
             const AST::TokenizedFile &file,
             AST::Module &module,
             AST::Collector &collector,
-            Parser::Pass pass = Parser::Pass::t_bodies) const;
+            Parser::Pass pass = Parser::Pass::t_bodies
+        ) const;
 
         void parse_input(const InputPayload &payload) const;
         void parse_module(AST::Module &module, AST::Collector &collector) const;

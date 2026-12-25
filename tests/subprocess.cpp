@@ -28,7 +28,12 @@ namespace EchoTests
     )
     {
         const Compiler::CapturedProcess captured = Compiler::run_captured(
-            argv, timeout_ms, working_directory, extra_env, stdin_content);
+            argv,
+            timeout_ms,
+            working_directory,
+            extra_env,
+            stdin_content
+        );
 
         ProcessResult result;
         result.exit_code = captured.exit_code;
@@ -58,7 +63,8 @@ TEST_CASE("run_capturing kills a hung command", "[subprocess]")
     const EchoTests::ProcessResult result = EchoTests::run_capturing("sleep 30", 200);
 #endif
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - started).count();
+        std::chrono::steady_clock::now() - started
+    ).count();
 
     REQUIRE(result.timed_out);
     REQUIRE(elapsed < 5000);
@@ -69,7 +75,8 @@ TEST_CASE("run_captured keeps stdout and stderr apart", "[subprocess]")
 #if defined(_WIN32)
     const Compiler::CapturedProcess captured = Compiler::run_captured(
         { "cmd.exe", "/c", "echo OUT& echo ERR 1>&2" },
-        2000);
+        2000
+    );
     REQUIRE_FALSE(captured.timed_out);
     REQUIRE(captured.exit_code == 0);
     REQUIRE(captured.stdout_text.find("OUT") != std::string::npos);
@@ -81,7 +88,8 @@ TEST_CASE("run_captured keeps stdout and stderr apart", "[subprocess]")
 #else
     const Compiler::CapturedProcess captured = Compiler::run_captured(
         { "/bin/sh", "-c", "printf OUT; printf ERR >&2" },
-        2000);
+        2000
+    );
     REQUIRE_FALSE(captured.timed_out);
     REQUIRE(captured.exit_code == 0);
     REQUIRE(captured.stdout_text == "OUT");
@@ -156,7 +164,8 @@ TEST_CASE("run_capturing kills a hung pipeline, not only the shell", "[subproces
     const EchoTests::ProcessResult result = EchoTests::run_capturing("sleep 30; true", 200);
 #endif
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - started).count();
+        std::chrono::steady_clock::now() - started
+    ).count();
 
     REQUIRE(result.timed_out);
     REQUIRE(elapsed < 5000);
@@ -178,7 +187,8 @@ TEST_CASE("extra_env PATH replaces the parent's Path", "[subprocess]")
         { "cmd.exe", "/c", "echo %PATH%" },
         EchoTests::k_default_timeout_ms,
         {},
-        { { "PATH", "C:\\echo-install-sentinel" } });
+        { { "PATH", "C:\\echo-install-sentinel" } }
+    );
 
     REQUIRE(result.exit_code == 0);
     REQUIRE(result.output.find("echo-install-sentinel") != std::string::npos);
@@ -188,7 +198,9 @@ TEST_CASE("a bare tool name is never found in the working directory", "[subproce
 {
     EchoTests::ScopedProject project("subprocess", "planted_tool");
     std::filesystem::copy_file(
-        "C:\\Windows\\System32\\hostname.exe", project.root() / "eco_planted_tool.exe");
+        "C:\\Windows\\System32\\hostname.exe",
+        project.root() / "eco_planted_tool.exe"
+    );
 
     const std::filesystem::path previous = std::filesystem::current_path();
     std::filesystem::current_path(project.root());
@@ -249,7 +261,8 @@ TEST_CASE("run_streamed joins the child's stdout to stderr, in its own directory
     const int status = Compiler::run_streamed(
         { "/bin/sh", "-c", "echo WRITTEN_TO_STDOUT; echo WRITTEN_TO_STDERR >&2; pwd; echo \"$ECHO_SENTINEL\"; exit 3" },
         dir / "cwd",
-        { { "ECHO_SENTINEL", "the-sentinel-value" } });
+        { { "ECHO_SENTINEL", "the-sentinel-value" } }
+    );
 
     std::fflush(nullptr);
     dup2(saved_out, STDOUT_FILENO);

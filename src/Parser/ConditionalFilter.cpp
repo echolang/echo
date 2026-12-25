@@ -88,7 +88,8 @@ namespace
         const TokenCollection &tokens,
         size_t index,
         Directive &out,
-        AST::TokenFilterRefusal &refusal)
+        AST::TokenFilterRefusal &refusal
+    )
     {
         out.name = Parser::attribute_name_at(tokens, index);
         out.line = tokens.tokens[index].line;
@@ -251,7 +252,8 @@ namespace
                 }
 
                 return fail(fmt::format(
-                    "'{}' is not a name a condition can test", tokens.token_values[cursor]));
+                    "'{}' is not a name a condition can test", tokens.token_values[cursor]
+                ));
             }
 
             const size_t name_at = cursor;
@@ -266,7 +268,8 @@ namespace
                 if (is(Token::Type::t_logical_eq) || is(Token::Type::t_logical_neq)) {
                     return fail_at(name_at, fmt::format(
                         "unknown condition axis '{}', expected one of: {}",
-                        name, TargetFacts::axis_names()));
+                        name, TargetFacts::axis_names()
+                    ));
                 }
 
                 // **absent is false, not an error.** A condition has to be able to ask about a flag
@@ -281,7 +284,8 @@ namespace
             if (!negated && !is(Token::Type::t_logical_eq)) {
                 return fail(fmt::format(
                     "'{}' is a condition axis and needs a comparison - write `{} == <value>`",
-                    name, name));
+                    name, name
+                ));
             }
 
             cursor++;
@@ -313,7 +317,8 @@ namespace
         const Directive &directive,
         const TargetFacts &facts,
         bool &out_value,
-        AST::TokenFilterRefusal &out)
+        AST::TokenFilterRefusal &out
+    )
     {
         if (directive.condition_start >= directive.condition_end) {
             Parser::locate(
@@ -576,7 +581,8 @@ bool Parser::filter_conditional_tokens(
                 fmt::format(
                     "'#[{}]' comes after the '#[else]' of the '#[if: ...]' on line {}",
                     name,
-                    frame.line),
+                    frame.line
+                ),
                 out
             );
             return false;

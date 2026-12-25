@@ -51,7 +51,8 @@ namespace Parser
         Payload &payload,
         AST::FunctionDeclNode *funcdecl,
         AST::TypeDeclNode *owner_struct,
-        const TokenReference &nametoken);
+        const TokenReference &nametoken
+    );
 
     // publishes `#[implicit]` on `owner_struct`, or reports why the declaration cannot carry it.
     //
@@ -69,7 +70,8 @@ namespace Parser
         Payload &payload,
         AST::FunctionDeclNode *funcdecl,
         AST::TypeDeclNode *owner_struct,
-        const TokenReference &nametoken);
+        const TokenReference &nametoken
+    );
 
     // which grammar a `function` declaration is being read under. an extern declaration accepts
     // the `function <c_symbol> as <echo_name>(...)` renaming spelling and must be bodyless;
@@ -130,7 +132,11 @@ namespace Parser
     // declaration so the member walk does not recover as if `function` had not been seen
     bool starts_funcdecl(Parser::Cursor &cursor);
 
-    // how many tokens stand ahead of `function` here: a contextual `law`, then `static` and `const` in any order
+    // the two members that are contextual words. `init` is one only ahead of a body or a misspelled signature
+    bool starts_constructor(const Parser::Cursor &cursor);
+    bool starts_init(const Parser::Cursor &cursor);
+
+    // how many tokens stand ahead of `function` here: a contextual `law`, then `static`, `const` and `unsafe` in any order
     size_t function_modifier_length(const Parser::Cursor &cursor);
 
     // does a closure literal start here? `function (` or `function [` - the third of the three things
@@ -177,7 +183,8 @@ namespace Parser
         AST::FunctionDeclNode &decl,
         AST::ScopeNode &scope,
         AST::ClosureExprNode *closure = nullptr,
-        std::optional<TokenReference> arrow = std::nullopt);
+        std::optional<TokenReference> arrow = std::nullopt
+    );
 
     // **does an access effect start here, and which one?** `read` / `inout` / `out` at the head of a
     // parameter, answered in two tokens.
@@ -240,7 +247,8 @@ namespace Parser
         std::vector<AST::VarDeclNode *> &args,
         AST::ScopeNode &into,
         const TokenReference &report_at,
-        ParameterListOptions options = {});
+        ParameterListOptions options = {}
+    );
 
     // prepends an implicit parameter - one the caller never writes - to `args`, named `name` and typed
     // `type_node`, and declares it in `into` so it resolves exactly as any other parameter does
@@ -255,7 +263,8 @@ namespace Parser
         AST::ScopeNode &into,
         const std::string &name,
         AST::TypeNode *type_node,
-        const TokenReference &at);
+        const TokenReference &at
+    );
 
     // **the modifiers written ahead of `function`.** one bundle, so a modifier is a field added here rather
     // than a second parameter threaded through parse_funcdecl and everything it hands the declaration to.
@@ -301,13 +310,13 @@ namespace Parser
         bool is_static() const { return static_token.has_value(); }
     };
 
-    // `const`/`static` then `function`. cursor on the name that follows, which may be a namespace
-    // path an extension still has to consume. nullopt when the keyword was missing
     // `unsafe` ahead of a declaration that cannot take it - a constructor, a destructor, an `init`, an
     // operator, a `law function`. reported and skipped, so the declaration behind it still parses. asked by
     // each walk right after its visibility prefix
     void refuse_misplaced_unsafe(Payload &payload);
 
+    // `const`/`static`/`unsafe` then `function`. cursor on the name that follows, which may be a namespace
+    // path an extension still has to consume. nullopt when the keyword was missing
     std::optional<MemberModifiers> take_funcdecl_keyword(Payload &payload, VisibilityPrefix visibility);
 
     // the rest of a function declaration, cursor on the name. parse_funcdecl and an extension's

@@ -62,7 +62,8 @@ namespace AST
                     "'{}' is an incomplete type, so it cannot be borrowed - a borrow names "
                     "storage Echo accounts for, and an incomplete type has none. Write "
                     "'ptr<{}>' for a C handle.",
-                    pointee.get_type_desciption(), pointee.get_type_desciption());
+                    pointee.get_type_desciption(), pointee.get_type_desciption()
+                );
             }
 
             return std::nullopt;
@@ -87,7 +88,8 @@ namespace AST
         return fmt::format(
             "'{}' is an incomplete type, so a value of it cannot exist - name it only as "
             "'ptr<{}>'.",
-            type.get_type_desciption(), type.get_type_desciption());
+            type.get_type_desciption(), type.get_type_desciption()
+        );
     }
 
     std::optional<std::string> incomplete_stride_refusal(const ValueType &pointer)
@@ -102,7 +104,8 @@ namespace AST
 
         return fmt::format(
             "cannot offset a pointer to incomplete type '{}' - the element size is not known",
-            pointer.pointee().get_type_desciption());
+            pointer.pointee().get_type_desciption()
+        );
     }
 };
 
@@ -168,7 +171,8 @@ namespace
                 "'{}' contains itself through '{}' - a case payload is stored inline, so a cycle "
                 "has no size. Write 'indirect case' for a heap payload.",
                 named.get_type_desciption(),
-                closing.get_type_desciption());
+                closing.get_type_desciption()
+            );
         }
 
         return fmt::format(
@@ -176,7 +180,8 @@ namespace
             "has no size. Use a class, or 'ptr<{}>'.",
             named.get_type_desciption(),
             closing.get_type_desciption(),
-            named.get_type_desciption());
+            named.get_type_desciption()
+        );
     }
 
     std::optional<std::string> walk_layout(

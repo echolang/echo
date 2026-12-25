@@ -61,7 +61,8 @@ std::optional<std::string> AST::extern_interface_zero_refusal(const ValueType &t
 
     return fmt::format(
         "an 'extern interface' value only comes from a binding; declare '{}?' or initialize it",
-        type.get_type_desciption());
+        type.get_type_desciption()
+    );
 }
 
 void AST::check_extern_interface_declarations(Collector &collector, Bundle &bundle)
@@ -82,15 +83,20 @@ void AST::check_extern_interface_declarations(Collector &collector, Bundle &bund
                     fmt::format(
                         "'extern interface {}' needs the standard library - its layout holds "
                         "'erased', which is unbound without it.",
-                        node->type_name()));
+                        node->type_name()
+                    )
+                );
             }
 
             for (FunctionDeclNode *requirement : extern_interface_requirements(node->complex_type())) {
                 if (auto refusal = c_function_signature_refusal(
-                        requirement->c_function_type().signature(), collector.core_types)) {
+                    requirement->c_function_type().signature(),
+                    collector.core_types
+                )) {
                     collector.collect_issue<Issue::GenericError>(
                         CodeRef { &module, requirement->declaration_site_token().make_slice() },
-                        *refusal);
+                        *refusal
+                    );
                 }
 
                 if (requirement->is_generic()) {
@@ -98,7 +104,9 @@ void AST::check_extern_interface_declarations(Collector &collector, Bundle &bund
                         CodeRef { &module, requirement->declaration_site_token().make_slice() },
                         fmt::format(
                             "a requirement of '{}' cannot have type parameters.",
-                            node->type_name()));
+                            node->type_name()
+                        )
+                    );
                 }
             }
 
@@ -112,7 +120,9 @@ void AST::check_extern_interface_declarations(Collector &collector, Bundle &bund
                     fmt::format(
                         "a requirement of '{}' cannot be static - an extern interface is "
                         "answered by statics on the conformer, not on the contract.",
-                        node->type_name()));
+                        node->type_name()
+                    )
+                );
             }
         }
     }
@@ -160,14 +170,16 @@ AST::ExternConformanceAnswer AST::extern_conformance_answer(
             out.refusal = fmt::format(
                 "'{}' does not answer '{}' - declare a static function with that C signature.",
                 conformer.namespaced_name(),
-                name);
+                name
+            );
         }
         else {
             out.refusal = fmt::format(
                 "'{}::{}' cannot answer '{}' - the C signatures do not match.",
                 conformer.namespaced_name(),
                 name,
-                name);
+                name
+            );
         }
 
         return out;
@@ -177,7 +189,8 @@ AST::ExternConformanceAnswer AST::extern_conformance_answer(
         out.refusal = fmt::format(
             "'{}::{}' cannot answer a requirement because it is generic.",
             conformer.namespaced_name(),
-            name);
+            name
+        );
         return out;
     }
 
@@ -214,7 +227,8 @@ void AST::check_extern_conformances(Collector &collector, Bundle &bundle)
                             : requirement->declaration_site_token();
                         collector.collect_issue<Issue::GenericError>(
                             CodeRef { &module, at.make_slice() },
-                            *answer.refusal);
+                            *answer.refusal
+                        );
                     }
                 }
             }

@@ -68,7 +68,9 @@ namespace AST
         const std::string &param,
         const std::string &display,
         const std::string &constraint,
-        const ValueType &given);
+        const std::vector<ValueType> &atoms,
+        const ValueType &given
+    );
 
     // a parameter is a type, or a compile-time value. the split is a kind rather than a flag so
     // a site that meant `T` cannot silently accept `10`, and so `fixed_array<int32, 10>` and

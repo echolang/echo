@@ -101,25 +101,31 @@ static bool parse_explicit_type_args(
                 if (!speculative) {
                     payload.collector.collect_issue<AST::Issue::GenericError>(
                         payload.context.code_ref(token),
-                        "This integer is not a valid const generic argument");
+                        "This integer is not a valid const generic argument"
+                    );
                 }
                 return false;
             }
 
             AST::TypeNode &node = payload.context.emplace_node<AST::TypeNode>(
                 AST::intern_const_generic_token(*bits),
-                token);
+                token
+            );
             type_args.push_back(&node);
         } else if (value_param != nullptr) {
             AST::TypeNode &node = payload.context.emplace_node<AST::TypeNode>(
                 AST::ValueType::make_type_param(value_param),
-                cursor.current());
+                cursor.current()
+            );
             type_args.push_back(&node);
             cursor.skip();
         } else if (cursor.is_done() || !Parser::can_parse_type(payload)) {
             if (!speculative) {
                 payload.collector.collect_issue<AST::Issue::UnexpectedToken>(
-                    payload.context.code_ref(at_token), Token::Type::t_close_angle, Token::Type::t_unknown);
+                    payload.context.code_ref(at_token),
+                    Token::Type::t_close_angle,
+                    Token::Type::t_unknown
+                );
             }
 
             return false;
@@ -135,7 +141,8 @@ static bool parse_explicit_type_args(
                     const TokenReference &at = type_node->type_token.value_or(at_token);
                     payload.collector.collect_issue<AST::Issue::GenericError>(
                         payload.context.code_ref(at),
-                        std::move(refusal.value()));
+                        std::move(refusal.value())
+                    );
                 }
                 return false;
             }
@@ -148,7 +155,8 @@ static bool parse_explicit_type_args(
                 const TokenReference &at = type_node->type_token.value_or(at_token);
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(at),
-                    std::move(refusal.value()));
+                    std::move(refusal.value())
+                );
             }
 
             type_args.push_back(type_node);
@@ -208,7 +216,10 @@ static bool parse_call_arguments(
     while (!cursor.is_type(Token::Type::t_close_paren)) {
         if (cursor.is_done()) {
             payload.collector.collect_issue<AST::Issue::UnexpectedToken>(
-                payload.context.code_ref(at_token), Token::Type::t_close_paren, Token::Type::t_unknown);
+                payload.context.code_ref(at_token),
+                Token::Type::t_close_paren,
+                Token::Type::t_unknown
+            );
             return false;
         }
 
@@ -226,7 +237,8 @@ static bool parse_call_arguments(
             if (names == nullptr) {
                 payload.collector.collect_issue<AST::Issue::NamedArgumentNotCallable>(
                     payload.context.code_ref(cursor.current()),
-                    "Named arguments need a function declaration to bind to.");
+                    "Named arguments need a function declaration to bind to."
+                );
                 cursor.try_skip_to_next_statement();
                 return false;
             }
@@ -242,7 +254,8 @@ static bool parse_call_arguments(
                     && earlier.token->value() == spelling) {
                     payload.collector.collect_issue<AST::Issue::DuplicateArgumentName>(
                         payload.context.code_ref(name.token.value()),
-                        fmt::format("The argument '{}' is specified more than once.", spelling));
+                        fmt::format("The argument '{}' is specified more than once.", spelling)
+                    );
                     cursor.try_skip_to_next_statement();
                     return false;
                 }
@@ -256,7 +269,8 @@ static bool parse_call_arguments(
         } else if (seen_named) {
             payload.collector.collect_issue<AST::Issue::PositionalAfterNamed>(
                 payload.context.code_ref(cursor.current()),
-                "A positional argument cannot follow a named one.");
+                "A positional argument cannot follow a named one."
+            );
             cursor.try_skip_to_next_statement();
             return false;
         }
@@ -366,7 +380,9 @@ AST::IndirectCallExprNode *Parser::parse_indirect_call(
             payload.context.code_ref(at),
             fmt::format(
                 "'{}' is a '{}', which cannot be called.",
-                at.value(), callee_type.get_type_desciption()));
+                at.value(), callee_type.get_type_desciption()
+            )
+        );
         cursor.try_skip_to_next_statement();
         return nullptr;
     }
@@ -431,9 +447,15 @@ AST::FunctionCallExprNode *Parser::parse_funccall(
     if (may_be_alias) {
         AST::Symbol *symbol = requested_namespace == nullptr
             ? Parser::find_unqualified_type(
-                payload, funcname_token.value(), *payload.context.current_namespace)
+                payload,
+                funcname_token.value(),
+                *payload.context.current_namespace
+            )
             : payload.collector.namespaces.find_symbol(
-                funcname_token.value(), *requested_namespace, payload.reach());
+                funcname_token.value(),
+                *requested_namespace,
+                payload.reach()
+            );
 
         if (symbol != nullptr && symbol->type() == AST::SymbolType::t_alias) {
             const auto at_name = payload.cursor.snapshot();
@@ -473,7 +495,8 @@ AST::FunctionCallExprNode *Parser::parse_funccall(
         payload.collector,
         funcname_token.value(),
         imported_ns,
-        imported_name);
+        imported_name
+    );
 
     std::vector<AST::TypeNode *> explicit_type_args;
     bool type_args_read = true;
@@ -650,10 +673,11 @@ AST::FunctionCallExprNode *Parser::parse_funccall(
         }
 
         if (AST::report_unreachable_function(
-                payload.collector,
-                payload.context.code_ref(funcname_token),
-                funcall,
-                payload.reach())) {
+            payload.collector,
+            payload.context.code_ref(funcname_token),
+            funcall,
+            payload.reach()
+        )) {
             return nullptr;
         }
 
@@ -689,7 +713,13 @@ AST::FunctionCallExprNode *Parser::build_operator_call(
     // decorated name, the virtual token and the root namespace are one operator use site's shape,
     // whichever moment builds it
     auto &call = AST::build_operator_call_node(
-        payload.context.module, payload.collector, op.spelling, fixity, at, std::move(operands));
+        payload.context.module,
+        payload.collector,
+        op.spelling,
+        fixity,
+        at,
+        std::move(operands)
+    );
 
     // driven, but not judged. an unresolved operator call is a legitimate intermediate state for the
     // reason the header gives, and the fixpoint's finalizing sweep reports whatever is still
@@ -886,7 +916,9 @@ AST::FunctionCallExprNode *Parser::parse_member_call(
             fmt::format(
                 "'{}' needs a receiver with storage to be called on - a method takes the address of "
                 "the value it is called on, and this expression has none to take",
-                member_token.value()));
+                member_token.value()
+            )
+        );
         cursor.try_skip_to_next_statement();
         return nullptr;
     }
@@ -923,7 +955,9 @@ AST::FunctionCallExprNode *Parser::parse_member_call(
             payload.context.code_ref(member_token),
             fmt::format(
                 "'{}' has no members to call - only a struct or a class has member functions",
-                receiver_type.get_type_desciption()));
+                receiver_type.get_type_desciption()
+            )
+        );
         return nullptr;
     }
 
@@ -945,7 +979,8 @@ AST::FunctionCallExprNode *Parser::parse_member_call(
             payload.context.code_ref(member_token),
             member_token.value(),
             receiver_type.get_type_desciption(),
-            AST::place_root_of(self_arg));
+            AST::place_root_of(self_arg)
+        );
         return nullptr;
 
     case AST::CallResolver::Result::t_failed:
@@ -980,5 +1015,6 @@ static AST::CallResolver::Result resolve_funccall(Parser::Payload &payload, AST:
         payload.context.module.nodes,
         payload.context.code_ref(funcall.token_function_name),
         false,
-        payload.reach());
+        payload.reach()
+    );
 }

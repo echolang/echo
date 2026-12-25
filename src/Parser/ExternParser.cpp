@@ -50,7 +50,8 @@ std::vector<AST::FunctionDeclNode *> Parser::parse_extern_block(
             payload.collector.collect_issue<AST::Issue::UnexpectedToken>(
                 payload.context.code_ref(cursor.current()),
                 Token::Type::t_close_brace,
-                Token::Type::t_unknown);
+                Token::Type::t_unknown
+            );
             return declarations;
         }
 
@@ -91,7 +92,11 @@ std::vector<AST::FunctionDeclNode *> Parser::parse_extern_block(
         // the block's modifier, handed to every declaration in it - one prefix forwarded rather than each
         // line taking its own, a C library's surface being exported or not as a whole
         if (auto *funcdecl = parse_funcdecl(
-                payload, FuncDeclKind::t_extern, visibility, &block_attributes)) {
+            payload,
+            FuncDeclKind::t_extern,
+            visibility,
+            &block_attributes
+        )) {
             declarations.push_back(funcdecl);
         }
     }

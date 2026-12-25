@@ -225,7 +225,10 @@ namespace AST
         // after the token was invented; the bit is what keeps `$__it` and `$this` artificial in
         // DWARF. Those are two questions - a token another module owns has a file and is not minted
         TokenReference make_virtual_token(
-            const std::string &value, Token::Type type, const TokenReference &at) {
+            const std::string &value,
+            Token::Type type,
+            const TokenReference &at
+        ) {
             return tokens[tokens.push_minted(value, type, at.line(), at.char_offset(), at.file())];
         }
 

@@ -219,7 +219,8 @@ std::optional<AST::CoreCrashInfoLayout> AST::resolve_core_crash_info_layout(
     if (info.property_count() != 4) {
         out_error = fmt::format(
             "'{}' must have exactly the four crash fields ($headline, $message, $file, $line)",
-            info.namespaced_name());
+            info.namespaced_name()
+        );
         return std::nullopt;
     }
 

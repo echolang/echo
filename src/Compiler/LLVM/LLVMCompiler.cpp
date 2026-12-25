@@ -117,7 +117,10 @@ void LLVMCompiler::emit_test_dispatch()
     llvm::FunctionCallee getenv_fn = _ctx.libc_callee(Compiler::RuntimeSymbol::t_getenv, ptr, { ptr });
     llvm::FunctionCallee strcmp_fn = _ctx.libc_callee(Compiler::RuntimeSymbol::t_strcmp, i32, { ptr, ptr });
     llvm::FunctionCallee exit_fn = _ctx.libc_callee(
-        Compiler::RuntimeSymbol::t_exit, void_ty, { i32 });
+        Compiler::RuntimeSymbol::t_exit,
+        void_ty,
+        { i32 }
+    );
 
     if (auto *exit_decl = llvm::dyn_cast<llvm::Function>(exit_fn.getCallee())) {
         exit_decl->addFnAttr(llvm::Attribute::NoReturn);
@@ -130,9 +133,13 @@ void LLVMCompiler::emit_test_dispatch()
     llvm::Value *name = _ctx.builder->CreateCall(
         getenv_fn,
         { _ctx.builder->CreateGlobalStringPtr(Compiler::k_isolated_test_env, "eco.test.env") },
-        "test.name");
+        "test.name"
+    );
     llvm::Value *missing = _ctx.builder->CreateICmpEQ(
-        name, llvm::ConstantPointerNull::get(ptr), "test.missing");
+        name,
+        llvm::ConstantPointerNull::get(ptr),
+        "test.missing"
+    );
     _ctx.builder->CreateCondBr(missing, after, search);
 
     _ctx.builder->SetInsertPoint(search);
@@ -195,7 +202,8 @@ void LLVMCompiler::emit_entry_point(Compiler::LLVM::CmpUnit &main_cmp_unit, cons
         funcType,
         llvm::Function::ExternalLinkage,
         symbol,
-        main_cmp_unit.llvm_module.get());
+        main_cmp_unit.llvm_module.get()
+    );
     for (unsigned i = 0; i < arg_count; i++) {
         function->getArg(i)->setName(k_entry_arg_names[i]);
     }
@@ -313,7 +321,8 @@ void LLVMCompiler::emit_entry_file_roots(Compiler::LLVM::CmpUnit &main_cmp_unit)
     if (entry_files_emitted == 0 && !_ctx.entry_file.empty()) {
         throw Compiler::InternalCompilerException(fmt::format(
             "the entry file '{}' is not one of module '{}'s files, so the program has no body",
-            _ctx.entry_file.string(), _ctx.entry_module_name), nullptr);
+            _ctx.entry_file.string(), _ctx.entry_module_name
+        ), nullptr);
     }
 }
 
@@ -347,7 +356,8 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
             }
 
             return false;
-        });
+        }
+    );
 
     // the registry an interface widening reads, published beside the core types and for the same
     // reason - see CodegenContext. a widening resolves its vtable from the concrete class, which means
@@ -393,7 +403,8 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
 
         if (!_ctx.source_location_layout.has_value()) {
             throw _ctx.error(fmt::format(
-                "the declared #[echoc::core: source_location] is unusable: {}", layout_error));
+                "the declared #[echoc::core: source_location] is unusable: {}", layout_error
+            ));
         }
     }
 
@@ -406,7 +417,8 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
         throw _ctx.error(fmt::format(
             "the AST pointer width ({} bytes) is not the target's ({} bytes) - the front end did not "
             "install the row's AST::PointerSizeScope",
-            AST::target_pointer_size(), _ctx.layout().getPointerSize()));
+            AST::target_pointer_size(), _ctx.layout().getPointerSize()
+        ));
     }
 
     {
@@ -434,7 +446,8 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
             Compiler::RuntimeSymbol::t_printf,
             llvm::Type::getInt32Ty(*_ctx.llvm_context),
             { _ctx.opaque_ptr_type() },
-            /*variadic=*/true);
+            /*variadic=*/true
+        );
     }
 
     {
@@ -473,7 +486,8 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
     Compiler::LLVM::CmpUnit *main_cmp_unit = _ctx.main_cmp_unit();
     if (!main_cmp_unit) {
         throw Compiler::InternalCompilerException(fmt::format(
-            "no entry module '{}' in the bundle", _ctx.entry_module_name), nullptr);
+            "no entry module '{}' in the bundle", _ctx.entry_module_name
+        ), nullptr);
     }
 
     // after bodies so adapters can name the collected functions, before the drain so an
@@ -565,7 +579,9 @@ void LLVMCompiler::link_into_main()
     // caller mistake rather than a state to repair, but answering it with a null deref is not useful
     if (!main_cmp_unit->llvm_module) {
         throw Compiler::InternalCompilerException(
-            "the main module has already been consumed - link_into_main ran twice", nullptr);
+            "the main module has already been consumed - link_into_main ran twice",
+            nullptr
+        );
     }
 
     // link all modules together into the main module
@@ -642,7 +658,8 @@ void LLVMCompiler::drain_pending_definitions()
 
     throw Compiler::InternalCompilerException(
         "draining the ODR-shared definitions did not converge - a body being emitted is queueing work "
-        "that is never marked as queued", nullptr);
+        "that is never marked as queued", nullptr
+    );
 }
 
 #ifndef NDEBUG

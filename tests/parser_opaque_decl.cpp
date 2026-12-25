@@ -44,7 +44,8 @@ TEST_CASE("an incomplete type inside an extern block is the same kind", "[opaque
         "extern {\n"
         "    struct Resource;\n"
         "    function eco_resource_start(ptr<Resource> $s) : int32;\n"
-        "}\n");
+        "}\n"
+    );
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
     auto &m = bundle->modules.find_module("test");
@@ -63,7 +64,8 @@ TEST_CASE("two incomplete types are distinct pointees", "[opaque]")
 {
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "extern struct Handle;\n"
-        "extern struct Resource;\n");
+        "extern struct Resource;\n"
+    );
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
     auto &m = bundle->modules.find_module("test");
@@ -105,7 +107,8 @@ TEST_CASE("a ptr to an incomplete type infers as the pointer", "[opaque]")
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "extern struct Handle;\n"
         "ptr<Handle> $h = null;\n"
-        "$copy = $h;\n");
+        "$copy = $h;\n"
+    );
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
     auto &m = bundle->modules.find_module("test");
@@ -148,7 +151,8 @@ TEST_CASE("a by-value incomplete parameter is refused", "[opaque]")
 {
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "extern struct Handle;\n"
-        "function f(Handle $x) : void {}\n");
+        "function f(Handle $x) : void {}\n"
+    );
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(has_issue_containing(*bundle, "incomplete type"));
 }
@@ -163,7 +167,8 @@ TEST_CASE("mixing two incomplete pointer types is refused at a call", "[opaque]"
         "}\n"
         "function go(ptr<Resource> $r) : int32 {\n"
         "    return start_handle($r);\n"
-        "}\n");
+        "}\n"
+    );
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(has_issue_containing(*bundle, "Handle"));
 }
@@ -175,7 +180,8 @@ TEST_CASE("a member of an incomplete type is one refusal", "[opaque]")
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "extern struct Handle;\n"
         "ptr<Handle> $h = null;\n"
-        "echo $h->x;\n");
+        "echo $h->x;\n"
+    );
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(has_issue_containing(*bundle, "incomplete type"));
     REQUIRE(has_issue_containing(*bundle, "has no members"));
@@ -190,7 +196,8 @@ TEST_CASE("a struct field of the same optional type is a layout cycle", "[opaque
         "    int32 $v;\n"
         "    Node? $next;\n"
         "}\n"
-        "echo 1;\n");
+        "echo 1;\n"
+    );
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(has_issue_containing(*bundle, "contains itself through 'Node?'"));
     REQUIRE(has_issue_containing(*bundle, "ptr<Node>"));
@@ -207,7 +214,8 @@ TEST_CASE("an inline array of the same struct is a layout cycle", "[opaque][layo
         "struct Node {\n"
         "    Node[2] $kids;\n"
         "}\n"
-        "echo 1;\n");
+        "echo 1;\n"
+    );
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(has_issue_containing(*bundle, "contains itself through 'Node[2]'"));
 }
@@ -217,7 +225,8 @@ TEST_CASE("mutual optional struct fields are a layout cycle", "[opaque][layout]"
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "struct A { B? $b; }\n"
         "struct B { A? $a; }\n"
-        "echo 1;\n");
+        "echo 1;\n"
+    );
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(has_issue_containing(*bundle, "contains itself"));
 }
@@ -229,7 +238,8 @@ TEST_CASE("a pointer field breaks a layout cycle", "[opaque][layout]")
         "    int32 $v;\n"
         "    ptr<Node> $next;\n"
         "}\n"
-        "echo 1;\n");
+        "echo 1;\n"
+    );
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
     auto &m = bundle->modules.find_module("test");
@@ -245,7 +255,8 @@ TEST_CASE("a class handle breaks a layout cycle", "[opaque][layout]")
         "    int32 $v;\n"
         "    Node? $next;\n"
         "}\n"
-        "echo 1;\n");
+        "echo 1;\n"
+    );
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
     auto &m = bundle->modules.find_module("test");
@@ -261,7 +272,8 @@ TEST_CASE("a layout cycle is reported on the field, not on a local of the type",
         "    Node? $next;\n"
         "}\n"
         "Node $n;\n"
-        "echo 1;\n");
+        "echo 1;\n"
+    );
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(bundle->collector.error_count() == 1);
     REQUIRE(has_issue_containing(*bundle, "contains itself through 'Node?'"));
@@ -273,7 +285,8 @@ TEST_CASE("a generic struct that stores itself optionally is a layout cycle", "[
         "struct Rec<T> {\n"
         "    Rec<T>? $next;\n"
         "}\n"
-        "echo 1;\n");
+        "echo 1;\n"
+    );
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(has_issue_containing(*bundle, "contains itself"));
 }

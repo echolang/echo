@@ -116,7 +116,8 @@ std::vector<std::string> AST::FunctionDeclNode::written_parameter_spellings() co
         if (effect == AST::AccessEffect::t_read && shown.is_pointer() && shown.pointee().is_const()) {
             shown = AST::ValueType::make_pointer(
                 AST::ValueType::make_mutable(shown.pointee()),
-                shown.is_nullable());
+                shown.is_nullable()
+            );
         }
         spelling += shown.get_type_desciption();
 
@@ -143,14 +144,14 @@ const std::string AST::FunctionDeclNode::signature_description() const
     // dumps, so a leaked `$this` would be visible in every one of them
     std::string buffer;
 
-    // **not cosmetic.** a method may be overloaded on its receiver's const-ness - `at()` beside
-    // `const at()` - and those two differ in nothing else this string renders, since the receiver
-    // itself is deliberately absent from it. without the prefix, NoMatchingOverload and
-    // AmbiguousCall would list the same line twice and name nothing the author could act on
     if (is_unsafe) {
         buffer += "unsafe ";
     }
 
+    // **not cosmetic.** a method may be overloaded on its receiver's const-ness - `at()` beside
+    // `const at()` - and those two differ in nothing else this string renders, since the receiver
+    // itself is deliberately absent from it. without the prefix, NoMatchingOverload and
+    // AmbiguousCall would list the same line twice and name nothing the author could act on
     if (AST::receiver_is_const(*this)) {
         buffer += "const ";
     }

@@ -137,7 +137,9 @@ namespace
 
 #if ECO_USE_EMBEDDED_STDLIB
     bool read_embedded_stdlib_manifest(
-        Parser::ManifestScratch &scratch, Parser::ModuleManifest &out)
+        Parser::ManifestScratch &scratch,
+        Parser::ModuleManifest &out
+    )
     {
         const std::filesystem::path manifest_path = Compiler::embedded_stdlib_path("module.eco");
         const std::optional<std::string> text = Compiler::embedded_stdlib_manifest_text();
@@ -145,7 +147,8 @@ namespace
             scratch.report<AST::Issue::NoSuchManifest>(
                 manifest_path.generic_string(),
                 1,
-                "embedded stdlib is missing module.eco");
+                "embedded stdlib is missing module.eco"
+            );
             return false;
         }
 
@@ -155,7 +158,8 @@ namespace
             scratch,
             out,
             Parser::ManifestRead::t_full,
-            text);
+            text
+        );
         scratch.virtual_source_pool.reset();
 
         if (ok) {
@@ -185,7 +189,10 @@ namespace
             });
 
             const bool is_scoped = !std::binary_search(
-                manifest.sources.begin(), manifest.sources.end(), file.get_path());
+                manifest.sources.begin(),
+                manifest.sources.end(),
+                file.get_path()
+            );
 
             if (is_an_entry || is_scoped || file.root == nullptr) {
                 continue;
@@ -206,7 +213,8 @@ namespace
             bundle.collector.collect_issue<AST::Issue::TopLevelCodeOutsideEntry>(
                 AST::CodeRef{ module, token->make_slice() },
                 manifest.name,
-                file.get_path().filename().string());
+                file.get_path().filename().string()
+            );
         }
     }
 
@@ -284,7 +292,10 @@ namespace
             const Parser::ModuleManifest &manifest = *entry;
 
             Compiler::ProgressStep step(
-                Compiler::ProgressReporter::instance(), Compiler::ProgressPhase::t_parse, manifest.name);
+                Compiler::ProgressReporter::instance(),
+                Compiler::ProgressPhase::t_parse,
+                manifest.name
+            );
 
             AST::module_handle_t handle = bundle.modules.add_module(manifest.name);
             auto &module = bundle.modules.get_module(handle);
@@ -341,7 +352,8 @@ namespace
                     file->tests_only = std::find(
                         contribution.tests_only_sources.begin(),
                         contribution.tests_only_sources.end(),
-                        source) != contribution.tests_only_sources.end();
+                        source
+                    ) != contribution.tests_only_sources.end();
                     input.files.push_back(std::move(*file));
                 }
                 else {
@@ -351,7 +363,8 @@ namespace
 
             step.summary(fmt::format(
                 "{} file{}",
-                contribution.sources.size(), contribution.sources.size() == 1 ? "" : "s"));
+                contribution.sources.size(), contribution.sources.size() == 1 ? "" : "s"
+            ));
 
             if (Compiler::manifest_is_a_root(manifest, roots)) {
                 step.detail(contribution.sources);
@@ -530,7 +543,9 @@ std::filesystem::path Compiler::package_dir_for(
 )
 {
     const std::filesystem::path own = Parser::resolve_package_dir(
-        root_manifest.parent_path(), package_dir_override);
+        root_manifest.parent_path(),
+        package_dir_override
+    );
 
     std::error_code ec;
 
@@ -588,7 +603,10 @@ void Compiler::settle_package_dir(
     if (!user_roots.empty()) {
         scratch.entry_directory = Compiler::canonical_or_absolute(user_roots.front().parent_path());
         scratch.package_dir = package_dir_for(
-            user_roots.front(), package_dir_override, scratch.parser.target_facts);
+            user_roots.front(),
+            package_dir_override,
+            scratch.parser.target_facts
+        );
     }
     else if (!package_dir_override.empty()) {
         scratch.package_dir = Parser::resolve_package_dir({}, package_dir_override);
@@ -648,13 +666,14 @@ std::optional<Compiler::FrontEndFailure> Compiler::parse_front_end_bundle(
 )
 {
     if (auto failure = parse_manifest_modules(
-            request.manifests,
-            request.roots,
-            request.active_targets,
-            request.overlay,
-            bundle,
-            parser,
-            request.with_stdlib)) {
+        request.manifests,
+        request.roots,
+        request.active_targets,
+        request.overlay,
+        bundle,
+        parser,
+        request.with_stdlib
+    )) {
         return failure;
     }
 
@@ -674,7 +693,8 @@ std::optional<Compiler::FrontEndFailure> Compiler::parse_front_end_bundle(
     Compiler::ProgressStep step(
         Compiler::ProgressReporter::instance(),
         Compiler::ProgressPhase::t_parse,
-        ECO_MAIN_MODULE_NAME);
+        ECO_MAIN_MODULE_NAME
+    );
 
     AST::module_handle_t module_handle = bundle.modules.add_module(ECO_MAIN_MODULE_NAME);
     auto &module = bundle.modules.get_module(module_handle);
@@ -696,7 +716,8 @@ std::optional<Compiler::FrontEndFailure> Compiler::parse_front_end_bundle(
     }
 
     step.summary(fmt::format(
-        "{} file{}", request.loose_sources.size(), request.loose_sources.size() == 1 ? "" : "s"));
+        "{} file{}", request.loose_sources.size(), request.loose_sources.size() == 1 ? "" : "s"
+    ));
     step.detail(request.loose_sources);
 
     if (auto failure = parse_one_input(parser, input)) {
@@ -713,7 +734,8 @@ bool Compiler::module_declares_a_program(const Parser::ModuleManifest &manifest)
         manifest.targets.begin(), manifest.targets.end(),
         [](const Parser::ModuleTarget &target) {
             return Parser::is_buildable_target(target.kind);
-        });
+        }
+    );
 }
 
 bool Compiler::manifest_claims_main_module(
@@ -724,7 +746,8 @@ bool Compiler::manifest_claims_main_module(
         manifests.begin(), manifests.end(),
         [](const Parser::ModuleManifest *manifest) {
             return manifest->name == ECO_MAIN_MODULE_NAME;
-        });
+        }
+    );
 }
 
 bool Compiler::manifest_claims_main_module(const std::vector<Parser::ModuleManifest> &manifests)
@@ -733,7 +756,8 @@ bool Compiler::manifest_claims_main_module(const std::vector<Parser::ModuleManif
         manifests.begin(), manifests.end(),
         [](const Parser::ModuleManifest &manifest) {
             return manifest.name == ECO_MAIN_MODULE_NAME;
-        });
+        }
+    );
 }
 
 const Parser::ModuleManifest *Compiler::manifest_at_root(
@@ -742,8 +766,10 @@ const Parser::ModuleManifest *Compiler::manifest_at_root(
 )
 {
     const auto found = std::find_if(
-        manifests.begin(), manifests.end(),
-        [&root](const Parser::ModuleManifest &manifest) { return manifest.path == root; });
+        manifests.begin(),
+        manifests.end(),
+        [&root](const Parser::ModuleManifest &manifest) { return manifest.path == root; }
+    );
 
     return found == manifests.end() ? nullptr : &*found;
 }

@@ -654,7 +654,9 @@ namespace
             const FieldSet all = all_paths_of(inner.result);
             result.fallthrough.insert(all.begin(), all.end());
             result.assigned_any.insert(
-                inner.result.assigned_any.begin(), inner.result.assigned_any.end());
+                inner.result.assigned_any.begin(),
+                inner.result.assigned_any.end()
+            );
 
             if (as_statement && !inner.result.falls_through && inner.result.completed.empty()) {
                 result.falls_through = false;
@@ -756,7 +758,9 @@ void AST::check_construction(AST::TypeDeclNode &type, AST::Collector &collector,
                 fmt::format(
                     "'{}' is not assigned on all paths of 'init'. Give every path an assignment, "
                     "or leave it to the constructor.",
-                    prop->name_full()));
+                    prop->name_full()
+                )
+            );
         }
 
         FieldSet ctor_entry;
@@ -807,7 +811,9 @@ void AST::check_construction(AST::TypeDeclNode &type, AST::Collector &collector,
                 code_ref(module, read.at),
                 fmt::format(
                     "'init' reads '{}' before every constructor has assigned it.",
-                    read.name));
+                    read.name
+                )
+            );
         }
 
     }
@@ -845,7 +851,9 @@ void AST::check_construction(AST::TypeDeclNode &type, AST::Collector &collector,
                 code_ref(module, ctor->declaration_site_token()),
                 fmt::format(
                     "'{}' is not assigned on all paths of this constructor.",
-                    prop->name_full()));
+                    prop->name_full()
+                )
+            );
         }
     };
 

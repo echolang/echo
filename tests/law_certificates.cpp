@@ -37,12 +37,14 @@ void write_project(const ScopedProject &project, const std::string &laws)
     write_file(
         project.root() / "module.eco",
         "#[module: \"certified\"]\n"
-        "#[sources: \"src/*.eco\"]\n");
+        "#[sources: \"src/*.eco\"]\n"
+    );
 
     write_file(
         project.root() / "src/laws.eco",
         "public function halve(int32 $x) : int32\n"
-        "{\n    return $x / 2;\n}\n\n" + laws);
+        "{\n    return $x / 2;\n}\n\n" + laws
+    );
 }
 
 const std::string k_halved = "law halve::below(int32 $x) where $x >= 0 => halve($x) <= $x;\n";
@@ -252,7 +254,8 @@ TEST_CASE("a loop lemma the checker could not prove is recorded, and the verdict
     write_file(
         project.root() / "module.eco",
         "#[module: \"certified\"]\n"
-        "#[sources: \"src/*.eco\"]\n");
+        "#[sources: \"src/*.eco\"]\n"
+    );
 
     // from an even start this loop never ends, so its lemma has no proof, and the search says so at
     // once rather than by spending its steps; one call of it unrolls
@@ -266,7 +269,8 @@ TEST_CASE("a loop lemma the checker could not prove is recorded, and the verdict
         "    }\n\n"
         "    return $n;\n"
         "}\n\n"
-        "law settle::one() => settle(1) == 1;\n");
+        "law settle::one() => settle(1) == 1;\n"
+    );
 
     const ProcessResult first = project.echoc("prove");
     INFO(first.output);
@@ -368,7 +372,8 @@ TEST_CASE("#[proofs:] moves where certificates are read from, inside the module"
         project.root() / "module.eco",
         "#[module: \"certified\"]\n"
         "#[sources: \"src/*.eco\"]\n"
-        "#[proofs: \"certificates\"]\n");
+        "#[proofs: \"certificates\"]\n"
+    );
 
     write_file(project.root() / "certificates/halve.below.cert", "(verification 00)\n(close (refl true))\n");
 
@@ -381,7 +386,8 @@ TEST_CASE("#[proofs:] moves where certificates are read from, inside the module"
         project.root() / "module.eco",
         "#[module: \"certified\"]\n"
         "#[sources: \"src/*.eco\"]\n"
-        "#[proofs: \"../elsewhere\"]\n");
+        "#[proofs: \"../elsewhere\"]\n"
+    );
 
     const ProcessResult outside = project.echoc("prove");
     INFO(outside.output);

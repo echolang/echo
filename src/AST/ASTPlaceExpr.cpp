@@ -755,7 +755,10 @@ VarDeclNode *names_callee_frame_storage_through_call(
         std::unordered_set<const VarDeclNode *> argument_visited = visited;
 
         if (VarDeclNode *root = names_callee_frame_storage_walk(
-                borrowed_through_deref((*arguments)[i]), function, argument_visited)) {
+            borrowed_through_deref((*arguments)[i]),
+            function,
+            argument_visited
+        )) {
             if (is_class_handle(root) && !is_borrow_of_same_class(result, root)) {
                 // a parameter / `$this` / file-scope outlives the call. a constructor or
                 // factory here is the last handle. a method / assume copies one that still
@@ -881,7 +884,10 @@ VarDeclNode *names_callee_frame_storage_walk(
 
             if (root == nullptr) {
                 if (VarDeclNode *nested = names_callee_frame_storage_walk(
-                        place, function, arm_visited)) {
+                    place,
+                    function,
+                    arm_visited
+                )) {
                     return nested;
                 }
 
@@ -898,7 +904,10 @@ VarDeclNode *names_callee_frame_storage_walk(
                 }
 
                 if (VarDeclNode *from_init = names_callee_frame_storage_walk(
-                        root->init_expr, function, arm_visited)) {
+                    root->init_expr,
+                    function,
+                    arm_visited
+                )) {
                     return from_init;
                 }
 

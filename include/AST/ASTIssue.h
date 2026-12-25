@@ -726,6 +726,7 @@ namespace AST
         const CodeRef &at,
         const std::string &member_name,
         const std::string &type_name,
-        const VarDeclNode *receiver = nullptr);
+        const VarDeclNode *receiver = nullptr
+    );
 };
 #endif

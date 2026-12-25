@@ -2,6 +2,7 @@
 
 #include "AST/ASTBundle.h"
 #include "AST/ASTCollector.h"
+#include "AST/ASTCompleteness.h"
 #include "AST/ASTConstness.h"
 #include "AST/ASTConstructor.h"
 #include "AST/ASTConstructForward.h"
@@ -285,6 +286,32 @@ std::vector<AST::FunctionDeclNode *> AST::type_invariants(const AST::ComplexType
     }
 
     return invariants;
+}
+
+const AST::FunctionDeclNode *AST::invariant_any_bytes_break(const AST::ValueType &type)
+{
+    if (type.is_inline_array()) {
+        return invariant_any_bytes_break(type.array_element());
+    }
+
+    if (!type.is_struct() || type.get_complex_type() == nullptr || has_layout_cycle(type)) {
+        return nullptr;
+    }
+
+    const ComplexType *ct = type.get_complex_type();
+
+    // a template's invariant holds at each of its types, minted there or not
+    if (const std::vector<FunctionDeclNode *> laws = type_invariants(*ct->template_or_self()); !laws.empty()) {
+        return laws.front();
+    }
+
+    for (size_t i = 0; i < ct->property_count(); i++) {
+        if (const FunctionDeclNode *law = invariant_any_bytes_break(ct->get_property_type(i))) {
+            return law;
+        }
+    }
+
+    return nullptr;
 }
 
 std::vector<AST::InvariantProducer> AST::invariant_producers(AST::Bundle &bundle, const AST::ComplexType &type)

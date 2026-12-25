@@ -985,7 +985,8 @@ namespace AST
     {
         ValueType type(ValueTypeKind::t_callable, ValueTypePrimitive::t_void);
         type._signature = std::make_shared<const CallableSignature>(
-            CallableSignature { std::move(return_type), std::move(parameter_types) });
+            CallableSignature { std::move(return_type), std::move(parameter_types) }
+        );
         return type;
     }
 
@@ -993,7 +994,8 @@ namespace AST
     {
         ValueType type(ValueTypeKind::t_c_function, ValueTypePrimitive::t_void);
         type._signature = std::make_shared<const CallableSignature>(
-            CallableSignature { std::move(return_type), std::move(parameter_types) });
+            CallableSignature { std::move(return_type), std::move(parameter_types) }
+        );
         return type;
     }
 
@@ -1242,7 +1244,9 @@ namespace AST
         }
 
         void add_property(
-            const std::string &name, ValueType type, Visibility visibility = Visibility::t_public
+            const std::string &name,
+            ValueType type,
+            Visibility visibility = Visibility::t_public
         ) {
             // on a template, a `T`-typed property must reference one of this type's own declared
             // parameters. instantiations carry no type_parameters of their own, so the check only

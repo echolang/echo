@@ -296,7 +296,7 @@ public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>,
     function current() : T&
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         // discharged by the test above and by `advance()`, which keeps `$pos` inside the window

@@ -53,7 +53,8 @@ bool Parser::publish_type_symbol(Parser::Payload &payload, AST::Namespace &ns, A
     if (node.type_name() == "simd" && node.name_token.has_value()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(node.name_token.value()),
-            "'simd' is a type constructor, so it cannot be the name of a declared type");
+            "'simd' is a type constructor, so it cannot be the name of a declared type"
+        );
         // still published, so pass 1 and pass 2 agree about the declaration site
     }
 
@@ -123,7 +124,9 @@ static void parse_associated_type(
     auto refuse = [&](const TokenReference &at, std::string message) {
         if (collect_members) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
-                payload.context.code_ref(at), std::move(message));
+                payload.context.code_ref(at),
+                std::move(message)
+            );
         }
 
         finish();
@@ -135,7 +138,8 @@ static void parse_associated_type(
         refuse(keyword, fmt::format(
             "only an 'interface' declares an associated type, and '{}' is not one. an implementor "
             "binds one by declaring the member that answers the requirement mentioning it.",
-            struct_node.type_name()));
+            struct_node.type_name()
+        ));
         return;
     }
 
@@ -153,7 +157,8 @@ static void parse_associated_type(
         refuse(keyword, fmt::format(
             "'{}' has to be declared before '{}''s requirements - a requirement's signature may "
             "mention it, so it has to be a name by the time one is read.",
-            name_token.value(), struct_node.type_name()));
+            name_token.value(), struct_node.type_name()
+        ));
         return;
     }
 
@@ -165,7 +170,8 @@ static void parse_associated_type(
             refuse(name_token, fmt::format(
                 "'{}' is already a type parameter of '{}', so the associated type of that name could "
                 "never be named.",
-                name_token.value(), struct_node.type_name()));
+                name_token.value(), struct_node.type_name()
+            ));
             return;
         }
     }
@@ -198,7 +204,8 @@ static void parse_associated_type(
             "the associated type '{}' needs a constraint - write 'type {} : SomeInterface;'. a body "
             "reading it knows only what the constraint promises, so an unconstrained one would promise "
             "nothing.",
-            name_token.value(), name_token.value()));
+            name_token.value(), name_token.value()
+        ));
         return;
     }
 
@@ -260,7 +267,9 @@ static void parse_conformance_clause(
                 "'{}' is an {}, and cannot conform to another one - "
                 "declare the requirements it needs directly.",
                 struct_node.type_name(),
-                AST::type_kind_keyword(owner.kind)));
+                AST::type_kind_keyword(owner.kind)
+            )
+        );
 
         cursor.restore(resume);
         return;
@@ -288,7 +297,9 @@ static void parse_conformance_clause(
                     payload.context.code_ref(entry_token),
                     fmt::format(
                         "'{}' cannot conform to the extern interface '{}' - only a `struct` can.",
-                        struct_node.type_name(), conformance.get_type_desciption()));
+                        struct_node.type_name(), conformance.get_type_desciption()
+                    )
+                );
             }
             else {
                 bool duplicate = false;
@@ -304,7 +315,9 @@ static void parse_conformance_clause(
                         payload.context.code_ref(entry_token),
                         fmt::format(
                             "'{}' already answers '{}'.",
-                            struct_node.type_name(), conformance.get_type_desciption()));
+                            struct_node.type_name(), conformance.get_type_desciption()
+                        )
+                    );
                 }
                 else {
                     owner.add_extern_conformance(conformance);
@@ -332,7 +345,9 @@ static void parse_conformance_clause(
 
             if (!refusal.empty()) {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
-                    payload.context.code_ref(entry_token), refusal);
+                    payload.context.code_ref(entry_token),
+                    refusal
+                );
                 owner.enum_backing_refused = true;
             }
             else if (owner.enum_backing.has_value()) {
@@ -340,7 +355,9 @@ static void parse_conformance_clause(
                     payload.context.code_ref(entry_token),
                     fmt::format(
                         "'{}' is already backed by '{}' - an enum has one backing type.",
-                        struct_node.type_name(), owner.enum_backing->get_type_desciption()));
+                        struct_node.type_name(), owner.enum_backing->get_type_desciption()
+                    )
+                );
             }
             else {
                 owner.enum_backing = conformance;
@@ -360,7 +377,9 @@ static void parse_conformance_clause(
                 fmt::format(
                     "'{}' is not an interface, so '{}' cannot conform to it. Only an `interface` may "
                     "appear after ':'.",
-                    conformance.get_type_desciption(), struct_node.type_name()));
+                    conformance.get_type_desciption(), struct_node.type_name()
+                )
+            );
         }
         else {
             // the duplicate check is what makes the published list a set, which is what lets
@@ -373,7 +392,9 @@ static void parse_conformance_clause(
                     payload.context.code_ref(entry_token),
                     fmt::format(
                         "'{}' already conforms to '{}'.",
-                        struct_node.type_name(), conformance.get_type_desciption()));
+                        struct_node.type_name(), conformance.get_type_desciption()
+                    )
+                );
             }
             else {
                 owner.add_conformance(conformance);
@@ -504,7 +525,8 @@ static void publish_copy_constructor(
         if (!AST::signatures_match(existing, ctor_decl)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(ctor_token),
-                fmt::format("'{}' already has a copy constructor.", struct_node->type_name()));
+                fmt::format("'{}' already has a copy constructor.", struct_node->type_name())
+            );
         }
 
         return;
@@ -537,7 +559,9 @@ static void publish_copy_constructor(
             "Write '{}&' to declare one.",
             struct_node->type_name(),
             self_value_type.get_type_desciption(),
-            self_value_type.get_type_desciption()));
+            self_value_type.get_type_desciption()
+        )
+    );
 }
 
 // a `constructor(...)` written in a struct body. registered in the declaration pass and given its
@@ -567,7 +591,8 @@ static void parse_constructor(
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(cursor.current()),
             "a constructor has no type parameters of its own. the type's are named at the call "
-            "('Box<int32>(...)') and a value is built from the arguments");
+            "('Box<int32>(...)') and a value is built from the arguments"
+        );
         (void)Parser::parse_type_param_list(payload);
     }
 
@@ -618,11 +643,12 @@ static void parse_constructor(
 
     std::vector<AST::VarDeclNode *> rebuilt;
     if (!parse_parameter_list(
-            payload,
-            rebuilt,
-            ctor_scope,
-            name_token,
-            Parser::ParameterListOptions { .kind = Parser::ParameterListKind::t_constructor })) {
+        payload,
+        rebuilt,
+        ctor_scope,
+        name_token,
+        Parser::ParameterListOptions { .kind = Parser::ParameterListKind::t_constructor }
+    )) {
         ctor_decl->replace_args(std::move(rebuilt));
         return;
     }
@@ -638,7 +664,10 @@ static void parse_constructor(
     // reported at the `constructor` keyword rather than at the struct's name, so two constructors of
     // one struct do not both point at the same place
     payload.collector.functions.register_function(
-        payload.collector, payload.context.code_ref(ctor_token), ctor_decl);
+        payload.collector,
+        payload.context.code_ref(ctor_token),
+        ctor_decl
+    );
 
     // after the registration, not instead of it: a copy constructor is a name a call site may spell,
     // so it joins the overload set exactly as any other constructor does and the slot only records
@@ -647,7 +676,11 @@ static void parse_constructor(
     publish_copy_constructor(payload, struct_node, self_value_type, ctor_decl, ctor_token);
 
     AST::publish_constructor_promotions(
-        payload.context.module, *struct_node, *ctor_decl, payload.collector);
+        payload.context.module,
+        *struct_node,
+        *ctor_decl,
+        payload.collector
+    );
 
     const auto ctor_brace = enter_member_body(payload, ctor_decl);
     if (!ctor_brace.has_value()) {
@@ -657,7 +690,10 @@ static void parse_constructor(
     // predeclare "$this" so member access works in the body. a body-local of *value* type, unlike a
     // method's `$this`, which is a borrow parameter - a constructor hands back a new instance
     auto &this_vardecl = AST::declare_constructor_this(
-        payload.context.module, *ctor_decl->return_type, name_token);
+        payload.context.module,
+        *ctor_decl->return_type,
+        name_token
+    );
     this_vardecl.declaring_function = ctor_decl;
 
     // the parameters' frame is where this constructor ends: a name resolved past it belongs to
@@ -776,7 +812,8 @@ static void parse_destructor(
     if (rebuilt.size() > implicit) {
         payload.collector.collect_issue<AST::Issue::DestructorHasParameters>(
             payload.context.code_ref(dtor_token),
-            fmt::format("A destructor takes no parameters - '{}' declares {}.", struct_node->type_name(), rebuilt.size() - implicit));
+            fmt::format("A destructor takes no parameters - '{}' declares {}.", struct_node->type_name(), rebuilt.size() - implicit)
+        );
 
         // the extra parameters are dropped rather than carried: nothing ever passes an argument to a
         // destructor, so a signature that declares one would fail at the drop site instead of here
@@ -790,7 +827,8 @@ static void parse_destructor(
     if (cursor.is_type(Token::Type::t_colon)) {
         payload.collector.collect_issue<AST::Issue::DestructorHasReturnType>(
             payload.context.code_ref(dtor_token),
-            "A destructor returns nothing - drop the ': type'.");
+            "A destructor returns nothing - drop the ': type'."
+        );
         cursor.skip(); // the colon
         if (can_parse_type(payload)) {
             parse_type(payload);
@@ -806,7 +844,8 @@ static void parse_destructor(
     if (existing != nullptr && existing != dtor_decl) {
         payload.collector.collect_issue<AST::Issue::DuplicateDestructor>(
             payload.context.code_ref(dtor_token),
-            fmt::format("'{}' already has a destructor.", struct_node->type_name()));
+            fmt::format("'{}' already has a destructor.", struct_node->type_name())
+        );
 
         Parser::skip_declaration_body(payload);
         return;
@@ -815,7 +854,11 @@ static void parse_destructor(
     // registering in both passes is intentional: the declaration pass makes the destructor reachable
     // by a drop site anywhere in the program, and the body pass finds its own site already claimed
     payload.collector.functions.register_destructor(
-        payload.collector, payload.context.code_ref(dtor_token), dtor_decl, struct_node->complex_type());
+        payload.collector,
+        payload.context.code_ref(dtor_token),
+        dtor_decl,
+        struct_node->complex_type()
+    );
 
     const auto dtor_brace = enter_member_body(payload, dtor_decl);
     if (!dtor_brace.has_value()) {
@@ -862,7 +905,8 @@ static void parse_init(
     if (cursor.is_type(Token::Type::t_open_paren)) {
         payload.collector.collect_issue<AST::Issue::InitHasParameterList>(
             payload.context.code_ref(cursor.current()),
-            "init takes no parameter list - write 'init { ... }'.");
+            "init takes no parameter list - write 'init { ... }'."
+        );
         cursor.skip();
         cursor.skip_until({ Token::Type::t_close_paren, Token::Type::t_open_brace });
         if (cursor.is_type(Token::Type::t_close_paren)) {
@@ -873,7 +917,8 @@ static void parse_init(
     if (cursor.is_type(Token::Type::t_colon)) {
         payload.collector.collect_issue<AST::Issue::InitHasReturnType>(
             payload.context.code_ref(cursor.current()),
-            "init returns nothing - drop the ': type'.");
+            "init returns nothing - drop the ': type'."
+        );
         cursor.skip();
         if (can_parse_type(payload)) {
             parse_type(payload);
@@ -884,7 +929,10 @@ static void parse_init(
 
     if (init_decl == nullptr) {
         auto name_token = payload.context.make_virtual_token(
-            "$init", Token::Type::t_identifier, init_token);
+            "$init",
+            Token::Type::t_identifier,
+            init_token
+        );
         init_decl = &payload.context.emplace_node<AST::FunctionDeclNode>(name_token, init_token);
         init_decl->member_kind = AST::MemberKind::t_init;
     }
@@ -912,13 +960,18 @@ static void parse_init(
     if (existing != nullptr && existing != init_decl) {
         payload.collector.collect_issue<AST::Issue::DuplicateInit>(
             payload.context.code_ref(init_token),
-            fmt::format("'{}' already has an init.", struct_node->type_name()));
+            fmt::format("'{}' already has an init.", struct_node->type_name())
+        );
         Parser::skip_declaration_body(payload);
         return;
     }
 
     payload.collector.functions.register_type_init(
-        payload.collector, payload.context.code_ref(init_token), init_decl, struct_node->complex_type());
+        payload.collector,
+        payload.context.code_ref(init_token),
+        init_decl,
+        struct_node->complex_type()
+    );
 
     const auto init_brace = enter_member_body(payload, init_decl);
     if (!init_brace.has_value()) {
@@ -977,7 +1030,8 @@ static void bind_core_type_attribute(Parser::Payload &payload, AST::TypeDeclNode
             bound != nullptr && bound != struct_node) {
             reader.refuse(written.span, fmt::format(
                 "The core type '{}' is already declared as '{}'.",
-                value.value(), bound->namespaced_type_name()));
+                value.value(), bound->namespaced_type_name()
+            ));
             return value;
         }
 
@@ -1005,7 +1059,8 @@ static void bind_unique_attribute(Parser::Payload &payload, AST::TypeDeclNode *s
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(unique_attr->attribute_tokens),
             "'#[unique]' cannot be written on an incomplete type. An incomplete type has no "
-            "storage Echo accounts for, so there is nothing for one value to own.");
+            "storage Echo accounts for, so there is nothing for one value to own."
+        );
         return;
     }
 
@@ -1016,7 +1071,8 @@ static void bind_unique_attribute(Parser::Payload &payload, AST::TypeDeclNode *s
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(unique_attr->attribute_tokens),
             "'#[unique]' cannot be written on a class. A class is already one object, and copying a "
-            "handle to it is one more reference rather than a second object.");
+            "handle to it is one more reference rather than a second object."
+        );
         return;
     }
 
@@ -1026,7 +1082,8 @@ static void bind_unique_attribute(Parser::Payload &payload, AST::TypeDeclNode *s
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(unique_attr->attribute_tokens),
             "'#[unique]' cannot be written on an extern interface. An extern interface is a bound "
-            "table of C function pointers, not storage one value can own exclusively.");
+            "table of C function pointers, not storage one value can own exclusively."
+        );
         return;
     }
 
@@ -1034,7 +1091,8 @@ static void bind_unique_attribute(Parser::Payload &payload, AST::TypeDeclNode *s
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(unique_attr->attribute_tokens),
             "'#[unique]' cannot be written on an interface. An interface declares requirements and "
-            "stores nothing, so there is no storage for one value to own.");
+            "stores nothing, so there is no storage for one value to own."
+        );
         return;
     }
 
@@ -1060,7 +1118,8 @@ static void bind_atomic_attribute(Parser::Payload &payload, AST::TypeDeclNode *s
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(atomic_attr->attribute_tokens),
             "'#[atomic]' cannot be written on an incomplete type. An incomplete type has no "
-            "reference count.");
+            "reference count."
+        );
         return;
     }
 
@@ -1068,7 +1127,8 @@ static void bind_atomic_attribute(Parser::Payload &payload, AST::TypeDeclNode *s
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(atomic_attr->attribute_tokens),
             "'#[atomic]' cannot be written on an extern interface. An extern interface is a bound "
-            "table of C function pointers, so there is no reference count to make atomic.");
+            "table of C function pointers, so there is no reference count to make atomic."
+        );
         return;
     }
 
@@ -1077,7 +1137,8 @@ static void bind_atomic_attribute(Parser::Payload &payload, AST::TypeDeclNode *s
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(atomic_attr->attribute_tokens),
             "'#[atomic]' cannot be written on an interface. An interface declares requirements "
-            "and has no layout, so there is no count to make atomic.");
+            "and has no layout, so there is no count to make atomic."
+        );
         return;
     }
 
@@ -1092,7 +1153,9 @@ static void bind_atomic_attribute(Parser::Payload &payload, AST::TypeDeclNode *s
             fmt::format(
                 "'#[atomic]' cannot be written on {} {}. {} {} has no reference count - it is "
                 "copied, and each copy is one thread's own.",
-                article, keyword, Article, keyword));
+                article, keyword, Article, keyword
+            )
+        );
         return;
     }
 
@@ -1121,7 +1184,9 @@ bool Parser::refuse_type_in_generic_body(Payload &payload, const TokenReference 
         fmt::format(
             "'{}' cannot be declared inside a generic function's body - it has no access to the "
             "enclosing type parameters. Declare it at file scope instead.",
-            name_token.value()));
+            name_token.value()
+        )
+    );
     return true;
 }
 
@@ -1207,7 +1272,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             payload.context.code_ref(name_token),
             fmt::format(
                 "'{}' is an extern interface, so it cannot have type parameters.",
-                name_token.value()));
+                name_token.value()
+            )
+        );
         parsed_type_params.clear();
     }
 
@@ -1276,10 +1343,15 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
     // block where a file-scope `P` exists shadows it rather than redeclaring it, exactly as two written
     // namespaces may each hold a `Foo`
     else if (auto *structsymbol = payload.collector.namespaces.find_symbol(
-                 name_token.value(), *payload.context.current_namespace)) {
+        name_token.value(),
+        *payload.context.current_namespace
+    )) {
         if (structsymbol->node.has_type<AST::TypeAliasDeclNode>()) {
             payload.collector.collect_issue<AST::Issue::TypeRedeclaration>(
-                payload.context.code_ref(name_token), name_token.value(), structsymbol->declaration_token().value());
+                payload.context.code_ref(name_token),
+                name_token.value(),
+                structsymbol->declaration_token().value()
+            );
             cursor.skip_till_end_of_scope();
             return nullptr;
         }
@@ -1301,7 +1373,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
         payload.collector.collect_issue<AST::Issue::TypeRedeclaration>(
             payload.context.code_ref(name_token),
             struct_node->type_name(),
-            struct_node->declaration_site_token());
+            struct_node->declaration_site_token()
+        );
 
         // the open brace is already consumed, and this is brace-depth aware and eats the closing one,
         // so the cursor lands exactly where the normal close-brace exit leaves it
@@ -1361,7 +1434,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 fmt::format(
                     "'{}' is declared inside the generic type '{}', which is not supported yet - "
                     "declare it alongside its owner instead.",
-                    name_token.value(), owner_node->type_name()));
+                    name_token.value(), owner_node->type_name()
+                )
+            );
         }
     }
 
@@ -1412,14 +1487,16 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
         // make_complex, not make_struct: the instance carries the template's storage class, so a
         // generic *class* self-applies to a class type rather than tripping make_struct's assert
         self_value_type = AST::ValueType::make_complex(
-            payload.collector.type_registry.get_or_create_instantiation(template_ct, self_args));
+            payload.collector.type_registry.get_or_create_instantiation(template_ct, self_args)
+        );
     }
 
     // the receiver type every method of this struct shares: the non-nullable borrow `Foo&`. a
     // borrow rather than a value so a method reads and writes the caller's storage, and so the
     // receiver reaches the callee as an address the way any other borrow parameter does
     auto &self_type_node = payload.context.emplace_node<AST::TypeNode>(
-        AST::ValueType::make_pointer(self_value_type, false));
+        AST::ValueType::make_pointer(self_value_type, false)
+    );
 
     // and the one a `const function` shares: `const Foo&`, the const on the *pointee*, which is
     // what makes a method that only reads reachable from a const value. built here beside the
@@ -1427,7 +1504,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
     // it asked for - and `const` on the pointee rather than on the borrow is the same shape
     // parse_value_type produces for a written `const Foo&`, so the two spellings are one type
     auto &self_const_type_node = payload.context.emplace_node<AST::TypeNode>(
-        AST::ValueType::make_pointer(AST::ValueType::make_const(self_value_type), false));
+        AST::ValueType::make_pointer(AST::ValueType::make_const(self_value_type), false)
+    );
 
     // makes a `function` in this body parse as a method: parse_funcdecl reads the struct off the
     // context to bind `$this`, prefix the owner's type parameters and register on the type. it opens
@@ -1470,7 +1548,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
     // the interface's associated types resolve throughout its body. opened for every body kind, with a
     // null owner outside an interface, so `find_type_param` has one rule rather than a conditional
     AST::AssociatedTypeScope associated_scope(
-        payload.context, declares_associated_types ? &struct_node->complex_type() : nullptr);
+        payload.context,
+        declares_associated_types ? &struct_node->complex_type() : nullptr
+    );
 
     // reports a member shape this body cannot hold, and consumes it so the rest of the body is still
     // read. one lambda rather than the wording repeated at four arms, which is what keeps the four
@@ -1496,7 +1576,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 struct_node->type_name(),
                 keyword,
                 shape,
-                holds));
+                holds
+            )
+        );
     };
 
     // and the three shapes that are refused *with a body* - a nested type, a constructor, a destructor.
@@ -1548,7 +1630,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 payload,
                 visibility,
                 "A visibility modifier belongs to the declaration, so it goes after the attributes and "
-                "directly ahead of the member it is about.");
+                "directly ahead of the member it is about."
+            );
 
             // an attribute ahead of a member. it lands on `context.scope()` - the file root, since a
             // struct body pushes no scope of its own - and the member declaration below drains it from
@@ -1566,7 +1649,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                     fmt::format(
                         "'{}' is declared `{}`, so it cannot declare a case - only an `enum` has them.",
                         struct_node->type_name(),
-                        AST::type_kind_keyword(struct_node->complex_type().kind)));
+                        AST::type_kind_keyword(struct_node->complex_type().kind)
+                    )
+                );
                 cursor.try_skip_to_next_statement();
                 continue;
             }
@@ -1577,7 +1662,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 payload,
                 visibility,
                 "A case is the only way to build the enum it belongs to, so it is reachable exactly "
-                "where that enum is.");
+                "where that enum is."
+            );
 
             parse_enum_case(payload, struct_node, self_value_type, collect_members);
         }
@@ -1593,7 +1679,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 payload,
                 visibility,
                 "A map is as reachable as the enum it belongs to - the methods it mints are named "
-                "through that enum, so there is no call site for a modifier to narrow.");
+                "through that enum, so there is no call site for a modifier to narrow."
+            );
 
             parse_enum_map(payload, struct_node, collect_members, visibility);
         }
@@ -1623,7 +1710,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 payload,
                 visibility,
                 "A type declared inside another is only ever named through its owner, so it is already as "
-                "reachable as that owner is.");
+                "reachable as that owner is."
+            );
 
             parse_typedecl(payload);
         }
@@ -1633,13 +1721,16 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 fmt::format(
                     "A type alias cannot be declared inside '{}' - it names a type for a whole namespace, so "
                     "it belongs at file or namespace scope.",
-                    struct_node->type_name()));
+                    struct_node->type_name()
+                )
+            );
             cursor.try_skip_to_next_statement();
         }
         else if (starts_extension(cursor)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(cursor.current()),
-                "An extension belongs at file or namespace scope.");
+                "An extension belongs at file or namespace scope."
+            );
             cursor.skip();
             Parser::skip_type_shape(cursor);
             if (cursor.is_type(Token::Type::t_open_brace)) {
@@ -1690,7 +1781,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 payload,
                 visibility,
                 "An associated type is part of what the interface requires, so it is reachable exactly "
-                "where the interface is.");
+                "where the interface is."
+            );
 
             parse_associated_type(payload, *struct_node, declares_associated_types, collect_members);
         }
@@ -1723,7 +1815,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                     fmt::format(
                         "A method declared in an {} is a requirement, so it is reachable exactly where "
                         "the {} is - it is what an implementor promises to answer.",
-                        keyword, keyword));
+                        keyword, keyword
+                    )
+                );
 
                 visibility.value = AST::Visibility::t_public;
 
@@ -1760,7 +1854,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                         member->signature_description(),
                         AST::type_kind_keyword(struct_node->complex_type().kind),
                         struct_node->type_name(),
-                        why));
+                        why
+                    )
+                );
             }
         }
         // **also ahead of starts_vardecl**, and for the sharpest version of the arm above's reason: both
@@ -1789,7 +1885,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                         "A constant cannot be declared inside the generic type '{}' - its value is copied to "
                         "each use site before type arguments are known. Declare it alongside its owner "
                         "instead.",
-                        struct_node->type_name()));
+                        struct_node->type_name()
+                    )
+                );
                 cursor.try_skip_to_next_statement();
             }
             // published in the declaration pass only, the idiom parse_associated_type follows: both passes
@@ -1833,7 +1931,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             // keeps ComplexType::has_property_layout() true of exactly the two kinds that have one
             if (holds_any_requirements) {
                 refuse_member_shape(
-                    var != nullptr ? var->token_varname : cursor.current(), "a property");
+                    var != nullptr ? var->token_varname : cursor.current(),
+                    "a property"
+                );
             }
             // **an enum refuses an instance property and keeps the static one**, which is the whole of
             // what separates its layout rule from an interface's. an interface has no layout at all; an
@@ -1842,7 +1942,9 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             // value, so nothing about it can disagree with `__tag`
             else if (is_enum_body && !(var != nullptr && var->is_static())) {
                 refuse_member_shape(
-                    var != nullptr ? var->token_varname : cursor.current(), "a property");
+                    var != nullptr ? var->token_varname : cursor.current(),
+                    "a property"
+                );
             }
             // **a static is storage the type owns, so it is not in the layout at all** - no offset, no
             // index, no part in a field-wise constructor or a copy. a separate list rather than a flag
@@ -1854,7 +1956,11 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             }
             else if (var && collect_members) {
                 AST::admit_instance_property(
-                    payload.context.module, *struct_node, *var, payload.collector);
+                    payload.context.module,
+                    *struct_node,
+                    *var,
+                    payload.collector
+                );
             }
             else if (var != nullptr && var->init_expr != nullptr) {
                 // only the first walk keeps the node, so this parse's closures are a second set of decls
@@ -1893,7 +1999,7 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
 
             Parser::parse_operatordecl(payload);
         }
-        else if (cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "constructor") {
+        else if (starts_constructor(cursor)) {
             // an interface is never constructed - a value of one is always some implementor's object
             // widened to it - so a constructor here could not be called by anything
             //
@@ -1906,11 +2012,7 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
 
             parse_constructor(payload, struct_node, self_value_type, visibility);
         }
-        else if (cursor.is_type(Token::Type::t_identifier)
-            && cursor.current().value() == "init"
-            && (cursor.peek_is_type(1, Token::Type::t_open_brace)
-                || cursor.peek_is_type(1, Token::Type::t_open_paren)
-                || cursor.peek_is_type(1, Token::Type::t_colon))) {
+        else if (starts_init(cursor)) {
             if (holds_any_requirements || is_enum_body) {
                 refuse_braced_member("an init");
                 continue;
@@ -1920,7 +2022,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 payload,
                 visibility,
                 "init is never called by name - the compiler runs it at the end of every constructor - "
-                "so there is no call site for a modifier to narrow.");
+                "so there is no call site for a modifier to narrow."
+            );
 
             parse_init(payload, struct_node, &self_type_node);
         }
@@ -1941,7 +2044,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 payload,
                 visibility,
                 "A destructor is never called by name - the compiler runs it where the value it belongs to "
-                "ends - so there is no call site for a modifier to narrow.");
+                "ends - so there is no call site for a modifier to narrow."
+            );
 
             parse_destructor(payload, struct_node, &self_type_node);
         }
@@ -1975,7 +2079,11 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
     // parsed, because parse_funccall reports UnknownFunction while it is reading the call
     if (collect_members) {
         AST::ensure_synthesized_constructor(
-            payload.context.module, *struct_node, payload.collector, self_value_type);
+            payload.context.module,
+            *struct_node,
+            payload.collector,
+            self_value_type
+        );
     }
 
     // and the enum's own, in the same position and for the same reason: after the walk, so it is built
@@ -2005,7 +2113,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
 
             payload.collector.collect_issue<AST::Issue::BodylessFunction>(
                 payload.context.code_ref(member->declaration_site_token()),
-                fmt::format("'{}' was declared but never given a body.", member->signature_description()));
+                fmt::format("'{}' was declared but never given a body.", member->signature_description())
+            );
         };
 
         for (auto *ctor : struct_node->constructors()) {
@@ -2046,7 +2155,11 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                     for (AST::VarDeclNode *arg : member->args) {
                         if (arg != nullptr && arg->init_expr != nullptr) {
                             AST::publish_cloned_closures(
-                                *arg->init_expr, &payload.context.declaration_scope(), nullptr, {});
+                                *arg->init_expr,
+                                &payload.context.declaration_scope(),
+                                nullptr,
+                                {}
+                            );
                         }
                     }
                 }

@@ -79,7 +79,7 @@ namespace
             { "law_fits", AST::BuiltinKind::t_law_fits },
             { "law_decreases", AST::BuiltinKind::t_law_decreases },
             { "law_invariant", AST::BuiltinKind::t_law_invariant },
-            { "law_assert", AST::BuiltinKind::t_law_assert },
+            { "law_shows", AST::BuiltinKind::t_law_shows },
             { "source_here", AST::BuiltinKind::t_source_here },
             { "source_caller", AST::BuiltinKind::t_source_caller },
             { "framework_available", AST::BuiltinKind::t_framework_available },
@@ -128,7 +128,7 @@ bool AST::arguments_may_not_run(const FunctionCallExprNode &node)
     const std::optional<BuiltinKind> kind = builtin_kind_of(node.decl);
 
     return is_assert_call(node) || kind == BuiltinKind::t_law_invariant || kind == BuiltinKind::t_law_decreases
-        || kind == BuiltinKind::t_law_assert;
+        || kind == BuiltinKind::t_law_shows;
 }
 
 AST::BuiltinFoldability AST::builtin_foldability(AST::BuiltinKind kind)
@@ -212,7 +212,7 @@ AST::BuiltinFoldability AST::builtin_foldability(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
-        case AST::BuiltinKind::t_law_assert:
+        case AST::BuiltinKind::t_law_shows:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -294,7 +294,7 @@ bool AST::builtin_never_returns(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
-        case AST::BuiltinKind::t_law_assert:
+        case AST::BuiltinKind::t_law_shows:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -378,7 +378,7 @@ bool AST::builtin_owns_raw_storage(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
-        case AST::BuiltinKind::t_law_assert:
+        case AST::BuiltinKind::t_law_shows:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -458,7 +458,7 @@ bool AST::builtin_writes_through(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
-        case AST::BuiltinKind::t_law_assert:
+        case AST::BuiltinKind::t_law_shows:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -550,7 +550,7 @@ std::optional<size_t> AST::builtin_message_index(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
-        case AST::BuiltinKind::t_law_assert:
+        case AST::BuiltinKind::t_law_shows:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -631,7 +631,7 @@ bool AST::builtin_message_must_be_literal(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
-        case AST::BuiltinKind::t_law_assert:
+        case AST::BuiltinKind::t_law_shows:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:

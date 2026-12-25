@@ -100,13 +100,11 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
      * call, so `V& $v = $this->table->at($key); return $v;` is refused - it reads as returning the local's
      * own slot. Handing the call's result back directly is the spelling.
      */
-    #[echoc::element]
     function at(const K& $key) : V&
     {
         return $this->table->at($key);
     }
 
-    #[echoc::element]
     const function at(const K& $key) : const V&
     {
         return $this->table->at($key);
@@ -323,7 +321,6 @@ operator<K, V> (ordered_map<K, V>& $m)[const K& $key] = (V $value) : void
 /**
  * The **borrowing** contract, over a mutable ordered map: the element that is there, asserted.
  */
-#[echoc::element]
 operator<K, V> (ordered_map<K, V>& $m)[const K& $key] : V&
 {
     return $m->table->at($key);
@@ -332,7 +329,6 @@ operator<K, V> (ordered_map<K, V>& $m)[const K& $key] : V&
 /**
  * The same over a `const` ordered map.
  */
-#[echoc::element]
 operator<K, V> (const ordered_map<K, V>& $m)[const K& $key] : const V&
 {
     // forwarded through the const `at`, which already hands back a borrow. reading `$m->table[$key]` here
@@ -387,7 +383,7 @@ public struct ordered_map_iterator<K, V> : contract::iterator<V>, contract::keye
     function current() : V&
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         // **a receiver auto-borrow is a promotion too**, and this is the one in this file: `$table` is
@@ -402,7 +398,7 @@ public struct ordered_map_iterator<K, V> : contract::iterator<V>, contract::keye
     function key() : K
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         return $this->order[$this->pos - 1];
@@ -456,7 +452,7 @@ public struct ordered_map_const_iterator<K, V> : contract::iterator<const V>, co
     function current() : const V&
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         // the promotion the mutable cursor makes, unchanged and for its reason: `$table` is a raw
@@ -469,7 +465,7 @@ public struct ordered_map_const_iterator<K, V> : contract::iterator<const V>, co
     function key() : K
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         return $this->order[$this->pos - 1];

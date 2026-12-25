@@ -131,7 +131,8 @@ namespace AST
 
         return ValueType::make_callable(
             from.signature().return_type,
-            from.signature().parameter_types);
+            from.signature().parameter_types
+        );
     }
 
     // the function ref this expression is, under implicit casts, or null

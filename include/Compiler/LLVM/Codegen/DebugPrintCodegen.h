@@ -108,8 +108,11 @@ namespace Compiler::LLVM
         // is stripped and the payload GEP'd out - but it must still print as `[T?]`, or nothing in the
         // output distinguishes an optional holding 12 from a plain int32 holding 12
         void render(
-            const LValue &place, std::string_view label, size_t depth,
-            const AST::ValueType *display_type = nullptr);
+            const LValue &place,
+            std::string_view label,
+            size_t depth,
+            const AST::ValueType *display_type = nullptr
+        );
 
         // `[T] <label>{ ... }` over a property layout, or `[T] <label>{}` when there are none.
         //
@@ -118,14 +121,22 @@ namespace Compiler::LLVM
         // struct share this. takes the *name* rather than the type for render's display_type
         // reason: a present `Point?` reads as a `Point` and must still print as `[Point?]`
         void render_properties(
-            const LValue &aggregate, const AST::ComplexType &complex,
-            std::string_view type_name, std::string_view label, size_t depth);
+            const LValue &aggregate,
+            const AST::ComplexType &complex,
+            std::string_view type_name,
+            std::string_view label,
+            size_t depth
+        );
 
         // one line of a body: the indent, the recursive render, the newline. goes through
         // property_place so a packed payload carries t_borrowed
         void render_property(
-            const LValue &aggregate, const Structure &structure, const AST::ComplexType &complex,
-            size_t index, size_t depth);
+            const LValue &aggregate,
+            const Structure &structure,
+            const AST::ComplexType &complex,
+            size_t index,
+            size_t depth
+        );
 
         // a `T[N]`, one element a line up to max_elements
         void render_inline_array(
@@ -147,8 +158,12 @@ namespace Compiler::LLVM
         // an enum: `__tag` always, then only the live case's payload. walking every property
         // would load a dead `string` slot as a handle after the cases overlay
         void render_enum(
-            const LValue &place, const AST::ValueType &type, std::string_view type_name,
-            std::string_view label, size_t depth);
+            const LValue &place,
+            const AST::ValueType &type,
+            std::string_view type_name,
+            std::string_view label,
+            size_t depth
+        );
 
         // **why this recursion stops**, as one answer rather than one per descending arm: `<cycle>` when
         // the type is already on the path being rendered, `<max depth>` past the depth limit, and null to
@@ -163,15 +178,23 @@ namespace Compiler::LLVM
         // `type_name` is passed in rather than rebuilt: render() already derived it, and
         // get_type_desciption walks the type and allocates
         void render_class(
-            const LValue &place, const AST::ValueType &type, std::string_view type_name,
-            std::string_view label, size_t depth);
+            const LValue &place,
+            const AST::ValueType &type,
+            std::string_view type_name,
+            std::string_view label,
+            size_t depth
+        );
 
         // a `T?` that had to be tagged - `{ i1 __has, T }`, see AST::k_optional_has_index - which is every optional
         // except the ones with a null representation of their own. the same branch shape as a class
         // handle over a different condition, which is why that shape is a helper
         void render_optional(
-            const LValue &place, const AST::ValueType &type, std::string_view type_name,
-            std::string_view label, size_t depth);
+            const LValue &place,
+            const AST::ValueType &type,
+            std::string_view type_name,
+            std::string_view label,
+            size_t depth
+        );
 
         // `"..."` from a bound core `string` or `string::view`, inlined into the surrounding printf with
         // `%.*s` rather than written out separately. only reached when a binding exists - `--no-stdlib`

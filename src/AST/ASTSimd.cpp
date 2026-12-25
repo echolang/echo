@@ -54,7 +54,8 @@ namespace AST
                     "and '{}' is none of those",
                     element.get_type_desciption(),
                     length.get_type_desciption(),
-                    element.get_type_desciption());
+                    element.get_type_desciption()
+                );
                 return result;
             }
 
@@ -70,7 +71,8 @@ namespace AST
                 result.sentence = fmt::format(
                     "'simd<{}, {}>' is not a vector - the lane count is a power of two, at least 2",
                     element.get_type_desciption(),
-                    length.get_type_desciption());
+                    length.get_type_desciption()
+                );
                 return result;
             }
 
@@ -85,7 +87,8 @@ namespace AST
                     element.get_type_desciption(),
                     length.get_type_desciption(),
                     width,
-                    k_simd_max_bytes);
+                    k_simd_max_bytes
+                );
                 return result;
             }
 
@@ -175,7 +178,8 @@ namespace AST
     {
         std::optional<std::string> simd_in_c_layout(
             const ValueType &type,
-            std::unordered_set<const ComplexType *> &seen)
+            std::unordered_set<const ComplexType *> &seen
+        )
         {
             const ValueType bare = ValueType::make_mutable(type);
 
@@ -184,7 +188,8 @@ namespace AST
                     "'{}' has no C spelling - a vector's calling convention differs per platform. "
                     "Pass a 'ptr<{}>' instead.",
                     bare.get_type_desciption(),
-                    bare.get_type_desciption());
+                    bare.get_type_desciption()
+                );
             }
 
             // a pointer (and a borrow) is one word. the pointee's ABI is a different question,
@@ -314,7 +319,7 @@ namespace AST
             case BuiltinKind::t_law_fits:
             case BuiltinKind::t_law_decreases:
             case BuiltinKind::t_law_invariant:
-            case BuiltinKind::t_law_assert:
+            case BuiltinKind::t_law_shows:
             case BuiltinKind::t_source_here:
             case BuiltinKind::t_source_caller:
             case BuiltinKind::t_framework_available:
@@ -326,7 +331,8 @@ namespace AST
 
     std::optional<std::string> simd_operand_refusal(
         BuiltinKind kind,
-        const std::vector<ValueType> &bindings)
+        const std::vector<ValueType> &bindings
+    )
     {
         if (!is_simd_builtin(kind)) {
             return std::nullopt;

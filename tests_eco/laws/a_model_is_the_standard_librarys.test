@@ -11,10 +11,10 @@ expect: fail
     :                   ^^^^^^^^^^^^^^
   4 | {
 
-  117 | #[echoc::core: law_fixed_sequence]
-  118 | internal interface fixed_sequence<T>
+  120 | #[echoc::core: law_fixed_sequence]
+  121 | internal interface fixed_sequence<T>
       :                    -------------- declared here
-  119 | {
+  122 | {
 
 [error] ContainerFieldWrite  a_model_is_the_standard_librarys.eco:24:23
 

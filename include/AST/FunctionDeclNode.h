@@ -483,8 +483,12 @@ namespace AST
         // sit in `unsafe`. says nothing of the body, and is no part of the signature
         bool is_unsafe = false;
 
-        // `#[echoc::element]`: answers a borrow into a container's own block. see AST::compiler_attribute::element
-        bool hands_out_element = false;
+        // `#[echoc::element]`: answers a borrow into a container's own block. see AST::compiler_attribute::element.
+        // never read on its own: AST::hands_out_element is the question
+        bool is_marked_element = false;
+
+        // what AST::hands_out_element read off the settled body, kept because codegen asks per access
+        mutable std::optional<bool> element_answer;
 
         // `law function`: written for laws, never emitted. only a law, a proof, another one or a `law::` step calls it
         bool is_specification = false;

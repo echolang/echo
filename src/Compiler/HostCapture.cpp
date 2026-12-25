@@ -137,7 +137,8 @@ namespace
         MemoryWatch &memory,
         bool &timed_out,
         std::string &out_text,
-        std::string &err_text)
+        std::string &err_text
+    )
     {
         timed_out = false;
         char buffer[4096];
@@ -152,7 +153,8 @@ namespace
 
             if (timeout_ms > 0) {
                 const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - started).count();
+                    std::chrono::steady_clock::now() - started
+                ).count();
 
                 if (elapsed >= static_cast<long long>(timeout_ms)) {
                     timed_out = true;
@@ -351,7 +353,8 @@ Compiler::CapturedProcess run_child(
     ChildStdio stdio,
     Compiler::CaptureDeadline deadline = Compiler::CaptureDeadline::t_total,
     std::uint64_t memory_limit = 0,
-    Compiler::ChildGroup group = Compiler::ChildGroup::t_own)
+    Compiler::ChildGroup group = Compiler::ChildGroup::t_own
+)
 {
 #if defined(_WIN32)
     // a job object dies with the handle its parent holds
@@ -446,7 +449,11 @@ Compiler::CapturedProcess run_child(
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 
             if (!SetInformationJobObject(
-                    job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
+                job,
+                JobObjectExtendedLimitInformation,
+                &limits,
+                sizeof(limits)
+            )) {
                 CloseHandle(job);
                 job = nullptr;
             }
@@ -470,7 +477,8 @@ Compiler::CapturedProcess run_child(
         environment.empty() ? nullptr : environment.data(),
         directory.empty() ? nullptr : directory.c_str(),
         &startup,
-        &process);
+        &process
+    );
 
     close_handle(stdout_write);
     close_handle(stderr_write);
@@ -506,7 +514,8 @@ Compiler::CapturedProcess run_child(
             stdin_content.data(),
             static_cast<DWORD>(stdin_content.size()),
             &written,
-            nullptr);
+            nullptr
+        );
         close_handle(stdin_write);
     }
 
@@ -585,7 +594,8 @@ Compiler::CapturedProcess run_child(
 
             if (timeout_ms > 0) {
                 const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - started).count();
+                    std::chrono::steady_clock::now() - started
+                ).count();
 
                 if (elapsed >= static_cast<long long>(timeout_ms)) {
                     result.timed_out = true;
@@ -732,7 +742,8 @@ Compiler::CapturedProcess run_child(
             memory,
             timed_out,
             result.stdout_text,
-            result.stderr_text);
+            result.stderr_text
+        );
         close(stdout_pipe[0]);
         close(stderr_pipe[0]);
         finish_captured(result);
@@ -835,7 +846,13 @@ int Compiler::run_streamed(
     }
 
     return run_child(
-        argv, 0, working_directory, extra_env, {}, ChildStdio::t_stream_to_stderr).exit_code;
+        argv,
+        0,
+        working_directory,
+        extra_env,
+        {},
+        ChildStdio::t_stream_to_stderr
+    ).exit_code;
 }
 
 Compiler::CapturedProcess Compiler::run_shell(const std::string &command, unsigned timeout_ms)

@@ -644,7 +644,10 @@ AST::ValueType AST::TypeRegistry::get_or_create_optional(const AST::ValueType &p
     // mangled_token() derives the symbol from this, and it has to be stable across compilations for the
     // synthesized teardown and copy to be one ODR symbol - the payload's own name is, by construction
     ComplexType *type = create_anonymous_type(
-        payload.get_type_desciption() + "?", ComplexTypeKind::t_struct, nullptr);
+        payload.get_type_desciption() + "?",
+        ComplexTypeKind::t_struct,
+        nullptr
+    );
 
     type->is_optional = true;
 
@@ -1014,7 +1017,8 @@ std::string AST::enum_case_construction_refusal(const ValueType &owner, const st
     return fmt::format(
         "The leftover case of '{}' cannot be built by name - it is whatever integer is not one of "
         "the named cases. Use '{}::from(...)'.",
-        peeled.get_type_desciption(), peeled.get_type_desciption());
+        peeled.get_type_desciption(), peeled.get_type_desciption()
+    );
 }
 
 std::string AST::compiler_slot_refusal(const std::string &name)
@@ -1275,13 +1279,15 @@ size_t AST::generic_application_depth(const ValueType &type)
     if (type.is_inline_array()) {
         return std::max(
             generic_application_depth(type.array_element()),
-            generic_application_depth(type.array_length())) + 1;
+            generic_application_depth(type.array_length())
+        ) + 1;
     }
 
     if (type.is_simd()) {
         return std::max(
             generic_application_depth(type.simd_element()),
-            generic_application_depth(type.simd_length())) + 1;
+            generic_application_depth(type.simd_length())
+        ) + 1;
     }
 
     if (type.has_signature()) {
@@ -1558,7 +1564,8 @@ std::optional<std::string> AST::bare_generic_type_refusal(const ValueType &type)
             const std::string spelling = ct->namespaced_name();
             return fmt::format(
                 "'{}' is generic, so it needs its type arguments - write '{}<...>'.",
-                spelling, spelling);
+                spelling, spelling
+            );
         }
 
         if (ct != nullptr) {

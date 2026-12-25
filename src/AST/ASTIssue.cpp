@@ -81,7 +81,8 @@ ISSUE_MESSAGE_FNC(VariableRedeclaration)
 {
     return fmt::format(
         "The variable '{}' is already declared and cannot be redeclared with a different type",
-        previous_declaration->name());
+        previous_declaration->name()
+    );
 }
 
 std::vector<AST::IssueLabel> AST::Issue::VariableRedeclaration::labels() const
@@ -129,7 +130,8 @@ ISSUE_MESSAGE_FNC(UnknownConstant)
     return fmt::format(
         "Unknown constant '{}'. A variable carries a '$' - did you mean '${}'? A constant is declared at "
         "file, namespace or struct scope, as `const {} = ...;`",
-        constant_name, constant_name, constant_name);
+        constant_name, constant_name, constant_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(InterpolationWithoutDollar)
@@ -137,7 +139,8 @@ ISSUE_MESSAGE_FNC(InterpolationWithoutDollar)
     return fmt::format(
         "'{}' is not a hole - a hole starts with '{{$'. Bind the value first, or write '\\{{' for a "
         "literal brace",
-        snippet);
+        snippet
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::InterpolationWithoutDollar::notes() const
@@ -207,7 +210,11 @@ void AST::report_unknown_member(
 )
 {
     collector.collect_issue<AST::Issue::UnknownMember>(
-        at, member_name, type_name, default_interface_name(receiver));
+        at,
+        member_name,
+        type_name,
+        default_interface_name(receiver)
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnknownMember::notes() const
@@ -219,7 +226,8 @@ std::vector<AST::IssueNote> AST::Issue::UnknownMember::notes() const
     return { IssueNote { NoteKind::t_note, fmt::format(
         "this is a default body of '{}', checked against each conformer it is instantiated for - a default "
         "can rely only on what '{}' requires",
-        in_default_of, in_default_of) } };
+        in_default_of, in_default_of
+    ) } };
 }
 
 ISSUE_MESSAGE_FNC(UnknownStaticFunction)
@@ -271,7 +279,8 @@ ISSUE_MESSAGE_FNC(UnboundShorthandCall)
 {
     return fmt::format(
         "'.{}(...)' takes its type from where its value goes, and nothing here says what that is",
-        function_name);
+        function_name
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnboundShorthandCall::notes() const
@@ -492,7 +501,8 @@ ISSUE_MESSAGE_FNC(DuplicateExportName)
     return fmt::format(
         "'{}' is already exported - two exports cannot share a name, because "
         "the name is the symbol the host looks up",
-        export_name);
+        export_name
+    );
 }
 
 std::vector<AST::IssueLabel> AST::Issue::DuplicateExportName::labels() const
@@ -525,7 +535,8 @@ ISSUE_MESSAGE_FNC(UnsafePromotion)
         "cannot form '{}' from a raw address outside an 'unsafe' block. A borrow is a trusted typed "
         "view: every access through it, here and in everything it is passed to, is optimized as '{}' "
         "- so establishing one over raw storage is a promise only you can make.",
-        borrow_type, borrow_type);
+        borrow_type, borrow_type
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnsafePromotion::notes() const
@@ -543,7 +554,8 @@ ISSUE_MESSAGE_FNC(UnsafeFunctionPointerCast)
         "cannot read a '{}' as a '{}' outside an 'unsafe' block. A C function pointer is a trusted "
         "typed callable: calling through it is the signature you wrote, so establishing one over a "
         "raw word - or extracting the word - is a promise only you can make.",
-        from_type, to_type);
+        from_type, to_type
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnsafeFunctionPointerCast::notes() const
@@ -1385,7 +1397,8 @@ ISSUE_MESSAGE_FNC(ProofMatchesNoLaw)
 {
     return fmt::format(
         "'{}' declares no interface that states a law called '{}', so there is nothing for this proof to prove.",
-        type_name, law_name);
+        type_name, law_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(ProofParametersDiffer)
@@ -1398,7 +1411,8 @@ ISSUE_MESSAGE_FNC(LawOutsideDeclarationScope)
     return fmt::format(
         "The law '{}' cannot be declared inside a body or a block - it states a fact about the program, "
         "so it belongs at file or namespace scope.",
-        law_name);
+        law_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(DuplicateTestName)
@@ -1418,7 +1432,8 @@ ISSUE_MESSAGE_FNC(TopLevelCodeOutsideEntry)
     return fmt::format(
         "'{}' declares targets, so '{}' is shared by all of them and the code at its top level would "
         "never run. Only a target's entry file becomes a program.",
-        module_name, file_name);
+        module_name, file_name
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::TopLevelCodeOutsideEntry::notes() const
@@ -1433,7 +1448,8 @@ ISSUE_MESSAGE_FNC(PrivateMember)
     return fmt::format(
         "'${}' is private to '{}' and cannot be reached from here. Its type keeps an invariant that "
         "depends on nothing outside it writing that field - go through a method of '{}' instead.",
-        member_name, type_name, type_name);
+        member_name, type_name, type_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(PrivateMethod)
@@ -1441,7 +1457,8 @@ ISSUE_MESSAGE_FNC(PrivateMethod)
     return fmt::format(
         "'{}' is private to '{}' and cannot be called from here. Only that type's own bodies reach it - "
         "if it is part of what '{}' offers, drop the 'private'.",
-        member_name, type_name, type_name);
+        member_name, type_name, type_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(InaccessibleDeclaration)
@@ -1561,7 +1578,8 @@ std::vector<AST::IssueNote> AST::Issue::UnknownAttribute::notes() const
 
     return { IssueNote { NoteKind::t_note, fmt::format(
         "'{}' belongs to the standard library, spelled 'echoc::{}'; a program cannot write it.",
-        written_name, written_name) } };
+        written_name, written_name
+    ) } };
 }
 
 ISSUE_MESSAGE_FNC(ManifestAttributeInSource) { return _message; }

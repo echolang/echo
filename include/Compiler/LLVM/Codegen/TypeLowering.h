@@ -66,7 +66,9 @@ namespace Compiler::LLVM
         // ODR-shared body from a cached module's template can be emitted into a fresh unit, and it has to
         // carry the source position it was written at
         void create_cmp_units(
-            const AST::Bundle &bundle, const std::set<std::string> &cached_modules = {});
+            const AST::Bundle &bundle,
+            const std::set<std::string> &cached_modules = {}
+        );
 
         // both walk `_ctx.cmp_units`, which create_cmp_units has already built out of the bundle -
         // so neither takes the bundle again, and neither is a whole-program pass despite running
@@ -91,8 +93,11 @@ namespace Compiler::LLVM
         // say how a pointee is aligned, and neither exists before codegen. the AST supplies the
         // facts, this supplies the spelling - one owner, called from the one place that mints a Function
         void apply_function_attributes(
-            const AST::FunctionDeclNode *node, llvm::Function *func, Compiler::LLVM::CmpUnit &cmp_unit,
-            const ReturnAbi &abi);
+            const AST::FunctionDeclNode *node,
+            llvm::Function *func,
+            Compiler::LLVM::CmpUnit &cmp_unit,
+            const ReturnAbi &abi
+        );
 
         // zeroext/signext for a C-ABI i1/i8/i16. C reads the whole register; without
         // the extend the upper bits are undef. a no-op unless `shape` is t_c, so the
@@ -101,11 +106,13 @@ namespace Compiler::LLVM
         void apply_c_integer_ext(
             llvm::Function &func,
             const AST::CallableSignature &signature,
-            FunctionCallingShape shape);
+            FunctionCallingShape shape
+        );
         void apply_c_integer_ext(
             llvm::CallBase &call,
             const AST::CallableSignature &signature,
-            FunctionCallingShape shape);
+            FunctionCallingShape shape
+        );
 
         // t_c for an `extern` or an `#[export]`; t_echo otherwise. the declaration's
         // own LLVM Function uses this, so integer-ext cannot be decided a second time
@@ -133,7 +140,9 @@ namespace Compiler::LLVM
         // arguments shift one register in silence, and a rule that must not drift may not be written
         // four times
         ReturnAbi return_abi_of(
-            const AST::FunctionDeclNode *node, Compiler::LLVM::CmpUnit &cmp_unit);
+            const AST::FunctionDeclNode *node,
+            Compiler::LLVM::CmpUnit &cmp_unit
+        );
 
         // **hand this function's answer back**, sret or first-class. one owner so a LUT body and
         // gen_return do not each re-derive the store. the value is already coerced. a large

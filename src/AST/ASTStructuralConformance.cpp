@@ -46,7 +46,8 @@ namespace
     bool requirement_answered_by_builtin(
         const AST::FunctionDeclNode *requirement,
         const AST::ValueType &asked,
-        const AST::TypeSubstitution &subst)
+        const AST::TypeSubstitution &subst
+    )
     {
         const AST::Operator *op =
             AST::OperatorRegistry::predefined().get_operator(requirement->operator_spelling());

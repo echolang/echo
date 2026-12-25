@@ -62,14 +62,18 @@ namespace
     // "this symbol is already declared with these parameter types". one wording, so the free and the
     // member path cannot drift apart the first time it is improved
     void report_duplicate_signature(
-        AST::Collector &collector, const AST::CodeRef &at, const AST::FunctionDeclNode *previous)
+        AST::Collector &collector,
+        const AST::CodeRef &at,
+        const AST::FunctionDeclNode *previous
+    )
     {
         collector.collect_issue<AST::Issue::DuplicateFunctionSignature>(
             at,
             fmt::format(
                 "'{}' is already declared with these parameter types. Overloads must differ in their parameters or labels.",
                 previous->signature_description()
-            ));
+            )
+        );
     }
 }
 
@@ -107,7 +111,9 @@ bool AST::FunctionRegistry::claim_declaration_site(
                 fmt::format(
                     "'{}' was parsed as two separate declarations at one declaration site - the parse "
                     "passes disagree about the structure of this file. This is a defect in the compiler.",
-                    decl->func_name()));
+                    decl->func_name()
+                )
+            );
         }
 
         return false;
@@ -146,7 +152,10 @@ void AST::FunctionRegistry::register_function(
     // program-wide whatever the declarer reaches: two modules declaring one signature in one
     // namespace mangle to one symbol, so this refuses rather than letting reach keep them apart
     if (auto *previous = first_matching_signature(
-            declared_overloads(name, *ns, Reach::everything()), decl, decl)) {
+        declared_overloads(name, *ns, Reach::everything()),
+        decl,
+        decl
+    )) {
         report_duplicate_signature(collector, at, previous);
 
         // deliberately not added to the overload set: leaving it out keeps resolution

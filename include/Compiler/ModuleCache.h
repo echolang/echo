@@ -33,7 +33,10 @@ namespace Compiler
     // **one in/out digest, not a seed and an answer.** Both callers fold it into a running digest, and a
     // pair of parameters both spelled with the same variable is a signature saying they might differ
     bool fold_target_environment(
-        const CompilerOptions &options, uint64_t &digest, std::string &out_error);
+        const CompilerOptions &options,
+        uint64_t &digest,
+        std::string &out_error
+    );
 
     // whether a source declares an `extension`: the one declaration that reaches a module without that
     // module depending on its writer, since an instance over the extended type sees what it declares.
@@ -90,14 +93,18 @@ namespace Compiler
         const BuildLayout &layout,
         const std::map<std::string, uint64_t> *interface_digests,
         std::map<std::string, ModuleCacheKey> &out_keys,
-        std::string &out_error);
+        std::string &out_error
+    );
 
     // the object for a key. **only the filename is this store's** - which directory it goes in is
     // Compiler::BuildLayout's one question - because the key is what invents the name and nothing else
     // knows how to spell one. The key is *in the filename* rather than only in a sidecar, so two build
     // modes coexist instead of overwriting each other
     std::filesystem::path module_object_path(
-        const Parser::ModuleManifest &manifest, const ModuleCacheKey &key, const BuildLayout &layout);
+        const Parser::ModuleManifest &manifest,
+        const ModuleCacheKey &key,
+        const BuildLayout &layout
+    );
 
     // an object this user's echoc wrote and sealed, and nothing else. see Compiler::artifact_is_sealed
     bool cached_object_is_hit(const std::filesystem::path &object);
@@ -107,12 +114,15 @@ namespace Compiler
     // a missing object is a miss
     std::optional<std::string> link_inputs_digest(
         const std::vector<std::string> &command,
-        const std::vector<std::filesystem::path> &objects);
+        const std::vector<std::filesystem::path> &objects
+    );
 
     // the record of what the last build of this module was made of, for explaining a miss. One per module
     // rather than one per key, because the interesting comparison is against whatever was there before
     std::filesystem::path module_inputs_path(
-        const Parser::ModuleManifest &manifest, const BuildLayout &layout);
+        const Parser::ModuleManifest &manifest,
+        const BuildLayout &layout
+    );
 
     // writes the sidecar beside a freshly emitted object
     bool write_inputs_record(const std::filesystem::path &path, const ModuleCacheKey &key);
@@ -124,11 +134,13 @@ namespace Compiler
     std::filesystem::path module_embed_inputs_path(
         const std::filesystem::path &module_dir,
         const std::string &module_name,
-        const std::string &embed_identity);
+        const std::string &embed_identity
+    );
 
     bool write_embed_inputs_record(
         const std::filesystem::path &path,
-        const std::vector<std::filesystem::path> &files);
+        const std::vector<std::filesystem::path> &files
+    );
 
     // the first part of the key that differs from the recorded one, as a sentence, or "" when the record is
     // missing: the environment, the module's own files, its configuration, its dependencies, the standard

@@ -18,7 +18,7 @@ proven  main/a_stop_a_build_leaves_out.eco::Looped::$zero::kept
    9 | 
   10 |     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
      :              ^^^^^^^^^
-  11 |     function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+  11 |     function in_step(int32 $k) : void { $this->n = 500; law::shows(positive($k)); if ($k > 0) { $this->n = 1; } }
 
   note: stuck on: (((($k <= 0) ? unreachable() : true) ? ((0 < $k) ? in_assert$out(Asserted(1)) : in_assert$out(Asserted(500))) : unreachable())->$this->n <= 100)
   help: every law handed a 'Asserted' assumes 'kept' of it, so each constructor, and each method that changes one, has to leave it holding
@@ -30,7 +30,7 @@ proven  main/a_stop_a_build_leaves_out.eco::Looped::$zero::kept
    9 | 
   10 |     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
      :              ^^^^^^^^^
-  11 |     function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+  11 |     function in_step(int32 $k) : void { $this->n = 500; law::shows(positive($k)); if ($k > 0) { $this->n = 1; } }
 
   note: known there: (x2 <= 100)
 
@@ -39,7 +39,7 @@ proven  main/a_stop_a_build_leaves_out.eco::Looped::$zero::kept
   The method 'Asserted::in_step(int32)' is not shown to keep the invariant 'kept' of 'Asserted'.
 
   10 |     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
-  11 |     function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+  11 |     function in_step(int32 $k) : void { $this->n = 500; law::shows(positive($k)); if ($k > 0) { $this->n = 1; } }
      :              ^^^^^^^
   12 |     function in_every_build(int32 $k) : void { $this->n = 500; if (positive($k) && $k > 0) { $this->n = 1; } }
 
@@ -51,7 +51,7 @@ proven  main/a_stop_a_build_leaves_out.eco::Looped::$zero::kept
   Where the search for 'Asserted::in_step::kept' stopped, it still had to show (in_step(Asserted(x2), $k)->$this->n <= 100).
 
   10 |     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
-  11 |     function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+  11 |     function in_step(int32 $k) : void { $this->n = 500; law::shows(positive($k)); if ($k > 0) { $this->n = 1; } }
      :              ^^^^^^^
   12 |     function in_every_build(int32 $k) : void { $this->n = 500; if (positive($k) && $k > 0) { $this->n = 1; } }
 

@@ -289,7 +289,8 @@ namespace AST
             "a literal of type '{}' cannot be written where a '{}' is expected - Echo has no truthiness "
             "in a written literal, so say which of the two you meant",
             from.get_type_desciption(),
-            to.get_type_desciption());
+            to.get_type_desciption()
+        );
     }
 
     // does this decimal spelling sit inside `type`'s range. the two sentences are the ones the parser has
@@ -313,7 +314,8 @@ namespace AST
                 "The literal '{}' is too large for the integer type '{}'. The maximum value is '{}'.",
                 written,
                 get_primitive_name(type.get_primitive_type()),
-                size.get_max_positive_value()));
+                size.get_max_positive_value()
+            ));
         }
 
         if (value.below(size.get_max_negative_value())) {
@@ -321,7 +323,8 @@ namespace AST
                 "The literal '{}' is too small for the integer type '{}'. The minimum value is '{}'.",
                 written,
                 get_primitive_name(type.get_primitive_type()),
-                size.get_max_negative_value()));
+                size.get_max_negative_value()
+            ));
         }
 
         return std::nullopt;
@@ -360,11 +363,16 @@ namespace AST
                 return refused(&node, LiteralRefusal::t_invalid_conversion, fmt::format(
                     "The integer literal '{}' cannot be implicitly converted to an unsigned integer "
                     "because it is negative.",
-                    node.effective_token_literal_value()));
+                    node.effective_token_literal_value()
+                ));
             }
 
             if (auto out_of_range = integer_range_refusal(
-                    &node, destination, node.effective_token_literal_value(), token.value())) {
+                &node,
+                destination,
+                node.effective_token_literal_value(),
+                token.value()
+            )) {
                 return *out_of_range;
             }
 
@@ -391,7 +399,8 @@ namespace AST
         return refused(&node, LiteralRefusal::t_invalid_conversion, fmt::format(
             "The integer literal '{}' cannot be implicitly converted to the expected type '{}'.",
             node.effective_token_literal_value(),
-            destination.get_type_desciption()));
+            destination.get_type_desciption()
+        ));
     }
 
     static LiteralTyping type_float_literal_at(
@@ -418,7 +427,8 @@ namespace AST
                     out.warning = fmt::format(
                         "The literal '{}' is stored in 32bit float which will result in the effective value {}",
                         node.get_fvalue_string(),
-                        as_float);
+                        as_float
+                    );
 
                     casted.override_literal_value.emplace(f32_literal(as_float));
                 }
@@ -446,7 +456,8 @@ namespace AST
                 return refused(&node, LiteralRefusal::t_invalid_conversion, fmt::format(
                     "The floating point number literal '{}' cannot be implicitly converted to an integer "
                     "type due to non zero decimal values.",
-                    spelling));
+                    spelling
+                ));
             }
 
             const std::string digits = spelling.substr(0, spelling.find('.'));
@@ -468,7 +479,8 @@ namespace AST
         return refused(&node, LiteralRefusal::t_invalid_conversion, fmt::format(
             "The floating point number literal '{}' cannot be implicitly converted to the expected type '{}'.",
             node.get_fvalue_string(),
-            destination.get_type_desciption()));
+            destination.get_type_desciption()
+        ));
     }
 
     static LiteralTyping type_bool_literal_at(LiteralBoolExprNode &node, const ValueType &destination)
@@ -524,7 +536,11 @@ namespace AST
     }
 
     void report_literal_refusal(
-        Collector &collector, const CodeRef &at, LiteralRefusal kind, const std::string &sentence)
+        Collector &collector,
+        const CodeRef &at,
+        LiteralRefusal kind,
+        const std::string &sentence
+    )
     {
         switch (kind) {
             case LiteralRefusal::t_overflow:
@@ -550,7 +566,10 @@ namespace AST
     }
 
     void report_literal_warning(
-        Collector &collector, const CodeRef &at, const std::optional<std::string> &warning)
+        Collector &collector,
+        const CodeRef &at,
+        const std::optional<std::string> &warning
+    )
     {
         if (!warning.has_value()) {
             return;
@@ -600,7 +619,11 @@ namespace AST
     }
 
     BinaryReconciliation reconcile_binary_operands(
-        const Operator *op, ExprNode *lhs, ExprNode *rhs, NodeCollection &nodes)
+        const Operator *op,
+        ExprNode *lhs,
+        ExprNode *rhs,
+        NodeCollection &nodes
+    )
     {
         BinaryReconciliation out;
         out.lhs = lhs;
@@ -665,7 +688,8 @@ namespace AST
                     "operand as a '{}' instead - write the conversion if that is what you meant",
                     out.refused_operand->effective_token_literal_value(),
                     decided.get_type_desciption(),
-                    common->get_type_desciption());
+                    common->get_type_desciption()
+                );
 
                 return out;
             }
@@ -717,7 +741,8 @@ namespace AST
     void report_binary_reconciliation(
         Collector &collector,
         const Module *module,
-        const BinaryReconciliation &reconciled)
+        const BinaryReconciliation &reconciled
+    )
     {
         const auto at = [&](const ExprNode *literal) {
             return CodeRef { module, literal_token_of(literal).make_slice() };
@@ -732,7 +757,8 @@ namespace AST
                 collector,
                 at(reconciled.refused_operand),
                 reconciled.refusal_kind,
-                reconciled.refusal);
+                reconciled.refusal
+            );
         }
     }
 
@@ -791,7 +817,8 @@ namespace AST
                 write_at(
                     node.value_expr,
                     value_result_type(*node.target),
-                    node.token_assign);
+                    node.token_assign
+                );
             }
 
             RecursiveVisitor::visit_assign(node);

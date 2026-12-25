@@ -80,7 +80,8 @@ namespace
 
         out_error = fmt::format(
             "unknown --target-arch '{}', expected one of: {}",
-            value, fmt::join(Compiler::TargetFacts::known_architectures(), ", "));
+            value, fmt::join(Compiler::TargetFacts::known_architectures(), ", ")
+        );
         return false;
     }
 

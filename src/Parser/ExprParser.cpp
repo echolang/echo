@@ -88,7 +88,10 @@ AST::NodeReference Parser::apply_literal_typing(
 
 // the same, for a destination that may be anything at all - the shape every literal parse arm wants
 AST::NodeReference apply_literal_typing_if_wanted(
-    Parser::Payload &payload, AST::ExprNode *literal, AST::TypeNode *expected_type)
+    Parser::Payload &payload,
+    AST::ExprNode *literal,
+    AST::TypeNode *expected_type
+)
 {
     if (expected_type == nullptr || !AST::can_type_a_literal(expected_type->type)) {
         return AST::NodeReference(literal->get_node_type(), literal);
@@ -129,12 +132,16 @@ AST::StringInterpolationExprNode *parse_string_interpolation(Parser::Payload &pa
 
         if (auto error = AST::decode_string_chunk(token.value(), bytes)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
-                payload.context.code_ref(token), error->message);
+                payload.context.code_ref(token),
+                error->message
+            );
         }
 
         if (auto snippet = AST::interpolation_lookalike(token.value())) {
             payload.collector.collect_issue<AST::Issue::InterpolationWithoutDollar>(
-                payload.context.code_ref(token), *snippet);
+                payload.context.code_ref(token),
+                *snippet
+            );
         }
 
         node.chunks.push_back(std::move(bytes));
@@ -212,7 +219,8 @@ AST::LiteralIntExprNode *make_radix_literal(
     if (digits == 0) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(token),
-            fmt::format("The literal '{}' needs a digit after the prefix.", spelling));
+            fmt::format("The literal '{}' needs a digit after the prefix.", spelling)
+        );
         return nullptr;
     }
 
@@ -229,20 +237,25 @@ AST::LiteralIntExprNode *make_radix_literal(
     }
 
     auto &node = payload.context.emplace_node<AST::LiteralIntExprNode>(
-        token, AST::LiteralIntExprNode::DefaultWidth { width });
+        token,
+        AST::LiteralIntExprNode::DefaultWidth { width }
+    );
 
     // everything downstream reads a literal's value as decimal, so the radix spelling is carried in
     // the override the way an autocast's rewritten value is
     try {
         node.override_literal_value.emplace(
-            std::to_string(std::stoull(spelling.substr(2), nullptr, base)));
+            std::to_string(std::stoull(spelling.substr(2), nullptr, base))
+        );
     }
     catch (const std::exception &) {
         payload.collector.collect_issue<AST::Issue::IntegerOverflow>(
             payload.context.code_ref(token),
             fmt::format(
                 "The literal '{}' does not fit any integer type - the largest is 'uint64'.",
-                spelling));
+                spelling
+            )
+        );
 
         return nullptr;
     }
@@ -276,10 +289,13 @@ AST::LiteralIntExprNode *Parser::make_integer_literal(Parser::Payload &payload, 
                     "The literal '{}' does not fit any integer type - the smallest is 'int64', whose minimum "
                     "is '{}'.",
                     token.value(),
-                    AST::get_integer_size(AST::ValueTypePrimitive::t_int64).get_max_negative_value())
+                    AST::get_integer_size(AST::ValueTypePrimitive::t_int64).get_max_negative_value()
+                )
                 : fmt::format(
                     "The literal '{}' does not fit any integer type - the largest is 'uint64'.",
-                    token.value()));
+                    token.value()
+                )
+        );
 
         return nullptr;
     }
@@ -480,20 +496,30 @@ const AST::NodeReference parse_binary_expr(Parser::Payload &payload, AST::Operat
         // the weak upgrade, through the one function all three forms share. after this the left side is an
         // ordinary nullable and everything below knows nothing about weak references
         AST::ExprNode *left = AST::optional_operand_of(
-            lhs_expr, payload.context.module, op_node->token_literal);
+            lhs_expr,
+            payload.context.module,
+            op_node->token_literal
+        );
 
         // the form tests the value a read of the left yields, same peel `?->` uses
         const std::string refusal = AST::certainly_present_refusal(
-            AST::OptionalForm::t_null_coalesce, AST::value_result_type(*left));
+            AST::OptionalForm::t_null_coalesce,
+            AST::value_result_type(*left)
+        );
 
         if (!refusal.empty()) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
-                payload.context.code_ref(op_node->token_literal), refusal);
+                payload.context.code_ref(op_node->token_literal),
+                refusal
+            );
             return AST::make_void_ref();
         }
 
         auto &node = payload.context.emplace_node<AST::NullCoalesceExprNode>(
-            left, rhs_expr, op_node->token_literal);
+            left,
+            rhs_expr,
+            op_node->token_literal
+        );
 
         return AST::make_ref(node);
     }
@@ -513,11 +539,16 @@ const AST::NodeReference parse_binary_expr(Parser::Payload &payload, AST::Operat
         && !AST::binary_has_builtin_meaning(
             op_node->op,
             AST::parse_time_operand(lhs_expr, lhs_type),
-            AST::parse_time_operand(rhs_expr, rhs_type))) {
+            AST::parse_time_operand(rhs_expr, rhs_type)
+        )) {
 
         auto *call = Parser::build_operator_call(
-            payload, *op_node->op, AST::OpFixity::t_infix, op_node->token_literal,
-            {lhs_expr, rhs_expr});
+            payload,
+            *op_node->op,
+            AST::OpFixity::t_infix,
+            op_node->token_literal,
+            {lhs_expr, rhs_expr}
+        );
 
         if (call == nullptr) {
             return AST::make_void_ref();
@@ -533,17 +564,27 @@ const AST::NodeReference parse_binary_expr(Parser::Payload &payload, AST::Operat
     const AST::Operator *reconcile_op = op_node != nullptr ? op_node->op : nullptr;
 
     const AST::BinaryReconciliation reconciled = AST::reconcile_binary_operands(
-        reconcile_op, lhs_expr, rhs_expr, payload.context.module.nodes);
+        reconcile_op,
+        lhs_expr,
+        rhs_expr,
+        payload.context.module.nodes
+    );
 
     AST::report_binary_reconciliation(
-        payload.collector, &payload.context.module, reconciled);
+        payload.collector,
+        &payload.context.module,
+        reconciled
+    );
 
     if (reconciled.result == AST::BinaryReconciliation::Result::t_refused) {
         return AST::make_void_ref();
     }
 
     auto &node = payload.context.emplace_node<AST::BinaryExprNode>(
-        op_node, reconciled.lhs, reconciled.rhs);
+        op_node,
+        reconciled.lhs,
+        reconciled.rhs
+    );
 
     return AST::make_ref(node);
 }
@@ -579,7 +620,10 @@ AST::OperatorRegistry::Match operator_match_at(Parser::Payload &payload, Parser:
 // its token_count, and asking twice means matching twice - a sequence scan per declared symbol, at a
 // position the parser is already standing on
 AST::OperatorRegistry::Match declared_operator_at(
-    Parser::Payload &payload, Parser::Cursor &cursor, AST::OpFixity fixity)
+    Parser::Payload &payload,
+    Parser::Cursor &cursor,
+    AST::OpFixity fixity
+)
 {
     const auto match = operator_match_at(payload, cursor);
 
@@ -775,7 +819,8 @@ AST::ExprNode *Parser::parse_weak_expr(Parser::Payload &payload)
         payload.collector.collect_issue<AST::Issue::AddressOfTemporary>(
             payload.context.code_ref(weak_token),
             "'weak' needs an expression with storage to reference - a value nothing owns is already "
-            "gone by the time a weak reference to it could be read");
+            "gone by the time a weak reference to it could be read"
+        );
         return nullptr;
     }
 
@@ -788,7 +833,9 @@ AST::ExprNode *Parser::parse_weak_expr(Parser::Payload &payload)
             fmt::format(
                 "'weak' needs a class, not '{}' - only a class is reference counted, so only a class "
                 "has a count to opt out of",
-                operand_type.get_type_desciption()));
+                operand_type.get_type_desciption()
+            )
+        );
         return nullptr;
     }
 
@@ -801,7 +848,9 @@ AST::ExprNode *Parser::parse_weak_expr(Parser::Payload &payload)
             fmt::format(
                 "'weak<{}>' does not match its operand's type '{}' - a weak reference names the class "
                 "it was taken of, so the two cannot differ",
-                written_target->get_type_desciption(), operand_type.get_type_desciption()));
+                written_target->get_type_desciption(), operand_type.get_type_desciption()
+            )
+        );
         return nullptr;
     }
 
@@ -989,13 +1038,15 @@ namespace
                 if (enclosing == nullptr) {
                     payload.collector.collect_issue<AST::Issue::GenericError>(
                         payload.context.code_ref(cursor.current()),
-                        "'self' names the enclosing type.");
+                        "'self' names the enclosing type."
+                    );
                     return nullptr;
                 }
 
                 cursor.skip(2);
                 return &payload.context.emplace_node<AST::TypeNode>(
-                    AST::ValueType::make_complex(enclosing));
+                    AST::ValueType::make_complex(enclosing)
+                );
             }
 
             AST::Symbol *symbol = nullptr;
@@ -1008,7 +1059,10 @@ namespace
                     // a bare `Point::origin` after `use geometry::Point` - the same lookup a
                     // type in type position uses, so the two spellings cannot drift
                     symbol = Parser::find_unqualified_type(
-                        payload, owner_name, *payload.context.current_namespace);
+                        payload,
+                        owner_name,
+                        *payload.context.current_namespace
+                    );
 
                     if (symbol == nullptr || !symbol->names_type()) {
                         // a primitive is an owner too: `usize::max()`. it is not a Symbol
@@ -1026,7 +1080,8 @@ namespace
                     payload.collector,
                     parts,
                     /*mint=*/false,
-                    payload.context.current_namespace);
+                    payload.context.current_namespace
+                );
 
                 if (in == nullptr) {
                     return nullptr;
@@ -1131,7 +1186,9 @@ AST::ExprNode *Parser::try_parse_static_call(Parser::Payload &payload)
 
         if (constructing) {
             const AST::Namespace *surface = AST::member_surface_namespace(
-                payload.collector.namespaces, *owner.get_complex_type()->template_or_self());
+                payload.collector.namespaces,
+                *owner.get_complex_type()->template_or_self()
+            );
 
             bool is_call = false;
             auto *call = parse_funccall(payload, surface, &is_call, Parser::CallLookup {});
@@ -1167,7 +1224,9 @@ AST::ExprNode *Parser::try_parse_static_call(Parser::Payload &payload)
             cursor.skip();
 
             auto &call = payload.context.emplace_node<AST::FunctionCallExprNode>(
-                case_token, std::vector<AST::ExprNode *>{});
+                case_token,
+                std::vector<AST::ExprNode *>{}
+            );
             call.static_owner = owner;
 
             return &call;
@@ -1181,7 +1240,10 @@ AST::ExprNode *Parser::try_parse_static_call(Parser::Payload &payload)
         }
 
         auto &const_ref = payload.context.emplace_node<AST::ConstRefExprNode>(
-            cursor.current(), surface, /*is_qualified=*/true);
+            cursor.current(),
+            surface,
+            /*is_qualified=*/true
+        );
         cursor.skip();
 
         return &const_ref;
@@ -1222,9 +1284,14 @@ static AST::StaticPropertyExprNode *finish_static_property(
     if (!owner.has_complex_type()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(name_token),
-            "a static property cannot be read through a type parameter");
+            "a static property cannot be read through a type parameter"
+        );
         return &payload.context.emplace_node<AST::StaticPropertyExprNode>(
-            name_token, owner, nullptr, 0);
+            name_token,
+            owner,
+            nullptr,
+            0
+        );
     }
 
     // **committed from here**, exactly as the call form is, and for the same reason: `Type::$x` where
@@ -1268,7 +1335,11 @@ static AST::StaticPropertyExprNode *finish_static_property(
         // second, unrelated diagnostic: recovering to the next statement leaves parse_varexpr
         // mid-declaration, and returning null sends these tokens to the namespace walk
         return &payload.context.emplace_node<AST::StaticPropertyExprNode>(
-            name_token, owner, nullptr, 0);
+            name_token,
+            owner,
+            nullptr,
+            0
+        );
     }
 
     // **a `private` static is reachable only from inside its own type**, which is the same rule and the
@@ -1290,13 +1361,21 @@ static AST::StaticPropertyExprNode *finish_static_property(
         owner_type->declared_in,
         AST::origin_at(payload.context),
         fmt::format("{}::${}", owner_type->namespaced_name(), found->second->name()),
-        std::optional<TokenReference>(found->second->token_varname));
+        std::optional<TokenReference>(found->second->token_varname)
+    );
 
     auto &node = payload.context.emplace_node<AST::StaticPropertyExprNode>(
-        name_token, owner, found->second, found->first);
+        name_token,
+        owner,
+        found->second,
+        found->first
+    );
 
     node.resolved = AST::static_property_stored_type(
-        owner, found->second, payload.collector.type_registry);
+        owner,
+        found->second,
+        payload.collector.type_registry
+    );
 
     return &node;
 }
@@ -1369,16 +1448,22 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
             // optional, so `?->` is legal; judging the borrow slot itself would refuse it as always
             // present
             const std::string refusal = AST::certainly_present_refusal(
-                AST::OptionalForm::t_optional_chain, AST::value_result_type(*base));
+                AST::OptionalForm::t_optional_chain,
+                AST::value_result_type(*base)
+            );
 
             if (!refusal.empty()) {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
-                    payload.context.code_ref(optional_token), refusal);
+                    payload.context.code_ref(optional_token),
+                    refusal
+                );
                 return AST::make_void_ref();
             }
 
             auto &marker = payload.context.emplace_node<AST::ChainBaseNode>(
-                AST::chain_base_type_of(*base), optional_token);
+                AST::chain_base_type_of(*base),
+                optional_token
+            );
 
             optional_links.push_back({base, &marker, optional_token});
 
@@ -1401,7 +1486,10 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
             }
 
             auto &check = payload.context.emplace_node<AST::InstanceOfExprNode>(
-                current_ref.unsafe_ptr<AST::ExprNode>(), queried, instanceof_token);
+                current_ref.unsafe_ptr<AST::ExprNode>(),
+                queried,
+                instanceof_token
+            );
 
             current_ref = AST::make_ref(check);
             continue;
@@ -1425,7 +1513,8 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
                 cast_type->type,
                 current_ref.unsafe_ptr<AST::ExprNode>(),
                 false,
-                as_token);
+                as_token
+            );
             cast.written_to = cast_type;
 
             current_ref = AST::make_ref(cast);
@@ -1466,12 +1555,16 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(bracket_token),
                     "only a place can be indexed - a variable, a field or an element. Bind this "
-                    "expression to a name first, then index that.");
+                    "expression to a name first, then index that."
+                );
                 return AST::make_void_ref();
             }
 
             auto &index_expr = payload.context.emplace_node<AST::IndexExprNode>(
-                base, std::move(indices), bracket_token);
+                base,
+                std::move(indices),
+                bracket_token
+            );
 
             // the `:$` marker is erased by AST::PointerAdjuster long before the pass that has to
             // know, so whether one was written is recorded here, where it is still in the tree
@@ -1496,7 +1589,8 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
                 // operand, and a class handle is not one - so `$out:$:$` is always the slot's address,
                 // which is exactly the `&$out` it is documented to be identical to
                 auto &addr = payload.context.emplace_node<AST::AddrOfExprNode>(
-                    static_cast<AST::PointerValueNode *>(operand)->operand);
+                    static_cast<AST::PointerValueNode *>(operand)->operand
+                );
                 current_ref = AST::make_ref(addr);
                 continue;
             }
@@ -1504,7 +1598,8 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
             if (!AST::is_place_expression(*operand)) {
                 payload.collector.collect_issue<AST::Issue::AddressOfTemporary>(
                     payload.context.code_ref(peel_token),
-                    "':$' needs an expression with storage to reach the pointer of");
+                    "':$' needs an expression with storage to reach the pointer of"
+                );
                 return AST::make_void_ref();
             }
 
@@ -1523,7 +1618,8 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
         if (current_ref.type() == AST::NodeType::n_expr_peel) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(accessor_token),
-                "':$' names the pointer itself, which has no members - drop the ':$' and write '->' directly");
+                "':$' names the pointer itself, which has no members - drop the ':$' and write '->' directly"
+            );
             return AST::make_void_ref();
         }
 
@@ -1586,7 +1682,11 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
         if (cursor.is_type(Token::Type::t_open_paren) || cursor.is_type(Token::Type::t_open_angle)) {
             bool is_call = false;
             auto *call = Parser::parse_member_call(
-                payload, current_ref.unsafe_ptr<AST::ExprNode>(), member_token, is_call);
+                payload,
+                current_ref.unsafe_ptr<AST::ExprNode>(),
+                member_token,
+                is_call
+            );
 
             if (call != nullptr) {
                 current_ref = AST::make_ref(*call);
@@ -1618,7 +1718,8 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
             continuation,
             link->marker,
             link->token,
-            AST::optional_chain_result_type(continuation, payload.collector.type_registry));
+            AST::optional_chain_result_type(continuation, payload.collector.type_registry)
+        );
 
         current_ref = AST::make_ref(chain);
     }
@@ -1659,7 +1760,12 @@ const AST::NodeReference parse_suffix_operator_chain(Parser::Payload &payload, A
         cursor.skip(match.token_count);
 
         auto *call = Parser::build_operator_call(
-            payload, *match.op, AST::OpFixity::t_suffix, symbol_token, {operand});
+            payload,
+            *match.op,
+            AST::OpFixity::t_suffix,
+            symbol_token,
+            {operand}
+        );
 
         if (call == nullptr) {
             return AST::make_void_ref();
@@ -1717,7 +1823,8 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
         if (!cursor.is_type(Token::Type::t_identifier)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(amp),
-                "'&' expected a function name.");
+                "'&' expected a function name."
+            );
             cursor.try_skip_to_next_statement();
             return AST::make_void_ref();
         }
@@ -1730,11 +1837,12 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
 
     if (!qualified && !ref.is_static()) {
         if (AST::apply_item_import(
-                AST::file_of(payload.context),
-                payload.collector,
-                cursor.current().value(),
-                ref.lookup_namespace,
-                ref.imported_name)) {
+            AST::file_of(payload.context),
+            payload.collector,
+            cursor.current().value(),
+            ref.lookup_namespace,
+            ref.imported_name
+        )) {
             ref.is_qualified = true;
         }
     }
@@ -1750,7 +1858,8 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
             ns,
             qualified,
             payload.reach(),
-            AST::file_of(payload.context).private_namespace) != nullptr
+            AST::file_of(payload.context).private_namespace
+        ) != nullptr
         && candidates.empty())
     {
         payload.collector.collect_issue<AST::Issue::GenericError>(
@@ -1759,7 +1868,9 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
                 "a constant has no address - '&{}' cannot be taken. Write '& {}' with a "
                 "space if you meant bitwise and.",
                 ref.token_name.value(),
-                ref.token_name.value()));
+                ref.token_name.value()
+            )
+        );
         ref.resolved = true;
         return AST::make_ref(ref);
     }
@@ -1784,7 +1895,10 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
         }
 
         if (auto *call = Parser::parse_indirect_call(
-                payload, chained.unsafe_ptr<AST::ExprNode>(), amp)) {
+            payload,
+            chained.unsafe_ptr<AST::ExprNode>(),
+            amp
+        )) {
             return Parser::parse_postfix_chain(payload, AST::make_ref(*call));
         }
     }
@@ -1862,7 +1976,9 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
             cursor.skip();
 
             auto &call = payload.context.emplace_node<AST::FunctionCallExprNode>(
-                case_token, std::vector<AST::ExprNode *>{});
+                case_token,
+                std::vector<AST::ExprNode *>{}
+            );
             call.token_shorthand_dot.emplace(dot_token);
 
             if (expected_type != nullptr) {
@@ -1924,7 +2040,9 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
         // stays verbatim for the code excerpt a diagnostic prints
         if (auto error = AST::decode_string_literal(token.value(), node.decoded_value)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
-                payload.context.code_ref(token), error->message);
+                payload.context.code_ref(token),
+                error->message
+            );
         }
 
         // a `'` string is verbatim and is not scanned. a `"` string with no `{$` is one token, so
@@ -1933,7 +2051,9 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
         if (spelling.size() >= 2 && spelling.front() == '"') {
             if (auto snippet = AST::interpolation_lookalike(spelling.substr(1, spelling.size() - 2))) {
                 payload.collector.collect_issue<AST::Issue::InterpolationWithoutDollar>(
-                    payload.context.code_ref(token), *snippet);
+                    payload.context.code_ref(token),
+                    *snippet
+                );
             }
         }
 
@@ -1975,7 +2095,8 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
         if (!operand_ref.has() || !operand_ref.is_expression_node()) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(move_token),
-                "'mv' expects a value to move out of");
+                "'mv' expects a value to move out of"
+            );
             return AST::make_void_ref();
         }
 
@@ -1987,7 +2108,8 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
         if (!AST::is_place_expression(*operand)) {
             payload.collector.collect_issue<AST::Issue::MoveOfTemporary>(
                 payload.context.code_ref(move_token),
-                "'mv' needs an expression with storage to move out of - this value is already a temporary, so it moves on its own");
+                "'mv' needs an expression with storage to move out of - this value is already a temporary, so it moves on its own"
+            );
             return AST::make_void_ref();
         }
 
@@ -2038,11 +2160,14 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
                             "'{}' is declared at file scope, which is the implicit entry point's own "
                             "frame - a function body cannot reach it. Pass it as a parameter, or write "
                             "a closure.",
-                            var_token.value())
+                            var_token.value()
+                        )
                         : fmt::format(
                             "'{}' is declared in an enclosing function. A plain nested function captures "
                             "nothing - pass it as a parameter, or write a closure.",
-                            var_token.value()));
+                            var_token.value()
+                        )
+                );
                 cursor.skip();
                 return AST::make_void_ref();
             }
@@ -2055,7 +2180,9 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
                 cursor.skip();
                 auto &varnode = payload.context.emplace_node<AST::VarNode>(found.decl, var_token);
                 return Parser::parse_postfix_chain(
-                    payload, AST::make_ref(payload.context.emplace_node<AST::VarRefNode>(&varnode)));
+                    payload,
+                    AST::make_ref(payload.context.emplace_node<AST::VarRefNode>(&varnode))
+                );
             }
         }
 
@@ -2101,7 +2228,8 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
             if (!AST::is_place_expression(*target)) {
                 payload.collector.collect_issue<AST::Issue::AddressOfTemporary>(
                     payload.context.code_ref(var_token),
-                    "Cannot take the address of an expression that has no storage");
+                    "Cannot take the address of an expression that has no storage"
+                );
                 return AST::make_void_ref();
             }
 
@@ -2202,7 +2330,8 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
         if (!cast_type->type.is_pointer()) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(cast_token),
-                "Only a pointer type can be written as a cast");
+                "Only a pointer type can be written as a cast"
+            );
             return AST::make_void_ref();
         }
 
@@ -2236,13 +2365,17 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
         if (!cursor.is_type(Token::Type::t_identifier)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(self_token),
-                "'self::' names a constant of the type it is written inside - write `self::NAME`.");
+                "'self::' names a constant of the type it is written inside - write `self::NAME`."
+            );
             cursor.try_skip_to_next_statement();
             return AST::make_void_ref();
         }
 
         auto &const_ref = payload.context.emplace_node<AST::ConstRefExprNode>(
-            cursor.current(), payload.context.current_namespace, /*is_qualified=*/true);
+            cursor.current(),
+            payload.context.current_namespace,
+            /*is_qualified=*/true
+        );
         const_ref.is_self_qualified = true;
         cursor.skip();
 
@@ -2353,7 +2486,9 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
             if (const AST::TypeParamDecl *param = payload.context.find_type_param(cursor.current().value())) {
                 if (param->is_value_param()) {
                     auto &value = payload.context.emplace_node<AST::GenericValueExprNode>(
-                        cursor.current(), param);
+                        cursor.current(),
+                        param
+                    );
                     cursor.skip();
                     return Parser::parse_postfix_chain(payload, AST::make_ref(value));
                 }
@@ -2368,17 +2503,21 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
 
         if (!qualified) {
             if (AST::apply_item_import(
-                    AST::file_of(payload.context),
-                    payload.collector,
-                    cursor.current().value(),
-                    lookup,
-                    imported_name)) {
+                AST::file_of(payload.context),
+                payload.collector,
+                cursor.current().value(),
+                lookup,
+                imported_name
+            )) {
                 qualified = true;
             }
         }
 
         auto &const_ref = payload.context.emplace_node<AST::ConstRefExprNode>(
-            cursor.current(), lookup, qualified);
+            cursor.current(),
+            lookup,
+            qualified
+        );
         const_ref.imported_name = std::move(imported_name);
 
         cursor.skip();
@@ -2393,7 +2532,8 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
     if (cursor.is_type(Token::Type::t_ref) || cursor.is_type(Token::Type::t_and)) {
         payload.collector.collect_issue<AST::Issue::AddressOfTemporary>(
             payload.context.code_ref(cursor.current()),
-            "Cannot take the address of an expression that has no storage");
+            "Cannot take the address of an expression that has no storage"
+        );
         cursor.try_skip_to_next_statement();
         return AST::make_void_ref();
     }
@@ -2413,7 +2553,9 @@ const AST::NodeReference parse_expr_node(Parser::Payload &payload, AST::TypeNode
 const AST::NodeReference parse_operand(Parser::Payload &payload, AST::TypeNode *expected_type)
 {
     return with_postfix(
-        payload, parse_suffix_operator_chain(payload, parse_expr_node(payload, expected_type)));
+        payload,
+        parse_suffix_operator_chain(payload, parse_expr_node(payload, expected_type))
+    );
 }
 
 // parse an operand appearing in prefix position, consuming any leading unary
@@ -2454,7 +2596,12 @@ const AST::NodeReference parse_prefix_unary(Parser::Payload &payload, AST::TypeN
             && !AST::unary_has_builtin_meaning(match.op, AST::parse_time_operand(operand_expr))) {
 
             auto *call = Parser::build_operator_call(
-                payload, *match.op, AST::OpFixity::t_prefix, op_token, {operand_expr});
+                payload,
+                *match.op,
+                AST::OpFixity::t_prefix,
+                op_token,
+                {operand_expr}
+            );
 
             if (call == nullptr) {
                 return AST::make_void_ref();
@@ -2598,7 +2745,8 @@ const AST::NodeReference parse_expr_parts(Parser::Payload &payload, AST::TypeNod
             payload.context.code_ref(cursor.current()),
             "'guard' is not an expression - it unwraps as a statement, or as a declaration's "
             "initializer. Write 'guard <value> else { ... }' or 'T $x = guard <value> else { ... }' "
-            "and read the name here.");
+            "and read the name here."
+        );
         cursor.try_skip_to_next_statement();
         return AST::make_void_ref();
     }
@@ -2607,7 +2755,8 @@ const AST::NodeReference parse_expr_parts(Parser::Payload &payload, AST::TypeNod
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(cursor.current()),
             "'try' stands where 'guard' does: on its own, or as the value of a declaration. "
-            "declare the value first, then use it");
+            "declare the value first, then use it"
+        );
         cursor.try_skip_to_next_statement();
         return AST::make_void_ref();
     }
@@ -2710,7 +2859,9 @@ const AST::NodeReference parse_expr_parts(Parser::Payload &payload, AST::TypeNod
                       "expression to a name first, then index that."
                     : fmt::format(
                         "unexpected '{}' - two expressions with no operator between them.",
-                        cursor.current().value()));
+                        cursor.current().value()
+                    )
+            );
 
             return AST::make_void_ref();
         }
@@ -2745,7 +2896,8 @@ const AST::NodeReference parse_expr_parts(Parser::Payload &payload, AST::TypeNod
         if (expr_parts[0].opnode != nullptr) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(expr_parts[0].opnode->token_literal),
-                fmt::format("'{}' has no operand - an expression was expected after it.", expr_parts[0].opnode->op->spelling));
+                fmt::format("'{}' has no operand - an expression was expected after it.", expr_parts[0].opnode->op->spelling)
+            );
 
             return AST::make_void_ref();
         }
@@ -2803,7 +2955,8 @@ const AST::NodeReference parse_expr_parts(Parser::Payload &payload, AST::TypeNod
     if (node_stack.size() != 1) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(token),
-            "this expression could not be read as a single value.");
+            "this expression could not be read as a single value."
+        );
         return AST::make_void_ref();
     }
 

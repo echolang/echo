@@ -8,11 +8,10 @@
 #include <AST/FunctionDeclNode.h>
 #include <AST/TypeDeclNode.h>
 #include <Parser/LawDeclParser.h>
-
-#include "helpers.h"
-
 #include <set>
 #include <string>
+
+#include "helpers.h"
 
 using EchoTests::tests_make_parsed_bundle;
 
@@ -58,7 +57,8 @@ TEST_CASE("a law is recognised by `law`, its name and what follows it", "[laws]"
 TEST_CASE("a law is a function returning bool whose body is its claim", "[laws]")
 {
     auto bundle = tests_make_parsed_bundle(
-        "law lt_trans(int32 $a, int32 $b, int32 $c) where $a < $b, $b < $c => $a < $c;\n");
+        "law lt_trans(int32 $a, int32 $b, int32 $c) where $a < $b, $b < $c => $a < $c;\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -115,7 +115,8 @@ TEST_CASE("a proof is a second function over the law's parameters", "[laws]")
         "law refl(int32 $a) => $a == $a\n"
         "{\n"
         "    refl($a);\n"
-        "}\n");
+        "}\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -149,7 +150,8 @@ TEST_CASE("a law filed under a function verifies it, and a proof applies it by t
         "law halve::again(int32 $x) where $x >= 0 => halve($x) <= $x\n"
         "{\n"
         "    halve::below($x);\n"
-        "}\n");
+        "}\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -180,7 +182,8 @@ TEST_CASE("an attribute on a block of laws reaches every member", "[laws]")
         "{\n"
         "    first(int32 $a) => $a == $a;\n"
         "    second(int32 $a) => $a + 0 == $a;\n"
-        "}\n");
+        "}\n"
+    );
 
     const auto laws = functions_of(*bundle, AST::MemberKind::t_law);
     REQUIRE(laws.size() == 2);
@@ -206,7 +209,8 @@ TEST_CASE("retiring takes a module's laws out of the arena unless it keeps them"
 {
     auto bundle = tests_make_parsed_bundle(
         "function twice(int32 $a) : int32 { return $a + $a; }\n"
-        "law doubles(int32 $a) => twice($a) == $a + $a {}\n");
+        "law doubles(int32 $a) => twice($a) == $a + $a {}\n"
+    );
 
     std::string module_name;
 
@@ -294,7 +298,8 @@ TEST_CASE("`unsafe law` waives an inherited law with a reason", "[laws]")
         "    public int32 $x;\n"
         "    unsafe law irreflexive 'a reason';\n"
         "}\n"
-        "operator (const Named& $a) < (const Named& $b) : bool { return $a->x < $b->x; }\n");
+        "operator (const Named& $a) < (const Named& $b) : bool { return $a->x < $b->x; }\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 

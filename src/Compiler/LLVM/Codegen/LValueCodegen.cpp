@@ -18,6 +18,7 @@
 #include "AST/VarNode.h"
 #include "AST/VarRefNode.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTReturnedPlace.h"
 
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -48,10 +49,7 @@ namespace
             return Provenance::t_borrowed;
         }
 
-        const AST::FunctionDeclNode *written =
-            call->decl->template_or_self();
-
-        return written->hands_out_element ? Provenance::t_typed : Provenance::t_borrowed;
+        return AST::hands_out_element(*call->decl) ? Provenance::t_typed : Provenance::t_borrowed;
     }
 }
 
@@ -117,7 +115,8 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
             if (it == _ctx.var_map.end()) {
                 throw _ctx.error(fmt::format(
                     "Variable '{}' has no allocation in scope {}",
-                    var_node.decl().name(), _ctx.function_context()));
+                    var_node.decl().name(), _ctx.function_context()
+                ));
             }
 
             // the alloca is the slot; the declared type is what the slot holds
@@ -183,12 +182,15 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
                 }
 
                 llvm::Value *zero = llvm::ConstantInt::get(
-                    llvm::Type::getInt32Ty(*_ctx.llvm_context), 0);
+                    llvm::Type::getInt32Ty(*_ctx.llvm_context),
+                    0
+                );
                 llvm::Value *address = _ctx.builder->CreateGEP(
                     _ctx.types->get_llvm_type(indexed, *_ctx.current_cmp_unit),
                     array_address,
                     { zero, offset },
-                    "elem");
+                    "elem"
+                );
 
                 return LValue{ address, index_expr.result_type(), provenance };
             }
@@ -203,7 +205,8 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
                 _ctx.types->get_llvm_type(element_type, *_ctx.current_cmp_unit),
                 base_address,
                 { offset },
-                "elem");
+                "elem"
+            );
 
             // **raw**, and this is the arm that keeps the whole scheme honest. `$p:$[3]` walks an
             // address the compiler is not accounting for - inside `mem::copy`, inside a container's
@@ -265,7 +268,8 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
 
             if (it == _ctx.chain_base_slots.end()) {
                 throw _ctx.error(fmt::format(
-                    "a chain base marker was addressed outside a '?->' chain {}", _ctx.function_context()));
+                    "a chain base marker was addressed outside a '?->' chain {}", _ctx.function_context()
+                ));
             }
 
             return it->second;
@@ -273,7 +277,8 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
 
         default:
             throw _ctx.error(fmt::format(
-                "Expression is not addressable {}", _ctx.function_context()));
+                "Expression is not addressable {}", _ctx.function_context()
+            ));
     }
 }
 
@@ -315,7 +320,12 @@ void LValueCodegen::gen_store(const LValue &place, CodegenValue value)
 
         const llvm::Align align = _ctx.layout().getABITypeAlign(llvm_type);
         _ctx.builder->CreateMemMove(
-            place.address, align, src, align, _ctx.layout().getTypeAllocSize(llvm_type));
+            place.address,
+            align,
+            src,
+            align,
+            _ctx.layout().getTypeAllocSize(llvm_type)
+        );
         return;
     }
 
@@ -338,12 +348,15 @@ void LValueCodegen::gen_zero(const LValue &place)
             place.address,
             llvm::ConstantInt::get(llvm::Type::getInt8Ty(*_ctx.llvm_context), 0),
             _ctx.layout().getTypeAllocSize(llvm_type),
-            align);
+            align
+        );
         return;
     }
 
     llvm::StoreInst *store = _ctx.builder->CreateStore(
-        llvm::Constant::getNullValue(llvm_type), place.address);
+        llvm::Constant::getNullValue(llvm_type),
+        place.address
+    );
     tag_access(store, place);
 }
 
@@ -432,7 +445,8 @@ LValue LValueCodegen::gen_member_lvalue(AST::ExprNode &expr)
     if (base == nullptr || !AST::make_ref(base).is_expression_node()) {
         throw _ctx.error(fmt::format(
             "Unsupported base for member access '{}' {}",
-            node.get_member_name().value(), _ctx.function_context()));
+            node.get_member_name().value(), _ctx.function_context()
+        ));
     }
 
     // gen_place, not gen_lvalue: `->` reaches through a pointer base, so a `ptr<Point>`
@@ -451,7 +465,8 @@ LValue LValueCodegen::gen_member_lvalue(AST::ExprNode &expr)
             "Cannot access member '{}' of '{}' {}",
             node.get_member_name().value(),
             base_place.storage_type.get_type_desciption(),
-            _ctx.function_context()));
+            _ctx.function_context()
+        ));
     }
 
     auto *complex = base_place.storage_type.get_complex_type();
@@ -467,7 +482,11 @@ LValue LValueCodegen::gen_member_lvalue(AST::ExprNode &expr)
         llvm::Value *handle = gen_load(base_place, "obj").scalar();
 
         base_place.address = _ctx.builder->CreateStructGEP(
-            layout.box, handle, ClassBox::payload_index, "payload");
+            layout.box,
+            handle,
+            ClassBox::payload_index,
+            "payload"
+        );
 
         // the block is this class's own until it is freed, wherever the handle to it was kept
         if (base_place.provenance == Provenance::t_borrowed) {
@@ -482,7 +501,8 @@ LValue LValueCodegen::gen_member_lvalue(AST::ExprNode &expr)
     if (member == nullptr) {
         throw _ctx.error(fmt::format(
             "Member '{}' not found in type '{}' {}",
-            member_name, complex->name.value_or("<anonymous>"), _ctx.function_context()));
+            member_name, complex->name.value_or("<anonymous>"), _ctx.function_context()
+        ));
     }
 
     const std::string slot_name = member_name + "_ptr";
@@ -492,7 +512,8 @@ LValue LValueCodegen::gen_member_lvalue(AST::ExprNode &expr)
         base_place,
         member->index,
         member->type,
-        slot_name.c_str());
+        slot_name.c_str()
+    );
 }
 
 const Structure &LValueCodegen::structure_of(const AST::ComplexType *complex, const AST::ValueType &type)
@@ -514,7 +535,8 @@ const Structure &LValueCodegen::structure_of(const AST::ComplexType *complex, co
         throw _ctx.error(fmt::format(
             "Struct '{}' is not declared in this compilation unit {}",
             complex != nullptr ? complex->name.value_or("<anonymous>") : "<anonymous>",
-            _ctx.function_context()));
+            _ctx.function_context()
+        ));
     }
 
     return _ctx.current_cmp_unit->structure_table->get_structure(struct_id);
@@ -533,7 +555,8 @@ LValue LValueCodegen::property_place(
         llvm::Type *i8 = llvm::Type::getInt8Ty(*_ctx.llvm_context);
         llvm::Value *offset = llvm::ConstantInt::get(
             llvm::Type::getInt64Ty(*_ctx.llvm_context),
-            structure.property_byte_offset[property_index]);
+            structure.property_byte_offset[property_index]
+        );
         llvm::Value *address = _ctx.builder->CreateGEP(i8, cell, offset, name);
 
         // the cell is exclusive to this case, so its fields do not overlay. a raw base stays raw
@@ -569,13 +592,18 @@ llvm::Value *LValueCodegen::gep_property(
         llvm::Type *i8 = llvm::Type::getInt8Ty(*_ctx.llvm_context);
         llvm::Value *offset = llvm::ConstantInt::get(
             llvm::Type::getInt64Ty(*_ctx.llvm_context),
-            structure.property_byte_offset[property_index]);
+            structure.property_byte_offset[property_index]
+        );
 
         return _ctx.builder->CreateGEP(i8, base, offset, name);
     }
 
     return _ctx.builder->CreateStructGEP(
-        structure.llvm_struct, base, static_cast<unsigned>(property_index), name);
+        structure.llvm_struct,
+        base,
+        static_cast<unsigned>(property_index),
+        name
+    );
 }
 
 llvm::Value *LValueCodegen::gen_address_value(AST::ExprNode &expr)
@@ -583,7 +611,8 @@ llvm::Value *LValueCodegen::gen_address_value(AST::ExprNode &expr)
     if (!expr.result_type().is_pointer()) {
         throw _ctx.error(fmt::format(
             "Expected a pointer expression, got '{}' {}",
-            expr.result_type().get_type_desciption(), _ctx.function_context()));
+            expr.result_type().get_type_desciption(), _ctx.function_context()
+        ));
     }
 
     // a place holding a pointer: load the slot to get the address it holds, with no deref

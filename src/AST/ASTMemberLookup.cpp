@@ -554,7 +554,8 @@ void AST::seat_receiver_local(AST::Module &module, AST::VarDeclNode &local, AST:
         ? receiver_for_member_call(module, expr)
         : expr;
     local.set_type_node(&module.nodes.emplace_back<AST::TypeNode>(
-        local.init_expr->result_type()));
+        local.init_expr->result_type()
+    ));
 }
 
 AST::VarRefNode &AST::local_place(AST::Module &module, AST::VarDeclNode &local)
@@ -572,7 +573,9 @@ AST::FunctionCallExprNode &AST::make_resolved_member_call(
 )
 {
     auto &call = module.nodes.emplace_back<AST::FunctionCallExprNode>(
-        at, std::vector<AST::ExprNode *>{ receiver_for_member_call(module, place) });
+        at,
+        std::vector<AST::ExprNode *>{ receiver_for_member_call(module, place) }
+    );
 
     call.decl = callee;
     call.settlement = AST::CallSettlement::t_uncoerced;
@@ -590,5 +593,6 @@ AST::FunctionCallExprNode &AST::make_unresolved_member_call(
     return module.nodes.emplace_back<AST::FunctionCallExprNode>(
         module.make_virtual_token(name, Token::Type::t_identifier, at),
         std::vector<AST::ExprNode *>{
-            receiver_for_member_call(module, &local_place(module, local)) });
+            receiver_for_member_call(module, &local_place(module, local)) }
+    );
 }

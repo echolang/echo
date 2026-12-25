@@ -43,7 +43,8 @@ namespace AST
         // an allow-list. true only for a module-local symbol - no template, instance, synthesized or
         // `#[inline]` body, which another unit emits a copy of - with a written brace, whose body no
         // caller's analysis reads:
-        //   - not a T& method: AST::borrow_result_of reads the callee
+        //   - not a T& method: AST::borrow_result_of reads the callee, nor any other function answering a `T&`,
+        //     which AST::hands_out_element reads
         //   - not `init { }`, nor a method of a type that has one: AST::derived_fields_of follows
         //     `$this->m()` from init into m, and the memberwise constructor is emitted by dependents
         //   - not a method of a consumable type: the caller reads receiver_consumed_paths

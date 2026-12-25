@@ -135,7 +135,8 @@ ExprNode *ConstFolding::rewrite_value_edge(ExprNode *expr)
     if (value == nullptr) {
         return refuse_expr(marker, fmt::format(
             "a '{}' has no literal spelling, so there is nothing for this 'const' to become.",
-            folded.type.get_type_desciption()));
+            folded.type.get_type_desciption()
+        ));
     }
 
     detach(marker);
@@ -175,7 +176,10 @@ ExprNode *ConstFolding::literal_for(const ConstFoldResult &folded, const TokenRe
 {
     if (folded.type.is_boolean_type()) {
         return &_current_module->nodes.emplace_back<LiteralBoolExprNode>(_current_module->make_virtual_token(
-            folded.as_bool() ? "true" : "false", Token::Type::t_bool_literal, at));
+            folded.as_bool() ? "true" : "false",
+            Token::Type::t_bool_literal,
+            at
+        ));
     }
 
     if (!folded.type.is_integer_type()) {
@@ -191,7 +195,8 @@ ExprNode *ConstFolding::literal_for(const ConstFoldResult &folded, const TokenRe
 
     return &_current_module->nodes.emplace_back<LiteralIntExprNode>(
         _current_module->make_virtual_token(text, Token::Type::t_integer_literal, at),
-        folded.type.get_primitive_type());
+        folded.type.get_primitive_type()
+    );
 }
 
 namespace
@@ -291,7 +296,8 @@ void ConstFolding::lower(ScopeNode &scope, size_t index)
         refuse(scope, index, *branch, fmt::format(
             "a 'const if' condition has to be a 'bool', and this one works out to a '{}'. compare it "
             "against something rather than branching on the value itself.",
-            folded.type.get_type_desciption()));
+            folded.type.get_type_desciption()
+        ));
         return;
     }
 

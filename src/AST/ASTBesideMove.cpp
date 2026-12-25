@@ -11,6 +11,7 @@
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTRunningCode.h"
 #include "AST/ASTRecursiveVisitor.h"
+#include "AST/ASTReturnedPlace.h"
 #include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
@@ -142,7 +143,7 @@ namespace
     {
         const AST::FunctionDeclNode *callee = AST::called_declaration(call);
 
-        return callee != nullptr && callee->template_or_self()->hands_out_element;
+        return callee != nullptr && AST::hands_out_element(*callee);
     }
 
     AST::ExprNode *under_address(AST::ExprNode *expr)

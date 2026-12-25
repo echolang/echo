@@ -14,8 +14,8 @@ unproven  main/law_assert_not_shown.eco::halfway::below
   12 | 
 
   5 |     usize $m = $lo + ($hi - $lo) / 2;
-  6 |     law::assert($m < $hi);
-    :          ------ reached here
+  6 |     law::shows($m < $hi);
+    :          ----- reached here
   7 | 
 
   help: a `where` that rules it out shows it, or a proof that splits on it

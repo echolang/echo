@@ -550,7 +550,8 @@ bool Compiler::LawChecker::walk(
                         parts.push_back(_store.field_variable(
                             *subject,
                             static_cast<uint32_t>(ordinal),
-                            static_cast<uint32_t>(field))
+                            static_cast<uint32_t>(field)
+                        )
                         );
                     }
 
@@ -733,7 +734,7 @@ bool Compiler::LawChecker::walk(
 
                 const bool asserts = AST::is_assert_call(call)
                     || (call.decl != nullptr && call.decl->is_builtin()
-                        && AST::builtin_kind_for(call.decl->builtin.value()) == AST::BuiltinKind::t_law_assert);
+                        && AST::builtin_kind_for(call.decl->builtin.value()) == AST::BuiltinKind::t_law_shows);
 
                 if (asserts && !call.arguments.empty()) {
                     const std::optional<term_id_t> stated = term(call.arguments[0], env, run, conditions);

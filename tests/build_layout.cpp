@@ -99,7 +99,9 @@ TEST_CASE("a module's artifacts go to 'ecobuild' beside its manifest", "[layout]
     write_file(project.root() / "app" / "app.eco", "echo deflib::twice(21);\n");
 
     const ProcessResult built = project.echoc(
-        "build -o out -m " + quoted(project.root() / "lib") + " app.eco", project.root() / "app");
+        "build -o out -m " + quoted(project.root() / "lib") + " app.eco",
+        project.root() / "app"
+    );
 
     REQUIRE(built.exit_code == 0);
 
@@ -120,7 +122,8 @@ TEST_CASE("every directory a build creates carries the cache marker", "[layout]"
 
     REQUIRE(project.echoc(
         "build -o out -m " + quoted(project.root() / "lib") + " app.eco",
-        project.root() / "app").exit_code == 0);
+        project.root() / "app"
+    ).exit_code == 0);
 
     // **the signature has to be the first 43 bytes**, or the backup tools that honour the Cache Directory
     // Tagging Specification do not recognise it - which is half of what writing the file buys
@@ -144,7 +147,8 @@ TEST_CASE("a manifest may name its own build directory", "[layout]")
     {
         REQUIRE(project.echoc(
             "build -o out -m " + quoted(project.root() / "lib") + " app.eco",
-            project.root() / "app").exit_code == 0);
+            project.root() / "app"
+        ).exit_code == 0);
 
         REQUIRE(holds_an_object(project.root() / "lib" / "target"));
 
@@ -159,7 +163,8 @@ TEST_CASE("a manifest may name its own build directory", "[layout]")
         // artifacts wherever the person building it happened to be standing
         REQUIRE(project.echoc(
             "build -o out -m " + quoted(project.root() / "lib") + " " + quoted(project.root() / "app" / "app.eco"),
-            project.root()).exit_code == 0);
+            project.root()
+        ).exit_code == 0);
 
         REQUIRE(holds_an_object(project.root() / "lib" / "target"));
 
@@ -196,7 +201,8 @@ TEST_CASE("`--build-dir` outranks the manifest", "[layout]")
     const ProcessResult built = project.echoc(
         "build -o out -m " + quoted(project.root() / "lib")
             + " --build-dir " + quoted(project.build_dir()) + " app.eco",
-        project.root() / "app");
+        project.root() / "app"
+    );
 
     REQUIRE(built.exit_code == 0);
 
@@ -300,7 +306,8 @@ TEST_CASE("a build directory holding somebody else's work is refused", "[layout]
     const ProcessResult result = project.echoc(
         "build -o out -m " + quoted(project.root() / "lib")
             + " --build-dir " + quoted(project.build_dir()) + " app.eco",
-        project.root() / "app");
+        project.root() / "app"
+    );
 
     REQUIRE(result.exit_code == 1);
     REQUIRE(result.output.find("CACHEDIR.TAG") != std::string::npos);
@@ -332,7 +339,9 @@ TEST_CASE("a build directory over the sources is refused at the manifest", "[lay
         write_file(project.root() / "lib" / "src" / "lib.eco", "namespace sourcelib;\n");
 
         const ProcessResult result = project.echoc(
-            "build -o out -m " + quoted(project.root() / "lib") + " app.eco", project.root() / "app");
+            "build -o out -m " + quoted(project.root() / "lib") + " app.eco",
+            project.root() / "app"
+        );
 
         INFO("build_dir: '" << named << "' expecting: " << expected);
 

@@ -8,7 +8,7 @@ struct Asserted
     constructor() { }
 
     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
-    function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+    function in_step(int32 $k) : void { $this->n = 500; law::shows(positive($k)); if ($k > 0) { $this->n = 1; } }
     function in_every_build(int32 $k) : void { $this->n = 500; if (positive($k) && $k > 0) { $this->n = 1; } }
 }
 

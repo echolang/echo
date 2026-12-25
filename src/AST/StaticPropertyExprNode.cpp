@@ -27,8 +27,11 @@ AST::ValueType AST::static_property_stored_type(
         return AST::substitute_type(
             stored,
             AST::TypeSubstitution::positional(
-                ct->template_ref->type_parameters, ct->instantiation_args),
-            registry);
+                ct->template_ref->type_parameters,
+                ct->instantiation_args
+            ),
+            registry
+        );
     }
 
     return stored;

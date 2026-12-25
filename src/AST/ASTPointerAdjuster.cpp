@@ -59,7 +59,8 @@ ExprNode *PointerAdjuster::strip_peel(ExprNode *expr)
     if (!operand->result_type().is_pointer()) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(peel->token_peel),
-            "':$' expects a pointer, got '" + operand->result_type().get_type_desciption() + "'");
+            "':$' expects a pointer, got '" + operand->result_type().get_type_desciption() + "'"
+        );
     }
 
     // the marker's whole job was to stop as_value() inserting a deref here. with it gone the
@@ -234,7 +235,9 @@ void PointerAdjuster::visitVarDecl(VarDeclNode &node)
     // a declaration *binds*: `ptr<int32> $p = &$a;` stores the address, so the initializer keeps its
     // pointer when the declared type is a pointer too
     node.init_expr = as_value_for(
-        node.init_expr, node.has_type() ? node.type() : ValueType::make_unknown());
+        node.init_expr,
+        node.has_type() ? node.type() : ValueType::make_unknown()
+    );
 }
 
 bool PointerAdjuster::binds_pointer_slot(const AssignNode &node) const
@@ -268,7 +271,8 @@ void PointerAdjuster::visit_assign(AssignNode &node)
     // which is one of the three reasons a shared walker cannot precompute a destination
     node.value_expr = as_value_for(
         node.value_expr,
-        node.target != nullptr ? node.target->result_type() : ValueType::make_unknown());
+        node.target != nullptr ? node.target->result_type() : ValueType::make_unknown()
+    );
 
     // and the old value's teardown, which is a scope of ordinary destructor calls hanging off this
     // statement rather than sitting in the enclosing one's children. not cosmetic: a drop's receiver
@@ -331,7 +335,8 @@ void PointerAdjuster::visitReturn(ReturnNode &node)
         node.expr,
         _current_function != nullptr
             ? _current_function->get_return_type()
-            : entry_return_type());
+            : entry_return_type()
+    );
 
     // the drops this return owes. they were skipped while this pass drove its own traversal, on the
     // argument that AST::needs_destruction says a pointer is never an owner so a drop's place cannot
@@ -408,14 +413,16 @@ void PointerAdjuster::visit_const_ref(ConstRefExprNode &node)
     // and for the same reason
     throw std::runtime_error(
         "a constant reference survived the constant expander - it should have been replaced by the "
-        "constant's initializer, or by a void after a refusal");
+        "constant's initializer, or by a void after a refusal"
+    );
 }
 
 void PointerAdjuster::visit_const_decl(ConstDeclNode &node)
 {
     // reachable only from a root, and a constant declaration is a child of no root by construction
     throw std::runtime_error(
-        "a constant declaration was reached from a body - it is owned by the arena and belongs to no scope");
+        "a constant declaration was reached from a body - it is owned by the arena and belongs to no scope"
+    );
 }
 
 // **the enforcement half of AST::ConstFolding::finalize().** a marker a pass was supposed to erase is a
@@ -426,14 +433,16 @@ void PointerAdjuster::visit_const_if(ConstIfNode &node)
 {
     throw std::runtime_error(
         "a 'const if' survived the monomorphizer's fixpoint - its condition should have selected an arm, "
-        "or the statement should have been discarded after a refusal");
+        "or the statement should have been discarded after a refusal"
+    );
 }
 
 void PointerAdjuster::visit_const_expr(ConstExprNode &node)
 {
     throw std::runtime_error(
         "a 'const(...)' survived the monomorphizer's fixpoint - it should have become the literal it "
-        "folded to, or been refused");
+        "folded to, or been refused"
+    );
 }
 
 void PointerAdjuster::visit_string_interpolation(StringInterpolationExprNode &node)
@@ -443,7 +452,8 @@ void PointerAdjuster::visit_string_interpolation(StringInterpolationExprNode &no
     // and for its reason: every deref inside a hole would be silently skipped otherwise
     throw std::runtime_error(
         "a string interpolation survived the monomorphizer's fixpoint - it should have been lowered "
-        "into str::from and append, or discarded after a refusal");
+        "into str::from and append, or discarded after a refusal"
+    );
 }
 
 void PointerAdjuster::visit_foreach(ForeachNode &node)
@@ -454,7 +464,8 @@ void PointerAdjuster::visit_foreach(ForeachNode &node)
     // AST::PointerValueNode's contract
     throw std::runtime_error(
         "a 'foreach' survived the monomorphizer's fixpoint - it should have been lowered into "
-        "an iterator and a while, or discarded after a refusal");
+        "an iterator and a while, or discarded after a refusal"
+    );
 }
 
 };

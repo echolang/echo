@@ -268,7 +268,6 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
      * Written *through* the element operator, the way `array<T>::at` is: the probe and the stop have one
      * implementation. `$m->at($k)` and `&$m[$k]` are the same thing.
      */
-    #[echoc::element]
     function at(const K& $key) : V&
     {
         return &$this[$key];
@@ -277,7 +276,6 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
     /**
      * The same over a `const` map. One overload set, told apart by the receiver's constness.
      */
-    #[echoc::element]
     const function at(const K& $key) : const V&
     {
         return &$this[$key];
@@ -1323,7 +1321,7 @@ public struct map_iterator<K, V> : contract::iterator<V>, contract::keyed<K>
     function current() : V&
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         // discharged by the test above: `$pos` is only ever left one past a live slot, or at 0
@@ -1339,7 +1337,7 @@ public struct map_iterator<K, V> : contract::iterator<V>, contract::keyed<K>
     function key() : K
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         unsafe {

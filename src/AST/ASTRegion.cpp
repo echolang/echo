@@ -9,6 +9,7 @@
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTRecursiveVisitor.h"
+#include "AST/ASTReturnedPlace.h"
 #include "AST/ASTValueType.h"
 #include "AST/ASTVisitor.h"
 #include "AST/AssignNode.h"
@@ -86,15 +87,14 @@ namespace
             return false;
         }
 
-        // a T& method whose body is still arriving: borrow_result_of answers t_none for this
-        // round, and OwnershipPass walks a body once, so `$p = Probe()->add(1)` would copy
+        // a T& function whose body is still arriving: borrow_result_of answers t_none for this
+        // round, hands_out_element no, and OwnershipPass walks a body once, so `$p = Probe()->add(1)` would copy
         // forever. the call is terminal; the callee is not. t_owned and body_concrete skip
         FunctionDeclNode *borrow_callee_still_arriving(FunctionCallExprNode &node) const
         {
             FunctionDeclNode *decl = node.decl;
 
-            if (decl == nullptr || decl->body == nullptr || !decl->has_receiver()
-                || !decl->get_return_type().is_pointer()) {
+            if (decl == nullptr || !(borrow_result_reads_body(*decl) || element_answer_reads_body(*decl))) {
                 return nullptr;
             }
 

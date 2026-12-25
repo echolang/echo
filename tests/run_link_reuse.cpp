@@ -17,7 +17,8 @@ namespace
     std::filesystem::path runner_path(const EchoTests::ScopedProject &project)
     {
         return Compiler::CodegenTarget{}.output_path(
-            project.root() / "ecobuild" / "scratch" / "eco_run");
+            project.root() / "ecobuild" / "scratch" / "eco_run"
+        );
     }
 
     std::filesystem::path runner_link_record(const EchoTests::ScopedProject &project)

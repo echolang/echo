@@ -38,7 +38,9 @@ AST::VarDeclNode &AST::declare_constructor_this(
 )
 {
     auto &decl = module.nodes.emplace_back<AST::VarDeclNode>(
-        module.make_virtual_token("$this", Token::Type::t_varname, at), &self_type);
+        module.make_virtual_token("$this", Token::Type::t_varname, at),
+        &self_type
+    );
 
     // **the one place a `$this` is `out`.** the storage arrives holding nothing and the body owes it
     // an initialized value, which is the whole of why a constructor may write every property without
@@ -85,7 +87,8 @@ AST::ExprNode *AST::make_member_place(
 {
     return &module.nodes.emplace_back<AST::MemberAccessNode>(
         AST::make_ref(AST::local_place(module, local)),
-        module.make_virtual_token(name, Token::Type::t_identifier, at));
+        module.make_virtual_token(name, Token::Type::t_identifier, at)
+    );
 }
 
 AST::AssignNode &AST::seat_property_from_value(
@@ -100,7 +103,9 @@ AST::AssignNode &AST::seat_property_from_value(
 
     if (property.has_type() && property.type().is_pointer()) {
         target = &module.nodes.emplace_back<AST::PointerValueNode>(
-            target, module.make_virtual_token(property.name(), Token::Type::t_identifier, at));
+            target,
+            module.make_virtual_token(property.name(), Token::Type::t_identifier, at)
+        );
     }
 
     auto &write = module.nodes.emplace_back<AST::AssignNode>(target, value, at);
@@ -172,8 +177,10 @@ void AST::report_duplicate_promoted_property(
             "'{}' is already a property of '{}'. {}",
             incoming.name_full(),
             type.type_name(),
-            remedy),
-        first.token_varname);
+            remedy
+        ),
+        first.token_varname
+    );
 }
 
 void AST::admit_instance_property(
@@ -217,9 +224,12 @@ void AST::publish_promoted_property(
     // a TypeNode of its own: PointerAdjuster and the type checker rewrite edges in place,
     // so one node under the parameter and the field is one rewrite per parent
     auto &property_type = module.nodes.emplace_back<AST::TypeNode>(
-        param.has_type() ? param.type() : AST::ValueType::make_unknown());
+        param.has_type() ? param.type() : AST::ValueType::make_unknown()
+    );
     auto &property = module.nodes.emplace_back<AST::VarDeclNode>(
-        param.token_varname, &property_type);
+        param.token_varname,
+        &property_type
+    );
     property.visibility = param.visibility;
     property.from_constructor_promotion = true;
 
@@ -254,7 +264,9 @@ void AST::publish_constructor_promotions(
                 fmt::format(
                     "A copy constructor's parameter is the value being copied, so '{}' cannot be "
                     "promoted to a property.",
-                    param->name_full()));
+                    param->name_full()
+                )
+            );
             param->visibility_token.reset();
             param->visibility = AST::Visibility::t_public;
         }
@@ -312,7 +324,12 @@ void AST::seat_promoted_parameters(
         }
 
         seats.push_back(AST::make_ref(AST::seat_property_from_parameter(
-            module, *this_decl, *property, param, param->token_varname)));
+            module,
+            *this_decl,
+            *property,
+            param,
+            param->token_varname
+        )));
     }
 
     if (seats.empty()) {
@@ -392,7 +409,12 @@ void AST::prepend_property_defaults(
         AST::publish_cloned_closures(*value, &declaration_scope, nullptr, {});
 
         seats.push_back(AST::make_ref(AST::seat_property_from_value(
-            module, *this_decl, *prop, value, prop->token_varname)));
+            module,
+            *this_decl,
+            *prop,
+            value,
+            prop->token_varname
+        )));
     }
 
     if (seats.empty()) {
@@ -498,9 +520,15 @@ namespace
 
                 if (child != nullptr && child->get_node_type() == AST::NodeType::n_func_return) {
                     AST::FunctionCallExprNode &call = AST::make_resolved_member_call(
-                        *_module, _init, _at, &AST::local_place(*_module, *_self));
+                        *_module,
+                        _init,
+                        _at,
+                        &AST::local_place(*_module, *_self)
+                    );
                     node.children.insert(
-                        node.children.begin() + static_cast<std::ptrdiff_t>(i), AST::make_ref(call));
+                        node.children.begin() + static_cast<std::ptrdiff_t>(i),
+                        AST::make_ref(call)
+                    );
                     i += 2;
                     continue;
                 }
@@ -534,7 +562,10 @@ namespace
 
         for (AST::VarDeclNode *prop : AST::implicit_constructor_parameters(type)) {
             auto param_token = module.make_virtual_token(
-                "$" + prop->name(), Token::Type::t_varname, name_token);
+                "$" + prop->name(),
+                Token::Type::t_varname,
+                name_token
+            );
             auto *param_type = &module.nodes.emplace_back<AST::TypeNode>(prop->type_node()->type);
             auto *param_var = &module.nodes.emplace_back<AST::VarDeclNode>(param_token, param_type);
 
@@ -577,7 +608,9 @@ namespace
                     this_vardecl,
                     *params[i],
                     ctor.args[i],
-                    params[i]->token_varname)));
+                    params[i]->token_varname
+                )
+            ));
         }
 
         AST::close_constructor_body(module, ctor, this_vardecl);
@@ -621,7 +654,10 @@ namespace
         build_synthesized_constructor_body(module, type, default_ctor);
 
         collector.functions.register_function(
-            collector, AST::CodeRef { &module, name_token.make_slice() }, &default_ctor);
+            collector,
+            AST::CodeRef { &module, name_token.make_slice() },
+            &default_ctor
+        );
     }
 }
 
@@ -692,7 +728,9 @@ void AST::finalize_type_construction(
                     AST::CodeRef { &module, prop->token_varname.make_slice() },
                     fmt::format(
                         "'{}' is assigned in 'init'; drop the default.",
-                        prop->name_full()));
+                        prop->name_full()
+                    )
+                );
             }
         }
 
@@ -705,7 +743,9 @@ void AST::finalize_type_construction(
                         "constructor. Give the field a default, write a constructor, or assign "
                         "it in 'init'.",
                         hidden->name_full(),
-                        type.type_name()));
+                        type.type_name()
+                    )
+                );
             }
         }
     }
@@ -714,13 +754,23 @@ void AST::finalize_type_construction(
         if (ctor != nullptr) {
             AST::seat_promoted_parameters(module, type, *ctor);
             AST::prepend_property_defaults(
-                module, type, *ctor, collector.type_registry, declaration_scope);
+                module,
+                type,
+                *ctor,
+                collector.type_registry,
+                declaration_scope
+            );
         }
     }
 
     if (AST::FunctionDeclNode *synth = type.synthesized_constructor()) {
         AST::prepend_property_defaults(
-            module, type, *synth, collector.type_registry, declaration_scope);
+            module,
+            type,
+            *synth,
+            collector.type_registry,
+            declaration_scope
+        );
     }
 
     AST::consume_property_defaults(type);
@@ -787,7 +837,12 @@ void AST::finalize_module_construction(AST::Module &module, AST::Collector &coll
         }
 
         AST::finalize_type_construction(
-            module, *type, collector, *root, type->value_type());
+            module,
+            *type,
+            collector,
+            *root,
+            type->value_type()
+        );
     }
 }
 

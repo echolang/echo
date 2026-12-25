@@ -298,11 +298,18 @@ public class dir : contract::iterable<dirent>
 
             $this->pending = false;
 
-            ptr<uint32> $attrs = std::io::words_at<uint32>($this->find, 0);
-            uint32 $attr = $attrs:$[0];
-            ptr<uint32> $tags = std::io::words_at<uint32>($this->find, std::io::FIND_TAG_OFF);
-            uint32 $tag = $tags:$[0];
-            ptr<uint16> $wname = std::io::words_at<uint16>($this->find, std::io::FIND_NAME_OFF);
+            uint32 $attr = 0;
+            uint32 $tag = 0;
+            ptr<uint16> $wname = ptr<uint16>(null);
+
+            // three fields of the record the call above filled
+            unsafe {
+                ptr<uint32> $attrs = std::io::words_at<uint32>($this->find, 0);
+                ptr<uint32> $tags = std::io::words_at<uint32>($this->find, std::io::FIND_TAG_OFF);
+                $attr = $attrs:$[0];
+                $tag = $tags:$[0];
+                $wname:$ = std::io::words_at<uint16>($this->find, std::io::FIND_NAME_OFF);
+            }
 
             string $name = guard std::env::wide_to_utf8($wname) else {
                 $this->note_error(std::io::wide_error());

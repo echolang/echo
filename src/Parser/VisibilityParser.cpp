@@ -74,7 +74,8 @@ Parser::VisibilityPrefix Parser::parse_visibility_prefix(
             payload,
             prefix,
             "A declaration inside a body is already reachable from that block and from nowhere else, so "
-            "there is nothing for a modifier to narrow.");
+            "there is nothing for a modifier to narrow."
+        );
 
         return VisibilityPrefix { std::nullopt, fallback };
     }
@@ -95,7 +96,8 @@ Parser::VisibilityPrefix Parser::consume_declaration_visibility(
 {
     const VisibilityPrefix prefix = parse_visibility_prefix(
         payload,
-        block_token.has_value() ? VisibilityPosition::t_block : VisibilityPosition::t_declaration);
+        block_token.has_value() ? VisibilityPosition::t_block : VisibilityPosition::t_declaration
+    );
 
     refuse_misplaced_unsafe(payload);
 
@@ -113,7 +115,8 @@ Parser::VisibilityPrefix Parser::consume_declaration_visibility(
         refuse_visibility_prefix(
             payload,
             prefix,
-            "A 'use' is a file-local alias, not a declaration - there is nobody for a modifier to describe.");
+            "A 'use' is a file-local alias, not a declaration - there is nobody for a modifier to describe."
+        );
     }
     else if (!starts_funcdecl(payload.cursor) && !starts_typedecl(payload.cursor)
         && !starts_constdecl(payload) && !payload.cursor.is_type(Token::Type::t_extern)
@@ -122,7 +125,8 @@ Parser::VisibilityPrefix Parser::consume_declaration_visibility(
         refuse_visibility_prefix(
             payload,
             prefix,
-            "A visibility modifier says who may name a declaration, and this is not one.");
+            "A visibility modifier says who may name a declaration, and this is not one."
+        );
     }
 
     return prefix;
@@ -142,7 +146,8 @@ bool Parser::refuse_visibility_prefix(
 
     payload.collector.collect_issue<AST::Issue::GenericError>(
         payload.context.code_ref(at),
-        fmt::format("'{}' cannot be written here. {}", at.value(), reason));
+        fmt::format("'{}' cannot be written here. {}", at.value(), reason)
+    );
 
     return true;
 }
@@ -167,7 +172,8 @@ void Parser::refuse_invisible_type(
         payload.context.code_ref(at),
         AST::naming_refusal(layout.visibility, layout.declared_in, from, decl.type_name()),
         layout.declared_in,
-        decl.name_token);
+        decl.name_token
+    );
 }
 
 void Parser::refuse_invisible_type(
@@ -186,5 +192,6 @@ void Parser::refuse_invisible_type(
         payload.context.code_ref(at),
         AST::naming_refusal(alias.visibility, alias.declared_in, from, alias.name()),
         alias.declared_in,
-        alias.token_name);
+        alias.token_name
+    );
 }

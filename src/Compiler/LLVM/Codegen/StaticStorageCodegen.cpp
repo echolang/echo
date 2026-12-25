@@ -36,7 +36,8 @@ namespace Compiler::LLVM
                 ctx.builder->CreateICmpEQ(seen, dead_tok, "is.dead"),
                 "fatal error",
                 "a static was read after it was torn down",
-                "static_dead");
+                "static_dead"
+            );
         }
 
         // `{ ptr next, ptr fn }` - one node per static that owes a teardown, pushed by its init function
@@ -59,7 +60,8 @@ namespace Compiler::LLVM
             "{}.s{}.{}",
             node.owner.get_complex_type()->mangled_token(),
             node.index,
-            node.token_name.value());
+            node.token_name.value()
+        );
     }
 
     llvm::Function *StaticStorageCodegen::declare_on_demand(AST::FunctionDeclNode *decl)
@@ -85,7 +87,9 @@ namespace Compiler::LLVM
     )
     {
         return _ctx.get_or_create_odr_global(
-            symbol.c_str(), _ctx.types->get_llvm_type(node.result_type(), *_ctx.current_cmp_unit));
+            symbol.c_str(),
+            _ctx.types->get_llvm_type(node.result_type(), *_ctx.current_cmp_unit)
+        );
     }
 
     llvm::GlobalVariable *StaticStorageCodegen::guard_for(const std::string &symbol)
@@ -93,7 +97,9 @@ namespace Compiler::LLVM
         const std::string guard_symbol = symbol + ".guard";
 
         return _ctx.get_or_create_odr_global(
-            guard_symbol.c_str(), llvm::Type::getInt64Ty(*_ctx.llvm_context));
+            guard_symbol.c_str(),
+            llvm::Type::getInt64Ty(*_ctx.llvm_context)
+        );
     }
 
     llvm::Function *StaticStorageCodegen::once_helper()
@@ -114,7 +120,8 @@ namespace Compiler::LLVM
             llvm::FunctionType::get(void_ty, { ptr, ptr }, false),
             llvm::GlobalValue::LinkOnceODRLinkage,
             k_once_symbol,
-            _ctx.current_module());
+            _ctx.current_module()
+        );
         fn->getArg(0)->setName("guard");
         fn->getArg(1)->setName("body");
 
@@ -135,7 +142,10 @@ namespace Compiler::LLVM
             abort_if_guard_dead(_ctx, seen, dead_tok);
             llvm::Value *is_done = _ctx.builder->CreateICmpEQ(seen, done_tok, "is.done");
             llvm::Value *in_flight = _ctx.builder->CreateICmpNE(
-                seen, llvm::ConstantInt::get(i64, 0), "in.flight");
+                seen,
+                llvm::ConstantInt::get(i64, 0),
+                "in.flight"
+            );
             llvm::Value *skip = _ctx.builder->CreateOr(is_done, in_flight, "skip");
             _ctx.builder->CreateCondBr(skip, done, run);
 
@@ -169,12 +179,18 @@ namespace Compiler::LLVM
         if (_ctx.targeting_windows()) {
             // DWORD GetCurrentThreadId(void) - kernel32, already on the link line
             llvm::Value *tid = _ctx.builder->CreateCall(
-                _ctx.libc_callee(Compiler::RuntimeSymbol::t_get_current_thread_id, i32, {}), {}, "tid");
+                _ctx.libc_callee(Compiler::RuntimeSymbol::t_get_current_thread_id, i32, {}),
+                {},
+                "tid"
+            );
             self = _ctx.builder->CreateZExt(tid, i64, "self");
         }
         else {
             self = _ctx.builder->CreateCall(
-                _ctx.libc_callee(Compiler::RuntimeSymbol::t_pthread_self, i64, {}), {}, "self");
+                _ctx.libc_callee(Compiler::RuntimeSymbol::t_pthread_self, i64, {}),
+                {},
+                "self"
+            );
             _ctx.needs_pthread = true;
         }
         // 0 is uninitialized, ~0 is done, ~1 is torn down. a tid that collides with any
@@ -183,9 +199,11 @@ namespace Compiler::LLVM
             _ctx.builder->CreateOr(
                 _ctx.builder->CreateICmpEQ(self, llvm::ConstantInt::get(i64, 0), "tid.zero"),
                 _ctx.builder->CreateICmpEQ(self, done_tok, "tid.done"),
-                "tid.zero.or.done"),
+                "tid.zero.or.done"
+            ),
             _ctx.builder->CreateICmpEQ(self, dead_tok, "tid.dead"),
-            "tid.sentinel");
+            "tid.sentinel"
+        );
         llvm::Value *token = _ctx.builder->CreateSelect(tid_is_sentinel, one, self, "token");
         _ctx.builder->CreateBr(loop);
 
@@ -198,7 +216,10 @@ namespace Compiler::LLVM
         llvm::Value *is_self = _ctx.builder->CreateICmpEQ(seen, token, "is.self");
         llvm::Value *mine_or_done = _ctx.builder->CreateOr(is_done, is_self, "mine.or.done");
         llvm::Value *in_flight = _ctx.builder->CreateICmpNE(
-            seen, llvm::ConstantInt::get(i64, 0), "in.flight");
+            seen,
+            llvm::ConstantInt::get(i64, 0),
+            "in.flight"
+        );
         _ctx.builder->CreateCondBr(mine_or_done, done, try_cas);
 
         _ctx.builder->SetInsertPoint(try_cas);
@@ -213,7 +234,8 @@ namespace Compiler::LLVM
             token,
             _ctx.layout().getABITypeAlign(i64),
             llvm::AtomicOrdering::Acquire,
-            llvm::AtomicOrdering::Monotonic);
+            llvm::AtomicOrdering::Monotonic
+        );
         llvm::Value *ok = _ctx.builder->CreateExtractValue(cas, 1, "won");
         auto *call_body = llvm::BasicBlock::Create(*_ctx.llvm_context, "call.body", fn);
         _ctx.builder->CreateCondBr(ok, call_body, loop);
@@ -259,14 +281,16 @@ namespace Compiler::LLVM
             llvm::FunctionType::get(void_ty, false),
             llvm::GlobalValue::LinkOnceODRLinkage,
             init_symbol,
-            _ctx.current_module());
+            _ctx.current_module()
+        );
 
         const std::string body_symbol = symbol + ".init.body";
         auto *body = llvm::Function::Create(
             llvm::FunctionType::get(void_ty, false),
             llvm::GlobalValue::LinkOnceODRLinkage,
             body_symbol,
-            _ctx.current_module());
+            _ctx.current_module()
+        );
 
         llvm::IRBuilderBase::InsertPointGuard restore_point(*_ctx.builder);
         _ctx.builder->SetCurrentDebugLocation(llvm::DebugLoc());
@@ -291,7 +315,8 @@ namespace Compiler::LLVM
         _ctx.builder->CreateCondBr(
             _ctx.builder->CreateICmpEQ(seen, done_tok, "initialized"),
             done,
-            slow);
+            slow
+        );
 
         _ctx.builder->SetInsertPoint(slow);
         _ctx.builder->CreateCall(once_helper(), { guard, body });
@@ -345,7 +370,8 @@ namespace Compiler::LLVM
                     llvm::FunctionType::get(void_ty, false),
                     llvm::GlobalValue::LinkOnceODRLinkage,
                     fini_symbol,
-                    _ctx.current_module());
+                    _ctx.current_module()
+                );
 
                 llvm::IRBuilderBase::InsertPointGuard fini_point(*_ctx.builder);
                 _ctx.builder->SetCurrentDebugLocation(llvm::DebugLoc());
@@ -354,9 +380,13 @@ namespace Compiler::LLVM
                 _ctx.builder->CreateCall(end);
                 llvm::GlobalVariable *storage = storage_for(node, symbol);
                 _ctx.builder->CreateStore(
-                    llvm::Constant::getNullValue(storage->getValueType()), storage);
+                    llvm::Constant::getNullValue(storage->getValueType()),
+                    storage
+                );
                 llvm::StoreInst *dead = _ctx.builder->CreateStore(
-                    llvm::ConstantInt::get(i64, k_guard_dead), guard);
+                    llvm::ConstantInt::get(i64, k_guard_dead),
+                    guard
+                );
                 if (threaded) {
                     dead->setAtomic(llvm::AtomicOrdering::Release);
                 }
@@ -388,7 +418,8 @@ namespace Compiler::LLVM
                     link,
                     _ctx.layout().getABITypeAlign(ptr),
                     llvm::AtomicOrdering::Release,
-                    llvm::AtomicOrdering::Monotonic);
+                    llvm::AtomicOrdering::Monotonic
+                );
                 llvm::Value *ok = _ctx.builder->CreateExtractValue(cas, 1, "published");
                 _ctx.builder->CreateCondBr(ok, pushed, push);
 
@@ -510,7 +541,8 @@ namespace Compiler::LLVM
             llvm::FunctionType::get(llvm::Type::getVoidTy(*_ctx.llvm_context), false),
             llvm::GlobalValue::LinkOnceODRLinkage,
             k_teardown_symbol,
-            _ctx.current_module());
+            _ctx.current_module()
+        );
 
         llvm::IRBuilderBase::InsertPointGuard restore_point(*_ctx.builder);
 
@@ -552,16 +584,25 @@ namespace Compiler::LLVM
         _ctx.builder->CreateCondBr(
             _ctx.builder->CreateICmpEQ(current, llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(ptr)), "at.end"),
             done,
-            body);
+            body
+        );
 
         _ctx.builder->SetInsertPoint(body);
         llvm::Value *next = _ctx.builder->CreateLoad(
-            ptr, _ctx.builder->CreateStructGEP(node_type, current, 0, "next.slot"), "next");
+            ptr,
+            _ctx.builder->CreateStructGEP(node_type, current, 0, "next.slot"),
+            "next"
+        );
         llvm::Value *end = _ctx.builder->CreateLoad(
-            ptr, _ctx.builder->CreateStructGEP(node_type, current, 1, "fn.slot"), "fn");
+            ptr,
+            _ctx.builder->CreateStructGEP(node_type, current, 1, "fn.slot"),
+            "fn"
+        );
 
         _ctx.builder->CreateCall(
-            llvm::FunctionType::get(llvm::Type::getVoidTy(*_ctx.llvm_context), false), end);
+            llvm::FunctionType::get(llvm::Type::getVoidTy(*_ctx.llvm_context), false),
+            end
+        );
 
         _ctx.builder->CreateBr(loop);
         current->addIncoming(next, body);

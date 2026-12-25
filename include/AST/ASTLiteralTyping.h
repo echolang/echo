@@ -166,7 +166,11 @@ namespace AST
     };
 
     BinaryReconciliation reconcile_binary_operands(
-        const Operator *op, ExprNode *lhs, ExprNode *rhs, NodeCollection &nodes);
+        const Operator *op,
+        ExprNode *lhs,
+        ExprNode *rhs,
+        NodeCollection &nodes
+    );
 
     // the two binary sites' reporting, written once: a warning if the retype moved, a refusal
     // on the channel `refusal_kind` names. the caret is the operand's own token, which names
@@ -174,7 +178,8 @@ namespace AST
     void report_binary_reconciliation(
         Collector &collector,
         const Module *module,
-        const BinaryReconciliation &reconciled);
+        const BinaryReconciliation &reconciled
+    );
 
     // dest-type literals on the live tree: initializer, assignment rhs, return, `??` RHS, match
     // arm, `$x as T`, untyped indirect-call args. also bind_null_to and `#[implicit]` at a place

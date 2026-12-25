@@ -177,7 +177,8 @@ namespace Compiler
         friend bool resolve_driver_options(
             const CommandLine &cli,
             DriverOptions &out,
-            std::string &out_error);
+            std::string &out_error
+        );
     };
 
     // false with a sentence, the shape every other resolver in this compiler has.
@@ -189,7 +190,8 @@ namespace Compiler
     bool resolve_driver_options(
         const CommandLine &cli,
         DriverOptions &out,
-        std::string &out_error);
+        std::string &out_error
+    );
 
     // **can `run` exec a host binary of this program**: one for this machine. `--explain prune` is a jit
     // question, so it still runs in the compiler

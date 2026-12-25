@@ -9,6 +9,7 @@
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTRecursiveVisitor.h"
+#include "AST/ASTReturnedPlace.h"
 #include "AST/ASTRunningCode.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
@@ -108,7 +109,7 @@ namespace
             case BuiltinKind::t_law_fits:
             case BuiltinKind::t_law_decreases:
             case BuiltinKind::t_law_invariant:
-            case BuiltinKind::t_law_assert:
+            case BuiltinKind::t_law_shows:
                 return true;
 
             case BuiltinKind::t_erased_release:
@@ -335,7 +336,7 @@ namespace
 
 bool AST::answers_an_element_alone(const AST::FunctionDeclNode &decl)
 {
-    return RunningCode::is_supplied(decl) && (decl.hands_out_element || decl.func_name() == index_operator_name());
+    return RunningCode::is_supplied(decl) && (hands_out_element(decl) || decl.func_name() == index_operator_name());
 }
 
 bool AST::may_run_code(AST::ExprNode &expr, bool is_copied, const AST::CoreTypes &core)

@@ -132,11 +132,15 @@ TEST_CASE("ring identities over a wrapping integer need no proof", "[proof]")
     REQUIRE(reads_true(store, {}, distributes));
 
     const term_id_t negation = store.eq(
-        store.op(Op::t_neg, k_i32, { a }), binary(store, Op::t_sub, store.integer(0, k_i32), a));
+        store.op(Op::t_neg, k_i32, { a }),
+        binary(store, Op::t_sub, store.integer(0, k_i32), a)
+    );
     REQUIRE(reads_true(store, {}, negation));
 
     const term_id_t doubled = store.eq(
-        binary(store, Op::t_add, a, a), binary(store, Op::t_mul, a, store.integer(2, k_i32)));
+        binary(store, Op::t_add, a, a),
+        binary(store, Op::t_mul, a, store.integer(2, k_i32))
+    );
     REQUIRE(reads_true(store, {}, doubled));
 }
 
@@ -171,7 +175,9 @@ TEST_CASE("a known sum rewrites a polynomial that contains it", "[proof]")
     // `2a = 2` does not give `a = 1`: `a = 2^{31} + 1` satisfies the premise too
     const term_id_t two = store.integer(2, k_i32);
     const Outcome halved = prover.refute(
-        { store.eq(binary(store, Op::t_mul, a, two), two) }, store.eq(a, one));
+        { store.eq(binary(store, Op::t_mul, a, two), two) },
+        store.eq(a, one)
+    );
     REQUIRE(!halved.refuted);
 }
 
@@ -184,13 +190,17 @@ TEST_CASE("a false law is refuted with the values that break it", "[proof]")
     const term_id_t b = store.var("$b", k_i32);
 
     const Outcome swapped = prover.refute(
-        {}, store.eq(binary(store, Op::t_sub, a, b), binary(store, Op::t_sub, b, a)));
+        {},
+        store.eq(binary(store, Op::t_sub, a, b), binary(store, Op::t_sub, b, a))
+    );
     REQUIRE(swapped.refuted);
     REQUIRE(swapped.detail == "$a = 1, $b = 0");
 
     // the sum wraps at the top of the range
     const Outcome next = prover.refute(
-        {}, binary(store, Op::t_lt, a, binary(store, Op::t_add, a, store.integer(1, k_i32))));
+        {},
+        binary(store, Op::t_lt, a, binary(store, Op::t_add, a, store.integer(1, k_i32)))
+    );
     REQUIRE(next.refuted);
     REQUIRE(next.detail == "$a = 2147483647");
 }
@@ -227,7 +237,11 @@ TEST_CASE("the order of integers is transitive, total and unrelated to arithmeti
 
     // neither below the other is equal
     const term_id_t neither = binary(
-        store, Op::t_and, store.negate(a_lt_b), store.negate(binary(store, Op::t_lt, b, a)));
+        store,
+        Op::t_and,
+        store.negate(a_lt_b),
+        store.negate(binary(store, Op::t_lt, b, a))
+    );
     REQUIRE(reads_true(store, { neither }, store.eq(a, b)));
 
     // `a < b` says nothing about `a + 1 <= b` once the sum may wrap, and here it does not wrap
@@ -279,7 +293,9 @@ TEST_CASE("order through arithmetic that cannot wrap", "[proof]")
     // `x + (-1) < -1` from `x < 0` wraps at the bottom of the range
     const term_id_t minus_one = store.integer(static_cast<uint64_t>(-1), k_i32);
     const Outcome wrapped = prover.refute(
-        { negative }, binary(store, Op::t_lt, binary(store, Op::t_add, x, minus_one), minus_one));
+        { negative },
+        binary(store, Op::t_lt, binary(store, Op::t_add, x, minus_one), minus_one)
+    );
     REQUIRE(wrapped.refuted);
     REQUIRE(wrapped.detail == "$x = -2147483648");
 }
@@ -307,15 +323,26 @@ TEST_CASE("signed and unsigned comparisons read the same bits differently", "[pr
     const Sort u32 = Sort::integer(32, false);
 
     REQUIRE(context.normalize(binary(
-        store, Op::t_lt, store.integer(0xffffffff, k_i32), store.integer(0, k_i32))) == store.true_term());
+        store,
+        Op::t_lt,
+        store.integer(0xffffffff, k_i32),
+        store.integer(0, k_i32)
+    )) == store.true_term());
     REQUIRE(context.normalize(binary(
-        store, Op::t_lt, store.integer(0xffffffff, u32), store.integer(0, u32))) == store.false_term());
+        store,
+        Op::t_lt,
+        store.integer(0xffffffff, u32),
+        store.integer(0, u32)
+    )) == store.false_term());
 
     // widening follows the source's sign
     REQUIRE(context.normalize(store.op(Op::t_cast, Sort::integer(64, true), { store.integer(0xff, k_i8) }))
         == store.integer(~uint64_t(0), Sort::integer(64, true)));
     REQUIRE(context.normalize(store.op(
-        Op::t_cast, Sort::integer(64, true), { store.integer(0xff, Sort::integer(8, false)) }))
+        Op::t_cast,
+        Sort::integer(64, true),
+        { store.integer(0xff, Sort::integer(8, false)) }
+    ))
         == store.integer(0xff, Sort::integer(64, true)));
 }
 
@@ -333,7 +360,10 @@ TEST_CASE("a law over a few values is searched for a counterexample by trying th
     const Proof::function_id_t turn = store.declare_function("turn", Sort::data(dir));
     const term_id_t parameter = store.var("$d'", Sort::data(dir));
     store.define_function(
-        turn, { parameter }, store.match(parameter, { at(1), at(2), at(3), at(0) }, Sort::data(dir)));
+        turn,
+        { parameter },
+        store.match(parameter, { at(1), at(2), at(3), at(0) }, Sort::data(dir))
+    );
 
     const term_id_t d = store.var("$d", Sort::data(dir));
     const auto turned = [&](term_id_t value) { return store.app(turn, { value }); };
@@ -455,8 +485,9 @@ TEST_CASE("a lexicographic order is strict", "[proof]")
         store.ite(
             store.negate(store.eq(store.proj(left, 0, 0), store.proj(right, 0, 0))),
             binary(store, Op::t_lt, store.proj(left, 0, 0), store.proj(right, 0, 0)),
-            binary(store, Op::t_lt, store.proj(left, 0, 1), store.proj(right, 0, 1)))
-        );
+            binary(store, Op::t_lt, store.proj(left, 0, 1), store.proj(right, 0, 1))
+        )
+    );
 
     const term_id_t a = store.var("$a", Sort::data(version));
     const term_id_t b = store.var("$b", Sort::data(version));
@@ -497,7 +528,9 @@ TEST_CASE("premises that cannot all hold are suspected as such", "[proof]")
     const term_id_t b = store.var("$b", k_i32);
 
     const Outcome outcome = prover.refute(
-        { binary(store, Op::t_lt, a, b), binary(store, Op::t_lt, b, a) }, store.false_term());
+        { binary(store, Op::t_lt, a, b), binary(store, Op::t_lt, b, a) },
+        store.false_term()
+    );
 
     REQUIRE(!outcome.refuted);
     REQUIRE(outcome.vacuous);
@@ -531,7 +564,8 @@ TEST_CASE("two values known to differ are strictly ordered once one is not below
     const term_id_t b = store.var("$b", k_i32);
 
     const term_id_t total = binary(
-        store, Op::t_or,
+        store,
+        Op::t_or,
         binary(store, Op::t_or, binary(store, Op::t_lt, a, b), store.eq(a, b)),
         binary(store, Op::t_lt, b, a)
     );
@@ -654,7 +688,8 @@ TEST_CASE("bitwise identities and non-negative bounds", "[proof]")
     const term_id_t q = store.var("$q", Sort::boolean());
     const term_id_t de_morgan = store.eq(
         store.negate(store.op(Op::t_and, Sort::boolean(), { p, q })),
-        store.op(Op::t_or, Sort::boolean(), { store.negate(p), store.negate(q) }));
+        store.op(Op::t_or, Sort::boolean(), { store.negate(p), store.negate(q) })
+    );
     REQUIRE(reads_true(store, {}, de_morgan));
 }
 

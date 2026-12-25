@@ -112,8 +112,10 @@ namespace Compiler::LLVM
             // register the hidden pointer travels in, and LLVM's fallback to the callee's own attributes stops
             // working the moment a merge leaves this unit's `%string` and the callee's as two types
             call->setAttributes(call->getAttributes().addParamAttributes(
-                *llvm_context, 0,
-                indirect_return_attributes(*llvm_context, abi, layout())));
+                *llvm_context,
+                0,
+                indirect_return_attributes(*llvm_context, abi, layout())
+            ));
 
             // the call answers `void`, so the value this expression produces is what the callee wrote.
             // a large aggregate stays the slot; loading it as SSA is the pathology sret exists to avoid
@@ -157,14 +159,19 @@ namespace Compiler::LLVM
         }
 
         AST::FunctionDeclNode *to_view = AST::find_implicit_conversion(
-            type, core_types().string_view_type());
+            type,
+            core_types().string_view_type()
+        );
 
         if (to_view == nullptr) {
             // a hand-declared `#[echoc::core: string]` with no conversion: the stored window is the truth
             const AST::CoreStringLayout &layout = core_string_layout();
 
             return builder->CreateExtractValue(
-                value, { static_cast<unsigned>(layout.window_index) }, fmt::format("{}window", prefix));
+                value,
+                { static_cast<unsigned>(layout.window_index) },
+                fmt::format("{}window", prefix)
+            );
         }
 
         llvm::Type *string_ty = types->get_llvm_type(type, *current_cmp_unit);
@@ -188,7 +195,11 @@ namespace Compiler::LLVM
         // between bodies - an attribute table, into the entry unit - has no insert block of its own,
         // and the builder's is the last body of whichever unit was walked before it
         return ctx.builder->CreateGlobalStringPtr(
-            llvm::StringRef(bytes.data(), bytes.size()), "str", 0, ctx.current_module());
+            llvm::StringRef(bytes.data(), bytes.size()),
+            "str",
+            0,
+            ctx.current_module()
+        );
     }
 
     llvm::Constant *string_view_from_bytes(
@@ -257,7 +268,8 @@ namespace Compiler::LLVM
         string_fields[layout.window_index] = string_view_from_bytes(*this, bytes, view_struct);
         string_fields[layout.owner_index] =
             llvm::ConstantPointerNull::get(
-                llvm::cast<llvm::PointerType>(string_struct->getElementType(layout.owner_index)));
+                llvm::cast<llvm::PointerType>(string_struct->getElementType(layout.owner_index))
+            );
 
         return llvm::ConstantStruct::get(string_struct, string_fields);
     }
@@ -271,9 +283,15 @@ namespace Compiler::LLVM
 
         return StringWindow{
             builder->CreateExtractValue(
-                view, { static_cast<unsigned>(layout.bytes_index) }, fmt::format("{}bytes", prefix)),
+                view,
+                { static_cast<unsigned>(layout.bytes_index) },
+                fmt::format("{}bytes", prefix)
+            ),
             builder->CreateExtractValue(
-                view, { static_cast<unsigned>(layout.size_index) }, fmt::format("{}size", prefix)),
+                view,
+                { static_cast<unsigned>(layout.size_index) },
+                fmt::format("{}size", prefix)
+            ),
         };
     }
 

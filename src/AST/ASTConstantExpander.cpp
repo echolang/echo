@@ -161,7 +161,9 @@ void ConstantExpander::expand_initializer(ConstDeclNode &decl)
             fmt::format(
                 "The constant '{}' is defined in terms of itself. Its value is copied to each use site, so "
                 "a cycle would expand forever.",
-                decl.name()));
+                decl.name()
+            )
+        );
 
         decl.expansion = ConstExpansion::t_refused;
         decl.value = &_current_module->nodes.emplace_back<VoidExprNode>();
@@ -217,14 +219,20 @@ ConstDeclNode *ConstantExpander::resolve(ConstRefExprNode &ref)
         if (_current_self == nullptr) {
             _collector.collect_issue<Issue::GenericError>(
                 code_ref_for(ref.token_name),
-                "'self::' names a constant of the type it is written inside, and this is not inside one.");
+                "'self::' names a constant of the type it is written inside, and this is not inside one."
+            );
             return nullptr;
         }
 
         Namespace *surface = member_surface_namespace(_collector.namespaces, *_current_self);
         ConstDeclNode *decl = surface != nullptr
             ? find_constant(
-                _collector.namespaces, ref.token_name.value(), surface, /*qualified=*/true, Reach::of(_current_module))
+                _collector.namespaces,
+                ref.token_name.value(),
+                surface,
+                /*qualified=*/true,
+                Reach::of(_current_module)
+            )
             : nullptr;
 
         if (decl == nullptr) {
@@ -232,7 +240,9 @@ ConstDeclNode *ConstantExpander::resolve(ConstRefExprNode &ref)
                 code_ref_for(ref.token_name),
                 fmt::format(
                     "'{}' has no constant named '{}'.",
-                    _current_self->name.value_or("<anonymous>"), ref.token_name.value()));
+                    _current_self->name.value_or("<anonymous>"), ref.token_name.value()
+                )
+            );
             return nullptr;
         }
 
@@ -264,17 +274,19 @@ ConstDeclNode *ConstantExpander::resolve(ConstRefExprNode &ref)
         lookup,
         qualified,
         Reach::of(_current_module),
-        file != nullptr ? file->private_namespace : nullptr);
+        file != nullptr ? file->private_namespace : nullptr
+    );
 
     if (decl == nullptr) {
         // declared, but by a module this one does not reach: say which, not that there is nothing
         if (ConstDeclNode *hidden = find_constant(
-                _collector.namespaces,
-                name,
-                lookup,
-                qualified,
-                Reach::everything(),
-                file != nullptr ? file->private_namespace : nullptr)) {
+            _collector.namespaces,
+            name,
+            lookup,
+            qualified,
+            Reach::everything(),
+            file != nullptr ? file->private_namespace : nullptr
+        )) {
             // one compiled after this module cannot become a dependency, so the advice is to move it
             if (refuse_if_later_module(*hidden, ref)) {
                 return nullptr;
@@ -284,12 +296,15 @@ ConstDeclNode *ConstantExpander::resolve(ConstRefExprNode &ref)
                 code_ref_for(ref.token_name),
                 reach_refusal(hidden->declared_in, DeclarationOrigin{ _current_module, file }, hidden->name()),
                 hidden->declared_in,
-                hidden->token_name);
+                hidden->token_name
+            );
             return nullptr;
         }
 
         _collector.collect_issue<Issue::UnknownConstant>(
-            code_ref_for(ref.token_name), ref.token_name.value());
+            code_ref_for(ref.token_name),
+            ref.token_name.value()
+        );
         return nullptr;
     }
 
@@ -315,7 +330,8 @@ bool ConstantExpander::refuse_if_not_visible(const ConstDeclNode &decl, const Co
         code_ref_for(ref.token_name),
         naming_refusal(decl.visibility, decl.declared_in, from, ref.token_name.value()),
         decl.declared_in,
-        std::optional<TokenReference>(decl.token_name));
+        std::optional<TokenReference>(decl.token_name)
+    );
 
     return true;
 }
@@ -332,7 +348,9 @@ bool ConstantExpander::refuse_if_later_module(const ConstDeclNode &decl, const C
             "'{}' is declared in the module '{}', which is compiled after '{}' - a module may only name "
             "symbols from one parsed before it. Move the constant into '{}' or into a module it depends on.",
             ref.token_name.value(), decl.declared_in.module->name, _current_module->name,
-            decl.declared_in.module->name));
+            decl.declared_in.module->name
+        )
+    );
 
     return true;
 }
@@ -352,7 +370,10 @@ void ConstantExpander::try_intern_table(ConstDeclNode &decl)
     }
     else {
         const CollectionLiteralLookup look = array_literal_type_for(
-            *array, _collector.core_types, _collector.type_registry);
+            *array,
+            _collector.core_types,
+            _collector.type_registry
+        );
 
         if (look.result != CollectionLiteralLookup::Result::t_ok) {
             return;
@@ -375,7 +396,10 @@ void ConstantExpander::try_intern_table(ConstDeclNode &decl)
     }
 
     decl.interned_table = &_current_module->nodes.emplace_back<ConstantDataExprNode>(
-        array->token_bracket, fill.element, std::move(*bits));
+        array->token_bracket,
+        fill.element,
+        std::move(*bits)
+    );
 }
 
 ExprNode *ConstantExpander::expand_use(ConstRefExprNode &ref)

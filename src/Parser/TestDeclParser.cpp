@@ -44,7 +44,8 @@ namespace
             *payload.context.current_namespace,
             AST::make_declaration_site(test_token),
             k_tests_namespace,
-            payload.context.module_site_discriminator(test_token));
+            payload.context.module_site_discriminator(test_token)
+        );
     }
 
     // `#[group: "..."]` off the declaration's drained attributes, or empty when none was written.
@@ -103,12 +104,14 @@ namespace
 
                 if (*name != "death") {
                     reader.refuse(value.span, fmt::format(
-                        "'{}' is not a tests expectation, expected one of: death.", *name));
+                        "'{}' is not a tests expectation, expected one of: death.", *name
+                    ));
                     return std::nullopt;
                 }
 
                 return name;
-            });
+            }
+        );
 
         return kind.has_value();
     }
@@ -169,8 +172,12 @@ void Parser::parse_testdecl(Parser::Payload &payload, bool symbol_only)
     // by walking the declarations it already walks
     AST::FunctionDeclNode &decl = payload.context.emplace_node<AST::FunctionDeclNode>(
         payload.context.make_virtual_token(
-            AST::test_function_name(name), Token::Type::t_identifier, name_token),
-        test_token);
+            AST::test_function_name(name),
+            Token::Type::t_identifier,
+            name_token
+        ),
+        test_token
+    );
 
     decl.member_kind = AST::MemberKind::t_test;
     decl.ast_namespace = &test_namespace(payload, test_token);
@@ -208,7 +215,9 @@ void Parser::parse_testdecl(Parser::Payload &payload, bool symbol_only)
         }
 
         payload.collector.collect_issue<AST::Issue::DuplicateTestName>(
-            payload.context.code_ref(name_token), name);
+            payload.context.code_ref(name_token),
+            name
+        );
         return;
     }
 

@@ -107,7 +107,13 @@ FunctionCallExprNode &OperatorRewriter::build_operator_call(
 )
 {
     auto &call = build_operator_call_node(
-        *_current_module, _collector, spelling, fixity, at, std::move(operands));
+        *_current_module,
+        _collector,
+        spelling,
+        fixity,
+        at,
+        std::move(operands)
+    );
 
     _changed = true;
 
@@ -182,7 +188,8 @@ void OperatorRewriter::widen_binary_operands(BinaryExprNode &bin)
         bin.op_node != nullptr ? bin.op_node->op : nullptr,
         bin.lhs,
         bin.rhs,
-        _current_module->nodes);
+        _current_module->nodes
+    );
 
     report_binary_reconciliation(_collector, _current_module, reconciled);
 
@@ -227,7 +234,9 @@ bool OperatorRewriter::require_integer_index(IndexExprNode &index_expr, const Va
         fmt::format(
             "'{}' is indexed by an integer, not a '{}'",
             base_type.get_type_desciption(),
-            index_type.get_type_desciption()));
+            index_type.get_type_desciption()
+        )
+    );
     return false;
 }
 
@@ -256,7 +265,8 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(index_expr.token_bracket),
             "'$a[]' names the slot after the last one, so there is nothing there to read. Write to "
-            "it ('$a[] = ...'), borrow it ('&$a[]'), or index an existing element.");
+            "it ('$a[] = ...'), borrow it ('&$a[]'), or index an existing element."
+        );
         return;
     }
 
@@ -275,7 +285,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 fmt::format(
                     "'{}' is a pointer, and a pointer is indexed through ':$' - write '$p:$[...]'. "
                     "An unqualified '[' asks a collection for one of its elements.",
-                    base_type.get_type_desciption()));
+                    base_type.get_type_desciption()
+                )
+            );
             return;
         }
 
@@ -285,7 +297,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 fmt::format(
                     "a pointer takes exactly one index, but {} were written. Several indices are an "
                     "element contract a collection declares, not address arithmetic.",
-                    index_expr.indices.size()));
+                    index_expr.indices.size()
+                )
+            );
             return;
         }
 
@@ -305,7 +319,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 code_ref_for(index_expr.token_bracket),
                 fmt::format(
                     "'{}' has a fixed length, so '$a[] =' cannot grow it. Index an existing element.",
-                    base_type.get_type_desciption()));
+                    base_type.get_type_desciption()
+                )
+            );
             return;
         }
 
@@ -314,7 +330,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 code_ref_for(index_expr.token_bracket),
                 fmt::format(
                     "an inline array takes exactly one index, but {} were written.",
-                    index_expr.indices.size()));
+                    index_expr.indices.size()
+                )
+            );
             return;
         }
 
@@ -328,7 +346,8 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
     if (!base_type.has_complex_type()) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(index_expr.token_bracket),
-            fmt::format("'{}' cannot be indexed.", base_type.get_type_desciption()));
+            fmt::format("'{}' cannot be indexed.", base_type.get_type_desciption())
+        );
         return;
     }
 
@@ -349,7 +368,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 "compiler bug: '{}' declares an element-write contract and this bracket has an '=' behind "
                 "it, but the write was never rewritten - the assignment is not a scope's statement. See "
                 "AST::OperatorRewriter::resolve_index_write.",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
         return;
     }
 
@@ -362,7 +383,10 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
     // answerable without an overload set. the second is the ordinary NoMatchingOverload the
     // finalizing sweep reports, in the operator's own words
     const auto candidates = _collector.functions.overloads(
-        decorated_name, _collector.namespaces.root(), current_reach());
+        decorated_name,
+        _collector.namespaces.root(),
+        current_reach()
+    );
 
     if (candidates.empty()) {
         _collector.collect_issue<Issue::GenericError>(
@@ -370,7 +394,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
             fmt::format(
                 "'{}' has no element contract, so it cannot be indexed. Declare one, e.g. "
                 "'operator ({}& $c)[usize $i] : ...'.",
-                base_type.get_type_desciption(), base_type.get_type_desciption()));
+                base_type.get_type_desciption(), base_type.get_type_desciption()
+            )
+        );
         return;
     }
 
@@ -386,8 +412,11 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
     }
 
     index_expr.element_call = &build_operator_call(
-        OperatorRegistry::bracket_spelling(), OpFixity::t_index, index_expr.token_bracket,
-        std::move(operands));
+        OperatorRegistry::bracket_spelling(),
+        OpFixity::t_index,
+        index_expr.token_bracket,
+        std::move(operands)
+    );
 
     // **the operands now belong to the call.** left here as well they would have two parents, and
     // AST::PointerAdjuster rewrites edges in place - so each one would collect a second deref
@@ -448,7 +477,9 @@ void OperatorRewriter::resolve_index_write(ScopeNode &scope, size_t index)
             fmt::format(
                 "cannot write to an element of '{}' - it is const, and the element contract that writes "
                 "takes the container as a mutable borrow",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
 
         bracket->resolution_decided = true;
         return;
@@ -468,7 +499,9 @@ void OperatorRewriter::resolve_index_write(ScopeNode &scope, size_t index)
             fmt::format(
                 "'{}' has no storage of its own, so writing to one of its elements would be lost - the "
                 "value is destroyed at the end of this statement. Bind it to a variable first.",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
 
         bracket->resolution_decided = true;
         return;
@@ -487,8 +520,11 @@ void OperatorRewriter::resolve_index_write(ScopeNode &scope, size_t index)
     operands.push_back(assign->value_expr);
 
     auto &call = build_operator_call(
-        OperatorRegistry::bracket_spelling(), OpFixity::t_index_write, bracket->token_bracket,
-        std::move(operands));
+        OperatorRegistry::bracket_spelling(),
+        OpFixity::t_index_write,
+        bracket->token_bracket,
+        std::move(operands)
+    );
     call.fills_literal = assign->fills_literal;
 
     // **release what is kept, before collecting what is going.** every operand belongs to the call now,
@@ -537,7 +573,13 @@ ExprNode *OperatorRewriter::rewrite_value_edge(ExprNode *expr)
 
     if (collection_literal_of(expr) != nullptr) {
         CollectionLiteralExpansion expansion(
-            *_current_module, _collector, _current_file, _finalizing, _hoist_count, _detached);
+            *_current_module,
+            _collector,
+            _current_file,
+            _finalizing,
+            _hoist_count,
+            _detached
+        );
 
         if (ExprNode *place = expansion.expand_expression(expr, _hoisted)) {
             _changed = true;
@@ -572,13 +614,19 @@ ExprNode *OperatorRewriter::resolve_builtin_operator(ExprNode *expr)
             || (bin->lhs != nullptr && expression_produces_no_value(*bin->lhs))
             || (bin->rhs != nullptr && expression_produces_no_value(*bin->rhs))
             || binary_has_builtin_meaning(
-                bin->op_node->op, parse_time_operand(bin->lhs), parse_time_operand(bin->rhs))) {
+                bin->op_node->op,
+                parse_time_operand(bin->lhs),
+                parse_time_operand(bin->rhs)
+            )) {
             return expr;
         }
 
         return &build_operator_call(
-            bin->op_node->op->spelling, OpFixity::t_infix, bin->op_node->token_literal,
-            {bin->lhs, bin->rhs});
+            bin->op_node->op->spelling,
+            OpFixity::t_infix,
+            bin->op_node->token_literal,
+            {bin->lhs, bin->rhs}
+        );
     }
 
     if (expr->get_node_type() == NodeType::n_expr_unary) {
@@ -594,7 +642,11 @@ ExprNode *OperatorRewriter::resolve_builtin_operator(ExprNode *expr)
         }
 
         return &build_operator_call(
-            op->spelling, OpFixity::t_prefix, un->token_operator, {un->expr});
+            op->spelling,
+            OpFixity::t_prefix,
+            un->token_operator,
+            {un->expr}
+        );
     }
 
     return expr;
@@ -614,7 +666,13 @@ void OperatorRewriter::visitScope(ScopeNode &node)
     // child is rewritten - so the constructor and the appends it produces are walked by this same
     // pass rather than waiting a round. that ordering is this pass's, so the loop is too
     CollectionLiteralExpansion expansion(
-        *_current_module, _collector, _current_file, _finalizing, _hoist_count, _detached);
+        *_current_module,
+        _collector,
+        _current_file,
+        _finalizing,
+        _hoist_count,
+        _detached
+    );
 
     for (size_t i = 0; i < node.children.size(); i++) {
         // **ahead of both the literal expansion and the descent**, and see resolve_index_write for why
@@ -931,7 +989,8 @@ void OperatorRewriter::visit_match(MatchExprNode &node)
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(*at),
                     "an array literal fills storage, so it has to name it - write it as a "
-                    "declaration's initializer or as an assignment to a variable.");
+                    "declaration's initializer or as an assignment to a variable."
+                );
                 arm.value = bind_expression_hoists(arm.value, arm.token);
             }
         } else {

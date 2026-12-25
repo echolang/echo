@@ -626,7 +626,8 @@ namespace AST
         void report_conditional_move(
             const VarDeclNode *decl,
             const std::string &remedy,
-            const StorageState::Path &path = {});
+            const StorageState::Path &path = {}
+        );
 
         // --- copy or move ---------------------------------------------------------------------
 
@@ -697,7 +698,8 @@ namespace AST
             VarDeclNode *root,
             std::vector<std::string> &path,
             const ValueType &type,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // **the same taxonomy, over storage that is already a place.** the spelling above builds
         // `$root->a->b` and hands it here; a static property's global has no root declaration to build
@@ -711,7 +713,8 @@ namespace AST
             ExprNode *place,
             const ValueType &type,
             const TokenReference &at,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // `$i = 0; while ($i < n) { body; $i = $i + 1 }` or the reverse counted form drops use.
         // `fill` writes the per-element work into the loop body; the counter step is this
@@ -721,7 +724,8 @@ namespace AST
             bool reverse,
             const TokenReference &at,
             ScopeNode &into,
-            const std::function<void(VarDeclNode &index, ScopeNode &body)> &fill);
+            const std::function<void(VarDeclNode &index, ScopeNode &body)> &fill
+        );
 
         // copy or drop each element of a `T[N]` place. N is bound; the loop is ordinary Echo
         // statements so the per-element copy and drop reuse the rest of this pass
@@ -730,13 +734,15 @@ namespace AST
             ExprNode *src,
             const ValueType &array_type,
             const TokenReference &at,
-            ScopeNode &into);
+            ScopeNode &into
+        );
 
         void emit_inline_array_drops(
             ExprNode *place,
             const ValueType &array_type,
             const TokenReference &at,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // `<base>-><name>` - one step of a path, and the one place this pass mints a member access. both
         // spellings below go through it, so anything a synthesized access later has to carry is set once
@@ -790,14 +796,16 @@ namespace AST
             FunctionDeclNode *callee,
             ExprNode *place,
             const TokenReference &at,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // the destructor call for one value, when its type declares one
         void emit_destructor_call(
             VarDeclNode *root,
             const std::vector<std::string> &path,
             const ComplexType *ct,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // `if ($tag_root->__has) { <body> }` - the one thing a tagged optional's teardown and its copy do
         // that a struct's do not, and the *only* thing.
@@ -850,7 +858,8 @@ namespace AST
             VarDeclNode *root,
             const ComplexType *ct,
             std::vector<NodeReference> &out,
-            const TokenReference &at);
+            const TokenReference &at
+        );
 
         // each property of `ct` that needs destroying, in reverse declaration order.
         //
@@ -861,7 +870,8 @@ namespace AST
             VarDeclNode *root,
             std::vector<std::string> &path,
             const ComplexType *ct,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // **what is left of a place, by its state**: all of it, the parts that were not handed over, or nothing
         void emit_remaining_drops(
@@ -869,7 +879,8 @@ namespace AST
             std::vector<std::string> &path,
             const ValueType &type,
             std::vector<NodeReference> &out,
-            const MovedPlace *moved = nullptr);
+            const MovedPlace *moved = nullptr
+        );
 
         // --- synthesized declarations ------------------------------------------------------------
 
@@ -1039,7 +1050,8 @@ namespace AST
             const ValueType &wanted,
             const VarDeclNode *source,
             const std::vector<std::string> &path,
-            ValueDestination destination);
+            ValueDestination destination
+        );
 
         // a declaration synthesized this round, and the file root it belongs to. two fields because the
         // second is not the walk's own file: a deinit is built into the file that declares its type, which

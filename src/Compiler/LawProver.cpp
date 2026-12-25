@@ -608,7 +608,8 @@ Compiler::LawVerdict Compiler::LawChecker::check(const AST::FunctionDeclNode &la
         const std::string advice = inherited
             ? fmt::format(
                 "write `law {} {{ }}` in the type's body to split the cases this is stuck on, or to apply another law",
-                AST::law_display_name(law))
+                AST::law_display_name(law)
+            )
             : "a proof body can split the cases this is stuck on, or apply another law";
 
         const std::vector<AST::DefinednessCondition> &claim = entry.conditions.back();

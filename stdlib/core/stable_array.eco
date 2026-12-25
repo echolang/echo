@@ -264,7 +264,6 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
      *
      * **`T` is `plain`**, so whatever is there is one. For any other, `$a[] = $v` is the fill.
      */
-    #[echoc::element]
     function slot() : T& where T : plain
     {
         return &$this[];
@@ -295,7 +294,6 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
     /**
      * A borrow of the element at `$index`. The method form of `$a[$index]`.
      */
-    #[echoc::element]
     function at(usize $index) : T&
     {
         return &$this[$index];
@@ -304,7 +302,6 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
     /**
      * The same borrow, read-only, for when the array itself is `const`.
      */
-    #[echoc::element]
     const function at(usize $index) : const T&
     {
         return &$this[$index];
@@ -391,7 +388,6 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
      * Grows by one, raises `len`, hands back the new slot. The append operator is this call.
      */
     #[inline]
-    #[echoc::element]
     internal function bump() : T&
     {
         $this->grow_by(1);
@@ -417,7 +413,6 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
      * A borrow of the slot at `$index`, **unchecked against `len`**. The append operator seats a
      * freshly grown index this way. User indexing goes through the operators, which assert.
      */
-    #[echoc::element]
     internal function seat(usize $index) : T&
     {
         stable_loc $at = $this->locate($index);
@@ -428,7 +423,6 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
         }
     }
 
-    #[echoc::element]
     internal const function seat(usize $index) : const T&
     {
         stable_loc $at = $this->locate($index);
@@ -558,7 +552,7 @@ public struct stable_array_iterator<T> : contract::iterator<T>, contract::keyed<
     function current() : T&
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         return $this->owner->seat($this->pos - 1);
@@ -601,7 +595,7 @@ public struct stable_array_const_iterator<T> : contract::iterator<const T>, cont
     function current() : const T&
     {
         if ($this->pos == 0) {
-            mem::cold_die('a cursor was read before advance() found an element');
+            mem::cursor_names_nothing();
         }
 
         return $this->owner->seat($this->pos - 1);
@@ -617,7 +611,6 @@ public struct stable_array_const_iterator<T> : contract::iterator<const T>, cont
  * The element contract. Bounds-checked with `assert`, so a debug build catches the mistake
  * and a release build pays nothing.
  */
-#[echoc::element]
 operator<T> (stable_array<T>& $a)[usize $index] : T&
 {
     assert($index < $a->count(), "stable_array index out of range");
@@ -625,7 +618,6 @@ operator<T> (stable_array<T>& $a)[usize $index] : T&
     return $a->seat($index);
 }
 
-#[echoc::element]
 operator<T> (const stable_array<T>& $a)[usize $index] : const T&
 {
     assert($index < $a->count(), "stable_array index out of range");
@@ -644,7 +636,6 @@ operator<T> (stable_array<T>& $a)[] = (T $value) : void
     $a->bump_put(mv $value);
 }
 
-#[echoc::element]
 operator<T : plain> (stable_array<T>& $a)[] : T&
 {
     return $a->bump();

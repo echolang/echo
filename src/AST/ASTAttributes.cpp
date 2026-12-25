@@ -180,7 +180,8 @@ namespace
     bool split_tool_attribute_name(
         std::string_view name,
         std::string_view &ns,
-        std::string_view &rest)
+        std::string_view &rest
+    )
     {
         const size_t sep = name.find("::");
 
@@ -308,14 +309,17 @@ std::optional<std::string> AST::attribute_site_refusal(std::string_view name, AS
     }
 
     return fmt::format(
-        "'#[{}]' cannot be written on {}. It belongs on {}.", name, site_noun(site), site_list(row->sites));
+        "'#[{}]' cannot be written on {}. It belongs on {}.", name, site_noun(site), site_list(row->sites)
+    );
 }
 
 AST::AttributeScoping AST::manifest_attribute_scoping(const std::string &name)
 {
     const auto found = std::find_if(
-        std::begin(k_manifest_scoping), std::end(k_manifest_scoping),
-        [&name](const auto &row) { return row.first == name; });
+        std::begin(k_manifest_scoping),
+        std::end(k_manifest_scoping),
+        [&name](const auto &row) { return row.first == name; }
+    );
 
     // a name missing from the scoping table is `t_module_only`. that is the right answer for a
     // tool-namespace attribute (`#[epm::license:]`), which is accepted by attribute_admission

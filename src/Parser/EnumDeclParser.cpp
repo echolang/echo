@@ -74,7 +74,10 @@ AST::VarDeclNode *declare_enum_property(
     // field's own token where there is one, so a diagnostic about the slot points at what the author
     // wrote rather than at the enum's name
     auto property_token = payload.context.make_virtual_token(
-        "$" + name, Token::Type::t_varname, at);
+        "$" + name,
+        Token::Type::t_varname,
+        at
+    );
 
     // a type node of its own rather than the parameter's: PointerAdjuster and the type checker rewrite
     // edges in place, so one node under two parents is one rewrite per parent
@@ -99,7 +102,8 @@ AST::VarDeclNode *declare_payload_property(
         enum_node,
         AST::enum_payload_property_name(case_ordinal, field->name()),
         field->type_node()->type,
-        field->token_varname);
+        field->token_varname
+    );
 }
 
 void read_case_value(
@@ -121,7 +125,9 @@ void read_case_value(
             fmt::format(
                 "'{}' has no backing type, so a case cannot carry a value - write `enum {} : int32` "
                 "or `enum {} : string`.",
-                enum_node->type_name(), enum_node->type_name(), enum_node->type_name()));
+                enum_node->type_name(), enum_node->type_name(), enum_node->type_name()
+            )
+        );
         return;
     }
 
@@ -133,7 +139,9 @@ void read_case_value(
                 payload.context.code_ref(value_token),
                 fmt::format(
                     "'{}' is backed by '{}', so a case's value has to be an integer literal.",
-                    enum_node->type_name(), backing.get_type_desciption()));
+                    enum_node->type_name(), backing.get_type_desciption()
+                )
+            );
             return;
         }
 
@@ -145,7 +153,9 @@ void read_case_value(
 
         if (auto error = AST::decode_string_literal(value_token.value(), decoded)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
-                payload.context.code_ref(value_token), error->message);
+                payload.context.code_ref(value_token),
+                error->message
+            );
         }
 
         entry.backing_string = decoded;
@@ -157,7 +167,9 @@ void read_case_value(
             payload.context.code_ref(value_token),
             fmt::format(
                 "'{}' is backed by '{}', so a case's value has to be a string literal.",
-                enum_node->type_name(), backing.get_type_desciption()));
+                enum_node->type_name(), backing.get_type_desciption()
+            )
+        );
         return;
     }
 
@@ -196,16 +208,26 @@ AST::FunctionDeclNode &ensure_enum_indirect_alloc(
     }
 
     auto name = payload.context.make_virtual_token(
-        "$enum_indirect_alloc", Token::Type::t_identifier, at);
+        "$enum_indirect_alloc",
+        Token::Type::t_identifier,
+        at
+    );
     AST::FunctionDeclNode &decl = Parser::begin_synthesized_enum_function(
-        payload, owner, name, AST::MemberKind::t_method, AST::ValueType::make_void());
+        payload,
+        owner,
+        name,
+        AST::MemberKind::t_method,
+        AST::ValueType::make_void()
+    );
     decl.builtin = "enum_indirect_alloc";
 
     auto &self_type = payload.context.emplace_node<AST::TypeNode>(
-        AST::ValueType::make_pointer(self_value_type, false));
+        AST::ValueType::make_pointer(self_value_type, false)
+    );
     auto &param = payload.context.emplace_node<AST::VarDeclNode>(
         payload.context.make_virtual_token("$this", Token::Type::t_varname, at),
-        &self_type);
+        &self_type
+    );
     decl.args.push_back(&param);
     owner.add_method(&decl);
     return decl;
@@ -233,7 +255,10 @@ void build_enum_case_body(
     constructor.body = &body;
 
     AST::VarDeclNode &value = AST::declare_constructor_this(
-        payload.context.module, *constructor.return_type, at);
+        payload.context.module,
+        *constructor.return_type,
+        at
+    );
     value.declaring_function = &constructor;
     body.add_vardecl(value);
 
@@ -241,17 +266,23 @@ void build_enum_case_body(
     // before its payload is seated. a `uint8` tag takes a literal typed to it rather than a plain
     // int32 one, or the store is a truncation the type checker would refuse
     auto tag_token = payload.context.make_virtual_token(
-        std::to_string(entry.discriminant), Token::Type::t_integer_literal, at);
+        std::to_string(entry.discriminant),
+        Token::Type::t_integer_literal,
+        at
+    );
 
     const AST::ValueType tag_type = enum_node->complex_type().get_property_type(AST::k_enum_tag_index);
 
     auto *tag_literal = payload.context.emplace_nodep<AST::LiteralIntExprNode>(
-        tag_token, tag_type.get_primitive_type());
+        tag_token,
+        tag_type.get_primitive_type()
+    );
 
     auto *tag_write = payload.context.emplace_nodep<AST::AssignNode>(
         AST::make_member_place(payload.context.module, value, AST::k_enum_tag_name, at),
         tag_literal,
-        at);
+        at
+    );
 
     // fresh storage: the local was declared one statement ago and holds nothing owed an end
     tag_write->is_initialization = true;
@@ -259,13 +290,19 @@ void build_enum_case_body(
 
     if (AST::enum_payload_is_heap(entry)) {
         AST::FunctionDeclNode &alloc = ensure_enum_indirect_alloc(
-            payload, enum_node, self_value_type, at);
+            payload,
+            enum_node,
+            self_value_type,
+            at
+        );
         body.children.push_back(AST::make_ref(
             AST::make_resolved_member_call(
                 payload.context.module,
                 &alloc,
                 at,
-                &AST::local_place(payload.context.module, value))));
+                &AST::local_place(payload.context.module, value)
+            )
+        ));
     }
 
     // and the payload, through the same AST::seat_property_from_parameter the field-wise constructor
@@ -278,7 +315,9 @@ void build_enum_case_body(
                 value,
                 *enum_node->properties()[entry.first_payload_property + i],
                 constructor.args[i],
-                at)));
+                at
+            )
+        ));
     }
 
     AST::close_constructor_body(payload.context.module, constructor, value);
@@ -319,7 +358,8 @@ void Parser::push_enum_const_receiver(
 )
 {
     auto &self_type = payload.context.emplace_node<AST::TypeNode>(
-        AST::ValueType::make_pointer(AST::ValueType::make_const(self_value_type), false));
+        AST::ValueType::make_pointer(AST::ValueType::make_const(self_value_type), false)
+    );
 
     std::vector<AST::VarDeclNode *> rebuilt;
     Parser::push_receiver_param(payload, rebuilt, *decl.body, &self_type, at);
@@ -356,12 +396,16 @@ void Parser::plant_enum_from_equality_arm(
     auto *raw_read = payload.context.emplace_nodep<AST::VarRefNode>(raw_var);
 
     auto &op_node = payload.context.emplace_node<AST::OperatorNode>(
-        payload.context.make_virtual_token("==", Token::Type::t_unknown, at), equals);
+        payload.context.make_virtual_token("==", Token::Type::t_unknown, at),
+        equals
+    );
 
     auto *condition = payload.context.emplace_nodep<AST::BinaryExprNode>(&op_node, raw_read, rhs);
 
     auto &call = payload.context.emplace_node<AST::FunctionCallExprNode>(
-        constructor->name_token.value_or(at), std::vector<AST::ExprNode *>{});
+        constructor->name_token.value_or(at),
+        std::vector<AST::ExprNode *>{}
+    );
 
     call.decl = constructor;
     call.settlement = AST::CallSettlement::t_uncoerced;
@@ -371,7 +415,8 @@ void Parser::plant_enum_from_equality_arm(
 
     auto &then_scope = payload.context.emplace_node<AST::ScopeNode>();
     then_scope.children.push_back(AST::make_ref(
-        payload.context.emplace_node<AST::ReturnNode>(wrapped, at)));
+        payload.context.emplace_node<AST::ReturnNode>(wrapped, at)
+    ));
 
     auto *branch = payload.context.emplace_nodep<AST::IfStatementNode>(condition, &then_scope, nullptr);
     decl.body->children.push_back(AST::make_ref(*branch));
@@ -385,11 +430,13 @@ void Parser::plant_enum_from_null_return(
 )
 {
     auto *null_node = payload.context.emplace_nodep<AST::NullNode>(
-        payload.context.make_virtual_token("null", Token::Type::t_null, at));
+        payload.context.make_virtual_token("null", Token::Type::t_null, at)
+    );
     AST::bind_null_to(null_node, optional);
 
     decl.body->children.push_back(AST::make_ref(
-        payload.context.emplace_node<AST::ReturnNode>(null_node, at)));
+        payload.context.emplace_node<AST::ReturnNode>(null_node, at)
+    ));
 }
 
 std::string Parser::enum_backing_refusal(const AST::ValueType &backing, const AST::CoreTypes &core)
@@ -403,7 +450,8 @@ std::string Parser::enum_backing_refusal(const AST::ValueType &backing, const AS
 
     return fmt::format(
         "'{}' cannot back an enum - a case's value has to be an integer type or `string`.",
-        backing.get_type_desciption());
+        backing.get_type_desciption()
+    );
 }
 
 void Parser::declare_enum_tag(Parser::Payload &payload, AST::TypeDeclNode *enum_node)
@@ -421,7 +469,12 @@ void Parser::declare_enum_tag(Parser::Payload &payload, AST::TypeDeclNode *enum_
     }
 
     declare_enum_property(
-        payload, enum_node, AST::k_enum_tag_name, tag_type, enum_node->name_token.value());
+        payload,
+        enum_node,
+        AST::k_enum_tag_name,
+        tag_type,
+        enum_node->name_token.value()
+    );
 }
 
 void Parser::parse_enum_case(
@@ -468,7 +521,8 @@ void Parser::parse_enum_case(
                 owner,
                 name_token,
                 AST::MemberKind::t_static_method,
-                self_value_type);
+                self_value_type
+            );
 
             cursor.skip();
 
@@ -479,11 +533,12 @@ void Parser::parse_enum_case(
             std::vector<AST::VarDeclNode *> rebuilt;
             // a case is collected by the first walk, so a later walk's parse is the discarded one
             if (!Parser::parse_parameter_list(
-                    payload,
-                    rebuilt,
-                    arg_scope,
-                    name_token,
-                    Parser::ParameterListOptions { .kept = collect_members })) {
+                payload,
+                rebuilt,
+                arg_scope,
+                name_token,
+                Parser::ParameterListOptions { .kept = collect_members }
+            )) {
                 constructor->replace_args(std::move(rebuilt));
                 return;
             }
@@ -514,7 +569,8 @@ void Parser::parse_enum_case(
         else {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(assign_token),
-                "A case's value has to be an integer or string literal written here.");
+                "A case's value has to be an integer or string literal written here."
+            );
             cursor.skip_until({ Token::Type::t_semicolon, Token::Type::t_close_brace });
         }
     }
@@ -532,7 +588,9 @@ void Parser::parse_enum_case(
             payload.context.code_ref(name_token),
             fmt::format(
                 "'{}' already declares a case named '{}'.",
-                enum_node->type_name(), name_token.value()));
+                enum_node->type_name(), name_token.value()
+            )
+        );
         return;
     }
 
@@ -544,7 +602,9 @@ void Parser::parse_enum_case(
             fmt::format(
                 "'{}' has more than {} cases, which is more than its discriminant can hold. "
                 "Write `enum {} : int32` to widen it.",
-                enum_node->type_name(), k_max_plain_enum_cases, enum_node->type_name()));
+                enum_node->type_name(), k_max_plain_enum_cases, enum_node->type_name()
+            )
+        );
         return;
     }
 
@@ -572,7 +632,8 @@ void Parser::parse_enum_case(
     if (entry.has_payload() && entry.has_explicit_discriminant) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(name_token),
-            "A case cannot carry a payload and a backing value.");
+            "A case cannot carry a payload and a backing value."
+        );
     }
 
     if (is_indirect && !entry.has_payload()) {
@@ -581,7 +642,9 @@ void Parser::parse_enum_case(
             fmt::format(
                 "'{}' has no payload, so it cannot be indirect - only a case that carries values "
                 "has a cell to place on the heap.",
-                name_token.value()));
+                name_token.value()
+            )
+        );
         entry.is_indirect = false;
     }
 
@@ -591,7 +654,11 @@ void Parser::parse_enum_case(
     // can be registered now
     if (constructor != nullptr) {
         payload.collector.functions.register_static_function(
-            payload.collector, payload.context.code_ref(name_token), constructor, owner);
+            payload.collector,
+            payload.context.code_ref(name_token),
+            constructor,
+            owner
+        );
 
         build_enum_case_body(
             payload,
@@ -599,7 +666,8 @@ void Parser::parse_enum_case(
             *constructor,
             *constructor->body,
             owner.enum_cases().back(),
-            self_value_type);
+            self_value_type
+        );
     }
 }
 
@@ -646,7 +714,9 @@ void classify_enum_remainder(Parser::Payload &payload, AST::TypeDeclNode *enum_n
                 fmt::format(
                     "A leftover case is an integer-backed enum's - '{}' is backed by `string`, which "
                     "cannot hold an unknown spelling.",
-                    enum_node->type_name()));
+                    enum_node->type_name()
+                )
+            );
         }
         return;
     }
@@ -660,7 +730,9 @@ void classify_enum_remainder(Parser::Payload &payload, AST::TypeDeclNode *enum_n
                 fmt::format(
                     "'{}' already has a leftover case '{}' - an open integer enum has one, and it is "
                     "the case with no value.",
-                    enum_node->type_name(), first.name));
+                    enum_node->type_name(), first.name
+                )
+            );
         }
         return;
     }
@@ -672,7 +744,9 @@ void classify_enum_remainder(Parser::Payload &payload, AST::TypeDeclNode *enum_n
             fmt::format(
                 "The leftover case '{}' cannot carry a payload - the leftover is the integer itself, "
                 "read with value().",
-                entry.name));
+                entry.name
+            )
+        );
         return;
     }
 
@@ -698,7 +772,9 @@ void refuse_duplicate_discriminants(Parser::Payload &payload, AST::TypeDeclNode 
                 payload.context.code_ref(token_for_case(entry, enum_node)),
                 fmt::format(
                     "'{}' and '{}' are both {} - an enum's cases need distinct values.",
-                    existing->second, entry.name, entry.discriminant));
+                    existing->second, entry.name, entry.discriminant
+                )
+            );
             continue;
         }
 
@@ -724,13 +800,15 @@ void complete_payload_free_constructors(
             owner,
             entry.name_span.first(),
             AST::MemberKind::t_static_method,
-            self_value_type);
+            self_value_type
+        );
 
         payload.collector.functions.register_static_function(
             payload.collector,
             payload.context.code_ref(entry.name_span.first()),
             &decl,
-            owner);
+            owner
+        );
 
         build_enum_case_body(payload, enum_node, decl, *decl.body, entry, self_value_type);
     }
@@ -748,20 +826,34 @@ void synthesize_integer_value(
     auto name_token = payload.context.make_virtual_token("value", Token::Type::t_identifier, at);
 
     auto &decl = Parser::begin_synthesized_enum_function(
-        payload, owner, name_token, AST::MemberKind::t_method, backing);
+        payload,
+        owner,
+        name_token,
+        AST::MemberKind::t_method,
+        backing
+    );
 
     Parser::push_enum_const_receiver(payload, decl, self_value_type, at);
 
     // the integer *is* the discriminant, leftover included. a match that rebuilt the literals could
     // not answer an unknown tag, and for a closed enum it was the same load
     AST::ExprNode *tag = AST::make_member_place(
-        payload.context.module, *decl.args[0], AST::k_enum_tag_name, at);
+        payload.context.module,
+        *decl.args[0],
+        AST::k_enum_tag_name,
+        at
+    );
 
     decl.body->children.push_back(AST::make_ref(
-        payload.context.emplace_node<AST::ReturnNode>(tag, at)));
+        payload.context.emplace_node<AST::ReturnNode>(tag, at)
+    ));
 
     payload.collector.functions.register_member_function(
-        payload.collector, payload.context.code_ref(name_token), &decl, owner);
+        payload.collector,
+        payload.context.code_ref(name_token),
+        &decl,
+        owner
+    );
 }
 
 void synthesize_string_value(
@@ -776,7 +868,12 @@ void synthesize_string_value(
     auto name_token = payload.context.make_virtual_token("value", Token::Type::t_identifier, at);
 
     auto &decl = Parser::begin_synthesized_enum_function(
-        payload, owner, name_token, AST::MemberKind::t_method, backing);
+        payload,
+        owner,
+        name_token,
+        AST::MemberKind::t_method,
+        backing
+    );
 
     Parser::push_enum_const_receiver(payload, decl, self_value_type, at);
 
@@ -798,7 +895,10 @@ void synthesize_string_value(
         arm.scope = &payload.context.emplace_node<AST::ScopeNode>();
 
         auto value_token = payload.context.make_virtual_token(
-            entry.backing_string.value_or(""), Token::Type::t_string_literal, at);
+            entry.backing_string.value_or(""),
+            Token::Type::t_string_literal,
+            at
+        );
 
         auto *literal = payload.context.emplace_nodep<AST::LiteralStringExprNode>(value_token);
         literal->decoded_value = entry.backing_string.value_or("");
@@ -815,10 +915,15 @@ void synthesize_string_value(
     match.patterns_decided = true;
 
     decl.body->children.push_back(AST::make_ref(
-        payload.context.emplace_node<AST::ReturnNode>(&match, at)));
+        payload.context.emplace_node<AST::ReturnNode>(&match, at)
+    ));
 
     payload.collector.functions.register_member_function(
-        payload.collector, payload.context.code_ref(name_token), &decl, owner);
+        payload.collector,
+        payload.context.code_ref(name_token),
+        &decl,
+        owner
+    );
 }
 
 void synthesize_backing_accessor(
@@ -858,12 +963,20 @@ void synthesize_open_from(
     auto name_token = payload.context.make_virtual_token("from", Token::Type::t_identifier, at);
 
     auto &decl = Parser::begin_synthesized_enum_function(
-        payload, owner, name_token, AST::MemberKind::t_static_method, self_value_type);
+        payload,
+        owner,
+        name_token,
+        AST::MemberKind::t_static_method,
+        self_value_type
+    );
 
     Parser::push_enum_raw_param(payload, decl, backing, at);
 
     AST::VarDeclNode &value = AST::declare_constructor_this(
-        payload.context.module, *decl.return_type, at);
+        payload.context.module,
+        *decl.return_type,
+        at
+    );
     value.declaring_function = &decl;
     decl.body->add_vardecl(value);
 
@@ -873,12 +986,18 @@ void synthesize_open_from(
             value,
             *enum_node->properties()[AST::k_enum_tag_index],
             decl.args[0],
-            at)));
+            at
+        )
+    ));
 
     AST::close_constructor_body(payload.context.module, decl, value);
 
     payload.collector.functions.register_static_function(
-        payload.collector, payload.context.code_ref(name_token), &decl, owner);
+        payload.collector,
+        payload.context.code_ref(name_token),
+        &decl,
+        owner
+    );
 }
 
 void synthesize_closed_from(
@@ -895,7 +1014,12 @@ void synthesize_closed_from(
     const AST::ValueType optional = payload.collector.type_registry.get_or_create_optional(self_value_type);
 
     auto &decl = Parser::begin_synthesized_enum_function(
-        payload, owner, name_token, AST::MemberKind::t_static_method, optional);
+        payload,
+        owner,
+        name_token,
+        AST::MemberKind::t_static_method,
+        optional
+    );
 
     Parser::push_enum_raw_param(payload, decl, backing, at);
 
@@ -910,19 +1034,35 @@ void synthesize_closed_from(
         }
 
         auto literal_token = payload.context.make_virtual_token(
-            std::to_string(entry.discriminant), Token::Type::t_integer_literal, at);
+            std::to_string(entry.discriminant),
+            Token::Type::t_integer_literal,
+            at
+        );
 
         auto *literal = payload.context.emplace_nodep<AST::LiteralIntExprNode>(
-            literal_token, backing.get_primitive_type());
+            literal_token,
+            backing.get_primitive_type()
+        );
 
         Parser::plant_enum_from_equality_arm(
-            payload, decl, constructors[0], self_value_type, optional, literal, at);
+            payload,
+            decl,
+            constructors[0],
+            self_value_type,
+            optional,
+            literal,
+            at
+        );
     }
 
     Parser::plant_enum_from_null_return(payload, decl, optional, at);
 
     payload.collector.functions.register_static_function(
-        payload.collector, payload.context.code_ref(name_token), &decl, owner);
+        payload.collector,
+        payload.context.code_ref(name_token),
+        &decl,
+        owner
+    );
 
     owner.enum_closed_from = &decl;
 }

@@ -43,7 +43,8 @@ llvm::GlobalVariable *get_or_create_lut(
         /*isConstant=*/true,
         llvm::GlobalValue::LinkOnceODRLinkage,
         init,
-        symbol);
+        symbol
+    );
 
     global->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
     global->setAlignment(ctx.layout().getABITypeAlign(type));
@@ -56,14 +57,16 @@ llvm::Value *load_arg(Compiler::LLVM::CodegenContext &ctx, AST::VarDeclNode *dec
     if (found == ctx.var_map.end()) {
         throw ctx.error(fmt::format(
             "parameter '{}' has no allocation in an enum map body {}",
-            decl != nullptr ? decl->name() : "?", ctx.function_context()));
+            decl != nullptr ? decl->name() : "?", ctx.function_context()
+        ));
     }
 
     auto *alloca = llvm::dyn_cast<llvm::AllocaInst>(found->second);
     if (alloca == nullptr) {
         throw ctx.error(fmt::format(
             "parameter '{}' is not a stack slot in an enum map body {}",
-            decl != nullptr ? decl->name() : "?", ctx.function_context()));
+            decl != nullptr ? decl->name() : "?", ctx.function_context()
+        ));
     }
 
     llvm::Type *stored = alloca->getAllocatedType();
@@ -85,8 +88,10 @@ llvm::Value *load_enum_tag(
             place,
             AST::k_enum_tag_index,
             ct->get_property_type(AST::k_enum_tag_index),
-            "enum.tag_ptr"),
-        "enum.tag").scalar();
+            "enum.tag_ptr"
+        ),
+        "enum.tag"
+    ).scalar();
 }
 
 struct FoldedMap
@@ -219,7 +224,9 @@ llvm::Constant *int_constant(llvm::Type *type, uint64_t bits, bool is_signed)
 {
     if (is_signed) {
         return llvm::ConstantInt::getSigned(
-            llvm::cast<llvm::IntegerType>(type), static_cast<int64_t>(bits));
+            llvm::cast<llvm::IntegerType>(type),
+            static_cast<int64_t>(bits)
+        );
     }
 
     return llvm::ConstantInt::get(type, bits);
@@ -305,9 +312,15 @@ llvm::Value *assemble_present_optional(
     llvm::Type *has_ty = opt_struct->getElementType(AST::k_optional_has_index);
     llvm::Value *value = llvm::UndefValue::get(opt_ty);
     value = ctx.builder->CreateInsertValue(
-        value, llvm::ConstantInt::get(has_ty, 1), { AST::k_optional_has_index });
+        value,
+        llvm::ConstantInt::get(has_ty, 1),
+        { AST::k_optional_has_index }
+    );
     return ctx.builder->CreateInsertValue(
-        value, payload, { AST::k_optional_value_index });
+        value,
+        payload,
+        { AST::k_optional_value_index }
+    );
 }
 
 llvm::Value *assemble_range_value(
@@ -365,7 +378,8 @@ bool emit_forward(
         ctx,
         AST::mangle_function_name(&node) + ".lut.fwd",
         array_ty,
-        llvm::ConstantArray::get(array_ty, elems));
+        llvm::ConstantArray::get(array_ty, elems)
+    );
 
     std::vector<int32_t> rev(disc_span, -1);
     for (size_t i = 0; i < folded.discriminants.size(); i++) {
@@ -375,20 +389,27 @@ bool emit_forward(
 
     llvm::Type *i32 = llvm::Type::getInt32Ty(*ctx.llvm_context);
     llvm::GlobalVariable *ord_table = emit_i32_table(
-        ctx, AST::mangle_function_name(&node) + ".lut.ord", rev);
+        ctx,
+        AST::mangle_function_name(&node) + ".lut.ord",
+        rev
+    );
 
     llvm::Value *this_addr = load_arg(ctx, node.args[0], "this.ptr");
     llvm::Value *tag = load_enum_tag(ctx, this_addr, enum_type);
     llvm::Value *tag64 = extend_to_i64(ctx, tag, tags_signed, "enum.tag64");
     llvm::Value *idx = ctx.builder->CreateSub(
-        tag64, i64_offset(ctx, disc_min, tags_signed), "enum.idx");
+        tag64,
+        i64_offset(ctx, disc_min, tags_signed),
+        "enum.idx"
+    );
     llvm::Value *ordinal = gep_load(
         ctx,
         ord_table,
         llvm::ArrayType::get(i32, disc_span),
         i32,
         idx,
-        "enum.ord");
+        "enum.ord"
+    );
 
     llvm::Value *loaded = gep_load(ctx, table, array_ty, elem_ty, ordinal, "map.fwd");
 
@@ -401,29 +422,38 @@ bool emit_forward(
         }
 
         llvm::GlobalVariable *pres_table = emit_i32_table(
-            ctx, AST::mangle_function_name(&node) + ".lut.pres", pres);
+            ctx,
+            AST::mangle_function_name(&node) + ".lut.pres",
+            pres
+        );
         llvm::Value *flag = gep_load(
             ctx,
             pres_table,
             llvm::ArrayType::get(i32, pres.size()),
             i32,
             ordinal,
-            "map.pres");
+            "map.pres"
+        );
 
         llvm::Function *function = ctx.builder->GetInsertBlock()->getParent();
         auto *found = llvm::BasicBlock::Create(*ctx.llvm_context, "map.found", function);
         auto *miss = llvm::BasicBlock::Create(*ctx.llvm_context, "map.miss", function);
         llvm::Value *has = ctx.builder->CreateICmpNE(
-            flag, llvm::ConstantInt::get(i32, 0), "map.has");
+            flag,
+            llvm::ConstantInt::get(i32, 0),
+            "map.has"
+        );
         ctx.builder->CreateCondBr(has, found, miss);
 
         ctx.set_insert_point(found);
         ctx.types->emit_returned_value(Compiler::LLVM::CodegenValue::scalar(
-            assemble_present_optional(ctx, assemble_range_value(ctx, loaded, range), result)));
+            assemble_present_optional(ctx, assemble_range_value(ctx, loaded, range), result)
+        ));
 
         ctx.set_insert_point(miss);
         ctx.types->emit_returned_value(
-            ctx.types->gen_absent(result, *ctx.current_cmp_unit));
+            ctx.types->gen_absent(result, *ctx.current_cmp_unit)
+        );
         return true;
     }
 
@@ -481,7 +511,8 @@ bool emit_reverse(
         ctx,
         symbol_prefix + ".lut.disc",
         disc_array_ty,
-        llvm::ConstantArray::get(disc_array_ty, disc_elems));
+        llvm::ConstantArray::get(disc_array_ty, disc_elems)
+    );
 
     llvm::Value *raw = nullptr;
     const AST::ValueType raw_type = node.args[0]->type();
@@ -490,7 +521,8 @@ bool emit_reverse(
         if (slot == ctx.var_map.end()) {
             throw ctx.error(fmt::format(
                 "parameter '{}' has no allocation in an enum map body {}",
-                node.args[0]->name(), ctx.function_context()));
+                node.args[0]->name(), ctx.function_context()
+            ));
         }
 
         raw = load_enum_tag(ctx, slot->second, raw_type);
@@ -501,7 +533,10 @@ bool emit_reverse(
 
     llvm::Value *raw64 = extend_to_i64(ctx, raw, folded.values_signed, "raw.i64");
     llvm::Value *idx = ctx.builder->CreateSub(
-        raw64, i64_offset(ctx, min, folded.values_signed), "map.idx");
+        raw64,
+        i64_offset(ctx, min, folded.values_signed),
+        "map.idx"
+    );
 
     llvm::Function *function = ctx.builder->GetInsertBlock()->getParent();
     auto *hit = llvm::BasicBlock::Create(*ctx.llvm_context, "map.hit", function);
@@ -510,24 +545,38 @@ bool emit_reverse(
 
     llvm::Type *i64 = llvm::Type::getInt64Ty(*ctx.llvm_context);
     llvm::Value *in_span = ctx.builder->CreateICmpULT(
-        idx, llvm::ConstantInt::get(i64, span), "map.in_span");
+        idx,
+        llvm::ConstantInt::get(i64, span),
+        "map.in_span"
+    );
     ctx.builder->CreateCondBr(in_span, hit, miss);
 
     ctx.set_insert_point(hit);
     llvm::Value *ordinal = gep_load(
-        ctx, rev_table, llvm::ArrayType::get(i32, span), i32, idx, "map.ord");
+        ctx,
+        rev_table,
+        llvm::ArrayType::get(i32, span),
+        i32,
+        idx,
+        "map.ord"
+    );
     llvm::Value *present = ctx.builder->CreateICmpSGE(
-        ordinal, llvm::ConstantInt::get(i32, 0), "map.present");
+        ordinal,
+        llvm::ConstantInt::get(i32, 0),
+        "map.present"
+    );
     ctx.builder->CreateCondBr(present, found, miss);
 
     ctx.set_insert_point(found);
     llvm::Value *disc = gep_load(ctx, disc_table, disc_array_ty, tag_ty, ordinal, "map.disc");
     ctx.types->emit_returned_value(Compiler::LLVM::CodegenValue::scalar(
-        assemble_present_optional(ctx, assemble_enum(ctx, disc, enum_type), optional)));
+        assemble_present_optional(ctx, assemble_enum(ctx, disc, enum_type), optional)
+    ));
 
     ctx.set_insert_point(miss);
     ctx.types->emit_returned_value(
-        ctx.types->gen_absent(optional, *ctx.current_cmp_unit));
+        ctx.types->gen_absent(optional, *ctx.current_cmp_unit)
+    );
 
     return true;
 }

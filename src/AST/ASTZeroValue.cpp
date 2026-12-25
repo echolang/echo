@@ -174,7 +174,7 @@ std::optional<std::string> AST::plain_refusal(const AST::ValueType &type)
         return fmt::format("a '{}' holds the address of storage", type.get_type_desciption());
     }
 
-    if (type.is_nullable() || type.is_wrapped_optional()) {
+    if (type.is_nullable()) {
         return fmt::format("a '{}' says whether it holds a value", type.get_type_desciption());
     }
 
@@ -211,11 +211,11 @@ std::optional<std::string> AST::plain_refusal(const AST::ValueType &type)
     }
 
     // a layout that holds itself is refused where it is declared, and has no end to walk
-    if (layout_cycle_refusal(type).has_value()) {
+    if (has_layout_cycle(type)) {
         return std::nullopt;
     }
 
-    if (needs_destruction(type) || classify_copy(type) != CopyKind::t_bytes) {
+    if (moves_an_owner(type)) {
         return fmt::format("a '{}' owns something", type.get_type_desciption());
     }
 
@@ -226,32 +226,6 @@ std::optional<std::string> AST::plain_refusal(const AST::ValueType &type)
     }
 
     return std::nullopt;
-}
-
-const AST::FunctionDeclNode *AST::invariant_any_bytes_break(const AST::ValueType &type)
-{
-    if (type.is_inline_array()) {
-        return invariant_any_bytes_break(type.array_element());
-    }
-
-    if (!type.is_struct() || type.get_complex_type() == nullptr || layout_cycle_refusal(type).has_value()) {
-        return nullptr;
-    }
-
-    const ComplexType *ct = type.get_complex_type();
-
-    // a template's invariant holds at each of its types, minted there or not
-    if (const std::vector<FunctionDeclNode *> laws = type_invariants(*ct->template_or_self()); !laws.empty()) {
-        return laws.front();
-    }
-
-    for (size_t i = 0; i < ct->property_count(); i++) {
-        if (const FunctionDeclNode *law = invariant_any_bytes_break(ct->get_property_type(i))) {
-            return law;
-        }
-    }
-
-    return nullptr;
 }
 
 bool AST::storage_is_plain(const AST::ValueType &type)

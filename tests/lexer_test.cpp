@@ -371,7 +371,8 @@ TEST_CASE("a doc comment moves with its token when a region before it is dropped
         "function gone() {}\n"
         "#[end]\n"
         "/** kept */\n"
-        "function kept() {}\n");
+        "function kept() {}\n"
+    );
 
     REQUIRE(tokens.token_values[0] == "function");
     REQUIRE(tokens.doc_comment_at(0) != nullptr);
@@ -385,7 +386,8 @@ TEST_CASE("a doc comment inside a dropped region goes with it", "[lexer][conditi
         "/** windows only */\n"
         "function gone() {}\n"
         "#[end]\n"
-        "function next() {}\n");
+        "function next() {}\n"
+    );
 
     REQUIRE(tokens.doc_comments.empty());
     REQUIRE(tokens.doc_comment_at(0) == nullptr);
@@ -397,7 +399,8 @@ TEST_CASE("a doc comment above a directive documents what the region keeps", "[l
         "/** linux only */\n"
         "#[if: os == linux]\n"
         "function here() {}\n"
-        "#[end]\n");
+        "#[end]\n"
+    );
 
     REQUIRE(tokens.token_values[0] == "function");
     REQUIRE(tokens.doc_comment_at(0) != nullptr);
@@ -409,7 +412,8 @@ TEST_CASE("a doc comment on a dropped test block is not lent to the next declara
     const TokenCollection tokens = filtered(
         "/** about the test */\n"
         "test adds_up { }\n"
-        "function after() {}\n");
+        "function after() {}\n"
+    );
 
     REQUIRE(tokens.token_values[0] == "function");
     REQUIRE(tokens.doc_comment_at(0) == nullptr);
@@ -471,11 +475,13 @@ TEST_CASE("a law outside test and prove never reaches pass 1", "[lexer][conditio
     REQUIRE(kept_without_laws(
         "#[echoc::axiom]\n"
         "law ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
         "law f::proven(int32 $a) => f($a) == $a { apply holds($a); }\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
         "#[echoc::axiom]\n"
@@ -483,18 +489,21 @@ TEST_CASE("a law outside test and prove never reaches pass 1", "[lexer][conditio
         "    ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
         "    #[inline] twos(uint64 $x) => count_ones($x) == count_ones($x);\n"
         "}\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 }
 
 TEST_CASE("a law's claim may hold the braces of a match or a closure", "[lexer][conditional]")
 {
     REQUIRE(kept_without_laws(
         "law matched(Nat $n) => match ($n) { .zero => 0, else => 1 } == 1 { no proof here }\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
         "law closed(int32 $a) => apply(function (int32 $b) : bool { return true; }, $a);\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 }
 
 TEST_CASE("a dropped declaration takes its visibility word with it", "[lexer][conditional]")
@@ -515,7 +524,8 @@ TEST_CASE("a proof and a waiver in a type body are dropped with the laws", "[lex
         "    int32 $rank;\n"
         "    law irreflexive { nonsense; }\n"
         "    unsafe law transitive 'a reason';\n"
-        "}\n") == "struct Gate : contract :: comparable < Gate > { int32 $rank ; }");
+        "}\n"
+    ) == "struct Gate : contract :: comparable < Gate > { int32 $rank ; }");
 }
 
 TEST_CASE("`law` stays a name wherever it starts no law", "[lexer][conditional]")
@@ -564,12 +574,12 @@ TEST_CASE("a dropped law whose end cannot be found is refused where it starts", 
 TEST_CASE("a word that names something owes a claim no brace", "[lexer][conditional]")
 {
     REQUIRE(kept_without_laws(
-        "law named(const M& $k) => $k->match == $k->function { law::assert(true); }\n"
+        "law named(const M& $k) => $k->match == $k->function { law::shows(true); }\n"
         "echo 1;\n"
     ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
-        "law typed(int32 $k) => of<function<int32()>>($k) { law::assert(true); }\n"
+        "law typed(int32 $k) => of<function<int32()>>($k) { law::shows(true); }\n"
         "echo 1;\n"
     ) == "echo 1 ;");
 }

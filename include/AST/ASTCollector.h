@@ -84,7 +84,8 @@ namespace AST
                 &code_ref.token_slice.tokens,
                 code_ref.token_slice.start_index,
                 code_ref.token_slice.end_index,
-                issue->message()).second;
+                issue->message()
+            ).second;
 
             if (!is_first) {
                 return;

@@ -47,7 +47,8 @@ ProcessResult exported_symbols(const fs::path &lib)
     return EchoTests::run_process({ "llvm-readobj", "--coff-exports", lib.string() });
 #else
     return EchoTests::run_process(
-        { "llvm-nm", "--extern-only", "--defined-only", lib.string() });
+        { "llvm-nm", "--extern-only", "--defined-only", lib.string() }
+    );
 #endif
 }
 
@@ -604,10 +605,12 @@ TEST_CASE("a wasi command and reactor do not share cache keys", "[targets][wasi]
         "public function add(int32 $a, int32 $b) : int32 { return $a + $b; }\n");
 
     const ProcessResult exe = project.echoc(
-        "build --target app --explain cache --no-stdlib --target-os wasi");
+        "build --target app --explain cache --no-stdlib --target-os wasi"
+    );
     INFO(exe.output);
     const ProcessResult lib = project.echoc(
-        "build --target plug --explain cache --no-stdlib --target-os wasi");
+        "build --target plug --explain cache --no-stdlib --target-os wasi"
+    );
     INFO(lib.output);
 
     const std::string exe_key = cache_hex(EchoTests::line_starting_with(exe.output, "both"));
@@ -941,15 +944,18 @@ TEST_CASE("a native lib hides C globals from #[cc:]", "[targets][cbuild]")
         "#[module: \"cclib\"]\n"
         "#[sources: \"src/*.eco\"]\n"
         "#[cc: sources \"c/*.c\"]\n"
-        "#[target: lib { name: \"cclib\" }]\n");
+        "#[target: lib { name: \"cclib\" }]\n"
+    );
     write_file(
         project.root() / "src/lib.eco",
         "#[export]\n"
-        "public function bump() : int32 { return 1; }\n");
+        "public function bump() : int32 { return 1; }\n"
+    );
     write_file(
         project.root() / "c/shim.c",
         "int eco_cc_secret = 1;\n"
-        "int eco_cc_fn(void) { return eco_cc_secret; }\n");
+        "int eco_cc_fn(void) { return eco_cc_secret; }\n"
+    );
 
     const ProcessResult built = project.echoc("build");
     INFO(built.output);
@@ -987,11 +993,13 @@ TEST_CASE("track-allocations is refused on a lib", "[targets]")
         project.root() / "module.eco",
         "#[module: \"greeter\"]\n"
         "#[sources: \"src/*.eco\"]\n"
-        "#[target: lib { name: \"greeter\" }]\n");
+        "#[target: lib { name: \"greeter\" }]\n"
+    );
     write_file(
         project.root() / "src/lib.eco",
         "#[export]\n"
-        "public function add(int32 $a, int32 $b) : int32 { return $a + $b; }\n");
+        "public function add(int32 $a, int32 $b) : int32 { return $a + $b; }\n"
+    );
 
     const ProcessResult built = project.echoc("build --track-allocations");
     INFO(built.output);
@@ -1005,7 +1013,8 @@ TEST_CASE("exporting open is not a reserved runtime name", "[targets]")
     write_file(
         project.root() / "open.eco",
         "#[export]\n"
-        "function open() : void {}\n");
+        "function open() : void {}\n"
+    );
 
     const ProcessResult ir = project.echoc("build --no-stdlib -p ir -o open.o open.eco");
     INFO(ir.output);

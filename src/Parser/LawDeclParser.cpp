@@ -345,7 +345,8 @@ namespace
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(cursor.current()),
                     "A law names the function it verifies in its own name - write "
-                    "`law <function>::<name>(...)` instead of 'verifies'.");
+                    "`law <function>::<name>(...)` instead of 'verifies'."
+                );
                 premises_read = false;
             }
             else if (cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "given") {
@@ -614,7 +615,10 @@ namespace
 
         // the name is the identity, parameter types make no overload
         for (AST::FunctionDeclNode *existing : payload.collector.functions.declared_overloads(
-                 law->func_name(), *law->ast_namespace, AST::Reach::everything())) {
+            law->func_name(),
+            *law->ast_namespace,
+            AST::Reach::everything()
+        )) {
             if (existing == law || !existing->name_token.has_value()) {
                 continue;
             }

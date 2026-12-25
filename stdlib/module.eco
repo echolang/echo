@@ -23,6 +23,11 @@
 #[module: "stdlib"]
 
 #[sources: "core/*.eco"]
+
+// the lemmas behind the laws in `core/`, and nothing that runs. a program that proves its own laws may
+// apply the ones there, so a release carries these
+#[sources: "laws/*.eco"]
+
 #[sources: "std/math/*.eco"]
 #[sources: "std/env/*.eco"]
 #[sources: "std/io/*.eco"]

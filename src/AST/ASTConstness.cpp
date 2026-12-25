@@ -51,7 +51,8 @@ std::string AST::const_receiver_refusal(const AST::FunctionDeclNode &callee, con
     return fmt::format(
         "cannot call '{}' on a const '{}' - the method is not declared const, so it may write. "
         "Mark it `const function {}(...)` if it only reads.",
-        callee.signature_description(), owner, callee.func_name());
+        callee.signature_description(), owner, callee.func_name()
+    );
 }
 
 

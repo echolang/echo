@@ -121,7 +121,9 @@ void AccessPass::visit_assign(AssignNode &node)
         fmt::format(
             "'{}' takes 'read' access, so this writes to storage the parameter promised only to read. "
             "Declare it 'inout' if the body is meant to write through it.",
-            param->name_full()));
+            param->name_full()
+        )
+    );
 }
 
 AccessEffect AccessPass::effect_at(const ExprNode &call, size_t index)
@@ -234,7 +236,9 @@ void AccessPass::check_read_escape(ExprNode &node, size_t index)
             source->name_full(),
             param->name_full(),
             param->name_full(),
-            source->name_full()));
+            source->name_full()
+        )
+    );
 }
 
 void AccessPass::report_conflict(
@@ -273,7 +277,8 @@ void AccessPass::report_conflict(
         owner_param->name_full(),
         access_effect_spelling(owner_effect),
         other_param->name_full(),
-        access_effect_spelling(other_effect));
+        access_effect_spelling(other_effect)
+    );
 
     // **the remedy names a type, never an operation on it.** the useful advice for a container is
     // "ask it for the range instead of handing it itself", and the operation that does so is the
@@ -288,7 +293,8 @@ void AccessPass::report_conflict(
             "a value cannot be both written and read by one call. copy the source first, or use an "
             "operation of '{}' that names the part of the receiver to read instead of taking a "
             "second one",
-            value_type_of(owner_param->type()).get_type_desciption());
+            value_type_of(owner_param->type()).get_type_desciption()
+        );
     }
 
     // **anchored at the call and not at either argument.** the conflict is a property of the call -
@@ -299,7 +305,8 @@ void AccessPass::report_conflict(
         CodeRef{_current_module, location_of_expression(&node).make_slice()},
         message,
         location_of_expression((*call_arguments_of(node))[other]),
-        remedy);
+        remedy
+    );
 }
 
 };

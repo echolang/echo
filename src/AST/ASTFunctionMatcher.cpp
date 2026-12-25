@@ -19,7 +19,9 @@ namespace
     bool wraps_at(const Viable &v, size_t i)
     {
         return AST::arrival_wraps_optional(
-            v.candidate->argument_types[i], v.candidate->parameter_types[i]);
+            v.candidate->argument_types[i],
+            v.candidate->parameter_types[i]
+        );
     }
 
     // one type, whatever borrow and `const` stand around it

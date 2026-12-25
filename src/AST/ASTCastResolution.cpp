@@ -66,7 +66,8 @@ namespace AST
                 refuse(
                     node,
                     location_of_expression(&node),
-                    "this 'as' never got a type, so there is nothing to convert from");
+                    "this 'as' never got a type, so there is nothing to convert from"
+                );
             }
 
             return &node;
@@ -88,7 +89,12 @@ namespace AST
 
             _changed = true;
             return emit_declared_conversion(
-                _current_module->nodes, operand, lookup.plan.decl, destination, at);
+                _current_module->nodes,
+                operand,
+                lookup.plan.decl,
+                destination,
+                at
+            );
         }
 
         // identity of a place is the place. keeping the TypeCastNode loaded `$x as int32&`

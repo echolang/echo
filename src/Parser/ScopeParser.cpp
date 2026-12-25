@@ -101,7 +101,8 @@ void Parser::finish_place_statement(Parser::Payload &payload, AST::ScopeNode &sc
     // a call-rooted target is never its field, and `f()[]` never reaches here because an append needs
     // storage the index arm of the postfix chain already refused a call
     scope.children.push_back(AST::make_ref(
-        payload.context.emplace_node<AST::AssignNode>(target, value, assign_token)));
+        payload.context.emplace_node<AST::AssignNode>(target, value, assign_token)
+    ));
 
     if (!cursor.is_type(Token::Type::t_semicolon)) {
         payload.collect_unexpected_token(Token::Type::t_semicolon);
@@ -263,7 +264,8 @@ AST::ScopeNode & Parser::parse_scope(
                     payload.context.code_ref(cursor.current()),
                     "'guard' at the head of a statement unwraps without binding - write "
                     "'guard <value> else { ... }'. a name goes on the left of the '=': "
-                    "'T $x = guard <value> else { ... }'");
+                    "'T $x = guard <value> else { ... }'"
+                );
                 cursor.try_skip_to_next_statement();
             } else if (auto *guard = parse_guard(payload, nullptr, false)) {
                 scope_node.children.push_back(AST::make_ref(*guard));
@@ -384,7 +386,9 @@ AST::ScopeNode & Parser::parse_scope(
             // modifier's token and its name, where the token run ahead of them only had to be scanned
             if (var != nullptr && var->is_static()) {
                 payload.collector.collect_issue<AST::Issue::StaticOutsideType>(
-                    payload.context.code_ref(var->static_token.value()), var->name_full());
+                    payload.context.code_ref(var->static_token.value()),
+                    var->name_full()
+                );
             }
         }
 

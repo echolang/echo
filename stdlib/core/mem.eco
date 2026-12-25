@@ -65,6 +65,15 @@ internal function out_of_memory() : void
 }
 
 /**
+ * Stops the program: a cursor that names no element was read. Never returns.
+ */
+#[inline]
+internal function cursor_names_nothing() : void
+{
+    cold_die('a cursor was read before advance() found an element');
+}
+
+/**
  * The three byte-level operations that move memory around without ever asking for any.
  *
  * Still bound straight to C, because there is nothing about them the compiler needs to know: they

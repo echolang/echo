@@ -106,14 +106,12 @@ namespace AST
 
         switch (inst.blame) {
         case InstantiationBlame::t_type_argument_count:
-            _collector.collect_issue<Issue::GenericError>(code_ref_for(mod, call->token_function_name),
-                "Wrong number of type arguments for generic function '" + tmpl->func_name() + "'");
+            _collector.collect_issue<Issue::GenericError>(code_ref_for(mod, call->token_function_name), "Wrong number of type arguments for generic function '" + tmpl->func_name() + "'");
             is_error = true;
             return std::nullopt;
 
         case InstantiationBlame::t_argument_count:
-            _collector.collect_issue<Issue::GenericError>(code_ref_for(mod, call->token_function_name),
-                fmt::format("Argument count mismatch for generic function '{}': it takes {}, {} given", tmpl->func_name(), tmpl->args.size() - tmpl->implicit_arg_count(), call->arguments.size() - tmpl->implicit_arg_count()));
+            _collector.collect_issue<Issue::GenericError>(code_ref_for(mod, call->token_function_name), fmt::format("Argument count mismatch for generic function '{}': it takes {}, {} given", tmpl->func_name(), tmpl->args.size() - tmpl->implicit_arg_count(), call->arguments.size() - tmpl->implicit_arg_count()));
             is_error = true;
             return std::nullopt;
 
@@ -124,7 +122,8 @@ namespace AST
                 code_ref_for(mod, call->token_function_name),
                 "Cannot infer type parameter '" + inst.param->name + "' of generic '"
                     + tmpl->func_name() + "' from the call arguments; specify it explicitly, e.g. "
-                    + tmpl->func_name() + "<...>(...)");
+                    + tmpl->func_name() + "<...>(...)"
+            );
             is_error = true;
             return std::nullopt;
 
@@ -134,7 +133,8 @@ namespace AST
                 if (!const_generic_token_fits(inst.param->value_type, written)) {
                     _collector.collect_issue<Issue::IntegerOverflow>(
                         code_ref_for(mod, call->token_function_name),
-                        const_generic_token_refusal(inst.param->value_type, written));
+                        const_generic_token_refusal(inst.param->value_type, written)
+                    );
                     is_error = true;
                     return std::nullopt;
                 }
@@ -147,7 +147,10 @@ namespace AST
                         inst.param->name,
                         tmpl->func_name(),
                         inst.constraint_label(),
-                        inst.bound));
+                        inst.constraint_atoms(),
+                        inst.bound
+                    )
+                );
             }
             is_error = true;
             return std::nullopt;
@@ -175,7 +178,9 @@ namespace AST
                     tmpl->func_name(),
                     inst.bound.get_type_desciption(),
                     tmpl->user_arg_number(inst.argument),
-                    got));
+                    got
+                )
+            );
             is_error = true;
             return std::nullopt;
         }
@@ -212,7 +217,8 @@ namespace AST
                 if (!argument_produces_no_value) {
                     _collector.collect_issue<Issue::GenericError>(
                         code_ref_for(mod, call->token_function_name),
-                        std::move(refusal.value()));
+                        std::move(refusal.value())
+                    );
                 }
                 is_error = true;
                 return std::nullopt;
@@ -221,7 +227,8 @@ namespace AST
             if (auto refusal = bare_generic_type_refusal(arg)) {
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(mod, call->token_function_name),
-                    std::move(refusal.value()));
+                    std::move(refusal.value())
+                );
                 is_error = true;
                 return std::nullopt;
             }
@@ -276,7 +283,8 @@ namespace AST
                         *at,
                         "generic '" + tmpl->func_name() + "' instantiated at type depth "
                             + std::to_string(depth)
-                            + ", which is likely a recursively growing type");
+                            + ", which is likely a recursively growing type"
+                    );
                     _depth_cap_reported = true;
                 }
             }
@@ -291,7 +299,8 @@ namespace AST
                         *at,
                         "generic instantiation safety limit (" + std::to_string(MAX_INSTANCES)
                             + ") exceeded while resolving '" + tmpl->func_name()
-                            + "' - this cap is an OOM guard, not a sign instantiation is looping");
+                            + "' - this cap is an OOM guard, not a sign instantiation is looping"
+                    );
                     _instance_cap_reported = true;
                 }
             }
@@ -579,7 +588,12 @@ namespace AST
 
             const bool had_decl = call->decl != nullptr;
             const auto result = resolver.settle(
-                *call, mod->nodes, code_ref_for(*mod, call->token_function_name), false, live_call.reach());
+                *call,
+                mod->nodes,
+                code_ref_for(*mod, call->token_function_name),
+                false,
+                live_call.reach()
+            );
 
             // a generic callee returns t_pending after choose_declaration has set `decl`. counting
             // only t_settled dropped that: the next round instantiates from `decl`, and without
@@ -619,14 +633,19 @@ namespace AST
             // here, so this is a real answer rather than a round that ran out
             if (call.static_owner.has_complex_type()) {
                 _collector.collect_issue<Issue::UnknownStaticFunction>(
-                    at, call.token_function_name.value(), call.static_owner.get_type_desciption());
+                    at,
+                    call.token_function_name.value(),
+                    call.static_owner.get_type_desciption()
+                );
                 return;
             }
 
             // nothing ever named an owner. reported at the `.`, which is where the missing information
             // belongs - the name is not the mistake
             _collector.collect_issue<Issue::UnboundShorthandCall>(
-                at_token(at, call.token_shorthand_dot), call.token_function_name.value());
+                at_token(at, call.token_shorthand_dot),
+                call.token_function_name.value()
+            );
             return;
         }
 
@@ -638,7 +657,9 @@ namespace AST
             }
 
             _collector.collect_issue<Issue::CannotConstructType>(
-                at, call.constructed_type.get_type_desciption());
+                at,
+                call.constructed_type.get_type_desciption()
+            );
             return;
         }
 
@@ -651,7 +672,10 @@ namespace AST
             }
 
             _collector.collect_issue<Issue::UnknownStaticFunction>(
-                at, call.token_function_name.value(), call.static_owner.get_type_desciption());
+                at,
+                call.token_function_name.value(),
+                call.static_owner.get_type_desciption()
+            );
             return;
         }
 
@@ -680,7 +704,8 @@ namespace AST
                 at,
                 call.token_function_name.value(),
                 receiver.get_type_desciption(),
-                place_root_of(call.arguments[0]));
+                place_root_of(call.arguments[0])
+            );
             return;
         }
 
@@ -728,7 +753,11 @@ namespace AST
             // written template owner unbound, so Queue::into at file scope is t_unbound_parameter
             if (call->decl != nullptr && call->decl->is_generic()) {
                 const Instantiation inst = can_instantiate(
-                    call->decl, *call, _collector, /*finalizing=*/true);
+                    call->decl,
+                    *call,
+                    _collector,
+                    /*finalizing=*/true
+                );
                 if (inst.blame == InstantiationBlame::t_unbound_parameter && inst.param != nullptr
                     && !call_mentions_a_type_param(*call)) {
                     _collector.collect_issue<Issue::UnresolvedTypeParameter>(
@@ -736,7 +765,8 @@ namespace AST
                         "Cannot infer type parameter '" + inst.param->name + "' of generic '"
                             + call->decl->func_name()
                             + "' from the call arguments; specify it explicitly, e.g. "
-                            + call->decl->func_name() + "<...>(...)");
+                            + call->decl->func_name() + "<...>(...)"
+                    );
                     call->settlement = CallSettlement::t_failed;
                 }
                 continue;
@@ -953,7 +983,8 @@ namespace AST
                         _collector.collect_issue<Issue::GenericError>(
                             code_ref_for(*mod, call->token_function_name),
                             "monomorphization did not converge after " + std::to_string(MAX_ROUNDS)
-                                + " rounds: generic '" + call->decl->func_name() + "' could not be resolved");
+                                + " rounds: generic '" + call->decl->func_name() + "' could not be resolved"
+                        );
                         break;
                     }
                 }
@@ -1067,7 +1098,8 @@ namespace AST
         std::string result = "Monomorphization instances\n{\n";
         result += DD::tabbify(
             section("Instances created (" + std::to_string(instance_lines.size()) + "):", instance_lines),
-            2);
+            2
+        );
         result += DD::tabbify(section("Rewired call sites:", call_lines), 2);
         result += DD::tabbify(section("Struct instantiations:", struct_lines), 2);
         result += "}\n";

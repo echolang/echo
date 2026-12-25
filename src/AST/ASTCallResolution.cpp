@@ -52,7 +52,8 @@ namespace AST
         // program links
         bool candidates_mention_operands(
             const std::vector<FunctionDeclNode *> &candidates,
-            const std::vector<ValueType> &operand_types)
+            const std::vector<ValueType> &operand_types
+        )
         {
             const auto names_the_same_type = [](const ValueType &a, const ValueType &b) {
                 return a.has_complex_type() && b.has_complex_type()
@@ -151,7 +152,8 @@ namespace AST
             ExprNode *&slot,
             const ValueType &expected,
             const TokenReference &at,
-            NodeCollection &nodes)
+            NodeCollection &nodes
+        )
         {
             if (slot == nullptr || expression_produces_no_value(*slot)) {
                 return;
@@ -185,7 +187,8 @@ namespace AST
             ExprNode *&slot,
             const ValueType &expected,
             const TokenReference &at,
-            NodeCollection &nodes)
+            NodeCollection &nodes
+        )
         {
             wrap_argument(slot, expected, at, nodes);
             residual_cast(slot, expected, nodes);
@@ -274,9 +277,12 @@ namespace AST
             std::vector<ExprNode *> &arguments,
             ExpectedAt expected_at,
             size_t parameter_count,
-            const CoreTypes &core, NodeCollection &nodes,
-            Collector &collector, const CodeRef &at,
-            const Reach &reach)
+            const CoreTypes &core,
+            NodeCollection &nodes,
+            Collector &collector,
+            const CodeRef &at,
+            const Reach &reach
+        )
         {
             bool ready = true;
 
@@ -430,8 +436,15 @@ namespace AST
         )
         {
             if (!bind_destination_typed_arguments(
-                    arguments, expected_at, parameter_count,
-                    collector.core_types, nodes, collector, at, reach)) {
+                arguments,
+                expected_at,
+                parameter_count,
+                collector.core_types,
+                nodes,
+                collector,
+                at,
+                reach
+            )) {
                 return CallResolver::Result::t_pending;
             }
 
@@ -483,7 +496,11 @@ namespace AST
         // a free call: the namespace it was written in, searched outward by the registry
         if (call.lookup_namespace != nullptr) {
             return _collector.functions.overloads(
-                call.lookup_name(), *call.lookup_namespace, reach, private_namespace_of(call.token_function_name));
+                call.lookup_name(),
+                *call.lookup_namespace,
+                reach,
+                private_namespace_of(call.token_function_name)
+            );
         }
 
         // a member call. the receiver is argument 0, already addressed by the parser as
@@ -565,7 +582,8 @@ namespace AST
                 call,
                 _collector.type_registry,
                 _collector.functions,
-                at.module);
+                at.module
+            );
 
             if (plan.kind == ConstructWrap::Kind::t_pending) {
                 saw_pending_construct = true;
@@ -587,7 +605,10 @@ namespace AST
             }
 
             ArgumentBinding binding = bind_arguments(
-                *candidate, call.arguments, call.argument_names);
+                *candidate,
+                call.arguments,
+                call.argument_names
+            );
 
             if (binding.kind != ArgumentBindKind::t_ok) {
                 continue;
@@ -608,7 +629,8 @@ namespace AST
                 _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                     "No constructor of '{}' accepts these arguments. Candidates are:{}",
                     failed_construct_type.get_type_desciption(),
-                    describe_candidates(failed_construct_ctors)), reach_note());
+                    describe_candidates(failed_construct_ctors)
+                ), reach_note());
                 return Result::t_failed;
             }
 
@@ -625,6 +647,9 @@ namespace AST
         // a unique non-operator `t_no` stays in the set so TypeChecker numbers the argument.
         // operators, and every other generic, are filtered when they cannot instantiate
         const bool lone_bind_survivor = bound.size() == 1;
+
+        // the first operator template that only its constraint kept out, which is the miss to name
+        std::optional<Instantiation> missed_constraint;
 
         std::vector<FunctionCandidate> match_candidates;
         match_candidates.reserve(bound.size());
@@ -666,9 +691,10 @@ namespace AST
                 // through a narrowing conversion when the template matched exactly
                 //
                 // the same question the monomorphizer asks of the call it commits to, asked here of
-                // a candidate that may be discarded - so only `fit` is read. the blame fields are
-                // deliberately ignored: a constraint that rejects a template filters it out of the
-                // set, and reporting it here would turn an overload the user never meant into an error
+                // a candidate that may be discarded - so only `fit` decides. the blame is kept
+                // for an operator nothing answers, and reported nowhere else: a constraint that
+                // rejects a template filters it out of the set, and reporting it here would turn
+                // an overload the user never meant into an error
                 //
                 // **the owner goes in here too, not only at the monomorphizer's ask.** a static
                 // overload set over a generic owner is scored against these substituted parameters,
@@ -681,7 +707,13 @@ namespace AST
                     _collector.type_registry,
                     explicit_type_args_of(call),
                     owner,
-                    slots.defers);
+                    slots.defers
+                );
+
+                if (candidate->is_operator() && !missed_constraint.has_value()
+                    && inst.blame == InstantiationBlame::t_constraint) {
+                    missed_constraint = inst;
+                }
 
                 // the template cannot be instantiated for these arguments at all, so it is not a
                 // candidate. this is also how a type constraint filters an overload set. a unique
@@ -771,7 +803,9 @@ namespace AST
                     fmt::format(
                         "The overload of '{}' cannot be chosen: '.{}(...)' has no type of its own, so "
                         "nothing here separates these:{}",
-                        name, shorthand->token_function_name.value(), describe_candidates(match.tied)));
+                        name, shorthand->token_function_name.value(), describe_candidates(match.tied)
+                    )
+                );
 
                 // **the shorthand is finished too, and saying so is what keeps this one diagnostic.**
                 // it is still unresolved, so the monomorphizer's finalizing sweep would reach it and
@@ -787,7 +821,8 @@ namespace AST
                 "The call to '{}' cannot be resolved: the types of its arguments are not known "
                 "here, and these overloads all remain possible:{}\nAn explicit cast on the "
                 "argument picks one.",
-                name, describe_candidates(match.tied)));
+                name, describe_candidates(match.tied)
+            ));
             return Result::t_failed;
 
         case FunctionMatch::Outcome::t_ambiguous:
@@ -796,7 +831,8 @@ namespace AST
             // was decided on types that are already known and no later round can break it
             _collector.collect_issue<Issue::AmbiguousCall>(at, fmt::format(
                 "The call to '{}' is ambiguous. These overloads all match equally well:{}",
-                name, describe_candidates(match.tied)));
+                name, describe_candidates(match.tied)
+            ));
             return Result::t_failed;
 
         case FunctionMatch::Outcome::t_no_viable:
@@ -833,8 +869,10 @@ namespace AST
                 // refusal from the other direction: one overload, taken by the matcher without
                 // consulting types at all, and refused by the coercion afterwards
                 const bool has_null_operand = std::any_of(
-                    call.arguments.begin(), call.arguments.end(),
-                    [](const ExprNode *operand) { return is_written_null(operand); });
+                    call.arguments.begin(),
+                    call.arguments.end(),
+                    [](const ExprNode *operand) { return is_written_null(operand); }
+                );
 
                 if (has_null_operand) {
                     _collector.collect_issue<Issue::NoMatchingOverload>(at, null_operand_refusal(spelling), reach_note());
@@ -855,32 +893,28 @@ namespace AST
                 // are by definition the author's
                 if (op != nullptr && !op->is_custom() && call.arguments.size() == 2
                     && !candidates_mention_operands(candidates, argument_types)) {
-                    _collector.collect_issue<Issue::NoMatchingOverload>(at,
-                        binary_unsupported_operands(op, parse_time_operand(call.arguments[0]), parse_time_operand(call.arguments[1])), reach_note());
+                    _collector.collect_issue<Issue::NoMatchingOverload>(at, binary_unsupported_operands(op, parse_time_operand(call.arguments[0]), parse_time_operand(call.arguments[1])), reach_note());
                     return Result::t_failed;
                 }
 
                 // **one that fits but for its constraint** is the near miss to name: `&$words[]` of strings
-                for (const FunctionDeclNode *candidate : candidates) {
-                    if (!candidate->is_generic() || candidate->args.size() != call.arguments.size()) {
-                        continue;
-                    }
-
-                    const Instantiation tried = can_instantiate(candidate, call, _collector);
-
-                    if (tried.blame == InstantiationBlame::t_constraint) {
-                        _collector.collect_issue<Issue::UnsatisfiedTypeConstraint>(at, unsatisfied_constraint_sentence(
-                            tried.param->name, name, tried.constraint_label(), tried.bound
-                        ));
-                        return Result::t_failed;
-                    }
+                if (missed_constraint.has_value()) {
+                    _collector.collect_issue<Issue::UnsatisfiedTypeConstraint>(at, unsatisfied_constraint_sentence(
+                        missed_constraint->param->name,
+                        name,
+                        missed_constraint->constraint_label(),
+                        missed_constraint->constraint_atoms(),
+                        missed_constraint->bound
+                    ));
+                    return Result::t_failed;
                 }
 
                 if (match.tied.empty()) {
                     _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                         "no overload of operator '{}' accepts {}. Declare one for it, or convert the "
                         "operands first.",
-                        spelling, describe_operands(argument_types)), reach_note());
+                        spelling, describe_operands(argument_types)
+                    ), reach_note());
                     return Result::t_failed;
                 }
             }
@@ -889,13 +923,15 @@ namespace AST
                 _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                     "No constructor of '{}' accepts these arguments. Candidates are:{}",
                     call.constructed_type.get_type_desciption(),
-                    describe_candidates(match.tied.empty() ? candidates : match.tied)), reach_note());
+                    describe_candidates(match.tied.empty() ? candidates : match.tied)
+                ), reach_note());
                 return Result::t_failed;
             }
 
             _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                 "No overload of '{}' accepts these arguments. Candidates are:{}",
-                name, describe_candidates(match.tied.empty() ? candidates : match.tied)), reach_note());
+                name, describe_candidates(match.tied.empty() ? candidates : match.tied)
+            ), reach_note());
             return Result::t_failed;
         }
 
@@ -977,7 +1013,11 @@ namespace AST
 
         for (size_t i = 0; i < call.arguments.size() && i < signature.parameter_types.size(); i++) {
             coerce_argument(
-                call.arguments[i], signature.parameter_types[i], call.token, nodes);
+                call.arguments[i],
+                signature.parameter_types[i],
+                call.token,
+                nodes
+            );
         }
 
         call.settlement = CallSettlement::t_settled;
@@ -1049,7 +1089,10 @@ namespace AST
             // `.make(5)` at `take<A>(Dep<A>)` has to name Dep<A> as owner before we wait
             // for the instance. names stay on the call so can_instantiate can still bind
             const ArgumentBinding binding = bind_arguments(
-                *call.decl, call.arguments, call.argument_names);
+                *call.decl,
+                call.arguments,
+                call.argument_names
+            );
             if (binding.kind == ArgumentBindKind::t_ok) {
                 seed_bound_static_owners(call, call.decl, binding, _collector);
             }

@@ -169,7 +169,8 @@ void DebugPrintCodegen::render(
     // something a program can be written to produce
     throw _ctx.error(fmt::format(
         "'dprint' has no rendering for '{}' {}",
-        type.get_type_desciption(), _ctx.function_context()));
+        type.get_type_desciption(), _ctx.function_context()
+    ));
 }
 
 const char *DebugPrintCodegen::cut_reason(const AST::ComplexType &complex, size_t depth) const
@@ -284,7 +285,12 @@ void DebugPrintCodegen::render_property(
     const std::string slot_name = fmt::format("dprint.{}", property.name);
 
     LValue slot = _ctx.lvalues->property_place(
-        structure, aggregate, property.index, property.type, slot_name.c_str());
+        structure,
+        aggregate,
+        property.index,
+        property.type,
+        slot_name.c_str()
+    );
 
     text(indent_for(depth));
     render(slot, fmt::format("${} = ", property.name), depth);
@@ -334,8 +340,14 @@ void DebugPrintCodegen::render_enum(
     const AST::ValueType tag_type = complex->get_property_type(AST::k_enum_tag_index);
     llvm::Value *tag = _ctx.lvalues->gen_load(
         _ctx.lvalues->property_place(
-            structure, place, AST::k_enum_tag_index, tag_type, "dprint.enum.tag"),
-        "dprint.enum.tag").scalar();
+            structure,
+            place,
+            AST::k_enum_tag_index,
+            tag_type,
+            "dprint.enum.tag"
+        ),
+        "dprint.enum.tag"
+    ).scalar();
 
     llvm::Function *function = _ctx.builder->GetInsertBlock()->getParent();
     llvm::BasicBlock *join = llvm::BasicBlock::Create(*_ctx.llvm_context, "dprint.enum.join", function);
@@ -353,14 +365,22 @@ void DebugPrintCodegen::render_enum(
         flush();
         llvm::Value *want = llvm::ConstantInt::get(tag_ty, static_cast<uint64_t>(entry.discriminant), /*isSigned=*/true);
         _ctx.builder->CreateCondBr(
-            _ctx.builder->CreateICmpEQ(tag, want, "dprint.enum.hit"), arm, next);
+            _ctx.builder->CreateICmpEQ(tag, want, "dprint.enum.hit"),
+            arm,
+            next
+        );
 
         _ctx.set_insert_point(arm);
         _pending_block = nullptr;
 
         for (size_t i = 0; i < entry.payload_field_count; i++) {
             render_property(
-                place, structure, *complex, entry.first_payload_property + i, depth + 1);
+                place,
+                structure,
+                *complex,
+                entry.first_payload_property + i,
+                depth + 1
+            );
         }
 
         close_arm(join);
@@ -418,7 +438,11 @@ void DebugPrintCodegen::render_class(
     _pending_block = nullptr;
 
     llvm::Value *payload = _ctx.builder->CreateStructGEP(
-        layout.box, handle, ClassBox::payload_index, "dprint.payload");
+        layout.box,
+        handle,
+        ClassBox::payload_index,
+        "dprint.payload"
+    );
 
     LValue payload_place { payload, type, place.provenance };
     render_properties(payload_place, *complex, type_name, label, depth);
@@ -442,7 +466,9 @@ void DebugPrintCodegen::render_optional(
     // having an address rather than a value is a reason to load the wrapper first, not a reason to
     // re-derive how the two shapes of a `T?` are told apart
     llvm::Value *has = _ctx.types->gen_has_value(
-        CodegenValue::aggregate(place.address, box, place.provenance), type);
+        CodegenValue::aggregate(place.address, box, place.provenance),
+        type
+    );
 
     llvm::BasicBlock *some_block = nullptr;
     llvm::BasicBlock *join = open_branch(_ctx.builder->CreateNot(has, "dprint.absent"), "dprint.none", some_block);
@@ -469,7 +495,9 @@ void DebugPrintCodegen::render_string(const LValue &place, const AST::ValueType 
 {
     llvm::Value *loaded = _ctx.lvalues->gen_load(place, "dprint.str").scalar();
     const auto [bytes, size] = _ctx.gen_string_window(
-        _ctx.string_as_view(loaded, type, "dprint.str."), "dprint.str.");
+        _ctx.string_as_view(loaded, type, "dprint.str."),
+        "dprint.str."
+    );
 
     // **`%.*s` is why this can share the surrounding printf.** C requires `%s` with a precision to read
     // at most that many bytes from an array that need not be NUL-terminated, which is exactly the shape
@@ -481,8 +509,11 @@ void DebugPrintCodegen::render_string(const LValue &place, const AST::ValueType 
     //
     // the precision argument is an `int`, so the usize is narrowed through the one conversion table
     llvm::Value *precision = _ctx.types->coerce_value(
-        CodegenValue::scalar(size), AST::ValueType(AST::ValueTypePrimitive::t_usize),
-        AST::ValueType(AST::ValueTypePrimitive::t_int32), *_ctx.current_cmp_unit).scalar();
+        CodegenValue::scalar(size),
+        AST::ValueType(AST::ValueTypePrimitive::t_usize),
+        AST::ValueType(AST::ValueTypePrimitive::t_int32),
+        *_ctx.current_cmp_unit
+    ).scalar();
 
     text("\"");
     _pending_args.push_back(precision);
@@ -504,12 +535,15 @@ void DebugPrintCodegen::render_primitive(llvm::Value *value, const AST::ValueTyp
     }
 
     PrintfConversion conversion = printf_conversion_for(
-        type, _ctx.size_int_ty()->getBitWidth() / 8);
+        type,
+        _ctx.size_int_ty()->getBitWidth() / 8
+    );
 
     if (conversion.format == nullptr) {
         throw _ctx.error(fmt::format(
             "'dprint' has no conversion for '{}' {}",
-            type.get_type_desciption(), _ctx.function_context()));
+            type.get_type_desciption(), _ctx.function_context()
+        ));
     }
 
     // the two rows `dprint` overrides. the *promotion* is shared - both floats reach printf as a double
@@ -527,7 +561,11 @@ void DebugPrintCodegen::render_primitive(llvm::Value *value, const AST::ValueTyp
     // through the one conversion table, which takes the extend from the source's signedness and hands an
     // already-wide value straight back
     arg(conversion.format, _ctx.types->coerce_value(
-        CodegenValue::scalar(value), type, AST::ValueType(conversion.promoted), *_ctx.current_cmp_unit).scalar());
+        CodegenValue::scalar(value),
+        type,
+        AST::ValueType(conversion.promoted),
+        *_ctx.current_cmp_unit
+    ).scalar());
 }
 
 void DebugPrintCodegen::text(std::string_view literal)
@@ -569,7 +607,10 @@ void DebugPrintCodegen::address(llvm::Value *pointer)
     // `%llx` and an i64 rather than `%p` and the pointer: the width is then the compiler's to state
     // rather than the varargs ABI's to guess, and every host this targets has a 64-bit address
     arg("0x%llx", _ctx.builder->CreatePtrToInt(
-        pointer, llvm::Type::getInt64Ty(*_ctx.llvm_context), "dprint.addr"));
+        pointer,
+        llvm::Type::getInt64Ty(*_ctx.llvm_context),
+        "dprint.addr"
+    ));
 }
 
 void DebugPrintCodegen::flush()

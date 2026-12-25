@@ -1,10 +1,10 @@
-// `law::assert` states a fact where it stands: shown there from what holds, known after it, and never
+// `law::shows` states a fact where it stands: shown there from what holds, known after it, and never
 // run, so it costs a loop nothing a debug `assert` would
 
 function halfway(usize $lo, usize $hi) : usize
 {
     usize $m = $lo + ($hi - $lo) / 2;
-    law::assert($lo <= $m && $m <= $hi);
+    law::shows($lo <= $m && $m <= $hi);
 
     return $m;
 }
@@ -15,7 +15,7 @@ function count_down(uint32 $n) : uint32
 
     while ($left > 0) {
         law::invariant($left <= $n);
-        law::assert($left - 1 < $n);
+        law::shows($left - 1 < $n);
         $left = $left - 1;
     }
 

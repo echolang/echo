@@ -178,7 +178,8 @@ void TypeLowering::store_aggregate_fieldwise(llvm::Value *value, llvm::Value *sl
             store_aggregate_fieldwise(
                 _ctx.builder->CreateExtractValue(value, i),
                 _ctx.builder->CreateStructGEP(structure, slot, i),
-                structure->getElementType(i));
+                structure->getElementType(i)
+            );
         }
 
         return;
@@ -189,7 +190,8 @@ void TypeLowering::store_aggregate_fieldwise(llvm::Value *value, llvm::Value *sl
             store_aggregate_fieldwise(
                 _ctx.builder->CreateExtractValue(value, static_cast<unsigned>(i)),
                 _ctx.builder->CreateConstInBoundsGEP2_64(array, slot, 0, i),
-                array->getElementType());
+                array->getElementType()
+            );
         }
 
         return;
@@ -210,7 +212,8 @@ void TypeLowering::emit_returned_value(const CodegenValue &value)
                     align,
                     value.value,
                     align,
-                    _ctx.layout().getTypeAllocSize(_ctx.sret_type));
+                    _ctx.layout().getTypeAllocSize(_ctx.sret_type)
+                );
             }
 
             _ctx.builder->CreateRetVoid();
@@ -276,7 +279,11 @@ llvm::Value *TypeLowering::outgoing_argument(
 
     if (value.is_aggregate()) {
         return _ctx.builder->CreateAlignedLoad(
-            abi.coerce_type, value.value, natural_align, "arg.coerce");
+            abi.coerce_type,
+            value.value,
+            natural_align,
+            "arg.coerce"
+        );
     }
 
     llvm::AllocaInst *slot = _ctx.entry_alloca(natural, "arg.slot");
@@ -527,7 +534,8 @@ llvm::Function *TypeLowering::ensure_function_adapt(
     if (target == nullptr) {
         throw _ctx.error(fmt::format(
             "function reference has no symbol to adapt {}",
-            _ctx.function_context()));
+            _ctx.function_context()
+        ));
     }
 
     const AST::ValueType fn_type = c_abi
@@ -538,7 +546,8 @@ llvm::Function *TypeLowering::ensure_function_adapt(
     llvm::FunctionType *adapt_ty = get_llvm_function_type(
         signature,
         *_ctx.current_cmp_unit,
-        shape);
+        shape
+    );
 
     const ReturnAbi abi = c_abi
         ? ReturnAbi{}
@@ -548,7 +557,8 @@ llvm::Function *TypeLowering::ensure_function_adapt(
         adapt_ty,
         c_abi ? llvm::GlobalValue::InternalLinkage : llvm::GlobalValue::LinkOnceODRLinkage,
         name,
-        _ctx.current_module());
+        _ctx.current_module()
+    );
 
     apply_c_integer_ext(*adapt, signature, shape);
 
@@ -601,8 +611,10 @@ llvm::Function *TypeLowering::ensure_function_adapt(
     // writes through null
     if (abi.is_indirect()) {
         call->setAttributes(call->getAttributes().addParamAttributes(
-            *_ctx.llvm_context, 0,
-            indirect_return_attributes(*_ctx.llvm_context, abi, _ctx.layout())));
+            *_ctx.llvm_context,
+            0,
+            indirect_return_attributes(*_ctx.llvm_context, abi, _ctx.layout())
+        ));
     }
 
     if (adapt->getReturnType()->isVoidTy()) {
@@ -802,7 +814,8 @@ llvm::StructType *TypeLowering::create_llvm_struct_decl(const AST::TypeDeclNode 
     if (node->complex_type().is_opaque_kind()) {
         throw _ctx.error(fmt::format(
             "incomplete type '{}' reached struct lowering - this is a compiler defect",
-            node->type_name()));
+            node->type_name()
+        ));
     }
 
     // idempotent, because more than one thing lowers a declaration: build_struct_maps walks every
@@ -881,7 +894,8 @@ void TypeLowering::fill_interned_body(
         _ctx,
         [&](const AST::ValueType &field) {
             return get_llvm_type(field, cmp_unit);
-        });
+        }
+    );
 }
 
 void TypeLowering::build_class_box(
@@ -972,13 +986,16 @@ void TypeLowering::build_class_box(
                 ? conformances
                 : llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(opaque_ptr));
             info_values[ClassTypeInfo::flags_index] = llvm::ConstantInt::get(
-                i64, AST::counts_are_atomic(type) ? ClassTypeInfo::atomic_flag : 0);
+                i64,
+                AST::counts_are_atomic(type) ? ClassTypeInfo::atomic_flag : 0
+            );
 
             // `__eco_release_env` loads this and calls it when the count hits zero. a class's
             // own thunk still calls ComplexType::deinit directly - this slot is for the
             // environment, whose type is gone at the release site
             llvm::Constant *deinit = llvm::ConstantPointerNull::get(
-                llvm::cast<llvm::PointerType>(opaque_ptr));
+                llvm::cast<llvm::PointerType>(opaque_ptr)
+            );
 
             if (AST::FunctionDeclNode *fn = type.deinit()) {
                 // create_llvm_func_decl is the one owner of this symbol. getOrInsertFunction
@@ -991,7 +1008,8 @@ void TypeLowering::build_class_box(
 
             return llvm::ConstantStruct::get(info_type, info_values);
         },
-        cmp_unit);
+        cmp_unit
+    );
 
     Compiler::LLVM::mark_process_identity(*typeinfo);
     row_of().typeinfo = typeinfo;
@@ -1056,27 +1074,37 @@ void TypeLowering::gen_type_id(AST::FunctionCallExprNode &node)
     if (decl->instantiation_args.size() != 1) {
         throw _ctx.error(fmt::format(
             "Builtin 'type_id' expects exactly one type argument, got {} {}",
-            decl->instantiation_args.size(), _ctx.function_context()));
+            decl->instantiation_args.size(), _ctx.function_context()
+        ));
     }
 
     llvm::GlobalVariable *identity = get_or_create_type_identity(
-        decl->instantiation_args[0], *_ctx.current_cmp_unit);
+        decl->instantiation_args[0],
+        *_ctx.current_cmp_unit
+    );
 
     llvm::Type *agg_type = get_llvm_type(decl->get_return_type(), *_ctx.current_cmp_unit);
 
     const AST::ComplexType::Property *desc = _ctx.core_types().property(
-        AST::CoreTypeKind::t_type_id, "desc");
+        AST::CoreTypeKind::t_type_id,
+        "desc"
+    );
 
     if (desc == nullptr) {
         throw _ctx.error(fmt::format(
             "'{}' has no property '$desc' {}",
             _ctx.core_types().spelling(AST::CoreTypeKind::t_type_id),
-            _ctx.function_context()));
+            _ctx.function_context()
+        ));
     }
 
     llvm::Value *agg = llvm::UndefValue::get(agg_type);
     agg = _ctx.builder->CreateInsertValue(
-        agg, identity, { static_cast<unsigned>(desc->index) }, "type_id");
+        agg,
+        identity,
+        { static_cast<unsigned>(desc->index) },
+        "type_id"
+    );
     _ctx.push_scalar(agg);
 }
 
@@ -1107,7 +1135,8 @@ llvm::Constant *TypeLowering::conformance_table_constant(
         llvm::Constant *identity =
             get_or_create_interface_identity(*conformance.get_complex_type(), cmp_unit);
         llvm::Constant *vtable = llvm::ConstantPointerNull::get(
-            llvm::cast<llvm::PointerType>(opaque_ptr));
+            llvm::cast<llvm::PointerType>(opaque_ptr)
+        );
 
         if (with_vtables) {
             if (llvm::Constant *filled = get_or_create_vtable(class_type, conformance, cmp_unit)) {
@@ -1135,7 +1164,8 @@ llvm::Constant *TypeLowering::build_conformance_table(
     llvm::Constant *table = get_or_create_odr_constant(
         type.mangled_token() + ".conformances",
         [&] { return conformance_table_constant(type, unit, _function_maps_ready); },
-        cmp_unit);
+        cmp_unit
+    );
 
     // struct maps run before function maps, so the rows start `{ identity, null }`. remember
     // the unit that emitted this copy - fill has to rewrite every ODR definition, not the
@@ -1155,7 +1185,9 @@ void TypeLowering::fill_unit_conformance_table(const AST::ComplexType &type, Cmp
     }
 
     llvm::GlobalVariable *slot = cmp_unit.llvm_module->getGlobalVariable(
-        type.mangled_token() + ".conformances", true);
+        type.mangled_token() + ".conformances",
+        true
+    );
 
     if (slot == nullptr) {
         return;
@@ -1222,7 +1254,8 @@ llvm::GlobalVariable *TypeLowering::get_or_create_odr_constant(
         /*isConstant=*/true,
         llvm::GlobalValue::LinkOnceODRLinkage,
         initializer,
-        name);
+        name
+    );
 }
 
 Compiler::LLVM::ClassLayout TypeLowering::get_or_create_class_layout(
@@ -1248,7 +1281,8 @@ Compiler::LLVM::ClassLayout TypeLowering::get_or_create_class_layout(
             "Class '{}' is not declared in compilation unit '{}' ({})",
             type->name.value_or("<anonymous>"),
             cmp_unit.ast_module ? cmp_unit.ast_module->name : "<unknown>",
-            _ctx.function_context()));
+            _ctx.function_context()
+        ));
     }
 
     // a struct registered before the declaration was known to be a class cannot happen - the kind is
@@ -1398,9 +1432,16 @@ llvm::Value *TypeLowering::gen_has_value(const CodegenValue &value, const AST::V
 
     if (type.is_wrapped_optional()) {
         llvm::Value *has_ptr = _ctx.builder->CreateStructGEP(
-            value.aggregate_type, value.value, AST::k_optional_has_index, "opt.has.ptr");
+            value.aggregate_type,
+            value.value,
+            AST::k_optional_has_index,
+            "opt.has.ptr"
+        );
         return _ctx.builder->CreateLoad(
-            llvm::Type::getInt1Ty(*_ctx.llvm_context), has_ptr, "opt.has");
+            llvm::Type::getInt1Ty(*_ctx.llvm_context),
+            has_ptr,
+            "opt.has"
+        );
     }
 
     return _ctx.builder->CreateIsNotNull(value.value, "has_value");
@@ -1429,7 +1470,11 @@ LValue TypeLowering::unwrapped_place(const LValue &optional, const AST::ValueTyp
 
     llvm::Type *opt_llvm = get_llvm_type(optional_ty, *_ctx.current_cmp_unit);
     llvm::Value *payload_addr = _ctx.builder->CreateStructGEP(
-        opt_llvm, optional.address, AST::k_optional_value_index, "opt.val.ptr");
+        opt_llvm,
+        optional.address,
+        AST::k_optional_value_index,
+        "opt.val.ptr"
+    );
     return LValue{
         payload_addr,
         AST::unwrapped_type_of(optional_ty),
@@ -1448,7 +1493,9 @@ CodegenValue TypeLowering::gen_unwrapped(const CodegenValue &value, const AST::V
     }
 
     const LValue payload = unwrapped_place(
-        LValue{ value.value, type, value.provenance }, type);
+        LValue{ value.value, type, value.provenance },
+        type
+    );
     llvm::Type *payload_type = llvm::cast<llvm::StructType>(value.aggregate_type)
         ->getElementType(AST::k_optional_value_index);
 
@@ -1457,7 +1504,8 @@ CodegenValue TypeLowering::gen_unwrapped(const CodegenValue &value, const AST::V
     }
 
     return CodegenValue::scalar(
-        _ctx.builder->CreateLoad(payload_type, payload.address, "opt.val"));
+        _ctx.builder->CreateLoad(payload_type, payload.address, "opt.val")
+    );
 }
 
 CodegenValue TypeLowering::gen_absent(
@@ -1633,7 +1681,8 @@ llvm::Constant *TypeLowering::get_or_create_vtable(
             auto *table_type = llvm::ArrayType::get(opaque_ptr, slots.size());
             return llvm::ConstantArray::get(table_type, slots);
         },
-        cmp_unit);
+        cmp_unit
+    );
 }
 
 llvm::FunctionType *TypeLowering::get_llvm_function_type(
@@ -1717,7 +1766,8 @@ llvm::Type *TypeLowering::get_llvm_type(const AST::ValueType &type, const Compil
                 "Struct '{}' is not declared in compilation unit '{}' ({})",
                 complex->name.value_or("<anonymous>"),
                 cmp_unit.ast_module ? cmp_unit.ast_module->name : "<unknown>",
-                _ctx.function_context()));
+                _ctx.function_context()
+            ));
         }
 
         return cmp_unit.structure_table->get_structure(struct_id).llvm_struct;
@@ -1730,7 +1780,8 @@ llvm::Type *TypeLowering::get_llvm_type(const AST::ValueType &type, const Compil
     if (type.is_opaque()) {
         throw _ctx.error(fmt::format(
             "incomplete type '{}' reached lowering as a value - this is a compiler defect",
-            type.get_type_desciption()));
+            type.get_type_desciption()
+        ));
     }
 
     if (type.is_type_param()) {
@@ -1741,35 +1792,41 @@ llvm::Type *TypeLowering::get_llvm_type(const AST::ValueType &type, const Compil
             declared_at = fmt::format(
                 " declared at {}:{}",
                 param->name_token.value().line(),
-                param->name_token.value().char_offset());
+                param->name_token.value().char_offset()
+            );
         }
 
         throw _ctx.error(fmt::format(
             "Cannot lower unresolved generic type parameter '{}'{} {}: generics must be "
             "instantiated with concrete types before compilation",
-            param->describe(), declared_at, _ctx.function_context()));
+            param->describe(), declared_at, _ctx.function_context()
+        ));
     }
 
     if (type.is_inline_array()) {
         throw _ctx.error(fmt::format(
             "Cannot lower inline array '{}' with an unbound length {}",
-            type.get_type_desciption(), _ctx.function_context()));
+            type.get_type_desciption(), _ctx.function_context()
+        ));
     }
 
     if (type.is_simd()) {
         throw _ctx.error(fmt::format(
             "Cannot lower vector '{}' with an unbound length {}",
-            type.get_type_desciption(), _ctx.function_context()));
+            type.get_type_desciption(), _ctx.function_context()
+        ));
     }
 
     if (type.is_const_value()) {
         throw _ctx.error(fmt::format(
             "Cannot lower a const generic value '{}' as a machine type {}",
-            type.get_type_desciption(), _ctx.function_context()));
+            type.get_type_desciption(), _ctx.function_context()
+        ));
     }
 
     throw _ctx.error(fmt::format(
-        "Unsupported type '{}' {}", type.get_type_desciption(), _ctx.function_context()));
+        "Unsupported type '{}' {}", type.get_type_desciption(), _ctx.function_context()
+    ));
 }
 
 llvm::Type *TypeLowering::get_llvm_type(const AST::ValueTypePrimitive type)
@@ -1778,12 +1835,14 @@ llvm::Type *TypeLowering::get_llvm_type(const AST::ValueTypePrimitive type)
         AST::ValueType(type),
         *_ctx.llvm_context,
         _ctx.layout(),
-        [](const AST::ComplexType *) -> llvm::Type * { return nullptr; });
+        [](const AST::ComplexType *) -> llvm::Type * { return nullptr; }
+    );
 
     if (ty == nullptr) {
         throw _ctx.error(fmt::format(
             "Unsupported primitive type '{}' {}",
-            AST::get_primitive_name(type), _ctx.function_context()));
+            AST::get_primitive_name(type), _ctx.function_context()
+        ));
     }
 
     return ty;
@@ -1815,7 +1874,8 @@ llvm::Value *TypeLowering::coerce_ssa(llvm::Value *value, const AST::ValueType &
         if (vtable == nullptr) {
             throw _ctx.error(fmt::format(
                 "no vtable for '{}' as '{}' {}",
-                source.get_type_desciption(), target.get_type_desciption(), _ctx.function_context()));
+                source.get_type_desciption(), target.get_type_desciption(), _ctx.function_context()
+            ));
         }
 
         llvm::Value *erased = llvm::UndefValue::get(iface_llvm_type());
@@ -1830,7 +1890,8 @@ llvm::Value *TypeLowering::coerce_ssa(llvm::Value *value, const AST::ValueType &
     if (source.is_wrapped_optional() || target.is_wrapped_optional()) {
         throw _ctx.error(fmt::format(
             "optional wrap/unwrap reached the SSA conversion table from '{}' to '{}' {}",
-            from.get_type_desciption(), to.get_type_desciption(), _ctx.function_context()));
+            from.get_type_desciption(), to.get_type_desciption(), _ctx.function_context()
+        ));
     }
 
     // an address is passed along as the address it is. reinterpreting one as pointing at a
@@ -1948,7 +2009,8 @@ CodegenValue TypeLowering::coerce_value(
         if (AST::is_undetermined_type(from)) {
             throw _ctx.error(fmt::format(
                 "an untyped value reached a '{}' destination - a null here was never bound to its type {}",
-                to.get_type_desciption(), _ctx.function_context()));
+                to.get_type_desciption(), _ctx.function_context()
+            ));
         }
 
         const AST::ValueType source_payload = AST::arrival_source_of(from, to);
@@ -1965,10 +2027,18 @@ CodegenValue TypeLowering::coerce_value(
         if (payload.is_aggregate() || aggregate_lives_in_memory(opt_ty, _ctx.layout())) {
             llvm::Value *slot = _ctx.entry_alloca(opt_ty, "opt.wrap");
             llvm::Value *has_ptr = _ctx.builder->CreateStructGEP(
-                opt_ty, slot, AST::k_optional_has_index, "opt.has.ptr");
+                opt_ty,
+                slot,
+                AST::k_optional_has_index,
+                "opt.has.ptr"
+            );
             _ctx.builder->CreateStore(has, has_ptr);
             llvm::Value *val_ptr = _ctx.builder->CreateStructGEP(
-                opt_ty, slot, AST::k_optional_value_index, "opt.val.ptr");
+                opt_ty,
+                slot,
+                AST::k_optional_value_index,
+                "opt.val.ptr"
+            );
             _ctx.lvalues->gen_store(LValue{ val_ptr, target_payload }, payload);
 
             if (aggregate_lives_in_memory(opt_ty, _ctx.layout())) {
@@ -1976,16 +2046,25 @@ CodegenValue TypeLowering::coerce_value(
             }
 
             return CodegenValue::scalar(
-                _ctx.builder->CreateLoad(opt_ty, slot, "opt.wrap"));
+                _ctx.builder->CreateLoad(opt_ty, slot, "opt.wrap")
+            );
         }
 
         llvm::Value *ssa_payload = _ctx.materialize(payload, "opt.payload");
         llvm::Value *wrapped = llvm::UndefValue::get(opt_ty);
         wrapped = _ctx.builder->CreateInsertValue(
-            wrapped, has, { AST::k_optional_has_index }, "opt.has");
+            wrapped,
+            has,
+            { AST::k_optional_has_index },
+            "opt.has"
+        );
 
         return CodegenValue::scalar(_ctx.builder->CreateInsertValue(
-            wrapped, ssa_payload, { AST::k_optional_value_index }, "opt.val"));
+            wrapped,
+            ssa_payload,
+            { AST::k_optional_value_index },
+            "opt.val"
+        ));
     }
 
     if (from.is_wrapped_optional() && !to.is_nullable()) {
@@ -1993,7 +2072,8 @@ CodegenValue TypeLowering::coerce_value(
             gen_unwrapped(value, from),
             AST::ValueType::make_non_nullable(from),
             to,
-            cmp_unit);
+            cmp_unit
+        );
     }
 
     // both sides nullable and not identical - `int32? -> int64?`. **passed through unconverted**:
@@ -2013,7 +2093,8 @@ CodegenValue TypeLowering::coerce_value(
         }
 
         return CodegenValue::scalar(
-            coerce_ssa(_ctx.materialize(value, "agg.coerce"), from, to, cmp_unit));
+            coerce_ssa(_ctx.materialize(value, "agg.coerce"), from, to, cmp_unit)
+        );
     }
 
     llvm::Value *coerced = coerce_ssa(value.scalar(), from, to, cmp_unit);

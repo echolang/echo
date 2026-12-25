@@ -235,7 +235,12 @@ void StmtCodegen::gen_var_decl(AST::VarDeclNode &node)
         _ctx.lvalues->gen_store(
             LValue{ slot, node.type_node()->type },
             _ctx.types->coerce_value(
-                init_value, node.init_expr->result_type(), node.type_node()->type, *_ctx.current_cmp_unit));
+                init_value,
+                node.init_expr->result_type(),
+                node.type_node()->type,
+                *_ctx.current_cmp_unit
+            )
+        );
     }
 }
 
@@ -287,7 +292,8 @@ void StmtCodegen::gen_function_decl(AST::FunctionDeclNode &node)
     if (func == nullptr) {
         throw _ctx.error(fmt::format(
             "'{}' has no symbol in module '{}', so its body cannot be emitted there.",
-            node.func_name(), _ctx.current_cmp_unit->ast_module->name));
+            node.func_name(), _ctx.current_cmp_unit->ast_module->name
+        ));
     }
 
     // already emitted into this unit. An ODR-shared body is reachable twice - once from the drain's queue
@@ -379,7 +385,10 @@ void StmtCodegen::gen_function_decl(AST::FunctionDeclNode &node)
 
         arg.setName(declared->name());
         llvm::AllocaInst *alloca = _ctx.types->incoming_argument(
-            arg, declared->type(), TypeLowering::calling_shape_of(node));
+            arg,
+            declared->type(),
+            TypeLowering::calling_shape_of(node)
+        );
         _ctx.var_map[declared] = alloca;
 
         // 1-based, which is the whole of what distinguishes a parameter from a local in DWARF
@@ -539,7 +548,8 @@ void StmtCodegen::gen_guard(AST::GuardNode &node)
             _ctx.gen_value(*node.presence_test),
             node.presence_test->result_type(),
             AST::ValueType(AST::ValueTypePrimitive::t_bool),
-            *_ctx.current_cmp_unit).scalar();
+            *_ctx.current_cmp_unit
+        ).scalar();
     }
     else {
         // **evaluated exactly once.** the same value is tested and then stored, which is what makes
@@ -583,7 +593,8 @@ void StmtCodegen::gen_guard(AST::GuardNode &node)
         // is *given* is the arm's question, how it is seated is the statement's
         _ctx.lvalues->gen_store(
             LValue{ slot, node.decl->type() },
-            _ctx.types->coerce_value(bound, bound_type, node.decl->type(), *_ctx.current_cmp_unit));
+            _ctx.types->coerce_value(bound, bound_type, node.decl->type(), *_ctx.current_cmp_unit)
+        );
     }
 
     // and control falls out of the *bound* block into whatever follows the guard, which is the whole
@@ -767,7 +778,8 @@ void StmtCodegen::gen_loop_control(AST::LoopControlNode &node)
     }
 
     _ctx.builder->CreateBr(
-        node.kind == AST::LoopControlKind::t_break ? target.break_block : target.continue_block);
+        node.kind == AST::LoopControlKind::t_break ? target.break_block : target.continue_block
+    );
 }
 
 void StmtCodegen::gen_assign(AST::AssignNode &node)
@@ -823,7 +835,12 @@ void StmtCodegen::gen_assign(AST::AssignNode &node)
     _ctx.lvalues->gen_store(
         place,
         _ctx.types->coerce_value(
-            new_value, node.value_expr->result_type(), place.storage_type, *_ctx.current_cmp_unit));
+            new_value,
+            node.value_expr->result_type(),
+            place.storage_type,
+            *_ctx.current_cmp_unit
+        )
+    );
 
     if (old_handle != nullptr) {
         _ctx.classes->gen_release_value(old_handle, place.storage_type);

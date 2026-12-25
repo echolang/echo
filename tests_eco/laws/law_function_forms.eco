@@ -23,7 +23,7 @@ struct Tank
     static function level_after(Tank $t, uint32 $by) : uint32
     {
         $t->pour($by);
-        law::assert($t->level == Tank::poured(Tank($t->level), 0));
+        law::shows($t->level == Tank::poured(Tank($t->level), 0));
         return $t->level;
     }
 }

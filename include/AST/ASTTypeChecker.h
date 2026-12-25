@@ -200,7 +200,7 @@ namespace AST
         // the `law::` steps a loop body leads with, where they may stand
         std::unordered_set<const FunctionCallExprNode *> _loop_steps;
 
-        // how many `law::invariant`, `law::assert` and `law::decreases` arguments the walk is inside
+        // how many `law::invariant`, `law::shows` and `law::decreases` arguments the walk is inside
         size_t _law_step_depth = 0;
 
         // the argument of the `law::defined` being walked, which may answer nothing
@@ -457,7 +457,10 @@ namespace AST
         // by AST::certainly_present_refusal. the three differ only in which expression they hand it
         // and where they point, so the rule is written once
         void check_optional_operand(
-            OptionalForm form, const ExprNode *operand, const TokenReference &at);
+            OptionalForm form,
+            const ExprNode *operand,
+            const TokenReference &at
+        );
 
         // an `if` / `while` / `for` condition has to be a bool. CreateCondBr of a T? or a ptr
         // is a failed IR verification, and an integer is the truthiness the language does not have.

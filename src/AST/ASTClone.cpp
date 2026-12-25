@@ -300,7 +300,10 @@ Node *ClosureExprNode::clone(CloneContext &cc) const
         }
 
         new_env = cc.registry.create_anonymous_type(
-            env_name, ComplexTypeKind::t_class, environment_type->ast_namespace);
+            env_name,
+            ComplexTypeKind::t_class,
+            environment_type->ast_namespace
+        );
 
         for (size_t i = 0; i < environment_type->property_count(); i++) {
             const ComplexType::Property &prop = environment_type->get_property(i);
@@ -560,7 +563,10 @@ Node *GenericValueExprNode::clone(CloneContext &cc) const
         const ValueType *bound = cc.subst.lookup(param);
         if (bound != nullptr && bound->is_const_value()) {
             LiteralIntExprNode *literal = cc.make<LiteralIntExprNode>(
-                this, token_name, bound->const_value_primitive());
+                this,
+                token_name,
+                bound->const_value_primitive()
+            );
             if (ValueType(bound->const_value_primitive()).is_signed_integer()) {
                 literal->override_literal_value =
                     std::to_string(static_cast<int64_t>(bound->const_value_bits()));
@@ -795,6 +801,7 @@ Node *FunctionDeclNode::clone(CloneContext &cc) const
     // live_calls_pending would hide the body's calls from bind
     c->region_state = RegionState::t_open;
     c->body_concrete = false;
+    c->element_answer = std::nullopt;
     c->body_dormant = false;
     c->live_calls_pending = true;
     c->operators_quiet = false;
@@ -914,7 +921,11 @@ void publish_cloned_closures(
 )
 {
     publish_cloned_closures(
-        root, file != nullptr ? file->root : nullptr, enclosing_template, instantiation_args);
+        root,
+        file != nullptr ? file->root : nullptr,
+        enclosing_template,
+        instantiation_args
+    );
 }
 
 ExprNode *clone_sharing_closures(ExprNode *recipe, CloneContext &cc)

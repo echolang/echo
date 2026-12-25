@@ -808,7 +808,11 @@ void OwnershipPass::walk_parameter_defaults(const std::vector<VarDeclNode *> &pa
         const ValueType type = arg->has_type() ? arg->type() : ValueType::make_unknown();
         MaterializationScope scope(*this);
         arg->init_expr = resolve_value_arrival(
-            arg->init_expr, type, arg, ValueDestination::t_argument);
+            arg->init_expr,
+            type,
+            arg,
+            ValueDestination::t_argument
+        );
         arg->init_expr = scope.close(arg->init_expr);
     }
 
@@ -1101,7 +1105,11 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
                 }
                 else {
                     decl->init_expr = resolve_value_arrival(
-                        decl->init_expr, type, nullptr, ValueDestination::t_declaration);
+                        decl->init_expr,
+                        type,
+                        nullptr,
+                        ValueDestination::t_declaration
+                    );
                 }
             }
 
@@ -2049,7 +2057,10 @@ void OwnershipPass::bind_indexed_target(AssignNode &assign)
 
     auto &addr = _current_module->nodes.emplace_back<AddrOfExprNode>(assign.target);
     VarDeclNode &decl = make_temporary(
-        &addr, location_of_expression(assign.target), "elem");
+        &addr,
+        location_of_expression(assign.target),
+        "elem"
+    );
 
     assign.target_bind = &decl;
     assign.target = &local_place(*_current_module, decl);
@@ -2187,7 +2198,8 @@ std::string OwnershipPass::describe_pending(ExprNode *owner) const
     // other way round every kind added later falls into the member arm and is cast to something it is not
     if (owner->get_node_type() == NodeType::n_member_access) {
         return fmt::format(
-            "its member '{}'", static_cast<MemberAccessNode *>(owner)->get_member_name().value());
+            "its member '{}'", static_cast<MemberAccessNode *>(owner)->get_member_name().value()
+        );
     }
 
     if (owner->get_node_type() == NodeType::n_expr_index) {
@@ -2265,7 +2277,9 @@ ExprNode *OwnershipPass::bind_pending_temporaries(
     // destructor at all. the drop is `request_storage_at` on the comparison operand, which this
     // flush then wraps around the `==` so the handle dies after the icmp, not a retain of it
     auto &bind = _current_module->nodes.emplace_back<TemporaryBindExprNode>(
-        value, location_of_expression(_pending_temporaries[mark].owner));
+        value,
+        location_of_expression(_pending_temporaries[mark].owner)
+    );
 
     // recording order *is* binding order: the walk reaches an inner request first, and an inner
     // temporary holds the storage the outer one reads through, so it has to exist first
@@ -2884,7 +2898,8 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
             _collector.collect_issue<Issue::GenericError>(
                 code_ref_for(move->token_move),
                 "'mv' needs somewhere to move the value to - use it on the whole right-hand side of "
-                "an assignment, a call argument, or a return");
+                "an assignment, a call argument, or a return"
+            );
             move->operand = walk_value_edge(move->operand);
             break;
         }
@@ -2960,8 +2975,8 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 const char *remedy = "Move it before the 'assert', whose condition does not run in a release build.";
                 if (kind == BuiltinKind::t_law_decreases) {
                     remedy = "Move it before the 'law::decreases', whose measure never runs.";
-                } else if (kind == BuiltinKind::t_law_assert) {
-                    remedy = "Move it before the 'law::assert', whose condition never runs.";
+                } else if (kind == BuiltinKind::t_law_shows) {
+                    remedy = "Move it before the 'law::shows', whose condition never runs.";
                 } else if (kind == BuiltinKind::t_law_invariant) {
                     remedy = "Move it before the 'law::invariant', whose condition does not run in a release build.";
                 }
@@ -3021,7 +3036,11 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 // no VarDeclNode: an indirect call has no declaration, so the `mv` annotation a
                 // parameter can carry is not a question this site can ask
                 call->arguments[i] = resolve_value_arrival(
-                    call->arguments[i], wanted, nullptr, ValueDestination::t_argument);
+                    call->arguments[i],
+                    wanted,
+                    nullptr,
+                    ValueDestination::t_argument
+                );
             }
 
             note_lent(*call);
@@ -3227,7 +3246,11 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 const ValueType type = temp->has_type() ? temp->type() : ValueType::make_unknown();
 
                 temp->init_expr = resolve_value_arrival(
-                    temp->init_expr, type, nullptr, ValueDestination::t_declaration);
+                    temp->init_expr,
+                    type,
+                    nullptr,
+                    ValueDestination::t_declaration
+                );
 
                 if (needs_destruction(type)) {
                     _frames.back().locals.push_back(temp);
@@ -3254,7 +3277,11 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 : ValueType::make_unknown();
 
             bind->body = resolve_value_arrival(
-                bind->body, wanted, nullptr, ValueDestination::t_return);
+                bind->body,
+                wanted,
+                nullptr,
+                ValueDestination::t_return
+            );
 
             if (bind->teardown.empty()) {
                 const std::optional<BorrowChain> body_chain = movable_borrow_chain(bind->body);
@@ -3389,12 +3416,14 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                         node->captured_values[i],
                         node->environment_type->get_property_type(i),
                         nullptr,
-                        ValueDestination::t_declaration);
+                        ValueDestination::t_declaration
+                    );
                 }
 
                 ensure_deinit(
                     ValueType::make_complex(node->environment_type),
-                    node->token);
+                    node->token
+                );
             }
 
             break;
@@ -3604,7 +3633,8 @@ ExprNode *OwnershipPass::arrive_value(
             _collector.collect_issue<Issue::PartialMove>(
                 code_ref_for(move->token_move),
                 "'mv' can only move a whole variable - moving a field or an element out of a value "
-                "is not supported yet");
+                "is not supported yet"
+            );
         }
         else if (place.path.empty()
             && place.root->has_type()
@@ -3620,7 +3650,9 @@ ExprNode *OwnershipPass::arrive_value(
             );
         }
         else if (const auto refusal = field_move_refusal(
-            place.root, place.path, method_this_of(_current_function)
+            place.root,
+            place.path,
+            method_this_of(_current_function)
         )) {
             _collector.collect_issue<Issue::PartialMove>(
                 code_ref_for(move->token_move),
@@ -3693,8 +3725,11 @@ ExprNode *OwnershipPass::arrive_value(
         // skipped make_mutable on that path, so a const ptr<Handle> arrived as a different type
         // than every other copy in this function
         cast->expr = arrive_value(
-            cast->expr, ValueType::make_mutable(value_result_type(*cast->expr)),
-            nullptr, destination);
+            cast->expr,
+            ValueType::make_mutable(value_result_type(*cast->expr)),
+            nullptr,
+            destination
+        );
 
         return expr;
     }
@@ -3704,8 +3739,11 @@ ExprNode *OwnershipPass::arrive_value(
 
         if (explicit_cast_copies_source(*cast)) {
             cast->expr = arrive_value(
-                cast->expr, ValueType::make_mutable(value_result_type(*cast->expr)),
-                nullptr, destination);
+                cast->expr,
+                ValueType::make_mutable(value_result_type(*cast->expr)),
+                nullptr,
+                destination
+            );
 
             return expr;
         }
@@ -3746,7 +3784,8 @@ ExprNode *OwnershipPass::arrive_value(
         if (!whole) {
             _collector.collect_issue<Issue::PartialMove>(
                 code_ref_for(location_of_expression(expr)),
-                "'mv $this' can only consume a whole owned local");
+                "'mv $this' can only consume a whole owned local"
+            );
             return expr;
         }
 
@@ -3956,13 +3995,15 @@ void OwnershipPass::reject_uncopyable(
             fmt::format(
                 "'{}' may hold a '{}', which owns a resource and cannot be copied.",
                 wanted.get_type_desciption(),
-                payload.get_type_desciption()),
+                payload.get_type_desciption()
+            ),
             fmt::format(
                 "{}. Bind it with 'guard' and copy what that gives you, or give '{}' a copy constructor "
                 "('constructor({}& $other)') to say what a copy of the value inside is.",
                 transfer,
                 payload.get_type_desciption(),
-                payload.get_type_desciption())
+                payload.get_type_desciption()
+            )
         );
 
         return;
@@ -3978,11 +4019,13 @@ void OwnershipPass::reject_uncopyable(
             code_ref_for(location_of_expression(expr)),
             fmt::format(
                 "'{}' is unique: exactly one value may name its storage, so it is moved and never copied.",
-                wanted.get_type_desciption()),
+                wanted.get_type_desciption()
+            ),
             fmt::format(
                 "{}. Or take a borrow ('{}&') if it is only being read.",
                 transfer,
-                wanted.get_type_desciption())
+                wanted.get_type_desciption()
+            )
         );
 
         return;
@@ -3997,12 +4040,14 @@ void OwnershipPass::reject_uncopyable(
             fmt::format(
                 "'{}' owns a resource, so this {} would copy a value that cannot be copied.",
                 wanted.get_type_desciption(),
-                describe(destination)),
+                describe(destination)
+            ),
             fmt::format(
                 "Give '{}' a copy constructor ('constructor({}& $other)') to say what a copy is - "
                 "moving a field or an element out of a value is not supported yet.",
                 wanted.get_type_desciption(),
-                wanted.get_type_desciption())
+                wanted.get_type_desciption()
+            )
         );
 
         return;
@@ -4013,14 +4058,17 @@ void OwnershipPass::reject_uncopyable(
         fmt::format(
             "'{}' owns a resource and cannot be copied implicitly at this {}.",
             wanted.get_type_desciption(),
-            describe(destination)),
+            describe(destination)
+        ),
         fmt::format(
             "Write 'mv {}' to transfer ownership, take a borrow ('{}&') if the value is only being "
             "read, or give '{}' a copy constructor ('constructor({}& $other)').",
             source->name_full(),
             wanted.get_type_desciption(),
             wanted.get_type_desciption(),
-            wanted.get_type_desciption()));
+            wanted.get_type_desciption()
+        )
+    );
 }
 
 void OwnershipPass::collect_unwind(size_t floor_frame, std::vector<NodeReference> &out)
@@ -4102,10 +4150,12 @@ void OwnershipPass::emit_counted_loop(
     auto &i_type = _current_module->nodes.emplace_back<TypeNode>(usize);
     auto &i_decl = _current_module->nodes.emplace_back<VarDeclNode>(
         virtual_token(fmt::format("$__i{}", ++_temporary_count), Token::Type::t_varname, at),
-        &i_type);
+        &i_type
+    );
     i_decl.init_expr = &_current_module->nodes.emplace_back<LiteralIntExprNode>(
         virtual_token(reverse ? std::to_string(length) : "0", Token::Type::t_integer_literal, at),
-        ValueTypePrimitive::t_usize);
+        ValueTypePrimitive::t_usize
+    );
     into.add_vardecl(i_decl);
 
     const char *cmp_spelling = reverse ? ">" : "<";
@@ -4115,14 +4165,19 @@ void OwnershipPass::emit_counted_loop(
     assert(cmp != nullptr && step != nullptr);
 
     auto &cmp_op = _current_module->nodes.emplace_back<OperatorNode>(
-        virtual_token(cmp_spelling, Token::Type::t_unknown, at), cmp);
+        virtual_token(cmp_spelling, Token::Type::t_unknown, at),
+        cmp
+    );
     auto &step_op = _current_module->nodes.emplace_back<OperatorNode>(
-        virtual_token(step_spelling, Token::Type::t_unknown, at), step);
+        virtual_token(step_spelling, Token::Type::t_unknown, at),
+        step
+    );
 
     auto &i_read = AST::local_place(*_current_module, i_decl);
     auto &bound = _current_module->nodes.emplace_back<LiteralIntExprNode>(
         virtual_token(reverse ? "0" : std::to_string(length), Token::Type::t_integer_literal, at),
-        ValueTypePrimitive::t_usize);
+        ValueTypePrimitive::t_usize
+    );
     auto &condition = _current_module->nodes.emplace_back<BinaryExprNode>(&cmp_op, &i_read, &bound);
 
     auto &loop_scope = _current_module->nodes.emplace_back<ScopeNode>();
@@ -4131,7 +4186,9 @@ void OwnershipPass::emit_counted_loop(
         auto &i_lhs = AST::local_place(*_current_module, i_decl);
         auto &i_rhs = AST::local_place(*_current_module, i_decl);
         auto &one = _current_module->nodes.emplace_back<LiteralIntExprNode>(
-            virtual_token("1", Token::Type::t_integer_literal, at), ValueTypePrimitive::t_usize);
+            virtual_token("1", Token::Type::t_integer_literal, at),
+            ValueTypePrimitive::t_usize
+        );
         auto &next = _current_module->nodes.emplace_back<BinaryExprNode>(&step_op, &i_rhs, &one);
         auto &i_assign = _current_module->nodes.emplace_back<AssignNode>(&i_lhs, &next, at);
         loop_scope.children.push_back(make_ref(i_assign));
@@ -4168,13 +4225,19 @@ void OwnershipPass::emit_inline_array_copies(
     emit_counted_loop(*length, false, at, into, [&](VarDeclNode &index, ScopeNode &body) {
         auto &i_idx = AST::local_place(*_current_module, index);
         auto &dst_elem = _current_module->nodes.emplace_back<IndexExprNode>(
-            dst, std::vector<ExprNode *>{&i_idx}, at);
+            dst,
+            std::vector<ExprNode *>{&i_idx},
+            at
+        );
         dst_elem.slot_is_bound = true;
         dst_elem.is_assignment_target = true;
 
         auto &i_src = AST::local_place(*_current_module, index);
         auto &src_elem = _current_module->nodes.emplace_back<IndexExprNode>(
-            src, std::vector<ExprNode *>{&i_src}, at);
+            src,
+            std::vector<ExprNode *>{&i_src},
+            at
+        );
 
         auto &elem_assign = _current_module->nodes.emplace_back<AssignNode>(&dst_elem, &src_elem, at);
         elem_assign.is_initialization = true;
@@ -4203,7 +4266,10 @@ void OwnershipPass::emit_inline_array_drops(
     emit_counted_loop(*length, true, at, block, [&](VarDeclNode &index, ScopeNode &body) {
         auto &i_idx = AST::local_place(*_current_module, index);
         auto &elem = _current_module->nodes.emplace_back<IndexExprNode>(
-            place, std::vector<ExprNode *>{&i_idx}, at);
+            place,
+            std::vector<ExprNode *>{&i_idx},
+            at
+        );
 
         std::vector<NodeReference> elem_drops;
         emit_drop_of_place(&elem, array_type.array_element(), at, elem_drops);
@@ -4300,7 +4366,8 @@ void OwnershipPass::emit_drop_of_place(
     if (tear_down == nullptr) {
         throw std::runtime_error(
             "ownership: no teardown could be written for '" + type.get_mangled_name()
-            + "', whose layout is incomplete. This is a compiler defect, not a source error.");
+            + "', whose layout is incomplete. This is a compiler defect, not a source error."
+        );
     }
 
     emit_teardown_call(tear_down, place, at, out);
@@ -4355,7 +4422,9 @@ AST::ExprNode *OwnershipPass::receiver_for_teardown(AST::ExprNode *place)
         }
 
         return &mint_strip(
-            ValueType::make_pointer(ValueType::make_mutable(type.pointee()), false), place);
+            ValueType::make_pointer(ValueType::make_mutable(type.pointee()), false),
+            place
+        );
     }
 
     // a mutable place is what every other drop hands over
@@ -4366,7 +4435,9 @@ AST::ExprNode *OwnershipPass::receiver_for_teardown(AST::ExprNode *place)
     auto &address = _current_module->nodes.emplace_back<AddrOfExprNode>(place);
 
     return &mint_strip(
-        ValueType::make_pointer(ValueType::make_mutable(type), false), &address);
+        ValueType::make_pointer(ValueType::make_mutable(type), false),
+        &address
+    );
 }
 
 void OwnershipPass::emit_teardown_call(
@@ -4382,10 +4453,14 @@ void OwnershipPass::emit_teardown_call(
     const TokenReference &receiver_token = virtual_token(
         callee->func_name(),
         callee->name_token.has_value() ? callee->name_token.value().type() : Token::Type::t_identifier,
-        at);
+        at
+    );
 
     out.push_back(make_ref(emit_resolved_member_call(
-        callee, receiver_token, receiver_for_teardown(place))));
+        callee,
+        receiver_token,
+        receiver_for_teardown(place)
+    )));
 }
 
 void OwnershipPass::emit_destructor_call(
@@ -4453,13 +4528,16 @@ IfStatementNode &OwnershipPass::branch_when_case(
 
     auto &literal = _current_module->nodes.emplace_back<LiteralIntExprNode>(
         virtual_token(std::to_string(discriminant), Token::Type::t_integer_literal, at),
-        tag_type.get_primitive_type());
+        tag_type.get_primitive_type()
+    );
 
     const Operator *equals = _collector.operators.get_operator("==");
     assert(equals != nullptr && "the '==' operator is always predefined");
 
     auto &op_node = _current_module->nodes.emplace_back<OperatorNode>(
-        virtual_token("==", Token::Type::t_unknown, at), equals);
+        virtual_token("==", Token::Type::t_unknown, at),
+        equals
+    );
 
     auto &condition = _current_module->nodes.emplace_back<BinaryExprNode>(&op_node, tag, &literal);
 
@@ -4500,13 +4578,15 @@ void OwnershipPass::emit_enum_case_drops(
                 decl.member_kind = MemberKind::t_method;
                 decl.owner_type = layout;
                 decl.return_type = &_current_module->nodes.emplace_back<TypeNode>(
-                    ValueType::make_void());
+                    ValueType::make_void()
+                );
                 add_borrow_parameter(decl, "$this", ValueType::make_complex(layout), at);
                 free_callee = &decl;
             }
 
             case_drops.push_back(make_ref(
-                emit_resolved_member_call(free_callee, at, make_place(root, {}))));
+                emit_resolved_member_call(free_callee, at, make_place(root, {}))
+            ));
         }
 
         // a case that owns nothing reaches no new code at all - not even an empty branch. the same
@@ -4597,7 +4677,8 @@ FunctionDeclNode &OwnershipPass::begin_synthesized_decl(const std::string &name,
     // than per template, so there is nothing left for the monomorphizer to bind - which is the default
     // `inherited_type_param_count` of 0, left as declared
     auto &decl = _current_module->nodes.emplace_back<FunctionDeclNode>(
-        virtual_token(name, Token::Type::t_identifier, site));
+        virtual_token(name, Token::Type::t_identifier, site)
+    );
 
     // nobody wrote it, so no module owns its symbol - see AST::function_emission_kind. Set here rather
     // than at each of the two callers, because "this pass built it" is exactly what this function means
@@ -4621,10 +4702,13 @@ VarDeclNode &OwnershipPass::add_borrow_parameter(
 )
 {
     auto &param_type = _current_module->nodes.emplace_back<TypeNode>(
-        ValueType::make_pointer(borrowed, /*nullable=*/false));
+        ValueType::make_pointer(borrowed, /*nullable=*/false)
+    );
 
     auto &param = _current_module->nodes.emplace_back<VarDeclNode>(
-        virtual_token(name, Token::Type::t_varname, site), &param_type);
+        virtual_token(name, Token::Type::t_varname, site),
+        &param_type
+    );
 
     decl.args.push_back(&param);
 
@@ -4842,7 +4926,9 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
         // a member's mangled name is its owner, its name and its parameter types, and these take
         // no parameters at all. `$` is the compiler's own namespace, as it is for `$deinit`
         auto &decl = begin_synthesized_decl(
-            fmt::format("$static_init{}", node.index), site);
+            fmt::format("$static_init{}", node.index),
+            site
+        );
         const BodyMutationScope mutating(*this, decl);
 
         // the owner is set so AST::enclosing_type_of answers for this body, which is what lets a
@@ -4857,7 +4943,11 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
         // of it. `is_initialization` because the global is fresh, zero-filled storage: there is no
         // previous value owed an ending
         auto &target = _current_module->nodes.emplace_back<StaticPropertyExprNode>(
-            node.token_name, node.owner, node.decl, node.index);
+            node.token_name,
+            node.owner,
+            node.decl,
+            node.index
+        );
         target.resolved = stored;
         target.seats = true;
 
@@ -4875,7 +4965,9 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
 
         if (ct->is_instantiated()) {
             TypeSubstitution subst = TypeSubstitution::positional(
-                ct->template_or_self()->type_parameters, ct->instantiation_args);
+                ct->template_or_self()->type_parameters,
+                ct->instantiation_args
+            );
 
             CloneContext cc(_current_module->nodes, subst, _collector.type_registry);
             initializer = static_cast<ExprNode *>(node.decl->init_expr->clone(cc));
@@ -4890,7 +4982,10 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
         }
 
         auto &assign = _current_module->nodes.emplace_back<AssignNode>(
-            &target, initializer, site);
+            &target,
+            initializer,
+            site
+        );
 
         assign.is_initialization = true;
         seat = &assign;
@@ -4918,14 +5013,20 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
     // is seated, and `main`'s epilogue walks it - LIFO, so reverse of initialization
     if (needs_destruction(stored)) {
         auto &decl = begin_synthesized_decl(
-            fmt::format("$static_deinit{}", node.index), site);
+            fmt::format("$static_deinit{}", node.index),
+            site
+        );
         const BodyMutationScope mutating(*this, decl);
 
         decl.owner_type = ct;
         decl.return_type = &_current_module->nodes.emplace_back<TypeNode>(ValueType::make_void());
 
         auto &place = _current_module->nodes.emplace_back<StaticPropertyExprNode>(
-            node.token_name, node.owner, node.decl, node.index);
+            node.token_name,
+            node.owner,
+            node.decl,
+            node.index
+        );
         place.resolved = stored;
 
         place.init = built.init;
@@ -5219,11 +5320,16 @@ FunctionDeclNode *OwnershipPass::ensure_copy_constructor(const ValueType &type, 
         // the same re-seating form the synthesized field-wise constructor spells
         if (prop.type.is_pointer()) {
             target = &_current_module->nodes.emplace_back<PointerValueNode>(
-                target, virtual_token(prop.name, Token::Type::t_identifier, at.value()));
+                target,
+                virtual_token(prop.name, Token::Type::t_identifier, at.value())
+            );
         }
 
         auto &assign = _current_module->nodes.emplace_back<AssignNode>(
-            target, source, virtual_token(prop.name, Token::Type::t_identifier, at.value()));
+            target,
+            source,
+            virtual_token(prop.name, Token::Type::t_identifier, at.value())
+        );
 
         // fresh storage, so no teardown is owed and a `const` property gets its one legitimate write
         assign.is_initialization = true;
@@ -5253,7 +5359,8 @@ FunctionDeclNode *OwnershipPass::ensure_copy_constructor(const ValueType &type, 
                 alloc.member_kind = MemberKind::t_method;
                 alloc.owner_type = ct;
                 alloc.return_type = &_current_module->nodes.emplace_back<TypeNode>(
-                    ValueType::make_void());
+                    ValueType::make_void()
+                );
                 add_borrow_parameter(alloc, "$this", ValueType::make_complex(ct), at.value());
                 alloc_callee = &alloc;
             }
@@ -5261,11 +5368,16 @@ FunctionDeclNode *OwnershipPass::ensure_copy_constructor(const ValueType &type, 
             scope->children.insert(
                 scope->children.begin(),
                 make_ref(emit_resolved_member_call(
-                    alloc_callee, at.value(), make_place(&this_decl, {}))));
+                    alloc_callee,
+                    at.value(),
+                    make_place(&this_decl, {})
+                ))
+            );
         }
 
         body.children.push_back(
-            make_ref(branch_when_case(&other_decl, ct, entry->discriminant, scope, at.value())));
+            make_ref(branch_when_case(&other_decl, ct, entry->discriminant, scope, at.value()))
+        );
     }
 
     close_constructor_body(*_current_module, decl, this_decl);
@@ -5313,7 +5425,9 @@ FunctionDeclNode *OwnershipPass::ensure_inline_array_copy(
 
     auto &dst_type = _current_module->nodes.emplace_back<TypeNode>(own_type);
     auto &dst_decl = _current_module->nodes.emplace_back<VarDeclNode>(
-        virtual_token("$dst", Token::Type::t_varname, site), &dst_type);
+        virtual_token("$dst", Token::Type::t_varname, site),
+        &dst_type
+    );
     body.add_vardecl(dst_decl);
 
     emit_inline_array_copies(
@@ -5321,10 +5435,12 @@ FunctionDeclNode *OwnershipPass::ensure_inline_array_copy(
         &local_place(*_current_module, other_decl),
         own_type,
         site,
-        body);
+        body
+    );
 
     auto &ret = _current_module->nodes.emplace_back<ReturnNode>(
-        &local_place(*_current_module, dst_decl));
+        &local_place(*_current_module, dst_decl)
+    );
     body.children.push_back(make_ref(ret));
 
     _inline_array_copies[own_type] = &decl;
@@ -5336,7 +5452,9 @@ FunctionDeclNode *OwnershipPass::ensure_inline_array_copy(
 ExprNode *OwnershipPass::member_place(ExprNode *base, const std::string &name, const TokenReference &at)
 {
     return &_current_module->nodes.emplace_back<MemberAccessNode>(
-        make_ref(base), virtual_token(name, Token::Type::t_identifier, at));
+        make_ref(base),
+        virtual_token(name, Token::Type::t_identifier, at)
+    );
 }
 
 ExprNode *OwnershipPass::make_place(VarDeclNode *root, const std::vector<std::string> &path)

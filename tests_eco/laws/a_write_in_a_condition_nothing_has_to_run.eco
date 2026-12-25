@@ -13,7 +13,7 @@ function asserted(int32 $k) : int32
 
 function stepped(int32 $k) : int32
 {
-    law::assert(next($k) == $k);
+    law::shows(next($k) == $k);
     return $k;
 }
 

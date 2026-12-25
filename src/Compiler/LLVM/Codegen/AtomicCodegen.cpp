@@ -22,13 +22,15 @@ namespace Compiler::LLVM
     {
         if (node.arguments.size() != arity) {
             throw _ctx.error(fmt::format(
-                "'{}' takes exactly {} argument(s) {}", name, arity, _ctx.function_context()));
+                "'{}' takes exactly {} argument(s) {}", name, arity, _ctx.function_context()
+            ));
         }
 
         for (const auto &argument : node.arguments) {
             if (argument == nullptr) {
                 throw _ctx.error(fmt::format(
-                    "'{}' has a null argument {}", name, _ctx.function_context()));
+                    "'{}' has a null argument {}", name, _ctx.function_context()
+                ));
             }
         }
 
@@ -37,7 +39,8 @@ namespace Compiler::LLVM
         if (!place_type.is_pointer()) {
             throw _ctx.error(fmt::format(
                 "'{}' expects the address of a place, got '{}' {}",
-                name, place_type.get_type_desciption(), _ctx.function_context()));
+                name, place_type.get_type_desciption(), _ctx.function_context()
+            ));
         }
 
         return _ctx.lvalues->gen_lent_place(*node.arguments[0]);
@@ -61,7 +64,8 @@ namespace Compiler::LLVM
             throw _ctx.error(fmt::format(
                 "Builtin '{}' expects exactly one type argument, got {} {}",
                 node.decl->builtin.value(), node.decl->instantiation_args.size(),
-                _ctx.function_context()));
+                _ctx.function_context()
+            ));
         }
 
         const AST::ValueType subject = node.decl->instantiation_args[0];
@@ -105,7 +109,8 @@ namespace Compiler::LLVM
             default:
                 throw _ctx.error(fmt::format(
                     "Builtin '{}' is not an atomic verb {}",
-                    node.decl->builtin.value(), _ctx.function_context()));
+                    node.decl->builtin.value(), _ctx.function_context()
+                ));
         }
 
         const LValue place = slot_of(node, name, arity);
@@ -116,7 +121,10 @@ namespace Compiler::LLVM
             }
 
             return _ctx.builder->CreateZExt(
-                value, llvm::Type::getInt8Ty(*_ctx.llvm_context), "atomic.bool");
+                value,
+                llvm::Type::getInt8Ty(*_ctx.llvm_context),
+                "atomic.bool"
+            );
         };
 
         auto narrow = [&](llvm::Value *value, const char *result_name) -> llvm::Value * {
@@ -127,7 +135,8 @@ namespace Compiler::LLVM
             return _ctx.builder->CreateICmpNE(
                 value,
                 llvm::ConstantInt::get(llvm::Type::getInt8Ty(*_ctx.llvm_context), 0),
-                result_name);
+                result_name
+            );
         };
 
         auto eval_value = [&](size_t index) -> llvm::Value * {
@@ -135,7 +144,8 @@ namespace Compiler::LLVM
                 _ctx.gen_value(*node.arguments[index]),
                 node.arguments[index]->result_type(),
                 subject,
-                *_ctx.current_cmp_unit).scalar();
+                *_ctx.current_cmp_unit
+            ).scalar();
         };
 
         switch (kind) {
@@ -150,7 +160,9 @@ namespace Compiler::LLVM
 
             case AST::BuiltinKind::t_atomic_store: {
                 llvm::StoreInst *store = _ctx.builder->CreateStore(
-                    widen(eval_value(1)), place.address);
+                    widen(eval_value(1)),
+                    place.address
+                );
                 store->setAtomic(order);
                 store->setAlignment(align);
                 return;
@@ -165,7 +177,12 @@ namespace Compiler::LLVM
                         ? llvm::AtomicRMWInst::Sub
                         : llvm::AtomicRMWInst::Xchg;
                 llvm::Value *prev = _ctx.builder->CreateAtomicRMW(
-                    op, place.address, widen(eval_value(1)), align, order);
+                    op,
+                    place.address,
+                    widen(eval_value(1)),
+                    align,
+                    order
+                );
                 prev->setName(name);
                 _ctx.push_scalar(narrow(prev, "atomic.prev.bool"));
                 return;
@@ -178,7 +195,8 @@ namespace Compiler::LLVM
                     widen(eval_value(2)),
                     align,
                     order,
-                    order);
+                    order
+                );
                 cas->setName("atomic.cas");
                 _ctx.push_scalar(_ctx.builder->CreateExtractValue(cas, 1, "atomic.cas.ok"));
                 return;
@@ -187,7 +205,8 @@ namespace Compiler::LLVM
             default:
                 throw _ctx.error(fmt::format(
                     "Builtin '{}' is not an atomic verb {}",
-                    node.decl->builtin.value(), _ctx.function_context()));
+                    node.decl->builtin.value(), _ctx.function_context()
+                ));
         }
     }
 };

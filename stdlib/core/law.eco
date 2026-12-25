@@ -3,6 +3,9 @@
  *
  * A `law` states a fact about the program for every value of its parameters, and `echoc prove`
  * shows it from what the functions it mentions do.
+ *
+ * Nothing in here is part of a finished program. `invariant` is the one that runs at all: a debug build
+ * checks it, as an `assert`. `shows` and `decreases` never run.
  */
 
 namespace law;
@@ -81,8 +84,8 @@ public function invariant(bool $holds) : void;
  *
  * In a proof body it is a step, as an `assert` is.
  */
-#[echoc::builtin: law_assert]
-public function assert(bool $holds) : void;
+#[echoc::builtin: law_shows]
+public function shows(bool $holds) : void;
 
 /**
  * What a law reads a growing, owning container as: a sequence, built one append at a time.

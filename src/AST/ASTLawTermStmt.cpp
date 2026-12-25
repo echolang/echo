@@ -279,7 +279,7 @@ Proof::term_id_t AST::LawTranslator::sequence(
 
                 const std::optional<BuiltinKind> builtin = builtin_kind_of(callee);
 
-                if (builtin == BuiltinKind::t_assert || builtin == BuiltinKind::t_law_invariant || builtin == BuiltinKind::t_law_assert) {
+                if (builtin == BuiltinKind::t_assert || builtin == BuiltinKind::t_law_invariant || builtin == BuiltinKind::t_law_shows) {
                     return assertion(call, list, index, rest, env);
                 }
 

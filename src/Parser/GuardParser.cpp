@@ -67,7 +67,8 @@ AST::GuardNode *Parser::parse_guard(
 
             if (!binding->has_type()) {
                 binding->set_type_node(&payload.context.emplace_node<AST::TypeNode>(
-                    AST::infer_declaration_type(payload_type, is_const)));
+                    AST::infer_declaration_type(payload_type, is_const)
+                ));
             }
             // a *written* type is checked against what is actually inside the nullable, here rather than
             // downstream: AST::TypeChecker skips its usual fit rule for this declaration - the whole point
@@ -79,7 +80,9 @@ AST::GuardNode *Parser::parse_guard(
 
                 if (!mismatch.empty()) {
                     payload.collector.collect_issue<AST::Issue::GenericError>(
-                        payload.context.code_ref(binding->token_varname), mismatch);
+                        payload.context.code_ref(binding->token_varname),
+                        mismatch
+                    );
                     cursor.try_skip_to_next_statement();
                     return nullptr;
                 }
@@ -90,7 +93,8 @@ AST::GuardNode *Parser::parse_guard(
         // array-literal declaration is already in for the same reason
         else if (!binding->has_type()) {
             binding->set_type_node(&payload.context.emplace_node<AST::TypeNode>(
-                AST::infer_declaration_type(AST::ValueType::make_unknown(), is_const)));
+                AST::infer_declaration_type(AST::ValueType::make_unknown(), is_const)
+            ));
         }
 
         // see VarDeclNode::binds_unwrapped - the one bit that tells the type checker this declaration's
@@ -102,7 +106,9 @@ AST::GuardNode *Parser::parse_guard(
         // omitted else is abort: mint a real never-returning call so scope_always_exits,
         // OwnershipPass and gen_guard all keep seeing an arm that leaves
         auto &abort = payload.context.emplace_node<AST::FunctionCallExprNode>(
-            guard_token, std::vector<AST::ExprNode *>{});
+            guard_token,
+            std::vector<AST::ExprNode *>{}
+        );
 
         abort.decl = &AST::ensure_unwrap_abort(payload.context.module, guard_token);
         abort.settlement = AST::CallSettlement::t_settled;
@@ -196,12 +202,15 @@ AST::GuardNode *Parser::parse_guard(
             ? fmt::format(
                 "the 'else' of a guard has to leave - end it with 'return', 'break', 'continue' or "
                 "'die'. otherwise '{}' would be read after the value it names turned out not to be there",
-                binding->token_varname.value())
+                binding->token_varname.value()
+            )
             : "the rest of this scope has no meaning if this failed - end the 'else' with 'return', "
                 "'break', 'continue' or 'die'";
 
         payload.collector.collect_issue<AST::Issue::GenericError>(
-            payload.context.code_ref(else_brace), sentence);
+            payload.context.code_ref(else_brace),
+            sentence
+        );
     }
 
     auto &node = payload.context.emplace_node<AST::GuardNode>(binding, &else_scope, guard_token);
@@ -239,7 +248,8 @@ AST::GuardNode *Parser::parse_try(
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(try_token),
             "Echo has no try blocks. 'try expr;' passes a failure up to the caller, "
-            "and 'guard expr else ($e) { ... }' handles it here");
+            "and 'guard expr else ($e) { ... }' handles it here"
+        );
         cursor.skip_balanced_group(Token::Type::t_open_brace, Token::Type::t_close_brace);
         return nullptr;
     }
@@ -258,7 +268,8 @@ AST::GuardNode *Parser::parse_try(
     if (enclosing == nullptr) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(try_token),
-            "'try' passes a failure up, and the top level cannot carry one - handle it here with guard");
+            "'try' passes a failure up, and the top level cannot carry one - handle it here with guard"
+        );
         carrier_ok = false;
     }
     else if (enclosing->is_constructor() || enclosing->is_destructor() || enclosing->is_init()
@@ -272,7 +283,9 @@ AST::GuardNode *Parser::parse_try(
             payload.context.code_ref(try_token),
             fmt::format(
                 "'try' returns the failure from '{}', and {} cannot carry one - handle it here with guard",
-                enclosing->func_name(), kind));
+                enclosing->func_name(), kind
+            )
+        );
         carrier_ok = false;
     }
     else if (!AST::is_undetermined_type(enclosing->get_return_type())
@@ -282,30 +295,41 @@ AST::GuardNode *Parser::parse_try(
             fmt::format(
                 "'try' returns the failure from '{}', and '{}' cannot carry one - handle it here with guard",
                 enclosing->func_name(),
-                enclosing->get_return_type().get_type_desciption()));
+                enclosing->get_return_type().get_type_desciption()
+            )
+        );
         carrier_ok = false;
     }
 
     if (binding != nullptr) {
         if (!binding->has_type()) {
             binding->set_type_node(&payload.context.emplace_node<AST::TypeNode>(
-                AST::infer_declaration_type(AST::ValueType::make_unknown(), is_const)));
+                AST::infer_declaration_type(AST::ValueType::make_unknown(), is_const)
+            ));
         }
 
         binding->binds_unwrapped = true;
     }
 
     auto fail_token = payload.context.make_virtual_token(
-        "$__fail", Token::Type::t_varname, try_token);
+        "$__fail",
+        Token::Type::t_varname,
+        try_token
+    );
     auto &failure = payload.context.emplace_node<AST::VarDeclNode>(fail_token, nullptr);
     failure.declaring_function = enclosing;
 
     auto error_name = payload.context.make_virtual_token(
-        "error", Token::Type::t_identifier, try_token);
+        "error",
+        Token::Type::t_identifier,
+        try_token
+    );
     auto *fail_var = payload.context.emplace_nodep<AST::VarNode>(&failure);
     auto *fail_ref = payload.context.emplace_nodep<AST::VarRefNode>(fail_var);
     auto &error_call = payload.context.emplace_node<AST::FunctionCallExprNode>(
-        error_name, std::vector<AST::ExprNode *>{ fail_ref });
+        error_name,
+        std::vector<AST::ExprNode *>{ fail_ref }
+    );
     error_call.token_shorthand_dot.emplace(try_token);
     if (payload.context.return_type_ptr != nullptr) {
         AST::bind_shorthand_to(&error_call, payload.context.return_type_ptr->type);

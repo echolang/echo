@@ -135,7 +135,8 @@ void CollectionLiteralExpansion::report_unplaced(CollectionLiteralExprNode &lite
 
     _collector.collect_issue<Issue::GenericError>(
         code_ref_for(literal.token_bracket),
-        message);
+        message
+    );
 }
 
 bool CollectionLiteralExpansion::settle_destination_type(
@@ -150,13 +151,18 @@ bool CollectionLiteralExpansion::settle_destination_type(
     // the two `*_type_for` owners answer that; collection_literal_type_for is the dispatch
     if (destination.declares && is_undetermined_type(destination_type)) {
         const CollectionLiteralLookup look = collection_literal_type_for(
-            *destination.literal, _collector.core_types, _collector.type_registry);
+            *destination.literal,
+            _collector.core_types,
+            _collector.type_registry
+        );
 
         if (look.result == CollectionLiteralLookup::Result::t_refused) {
             destination.literal->expansion_decided = true;
 
             _collector.collect_issue<Issue::GenericError>(
-                code_ref_for(destination.decl->token_varname), look.refusal);
+                code_ref_for(destination.decl->token_varname),
+                look.refusal
+            );
 
             return false;
         }
@@ -181,7 +187,9 @@ bool CollectionLiteralExpansion::settle_destination_type(
                         "nothing ever said what '{}' holds - its {} literal takes its type from "
                         "where it is going, and this destination never became concrete.",
                         destination.decl->token_varname.value(),
-                        destination.literal->kind_spelling()));
+                        destination.literal->kind_spelling()
+                    )
+                );
             }
         }
 
@@ -205,7 +213,9 @@ bool CollectionLiteralExpansion::bind_unplaced_type(CollectionLiteralExprNode &l
         literal.expansion_decided = true;
 
         _collector.collect_issue<Issue::GenericError>(
-            code_ref_for(literal.token_bracket), look.refusal);
+            code_ref_for(literal.token_bracket),
+            look.refusal
+        );
 
         return false;
     }
@@ -244,7 +254,8 @@ bool CollectionLiteralExpansion::mint_constructor(
     auto &ctor = build_named_call(
         tmpl->name.value_or(std::string()),
         literal.token_bracket,
-        tmpl->ast_namespace != nullptr ? tmpl->ast_namespace : &_collector.namespaces.root());
+        tmpl->ast_namespace != nullptr ? tmpl->ast_namespace : &_collector.namespaces.root()
+    );
 
     ctor.explicit_type_args = std::move(type_args);
     *slot = &ctor;
@@ -272,7 +283,9 @@ void CollectionLiteralExpansion::emit_index_assign(
                 code_ref_for(location_of_expression(value)),
                 fmt::format(
                     "cannot assign '{}' to '{}'",
-                    from.get_type_desciption(), wanted.get_type_desciption()));
+                    from.get_type_desciption(), wanted.get_type_desciption()
+                )
+            );
             return;
         }
     }
@@ -280,7 +293,10 @@ void CollectionLiteralExpansion::emit_index_assign(
     auto &var_ref = local_place(_module, into);
 
     auto &slot_expr = _module.nodes.emplace_back<IndexExprNode>(
-        &var_ref, std::move(indices), literal.token_bracket);
+        &var_ref,
+        std::move(indices),
+        literal.token_bracket
+    );
 
     // the three facts the parser records for a hand-written `$a[] = v` / `$a[$i] = v`,
     // recorded here for the same reasons: the slot is bound rather than read, there is an
@@ -290,7 +306,10 @@ void CollectionLiteralExpansion::emit_index_assign(
     slot_expr.is_assignment_target = true;
 
     auto &assign = _module.nodes.emplace_back<AssignNode>(
-        &slot_expr, value, literal.token_bracket);
+        &slot_expr,
+        value,
+        literal.token_bracket
+    );
     assign.is_initialization = true;
     assign.fills_literal = true;
 
@@ -320,7 +339,9 @@ bool CollectionLiteralExpansion::build_expansion(
                     code_ref_for(array->token_bracket),
                     fmt::format(
                         "'{}' cannot be built from an array literal - write '[key => value]' to fill a map.",
-                        type.get_type_desciption()));
+                        type.get_type_desciption()
+                    )
+                );
                 return false;
             }
 
@@ -335,7 +356,9 @@ bool CollectionLiteralExpansion::build_expansion(
                 fmt::format(
                     "'{}' cannot be built from an array literal - a literal fills a collection, through "
                     "its constructor and its append operator.",
-                    type.get_type_desciption()));
+                    type.get_type_desciption()
+                )
+            );
             return false;
         }
 
@@ -358,7 +381,9 @@ bool CollectionLiteralExpansion::build_expansion(
                     code_ref_for(array->token_bracket),
                     fmt::format(
                         "this literal has {} elements, '{}' has {}",
-                        array->elements.size(), type.get_type_desciption(), *fill.length));
+                        array->elements.size(), type.get_type_desciption(), *fill.length
+                    )
+                );
                 return false;
             }
 
@@ -377,9 +402,14 @@ bool CollectionLiteralExpansion::build_expansion(
 
             if (fill.kind == CollectionFill::Kind::t_inline || fill.kind == CollectionFill::Kind::t_index) {
                 const TokenReference index_token = _module.make_virtual_token(
-                    std::to_string(i), Token::Type::t_integer_literal, array->token_bracket);
+                    std::to_string(i),
+                    Token::Type::t_integer_literal,
+                    array->token_bracket
+                );
                 auto &index = _module.nodes.emplace_back<LiteralIntExprNode>(
-                    index_token, ValueTypePrimitive::t_usize);
+                    index_token,
+                    ValueTypePrimitive::t_usize
+                );
                 indices.push_back(&index);
             }
 
@@ -390,7 +420,8 @@ bool CollectionLiteralExpansion::build_expansion(
                 array->elements[i],
                 fill.element,
                 fill.kind != CollectionFill::Kind::t_keyed,
-                appends);
+                appends
+            );
         }
 
         return true;
@@ -405,7 +436,9 @@ bool CollectionLiteralExpansion::build_expansion(
             fmt::format(
                 "'{}' cannot be built from a map literal - a literal fills a collection, through "
                 "its constructor and its index-write operator.",
-                type.get_type_desciption()));
+                type.get_type_desciption()
+            )
+        );
         return false;
     }
 
@@ -416,7 +449,9 @@ bool CollectionLiteralExpansion::build_expansion(
             fmt::format(
                 "'{}' cannot be built from a map literal - a literal fills a collection, through "
                 "its constructor and its index-write operator.",
-                type.get_type_desciption()));
+                type.get_type_desciption()
+            )
+        );
         return false;
     }
 
@@ -470,12 +505,19 @@ bool CollectionLiteralExpansion::fill_from_constant_data(
     const size_t count = bits->size();
 
     auto &data = _module.nodes.emplace_back<ConstantDataExprNode>(
-        literal.token_bracket, fill.element, std::move(*bits));
+        literal.token_bracket,
+        fill.element,
+        std::move(*bits)
+    );
 
     auto &length = _module.nodes.emplace_back<LiteralIntExprNode>(
         _module.make_virtual_token(
-            std::to_string(count), Token::Type::t_integer_literal, literal.token_bracket),
-        ValueTypePrimitive::t_usize);
+            std::to_string(count),
+            Token::Type::t_integer_literal,
+            literal.token_bracket
+        ),
+        ValueTypePrimitive::t_usize
+    );
 
     // named, not resolved: InterpolationLowering's trick
     auto &fill_call = build_named_call("extend_from", literal.token_bracket, arr);
@@ -519,8 +561,12 @@ ExprNode *CollectionLiteralExpansion::hoist(
 
     auto &decl = _module.nodes.emplace_back<VarDeclNode>(
         _module.make_virtual_token(
-            fmt::format("$__lit{}", ++_hoist_count), Token::Type::t_varname, literal.token_bracket),
-        &_module.nodes.emplace_back<TypeNode>(fill_type));
+            fmt::format("$__lit{}", ++_hoist_count),
+            Token::Type::t_varname,
+            literal.token_bracket
+        ),
+        &_module.nodes.emplace_back<TypeNode>(fill_type)
+    );
     decl.statement_temp = true;
 
     std::vector<NodeReference> appends;
@@ -584,11 +630,12 @@ bool CollectionLiteralExpansion::expand_statement(
             destination.literal->expansion_decided = true;
 
             if (!build_expansion(
-                    *destination.literal,
-                    *destination.decl,
-                    destination_type,
-                    destination.slot,
-                    appends)) {
+                *destination.literal,
+                *destination.decl,
+                destination_type,
+                destination.slot,
+                appends
+            )) {
                 return false;
             }
 
@@ -617,7 +664,9 @@ bool CollectionLiteralExpansion::expand_statement(
     }
 
     *destination.slot = &_module.nodes.emplace_back<MoveExprNode>(
-        place, destination.literal->token_bracket);
+        place,
+        destination.literal->token_bracket
+    );
     return true;
 }
 

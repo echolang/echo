@@ -10,8 +10,6 @@
 
 namespace AST
 {
-    class FunctionDeclNode;
-
     // **is zero-filled storage of this type one of its values?** nullopt when it is, else why not:
     // an enum with no case at 0, a `T&`, a class handle, a closure and a C function pointer that may not
     // be `null`, and whatever holds one by value. a declaration with no initializer, a
@@ -28,9 +26,6 @@ namespace AST
     // and structs of those that own nothing. an allow-list. a `bool` is none, being only ever written as 0 or 1
     // where the compiler reads it. a struct's invariant is no part of it: AST::invariant_any_bytes_break
     std::optional<std::string> plain_refusal(const ValueType &type);
-
-    // the first invariant a plain type keeps at any depth, which bytes nobody checked may break. null for none
-    const FunctionDeclNode *invariant_any_bytes_break(const ValueType &type);
 
     // **may any bytes be written over this storage, through an address of another type?** only where the
     // bytes are the whole of what the type says: an integer, a float, an inline array or a vector of

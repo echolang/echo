@@ -94,7 +94,8 @@ llvm::Type *LayoutState::struct_type(const AST::ComplexType *ct)
     if (!Compiler::LLVM::fill_aggregate_llvm_type(
             st, *ct, context, layout, [this](const AST::ValueType &field) {
                 return llvm_type(field);
-            })) {
+            }
+    )) {
         structs.erase(ct);
         return nullptr;
     }
@@ -107,7 +108,8 @@ llvm::Type *LayoutState::llvm_type(const AST::ValueType &type)
     return Compiler::LLVM::llvm_type_of(
         type, context, layout, [this](const AST::ComplexType *ct) {
             return struct_type(ct);
-        });
+        }
+    );
 }
 
 struct Compiler::LLVM::LayoutQueryScope::Impl
@@ -124,7 +126,12 @@ Compiler::LLVM::LayoutQueryScope::LayoutQueryScope(const Compiler::CompilerOptio
     const std::string triple = options.codegen.effective_triple();
 
     if (!Compiler::resolve_subtarget(
-            triple, options.target_cpu, options.target_features, sub, error)) {
+        triple,
+        options.target_cpu,
+        options.target_features,
+        sub,
+        error
+    )) {
         throw Compiler::InternalCompilerException(error);
     }
 

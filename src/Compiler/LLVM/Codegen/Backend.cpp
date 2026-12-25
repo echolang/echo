@@ -178,7 +178,9 @@ bool Backend::prepare_execution()
     // the process's own UCRT.
     const auto pin = [](const char *name, auto *fn) {
         llvm::sys::DynamicLibrary::AddSymbol(
-            name, reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(fn)));
+            name,
+            reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(fn))
+        );
     };
 
     pin("printf", printf);
@@ -317,7 +319,9 @@ int Backend::run_main(const std::vector<std::string> &arguments, const char *con
 {
     if (_engine == nullptr) {
         throw Compiler::InternalCompilerException(
-            "run_main was called before prepare_execution built the engine", nullptr);
+            "run_main was called before prepare_execution built the engine",
+            nullptr
+        );
     }
 
     const std::string entry = jit_entry_symbol(_ctx);
@@ -344,8 +348,12 @@ Compiler::Subtarget Backend::subtarget() const
     std::string error;
 
     if (!Compiler::resolve_subtarget(
-            _ctx.target_triple, _ctx.options.target_cpu, _ctx.options.target_features,
-            subtarget, error)) {
+        _ctx.target_triple,
+        _ctx.options.target_cpu,
+        _ctx.options.target_features,
+        subtarget,
+        error
+    )) {
         // the driver validated these off the same function before a single file was parsed, so a
         // refusal here is a disagreement between two calls that cannot disagree
         throw Compiler::InternalCompilerException(error);
@@ -383,7 +391,9 @@ namespace
 {
 
 void append_objects(
-    std::vector<std::string> &argv, const std::vector<std::filesystem::path> &objects)
+    std::vector<std::string> &argv,
+    const std::vector<std::filesystem::path> &objects
+)
 {
     for (const std::filesystem::path &object : objects) {
         argv.push_back(object.string());
@@ -394,7 +404,8 @@ void append_objects(
 // with the objects, not next to `-o`
 std::filesystem::path windows_link_implib(
     const std::string &executable_name,
-    const std::vector<std::filesystem::path> &objects)
+    const std::vector<std::filesystem::path> &objects
+)
 {
     const std::string stem = std::filesystem::path(executable_name).stem().string() + ".lib";
 
@@ -641,8 +652,13 @@ bool Backend::emit_object(Compiler::LLVM::CmpUnit &cmp_unit, const std::filesyst
     std::string error;
 
     if (!Compiler::LLVM::emit_module_object(
-            *cmp_unit.llvm_module, *_target_machine, object_path, _ctx.targeting_windows(),
-            timings ? &isel_times : nullptr, error)) {
+        *cmp_unit.llvm_module,
+        *_target_machine,
+        object_path,
+        _ctx.targeting_windows(),
+        timings ? &isel_times : nullptr,
+        error
+    )) {
         llvm::errs() << error << "\n";
         return false;
     }
@@ -820,11 +836,12 @@ bool Backend::link_program(
     }
     std::string target_error;
     if (!Compiler::append_codegen_link_args(
-            fallback,
-            _ctx.options.codegen,
-            _ctx.options.export_memory,
-            target_error,
-            executable_name)) {
+        fallback,
+        _ctx.options.codegen,
+        _ctx.options.export_memory,
+        target_error,
+        executable_name
+    )) {
         llvm::errs() << target_error << '\n';
         return false;
     }
@@ -937,7 +954,10 @@ void Backend::prepare_unit_for_emission(Compiler::LLVM::CmpUnit &cmp_unit)
     const bool optimize = !_ctx.options.no_optimize();
     Compiler::LLVM::FunctionTimeTrace trace("optimize");
     Compiler::LLVM::prepare_module(
-        *cmp_unit.llvm_module, _target_machine.get(), optimize);
+        *cmp_unit.llvm_module,
+        _target_machine.get(),
+        optimize
+    );
 }
 
 // the module's own function definitions, by symbol name.
@@ -971,8 +991,10 @@ static size_t definition_count(const llvm::Module *module)
     }
 
     return static_cast<size_t>(std::count_if(
-        module->begin(), module->end(),
-        [](const llvm::Function &function) { return !function.isDeclaration(); }));
+        module->begin(),
+        module->end(),
+        [](const llvm::Function &function) { return !function.isDeclaration(); }
+    ));
 }
 
 void Backend::prune_to_entry()
