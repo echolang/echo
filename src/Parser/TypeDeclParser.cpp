@@ -1537,6 +1537,7 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
         // the property arm would miss `private function`: the method arm is asked first and would
         // never see the keyword
         VisibilityPrefix visibility = parse_visibility_prefix(payload, VisibilityPosition::t_member);
+        refuse_misplaced_unsafe(payload);
 
         if (cursor.is_type(Token::Type::t_hash)) {
             // **the modifier goes ahead of the attribute, not behind it.** the arm below consumes the

@@ -23,3 +23,4 @@ echo $all->slot()->get();
 $all->commit(1);
 echo $all[0]->get();
 echo mem::bit_cast<Percent, int32>(0)->get();
+Percent& $more = &$all[];

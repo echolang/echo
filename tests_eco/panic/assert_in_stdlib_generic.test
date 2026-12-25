@@ -11,6 +11,6 @@ expect: fail
 --- OUT --->
 1
 assertion failed: array index out of range
-  at core/array.eco:1002
+  at core/array.eco:1045
 --- IR --->
 CHECK: at core/array.eco:

@@ -1,0 +1,25 @@
+// what is not `plain`, each with its reason
+enum Two : int32 { case a = 1; case b = 2; }
+enum Load { case none; case some(int32 $n); }
+struct Named { public int32 $n; public string $name; }
+struct Flag { public bool $on; }
+class Obj { public int32 $n; }
+
+function bytes<T : plain>(T $v) : usize { return mem::size<T>(); }
+function through<T>(T $v) : usize { return bytes($v); }
+struct Cell<T : plain> { public T $v; }
+
+int32 $n = 1;
+ptr<int32> $p = &$n;
+int32? $maybe = 1;
+
+echo bytes(Two::a);
+echo bytes(Load::none);
+echo bytes(Named(1, 'x'));
+echo bytes(Flag(true));
+echo bytes(Obj(1));
+echo bytes(true);
+echo bytes<ptr<int32>>($p:$);
+echo bytes<int32?>($maybe);
+echo through(Two::b);
+Cell<Two> $cell;

@@ -8,11 +8,14 @@
     $b->resize(4);
     echo $b->capacity();
 
-    // every way in and out is a method: the address and the capacity are `private`
-    $b->put(0, 42);
+    // every way in and out is a method: the address and the capacity are `private`. it knows its capacity
+    // and not which slots are live, so what reaches one is an `unsafe function`
+    unsafe {
+        $b->put(0, 42);
 
-    slice<int32> $window = $b->sub(0, 1);
-    echo $window->get(0);
+        slice<int32> $window = $b->sub(0, 1);
+        echo $window->get(0);
+    }
 
     // two live buffers are two allocations
     mem::buffer<int32> $c = mem::buffer<int32>();

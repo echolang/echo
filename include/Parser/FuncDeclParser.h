@@ -287,6 +287,9 @@ namespace Parser
         // where the `law` was written: only a law calls the function, and no program holds it
         std::optional<TokenReference> law_token;
 
+        // where the `unsafe` was written: FunctionDeclNode::is_unsafe
+        std::optional<TokenReference> unsafe_token;
+
         // `const function get() : int32` - the method only reads, so its `$this` is `const Foo&`.
         // it goes no further than picking that TypeNode: from there the receiver's *type* is the
         // whole of the feature (AST::receiver_is_const), and nothing downstream carries a flag
@@ -300,6 +303,11 @@ namespace Parser
 
     // `const`/`static` then `function`. cursor on the name that follows, which may be a namespace
     // path an extension still has to consume. nullopt when the keyword was missing
+    // `unsafe` ahead of a declaration that cannot take it - a constructor, a destructor, an `init`, an
+    // operator, a `law function`. reported and skipped, so the declaration behind it still parses. asked by
+    // each walk right after its visibility prefix
+    void refuse_misplaced_unsafe(Payload &payload);
+
     std::optional<MemberModifiers> take_funcdecl_keyword(Payload &payload, VisibilityPrefix visibility);
 
     // the rest of a function declaration, cursor on the name. parse_funcdecl and an extension's

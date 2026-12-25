@@ -78,7 +78,7 @@ std::vector<AST::FunctionDeclNode *> Parser::parse_extern_block(
             continue;
         }
 
-        if (!cursor.is_type(Token::Type::t_function)) {
+        if (!starts_funcdecl(cursor)) {
             payload.collect_unexpected_token(Token::Type::t_function);
             cursor.skip();
             cursor.skip_until({ Token::Type::t_semicolon, Token::Type::t_close_brace });

@@ -1,0 +1,26 @@
+expect: fail
+
+--- OUT --->
+[error] UnsafeCall  unsafe_in_a_static.eco:4:41
+
+  'danger' is an 'unsafe function', and calling it is 'unsafe'.
+
+  3 | unsafe function danger() : int32 { return 3; }
+  4 | struct Table { public static int32 $n = danger(); }
+    :                                         ^^^^^^
+  5 | struct Gen<T> { public static int32 $n = danger(); }
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_in_a_static.eco:5:42
+
+  'danger' is an 'unsafe function', and calling it is 'unsafe'.
+
+  4 | struct Table { public static int32 $n = danger(); }
+  5 | struct Gen<T> { public static int32 $n = danger(); }
+    :                                          ^^^^^^
+  6 | echo Table::$n;
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+2 errors, nothing was compiled.

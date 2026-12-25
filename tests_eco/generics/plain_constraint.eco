@@ -1,0 +1,22 @@
+// `plain`: any bytes of the size are one
+enum Code : int32 { case ok = 0; case other; }
+struct Vec { public float32 $x; private float32 $y = 0.0; }
+struct Line { public Vec[2] $ends; public Code $code; const uint64 $id; }
+
+function bytes<T : plain>(T $v) : usize { return mem::size<T>(); }
+function forward<T : plain>(T $v) : usize { return bytes($v); }
+
+struct Cell<T : plain>
+{
+    public T $v;
+
+    function same<U>(U $u) : usize where U : plain { return bytes($u); }
+}
+
+Vec $v = mem::bit_cast<Vec, uint64>(0);
+Line $line = mem::bit_cast<Line, uint64[4]>([0, 0, 0, 0]);
+echo bytes(1 as uint8);
+echo forward($v);
+echo bytes($line);
+echo bytes(simd::splat<float32, 4>(1.0));
+echo Cell<int32>(3)->same($v);

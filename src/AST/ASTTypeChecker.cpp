@@ -1900,8 +1900,31 @@ void TypeChecker::check_extern_pointer_argument(FunctionCallExprNode &node)
     }
 }
 
-// a slot nothing filled, or bytes read as another type: a value of it only where every byte pattern is one
-void TypeChecker::check_raw_value(FunctionCallExprNode &node)
+void TypeChecker::check_unsafe_call(const FunctionDeclNode &decl, const TokenReference &at, bool is_reference)
+{
+    const FunctionDeclNode *written = &decl;
+
+    while (written->template_ref != nullptr) {
+        written = written->template_ref;
+    }
+
+    if (!written->is_unsafe || in_unsafe()) {
+        return;
+    }
+
+    const ComplexType *owner = written->owner_type;
+
+    _collector.collect_issue<Issue::UnsafeCall>(
+        code_ref_for(at),
+        owner != nullptr
+            ? owner->template_or_self()->namespaced_name() + "::" + written->func_name()
+            : written->namespaced_func_name(),
+        is_reference
+    );
+}
+
+// a `plain` parameter admits a struct whose invariant any bytes may break, which only a checked run knows of
+void TypeChecker::check_plain_arguments(FunctionCallExprNode &node)
 {
     const FunctionDeclNode *written = node.decl;
 
@@ -1909,41 +1932,30 @@ void TypeChecker::check_raw_value(FunctionCallExprNode &node)
         written = written->template_ref;
     }
 
-    // a `foreach` calls a cursor's `current()` only after a true `advance()`. an operator's name is minted too
-    const bool by_foreach = node.token_function_name.is_minted() && !written->is_operator();
-
-    if (!written->hands_out_raw || by_foreach || in_unsafe() || !written_outside_the_standard_library(node)) {
+    if (written == node.decl || in_unsafe() || !written_outside_the_standard_library(node)) {
         return;
     }
 
-    const ComplexType *owner = node.decl->has_receiver() && !node.decl->args.empty()
-        ? AST::value_type_of(node.decl->args[0]->type()).get_complex_type()
-        : nullptr;
-    const std::vector<ValueType> &bound = owner != nullptr ? owner->instantiation_args : node.decl->instantiation_args;
+    const auto names_plain = [](const std::vector<ValueType> &atoms) {
+        return std::ranges::any_of(atoms, [](const ValueType &atom) { return atom.is_plain_kind_constraint(); });
+    };
 
-    // `bit_cast<To, From>` makes the first, and reads the second
-    const size_t made = owner != nullptr ? bound.size() : std::min<size_t>(bound.size(), 1);
-    const ContainerModels &models = _models;
+    const std::vector<ValueType> &bound = node.decl->instantiation_args;
 
-    // a value made of another one's bytes: an address in it would name storage no cast was asked about
-    if (owner == nullptr && made > 0 && node.decl->get_return_type() == bound[0] && AST::holds_an_address(bound[0])) {
-        _collector.collect_issue<Issue::UnsafeRawValue>(
-            code_ref_for(node.token_function_name),
-            written->namespaced_func_name(),
-            bound[0].get_type_desciption(),
-            fmt::format("a '{}' holds the address of storage", bound[0].get_type_desciption())
-        );
+    for (size_t i = 0; i < bound.size() && i < written->type_parameters.size(); i++) {
+        const bool asked = names_plain(written->type_parameters[i]->constraint)
+            || std::ranges::any_of(written->where_clauses, [&](const FunctionDeclNode::WhereClause &clause) {
+                return clause.index == i && names_plain(clause.atoms);
+            });
 
-        return;
-    }
+        const FunctionDeclNode *law = asked ? invariant_any_bytes_break(bound[i]) : nullptr;
 
-    for (size_t i = 0; i < made; i++) {
-        if (const std::optional<std::string> refusal = AST::raw_value_refusal(bound[i], models)) {
-            _collector.collect_issue<Issue::UnsafeRawValue>(
+        if (law != nullptr) {
+            _collector.collect_issue<Issue::InvariantOfAnyBytes>(
                 code_ref_for(node.token_function_name),
                 written->has_receiver() ? written->func_name() : written->namespaced_func_name(),
                 bound[i].get_type_desciption(),
-                *refusal
+                law_display_name(*law)
             );
 
             return;
@@ -2757,7 +2769,8 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
         check_const_type_argument(node);
         check_extern_pointer_argument(node);
         check_container_construction(node);
-        check_raw_value(node);
+        check_unsafe_call(*node.decl, node.token_function_name, false);
+        check_plain_arguments(node);
         check_deprecated_use(*node.decl, node.token_function_name);
         check_specification_call(*node.decl, node.token_function_name);
 
@@ -3651,6 +3664,7 @@ void TypeChecker::visit_function_ref_expr(FunctionRefExprNode &node)
         else {
             check_named_function_visibility(*node.decl, node.token_name);
             check_deprecated_use(*node.decl, node.token_name);
+            check_unsafe_call(*node.decl, node.token_name, true);
             check_specification_call(*node.decl, node.token_name);
         }
     }

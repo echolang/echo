@@ -163,6 +163,9 @@ namespace
         // the borrow walked next is a receiver's
         bool lends_to_a_reader = false;
 
+        // inside an `unsafe` block of this body
+        bool in_unsafe;
+
         // the body is the compiler's, so only what an author wrote inside it is asked about
         bool synthesized;
 
@@ -172,13 +175,15 @@ namespace
             AST::Module &module,
             PendingFills &fills,
             ReportedLocals &reported,
-            bool synthesized
+            bool synthesized,
+            bool in_unsafe = false
         ) :
             result { std::move(incoming), true },
             collector(collector),
             module(module),
             fills(fills),
             reported(reported),
+            in_unsafe(in_unsafe),
             synthesized(synthesized)
         {}
 
@@ -342,7 +347,32 @@ namespace
             statement_edge(node.teardown_old);
         }
 
+        // `ptr<uint8>(&$out)` in `unsafe`: whoever writes through it promises what the local holds from there on
+        void visitTypeCast(AST::TypeCastNode &node) override
+        {
+            if (in_unsafe && !node.is_implcit && node.cast_to.is_pointer() && node.cast_to.is_nullable()) {
+                AST::ExprNode *lent = AST::strip_implicit_casts(node.expr);
+
+                if (lent != nullptr && lent->get_node_type() == AST::NodeType::n_expr_addrof) {
+                    AST::ExprNode *place = AST::strip_implicit_casts(static_cast<AST::AddrOfExprNode *>(lent)->operand);
+
+                    if (place != nullptr && place->get_node_type() == AST::NodeType::n_varref) {
+                        result.fallthrough.erase(AST::place_root_of(place));
+                    }
+                }
+            }
+
+            AST::RecursiveVisitor::visitTypeCast(node);
+        }
+
         void visitScope(AST::ScopeNode &node) override
+        {
+            const bool outer_unsafe = std::exchange(in_unsafe, in_unsafe || node.is_unsafe);
+            walk_children(node);
+            in_unsafe = outer_unsafe;
+        }
+
+        void walk_children(AST::ScopeNode &node)
         {
             UninitSet current = result.fallthrough;
 
@@ -556,7 +586,7 @@ namespace
 
         UninitPath walk_statement(AST::Node *node, UninitSet incoming)
         {
-            UnassignedWalk inner(std::move(incoming), collector, module, fills, reported, synthesized);
+            UnassignedWalk inner(std::move(incoming), collector, module, fills, reported, synthesized, in_unsafe);
             inner.statement_edge(node);
             return std::move(inner.result);
         }
@@ -695,8 +725,7 @@ namespace
                 continue;
             }
 
-            // each call of one that hands out raw storage is where the bytes are answered for
-            if (is_zeroed_fixed_array(fn, collector) || fn->template_or_self()->hands_out_raw) {
+            if (is_zeroed_fixed_array(fn, collector)) {
                 continue;
             }
 

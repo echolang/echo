@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] UnsatisfiedTypeConstraint  plain_in_a_static.eco:3:43
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'K': 'K' is one of its cases and nothing else, so not every byte pattern is one
+
+  2 | enum K : int32 { case a = 3; case b = 4; }
+  3 | struct Gen<T> { public static T $k = mem::bit_cast<T>(0); }
+    :                                           ^^^^^^^^
+  4 | echo Gen<int32>::$k;
+
+1 error, nothing was compiled.

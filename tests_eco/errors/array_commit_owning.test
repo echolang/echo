@@ -3,15 +3,13 @@ expect: fail
 # the bytes of a string are no string until something writes one, so the call itself is refused
 
 --- OUT --->
-[error] UnsafeRawValue  array_commit_owning.eco:4:9
+[error] UnsatisfiedTypeConstraint  array_commit_owning.eco:4:9
 
-  'commit' hands out a 'string' from bytes nothing made into one, which is 'unsafe': a 'string' keeps its length and its storage consistent, and arbitrary bytes are not that.
+  Type parameter 'T' of 'commit' is constrained to 'plain' but was given 'string': a 'string' holds the address of storage, so not every byte pattern is one
 
   3 | array<string> $words = arr::room<string>(2);
   4 | $words->commit(1);
     :         ^^^^^^
   5 | 
-
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
 
 1 error, nothing was compiled.

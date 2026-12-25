@@ -1,0 +1,4 @@
+// a cursor names nothing before its first advance, in a release build too
+stable_array<string> $a; $a[] = 'x';
+$it = $a->iterate();
+echo $it->current();

@@ -205,8 +205,12 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
                     $live = $n - $base;
                 }
 
-                slice<const T> $from = $other->blocks[$b]->sub(0, $live);
-                $this->copy_into($this->len + $base, ptr<const T>($from->data:$), $live);
+                // `$live` slots of the block are below `count()`
+                unsafe {
+                    slice<const T> $from = $other->blocks[$b]->sub(0, $live);
+                    $this->copy_into($this->len + $base, ptr<const T>($from->data:$), $live);
+                }
+
                 $base = $base + $live;
                 $b = $b + 1;
             }
@@ -258,19 +262,12 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
      * The slot starts out uninitialized while `count()` has already grown. `&$a[]` is the same
      * thing written as a place. That place stays valid across later appends.
      *
-     * **Only for a `T` that is bytes.** Writing through `T&` is a reassignment. `$a[] = $v`
-     * is the owning fill.
+     * **`T` is `plain`**, so whatever is there is one. For any other, `$a[] = $v` is the fill.
      */
-    #[echoc::raw]
     #[echoc::element]
-    function slot() : T&
+    function slot() : T& where T : plain
     {
-        const if (mem::is_trivially_copyable<T>()) {
-            return &$this[];
-        }
-        else {
-            die('slot() needs elements that are just bytes - writing through T& would destroy leftover storage');
-        }
+        return &$this[];
     }
 
     /**
@@ -410,7 +407,10 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
         usize $index = $this->len;
         $this->len = $index + 1;
         stable_loc $at = $this->locate($index);
-        $this->blocks[$at->block]->put($at->offset, mv $value);
+        // `locate` answers a slot of the block, and this one is new
+        unsafe {
+            $this->blocks[$at->block]->put($at->offset, mv $value);
+        }
     }
 
     /**
@@ -422,7 +422,10 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
     {
         stable_loc $at = $this->locate($index);
 
-        return $this->blocks[$at->block]->at($at->offset);
+        // `locate` answers a slot of the block
+        unsafe {
+            return $this->blocks[$at->block]->at($at->offset);
+        }
     }
 
     #[echoc::element]
@@ -430,14 +433,19 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
     {
         stable_loc $at = $this->locate($index);
 
-        return $this->blocks[$at->block]->at($at->offset);
+        // `locate` answers a slot of the block
+        unsafe {
+            return $this->blocks[$at->block]->at($at->offset);
+        }
     }
 
     private function take_at(usize $index) : T
     {
         stable_loc $at = $this->locate($index);
 
-        return $this->blocks[$at->block]->take($at->offset);
+        unsafe {
+            return $this->blocks[$at->block]->take($at->offset);
+        }
     }
 
     private function add_block(usize $at_least) : void
@@ -496,8 +504,11 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
                 $chunk = $left;
             }
 
-            slice<T> $into = $this->blocks[$at->block]->sub($at->offset, $chunk);
-            mem::copy<T>($into->data, $src:$ + $done, $chunk);
+            unsafe {
+                slice<T> $into = $this->blocks[$at->block]->sub($at->offset, $chunk);
+                mem::copy<T>($into->data, $src:$ + $done, $chunk);
+            }
+
             $done = $done + $chunk;
         }
     }
@@ -544,9 +555,12 @@ public struct stable_array_iterator<T> : contract::iterator<T>, contract::keyed<
         return true;
     }
 
-    #[echoc::raw]
     function current() : T&
     {
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
         return $this->owner->seat($this->pos - 1);
     }
 
@@ -584,9 +598,12 @@ public struct stable_array_const_iterator<T> : contract::iterator<const T>, cont
         return true;
     }
 
-    #[echoc::raw]
     function current() : const T&
     {
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
         return $this->owner->seat($this->pos - 1);
     }
 
@@ -620,21 +637,15 @@ operator<T> (const stable_array<T>& $a)[usize $index] : const T&
  * The append contract: `$a[] = $value` grows by one and hands back the new slot.
  *
  * `$a[] = $v` seats with `put` / `mem::init`. `&$a[]` is the uninitialized-slot form,
- * gated to a T that is just bytes. The address remains valid across later appends.
+ * for a `plain` T. The address remains valid across later appends.
  */
 operator<T> (stable_array<T>& $a)[] = (T $value) : void
 {
     $a->bump_put(mv $value);
 }
 
-#[echoc::raw]
 #[echoc::element]
-operator<T> (stable_array<T>& $a)[] : T&
+operator<T : plain> (stable_array<T>& $a)[] : T&
 {
-    const if (mem::is_trivially_copyable<T>()) {
-        return $a->bump();
-    }
-    else {
-        die('&$a[] needs elements that are just bytes - writing through T& would destroy leftover storage');
-    }
+    return $a->bump();
 }

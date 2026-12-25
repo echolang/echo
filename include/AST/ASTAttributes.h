@@ -24,10 +24,6 @@ namespace AST
         // a stdlib slow path kept *out of* the caller: `cold` and `noinline`, so the hot function stays inlinable
         inline constexpr std::string_view cold = "echoc::cold";
 
-        // a stdlib function handing out a `T` whose bytes nothing made into one: `unsafe` outside the
-        // standard library where not every byte pattern is a value. AST::raw_value_refusal
-        inline constexpr std::string_view raw = "echoc::raw";
-
         // a stdlib function answering a borrow into a block its container allocated for such elements alone.
         // no other type is ever written there, so its accesses are told apart from every other family's
         inline constexpr std::string_view element = "echoc::element";

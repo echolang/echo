@@ -562,6 +562,11 @@ static std::optional<std::vector<AST::ValueType>> resolve_constraint_atom(Parser
         return alias;
     }
 
+    // an open predicate and no list: a program's own struct may be one
+    if (name == "plain") {
+        return std::vector<AST::ValueType>{ AST::ValueType::make_plain_kind_constraint() };
+    }
+
     auto primitive = get_primitive_type(name);
     if (primitive.is_primitive()) {
         return std::vector<AST::ValueType>{ primitive };

@@ -10,7 +10,7 @@
 
 namespace AST
 {
-    class ContainerModels;
+    class FunctionDeclNode;
 
     // **is zero-filled storage of this type one of its values?** nullopt when it is, else why not:
     // an enum with no case at 0, a `T&`, a class handle, a closure and a C function pointer that may not
@@ -23,10 +23,14 @@ namespace AST
     // then: no value of the type, or one a written destructor would end though nobody ever made it
     bool static_stops_in_flight(const ValueType &type);
 
-    // **is every byte pattern of this type's size one of its values?** nullopt when it is, else why not:
-    // what zero_value_refusal says, an enum with no leftover, and a struct or container that promises
-    // something of its fields. what a slot nothing filled holds, and what `mem::bit_cast` makes
-    std::optional<std::string> raw_value_refusal(const ValueType &type, const ContainerModels &models);
+    // **are any bytes of this type's size one of its values?** nullopt when they are, else why not. what the
+    // constraint `plain` asks: integers, floats, an open enum with no payload, and the inline arrays, vectors
+    // and structs of those that own nothing. an allow-list. a `bool` is none, being only ever written as 0 or 1
+    // where the compiler reads it. a struct's invariant is no part of it: AST::invariant_any_bytes_break
+    std::optional<std::string> plain_refusal(const ValueType &type);
+
+    // the first invariant a plain type keeps at any depth, which bytes nobody checked may break. null for none
+    const FunctionDeclNode *invariant_any_bytes_break(const ValueType &type);
 
     // **may any bytes be written over this storage, through an address of another type?** only where the
     // bytes are the whole of what the type says: an integer, a float, an inline array or a vector of

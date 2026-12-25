@@ -330,6 +330,11 @@ namespace
             return false;
         }
 
+        // a caller through the interface would never see the word
+        if (candidate->is_unsafe) {
+            return false;
+        }
+
         // a generic requirement (`function tap<U>(...)`) is answered by the same own-parameter
         // count. operators instantiate later, so their E vs the requirement's T may differ
         if (!candidate->is_operator()

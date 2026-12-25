@@ -97,16 +97,24 @@ internal function c_pthread_create(
 
 internal function c_pthread_join(usize $thread, ptr<ptr<uint8>> $retval) : int32
 {
-    ptr<os_handle> $handle = mem::bit_cast<ptr<os_handle>, usize>($thread);
-    c_WaitForSingleObject($handle, WIN_INFINITE);
-    c_CloseHandle($handle);
+    // the word `c_pthread_create` made of the handle
+    unsafe {
+        ptr<os_handle> $handle = mem::assume_bits<ptr<os_handle>, usize>($thread);
+        c_WaitForSingleObject($handle, WIN_INFINITE);
+        c_CloseHandle($handle);
+    }
+
     return 0;
 }
 
 internal function c_pthread_detach(usize $thread) : int32
 {
-    ptr<os_handle> $handle = mem::bit_cast<ptr<os_handle>, usize>($thread);
-    c_CloseHandle($handle);
+    // the word `c_pthread_create` made of the handle
+    unsafe {
+        ptr<os_handle> $handle = mem::assume_bits<ptr<os_handle>, usize>($thread);
+        c_CloseHandle($handle);
+    }
+
     return 0;
 }
 

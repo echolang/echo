@@ -1,0 +1,57 @@
+// a cursor walked without a `foreach`, over elements that own something and keys that do
+array<string> $names = ['ada', 'bob'];
+$it = $names->iterate();
+
+while ($it->advance()) {
+    echo $it->current();
+    echo $it->key();
+}
+
+map<string, string> $ages;
+$ages['one'] = 'uno';
+$each = $ages->iterate();
+
+while ($each->advance()) {
+    echo $each->key();
+    echo $each->current();
+}
+
+// it stays at its end
+echo $each->advance();
+
+ordered_map<string, int32> $order;
+$order['x'] = 1;
+$order['y'] = 2;
+$walk = $order->iterate();
+
+while ($walk->advance()) {
+    echo $walk->key();
+}
+
+stable_array<string> $stable;
+$stable[] = 's';
+$steps = $stable->iterate();
+
+while ($steps->advance()) {
+    echo $steps->current();
+}
+
+// and in an adapter over any cursor's element
+struct Twice<T>
+{
+    private slice_iterator<T> $inner;
+
+    constructor(slice_iterator<T> $inner) { $this->inner = $inner; }
+
+    function pull() : T?
+    {
+        if (!$this->inner->advance()) {
+            return null;
+        }
+
+        return $this->inner->current();
+    }
+}
+
+$twice = Twice<string>($names->iterate());
+echo $twice->pull() ?? 'none';

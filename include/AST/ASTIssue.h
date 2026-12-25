@@ -422,8 +422,14 @@ namespace AST
         // a value whose storage keeps a promise lent to C as an address it may write through
         MAKE_ISSUE_DEF1(UnsafeExternWrite, IssueSeverity::Error, const std::string, type_name, std::vector<IssueNote> notes() const override;);
 
-        // a value a slot nothing filled or a reinterpreted one stands for, where some byte patterns are none
-        MAKE_ISSUE_DEF3(UnsafeRawValue, IssueSeverity::Error, const std::string, function, const std::string, type_name, const std::string, reason, std::vector<IssueNote> notes() const override;);
+        // an `unsafe function` called, or its address taken, outside `unsafe`
+        MAKE_ISSUE_DEF2(UnsafeCall, IssueSeverity::Error, const std::string, function, const bool, is_reference, std::vector<IssueNote> notes() const override;);
+
+        // `unsafe` on a function the compiler or an interface's caller calls, where nobody could write the block
+        MAKE_ISSUE_DEF2(MisplacedUnsafe, IssueSeverity::Error, const std::string, function, const std::string, reason);
+
+        // a type with an invariant handed to a `plain` parameter, whose function may make one of any bytes
+        MAKE_ISSUE_DEF3(InvariantOfAnyBytes, IssueSeverity::Error, const std::string, function, const std::string, type_name, const std::string, law_name, std::vector<IssueNote> notes() const override;);
 
         // a field of a standard library container written from outside it and outside `unsafe`: its
         // length and storage are kept consistent by its own code alone

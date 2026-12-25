@@ -137,6 +137,16 @@ AST::ExternConformanceAnswer AST::extern_conformance_answer(
 
         name_exists = true;
 
+        if (candidate->is_unsafe) {
+            out.refusal = fmt::format(
+                "'{}::{}' cannot answer '{}' - it is an 'unsafe function', and a caller through the interface would not see it.",
+                conformer.namespaced_name(),
+                name,
+                name
+            );
+            return out;
+        }
+
         if (!c_function_signatures_match(candidate->c_function_type().signature(), wanted)) {
             continue;
         }

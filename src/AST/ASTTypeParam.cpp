@@ -2,6 +2,7 @@
 
 #include "AST/ASTConformance.h"
 #include "AST/ASTLiteralTyping.h"
+#include "AST/ASTZeroValue.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/TypeAliasDeclNode.h"
 
@@ -63,6 +64,10 @@ bool AST::constraint_admits(const std::vector<ValueType> &constraint, const Valu
             if (ct != nullptr && ct->is_extern_interface_kind()) {
                 return true;
             }
+        }
+
+        if (allowed.is_plain_kind_constraint() && !plain_refusal(bare).has_value()) {
+            return true;
         }
     }
     return false;
@@ -179,9 +184,18 @@ std::string AST::unsatisfied_constraint_sentence(
     const std::string &constraint,
     const ValueType &given)
 {
-    return "Type parameter '" + param + "' of '" + display +
+    std::string sentence = "Type parameter '" + param + "' of '" + display +
         "' is constrained to '" + constraint +
         "' but was given '" + given.get_type_desciption() + "'";
+
+    // the one atom whose name does not say what is wrong with the type
+    if (constraint == "plain") {
+        if (const std::optional<std::string> reason = plain_refusal(given)) {
+            sentence += ": " + *reason + ", so not every byte pattern is one";
+        }
+    }
+
+    return sentence;
 }
 
 bool AST::TypeParamDecl::allows(const ValueType &type) const

@@ -1,0 +1,94 @@
+expect: fail
+
+--- OUT --->
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:25:1
+
+  Type parameter 'T' of 'Cell' is constrained to 'plain' but was given 'Two': 'Two' is one of its cases and nothing else, so not every byte pattern is one
+
+  24 | echo through(Two::b);
+  25 | Cell<Two> $cell;
+     : ^^^^
+  26 | 
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:18:6
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'Named': a 'Named' holds the address of storage, so not every byte pattern is one
+
+  17 | echo bytes(Load::none);
+  18 | echo bytes(Named(1, 'x'));
+     :      ^^^^^
+  19 | echo bytes(Flag(true));
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:19:6
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'Flag': a 'bool' is one of its own values and nothing else, so not every byte pattern is one
+
+  18 | echo bytes(Named(1, 'x'));
+  19 | echo bytes(Flag(true));
+     :      ^^^^^
+  20 | echo bytes(Obj(1));
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:20:6
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'Obj': a 'Obj' holds the address of storage, so not every byte pattern is one
+
+  19 | echo bytes(Flag(true));
+  20 | echo bytes(Obj(1));
+     :      ^^^^^
+  21 | echo bytes(true);
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:21:6
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'bool': a 'bool' is one of its own values and nothing else, so not every byte pattern is one
+
+  20 | echo bytes(Obj(1));
+  21 | echo bytes(true);
+     :      ^^^^^
+  22 | echo bytes<ptr<int32>>($p:$);
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:22:6
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'ptr<int32>': a 'ptr<int32>' holds the address of storage, so not every byte pattern is one
+
+  21 | echo bytes(true);
+  22 | echo bytes<ptr<int32>>($p:$);
+     :      ^^^^^
+  23 | echo bytes<int32?>($maybe);
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:23:6
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'int32?': a 'int32?' says whether it holds a value, so not every byte pattern is one
+
+  22 | echo bytes<ptr<int32>>($p:$);
+  23 | echo bytes<int32?>($maybe);
+     :      ^^^^^
+  24 | echo through(Two::b);
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:16:6
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'Two': 'Two' is one of its cases and nothing else, so not every byte pattern is one
+
+  15 | 
+  16 | echo bytes(Two::a);
+     :      ^^^^^
+  17 | echo bytes(Load::none);
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:17:6
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'Load': 'Load' is one of its cases and nothing else, so not every byte pattern is one
+
+  16 | echo bytes(Two::a);
+  17 | echo bytes(Load::none);
+     :      ^^^^^
+  18 | echo bytes(Named(1, 'x'));
+
+[error] UnsatisfiedTypeConstraint  plain_constraint_refused.eco:9:44
+
+  Type parameter 'T' of 'bytes' is constrained to 'plain' but was given 'Two': 'Two' is one of its cases and nothing else, so not every byte pattern is one
+
+   8 | function bytes<T : plain>(T $v) : usize { return mem::size<T>(); }
+   9 | function through<T>(T $v) : usize { return bytes($v); }
+     :                                            ^^^^^
+  10 | struct Cell<T : plain> { public T $v; }
+
+10 errors, nothing was compiled.

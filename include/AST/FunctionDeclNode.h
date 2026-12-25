@@ -479,8 +479,9 @@ namespace AST
         // `#[echoc::cold]`: never inlined, laid out away from hot code. see AST::compiler_attribute::cold
         bool is_cold = false;
 
-        // `#[echoc::raw]`: hands out a value nothing made. see AST::compiler_attribute::raw
-        bool hands_out_raw = false;
+        // `unsafe function`: its caller promises something the compiler cannot check, so a call and a `&name`
+        // sit in `unsafe`. says nothing of the body, and is no part of the signature
+        bool is_unsafe = false;
 
         // `#[echoc::element]`: answers a borrow into a container's own block. see AST::compiler_attribute::element
         bool hands_out_element = false;

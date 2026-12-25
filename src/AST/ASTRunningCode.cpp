@@ -578,6 +578,7 @@ void AST::RunningCode::collect_ending(const AST::ValueType &type, AST::Ending &i
         case ValueTypeKind::t_generic:
         case ValueTypeKind::t_kind_class:
         case ValueTypeKind::t_kind_extern_interface:
+        case ValueTypeKind::t_kind_plain:
         case ValueTypeKind::t_interface:
             into.any_object = true;
             return;
@@ -784,6 +785,7 @@ void AST::RunningCode::collect_brought(const AST::ValueType &type, AST::RunningC
         case ValueTypeKind::t_generic:
         case ValueTypeKind::t_kind_class:
         case ValueTypeKind::t_kind_extern_interface:
+        case ValueTypeKind::t_kind_plain:
             into.anything = true;
             return;
 

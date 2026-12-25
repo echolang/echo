@@ -87,7 +87,8 @@ namespace AST
         void check_container_field_write(ExprNode *place, const TokenReference &at, const FunctionDeclNode *lent_to = nullptr);
         void check_const_type_argument(FunctionCallExprNode &node);
         void check_extern_pointer_argument(FunctionCallExprNode &node);
-        void check_raw_value(FunctionCallExprNode &node);
+        void check_unsafe_call(const FunctionDeclNode &decl, const TokenReference &at, bool is_reference);
+        void check_plain_arguments(FunctionCallExprNode &node);
         void check_container_construction(FunctionCallExprNode &node);
 
         // is `node` the program's own rather than the standard library's or the compiler's

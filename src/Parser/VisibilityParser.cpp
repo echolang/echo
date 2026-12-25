@@ -97,6 +97,8 @@ Parser::VisibilityPrefix Parser::consume_declaration_visibility(
         payload,
         block_token.has_value() ? VisibilityPosition::t_block : VisibilityPosition::t_declaration);
 
+    refuse_misplaced_unsafe(payload);
+
     if (!prefix.was_written()) {
         return prefix;
     }

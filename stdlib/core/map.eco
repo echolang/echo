@@ -1309,18 +1309,24 @@ public struct map_iterator<K, V> : contract::iterator<V>, contract::keyed<K>
             }
         }
 
+        // the last slot walked past may be empty, so the cursor names nothing again, and has nothing left
+        $this->cap = 0;
+        $this->pos = 0;
+
         return false;
     }
 
     /**
-     * Indexed **unchecked**, on purpose: `advance()` already established that this slot is live, and that
-     * is the entire content of "valid after a true advance".
+     * The value the last `advance()` stepped to. Stops the program when the cursor names none: before the
+     * first `advance()`, and after one that answered false.
      */
-    #[echoc::raw]
     function current() : V&
     {
-        // discharged by the protocol: `advance()` has already walked to a live slot and left `$pos`
-        // one past it, which is the whole content of "valid after a true advance"
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
+        // discharged by the test above: `$pos` is only ever left one past a live slot, or at 0
         unsafe {
             return &$this->entries:$[$this->pos - 1]->value;
         }
@@ -1330,9 +1336,12 @@ public struct map_iterator<K, V> : contract::iterator<V>, contract::keyed<K>
      * **By value**, which is what `contract::keyed<K>` asks for - so a `string` key costs one retain per
      * step. The alternative would be changing the protocol's shape, and a cursor is not the place for that.
      */
-    #[echoc::raw]
     function key() : K
     {
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
         unsafe {
             return $this->entries:$[$this->pos - 1]->key;
         }

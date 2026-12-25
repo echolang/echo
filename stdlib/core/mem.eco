@@ -334,10 +334,10 @@ public function move<T>(ptr<T> $dst, ptr<T> $src, usize $count) : void
 }
 
 /**
- * Fills `$count` elements with zero bytes.
+ * Fills `$count` elements with zero bytes. Only for a `T` any bytes are; `fill_bytes` over a
+ * `ptr<uint8>` cast in `unsafe` is the spelling for any other.
  */
-#[echoc::raw]
-public function zero<T>(ptr<T> $p, usize $count) : void
+public function zero<T : plain>(ptr<T> $p, usize $count) : void
 {
     // zero bits are the value a declaration with no initializer holds, which a type's invariant owes
     unsafe {
@@ -405,22 +405,37 @@ public function find_byte(ptr<const uint8> $p, uint8 $byte, usize $bytes) : usiz
  * the one the caller has to name - it is the only thing the call does not otherwise say.
  *
  * The two types must be the same size, which is asserted rather than refused at the declaration
- * because a layout query is not something `const if` can answer (see array.eco's `reserve`). Both
- * should be trivially copyable: a `To` built out of arbitrary bytes has whatever validity those bytes
- * give it, and for a type that owns something that is a second owner with no rule attached.
+ * because a layout query is not something `const if` can answer (see array.eco's `reserve`).
  *
- * **It needs no `unsafe` where any bytes are a `To`**, which they are of a number or a struct of them.
- * Every address it forms is `&place` over one of its own locals and it hands back a value, so it asserts
- * nothing about somebody else's storage. A `To` that is an enum, holds an address or a handle, or keeps an
- * invariant is not any bytes, and calling it for one is `unsafe`.
+ * **`To` is `plain`**: any bytes of its size are one, as they are of a number or a struct of them, so
+ * there is nothing to promise. An enum, a `bool`, an address or a handle is not, and `assume_bits` is the
+ * same cast where the caller promises that these bytes are one.
  */
-#[echoc::raw]
-public function bit_cast<To, From>(From $value) : To
+public function bit_cast<To : plain, From>(From $value) : To
 {
     assert(size<From>() == size<To>(), "bit_cast needs two types of the same size");
 
     // zero-filled by the ordinary declaration rule, so a `To` wider than the bytes written would still
     // be a defined value rather than whatever the frame held
+    To $out;
+
+    unsafe {
+        copy_bytes(ptr<uint8>(&$out), ptr<const uint8>(&$value), size<To>());
+    }
+
+    return $out;
+}
+
+/**
+ * The bits of `$value`, read as a `To` that not every byte pattern is. `bit_cast` for an address or an enum.
+ *
+ * The caller promises that they are a value of `To`: a case the enum has, an address that names a live `T`,
+ * the invariant the type keeps. A handle read this way is a second owner of its object with no claim on it.
+ */
+public unsafe function assume_bits<To, From>(From $value) : To
+{
+    assert(size<From>() == size<To>(), "assume_bits needs two types of the same size");
+
     To $out;
 
     unsafe {

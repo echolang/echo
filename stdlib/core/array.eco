@@ -308,7 +308,10 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             return null;
         }
 
-        return $this->storage->at(0);
+        // discharged by the count above: the first slot is live
+        unsafe {
+            return $this->storage->at(0);
+        }
     }
 
     /**
@@ -326,12 +329,16 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             return null;
         }
 
-        return $this->storage->at(0);
+        // discharged by the count above: the first slot is live
+        unsafe {
+            return $this->storage->at(0);
+        }
     }
 
     /**
      * Address of the first free slot. C writes here. `room()` is how many
-     * elements it may write. `commit($n)` is what makes those slots live.
+     * elements it may write. `commit($n)` is what makes those slots live, or `assume_filled($n)`
+     * for a `T` that is not `plain`.
      *
      * Does not grow. `reserve` / `arr::room` / `fit` first, the same sequence
      * `string` asks for. An array that has not allocated answers `null`. Growing
@@ -355,7 +362,9 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             // is the bound that says the address exists. forming a `T&` of an
             // uninitialized slot is the promotion; widening it to `ptr<T>` is what
             // C is handed
-            return $this->storage->at($this->len);
+            unsafe {
+                return $this->storage->at($this->len);
+            }
         }
         else {
             die('spare() needs elements that are just bytes - C cannot construct an owning T');
@@ -365,13 +374,24 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     /**
      * Takes the first `$n` spare slots as live elements.
      *
-     * `$n` must not exceed `room()`. The bits themselves are whoever wrote
-     * `spare()`'s business; this only moves `len`. Same gate as `spare()`: a `T`
-     * that owns something has no honest C constructor, so this dies rather than
-     * invent one.
+     * `$n` must not exceed `room()`. The bits themselves are whoever wrote `spare()`'s business; this only
+     * moves `len`. **`T` is `plain`**, so whatever they are, they are elements.
      */
-    #[echoc::raw]
-    function commit(usize $n) : void
+    function commit(usize $n) : void where T : plain
+    {
+        // discharged by the constraint: any bytes are a `T`
+        unsafe {
+            $this->assume_filled($n);
+        }
+    }
+
+    /**
+     * `commit` for a `T` that not every byte pattern is, an array of pointers C filled being the usual one.
+     *
+     * The caller promises that each of the first `$n` spare slots holds a value of `T`. Dies for a `T` that
+     * owns something, which C has no honest way to construct.
+     */
+    unsafe function assume_filled(usize $n) : void
     {
         const if (mem::is_trivially_copyable<T>()) {
             assert($n <= $this->storage->capacity() - $this->len, 'commit past the end of the spare');
@@ -379,7 +399,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             $this->len = $this->len + $n;
         }
         else {
-            die('commit() needs elements that are just bytes - C cannot construct an owning T');
+            die('assume_filled() needs elements that are just bytes - C cannot construct an owning T');
         }
     }
 
@@ -450,7 +470,10 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         // used to carry the element loop's blocks and the `operator []` instantiation they needed,
         // behind a branch that could not be taken
         const if (mem::is_trivially_copyable<T>()) {
-            $this->storage->copy($this->len, $other->storage, 0, $n);
+            // `prepare_append` made the room
+            unsafe {
+                $this->storage->copy($this->len, $other->storage, 0, $n);
+            }
 
             // written after the copy, not before: `len` is what says which slots are live, and between
             // the two statements the new ones are not yet
@@ -462,11 +485,13 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             // a copy may run code that takes elements out of `$other`, or looks at `$this`: the end is asked
             // for each time, and a slot is counted once its value stands
             while ($i < $n && $i < $other->len) {
-                T $value = $other->storage->at($i);
+                unsafe {
+                    T $value = $other->storage->at($i);
 
-                // `put` and not an indexed write: it is an *initialization*, so the uninitialized slot
-                // `bump` just grew is not torn down before being written
-                $this->storage->put($this->bump(), mv $value);
+                    // `put` and not an indexed write: it is an *initialization*, so the uninitialized slot
+                    // `bump` just grew is not torn down before being written
+                    $this->storage->put($this->bump(), mv $value);
+                }
 
                 $i = $i + 1;
             }
@@ -513,7 +538,9 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             // `mem::copy` and not `mem::move`: its two regions must not overlap, and here they
             // provably do not - the source ends at `$start + $count <= $old_len`, which is where the
             // destination begins
-            $this->storage->copy($old_len, $start, $count);
+            unsafe {
+                $this->storage->copy($old_len, $start, $count);
+            }
 
             // after the copy, for `extend`'s reason: between the two statements the new slots are not
             // yet live
@@ -526,8 +553,10 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
                 // reading the slot at `$start + $i` while appending to `$this` is safe for exactly one
                 // reason, and it is the reserve above: the read is of a slot below `$old_len`, the
                 // write is of a fresh slot above it, and no reallocation can move either
-                T $value = $this->storage->at($start + $i);
-                $this->storage->put($this->bump(), mv $value);
+                unsafe {
+                    T $value = $this->storage->at($start + $i);
+                    $this->storage->put($this->bump(), mv $value);
+                }
 
                 $i = $i + 1;
             }
@@ -584,7 +613,9 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             while ($i < $n) {
                 // `bump` is a fresh slot, `take` leaves the source slot dead. `len = 0` below
                 // is what says those slots are no longer live, so the source destructor skips them
-                $this->storage->put($this->bump(), $other->storage->take($i));
+                unsafe {
+                    $this->storage->put($this->bump(), $other->storage->take($i));
+                }
 
                 $i = $i + 1;
             }
@@ -612,19 +643,14 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * cover. `&$a[]` is the same thing written as a place, and reads better at most call sites.
      *
      * The slot starts out **uninitialized** while `count()` has already grown, so filling it is
-     * part of the contract rather than an option. **Only for a `T` that is bytes**: writing
-     * through `T&` is a reassignment, and after a `pop()` that would destroy leftover storage.
-     * `$a[] = $v` is the owning fill.
+     * part of the contract rather than an option. **`T` is `plain`**, so whatever is there is one:
+     * for any other, `$a[] = $v` is the fill.
      */
-    #[echoc::raw]
     #[echoc::element]
-    function slot() : T&
+    function slot() : T& where T : plain
     {
-        const if (mem::is_trivially_copyable<T>()) {
+        unsafe {
             return $this->storage->at($this->bump());
-        }
-        else {
-            die('slot() needs elements that are just bytes - writing through T& would destroy leftover storage');
         }
     }
 
@@ -646,7 +672,9 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         // reading the slot here would be a *copy* - the element is a place, so the ownership pass gives
         // it a retain or a copy constructor, and the slot it came from keeps the claim it always had.
         // for a `string` that is a reference nothing will ever release, once per pop
-        return $this->storage->take($this->len);
+        unsafe {
+            return $this->storage->take($this->len);
+        }
     }
 
     /**
@@ -663,23 +691,25 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
 
         // taken first and unconditionally, for pluck's reason: it keeps the single `return` outside
         // every branch, and an owning local moved out of on one arm and not the other is a conditional move
-        T $doomed = $this->storage->take($index);
+        unsafe {
+            T $doomed = $this->storage->take($index);
 
-        // **a bitwise relocation of the tail**, and deliberately not a loop of indexed writes: an indexed
-        // write is a *re*-assignment, so the ownership pass would end whatever the destination held - and
-        // the destination is the slot the element above it is about to move out of. Nothing is duplicated
-        // here, each element simply moves down one slot, the last one falls outside `len`, and the count of
-        // owners is unchanged.
-        //
-        // `mem::move` and not `mem::copy`: the two regions overlap by every slot but one, which is exactly
-        // what `copy` promises they do not
-        if ($index + 1 < $this->len) {
-            $this->storage->move($index, $index + 1, $this->len - $index - 1);
+            // **a bitwise relocation of the tail**, and deliberately not a loop of indexed writes: an indexed
+            // write is a *re*-assignment, so the ownership pass would end whatever the destination held - and
+            // the destination is the slot the element above it is about to move out of. Nothing is duplicated
+            // here, each element simply moves down one slot, the last one falls outside `len`, and the count of
+            // owners is unchanged.
+            //
+            // `mem::move` and not `mem::copy`: the two regions overlap by every slot but one, which is exactly
+            // what `copy` promises they do not
+            if ($index + 1 < $this->len) {
+                $this->storage->move($index, $index + 1, $this->len - $index - 1);
+            }
+
+            $this->len = $this->len - 1;
+
+            return $doomed;
         }
-
-        $this->len = $this->len - 1;
-
-        return $doomed;
     }
 
     /**
@@ -702,24 +732,26 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         // unconditionally, which is what keeps the single `return` below outside any branch: an owning
         // local moved out of on one arm and not the other is a conditional move, and the ownership pass
         // says so
-        T $doomed = $this->storage->take($index);
+        unsafe {
+            T $doomed = $this->storage->take($index);
 
-        // the hole is filled from the end - unless it *is* the end, and the guard is not merely a
-        // shortcut: `mem::copy`'s two regions must not overlap, and for the last element they are one
-        // slot.
-        //
-        // **a bitwise relocation, and deliberately not `$this[$index] = ...`.** an indexed write is a
-        // *re*-assignment, so the ownership pass would release whatever the destination held - and what
-        // it holds is the slot `mem::take` has just emptied. this is `reserve`'s argument at the scale of
-        // one element: nothing is duplicated, the last slot is about to fall outside `len`, and the count
-        // of owners is unchanged, so there is no copy to run and none to skip
-        if ($index + 1 < $this->len) {
-            $this->storage->copy($index, $this->len - 1, 1);
+            // the hole is filled from the end - unless it *is* the end, and the guard is not merely a
+            // shortcut: `mem::copy`'s two regions must not overlap, and for the last element they are one
+            // slot.
+            //
+            // **a bitwise relocation, and deliberately not `$this[$index] = ...`.** an indexed write is a
+            // *re*-assignment, so the ownership pass would release whatever the destination held - and what
+            // it holds is the slot `mem::take` has just emptied. this is `reserve`'s argument at the scale of
+            // one element: nothing is duplicated, the last slot is about to fall outside `len`, and the count
+            // of owners is unchanged, so there is no copy to run and none to skip
+            if ($index + 1 < $this->len) {
+                $this->storage->copy($index, $this->len - 1, 1);
+            }
+
+            $this->len = $this->len - 1;
+
+            return $doomed;
         }
-
-        $this->len = $this->len - 1;
-
-        return $doomed;
     }
 
     /**
@@ -809,7 +841,9 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             while ($this->len > $count) {
                 $this->len = $this->len - 1;
 
-                T $doomed = $this->storage->take($this->len);
+                unsafe {
+                    T $doomed = $this->storage->take($this->len);
+                }
             }
         }
         else {
@@ -924,7 +958,10 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         assert($from <= $this->len, 'slice start out of range');
         assert($count <= $this->len - $from, 'slice length out of range');
 
-        return $this->storage->sub($from, $count);
+        // discharged by the two checks above
+        unsafe {
+            return $this->storage->sub($from, $count);
+        }
     }
 
     /**
@@ -935,7 +972,10 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         assert($from <= $this->len, 'slice start out of range');
         assert($count <= $this->len - $from, 'slice length out of range');
 
-        return $this->storage->sub($from, $count);
+        // discharged by the two checks above
+        unsafe {
+            return $this->storage->sub($from, $count);
+        }
     }
 
     /**
@@ -983,7 +1023,10 @@ operator<T> (array<T>& $a)[usize $index] : T&
 {
     assert($index < $a->len, 'array index out of range');
 
-    return $a->storage->at($index);
+    // discharged by the check above
+    unsafe {
+        return $a->storage->at($index);
+    }
 }
 
 /**
@@ -1001,7 +1044,10 @@ operator<T> (const array<T>& $a)[usize $index] : const T&
 {
     assert($index < $a->len, 'array index out of range');
 
-    return $a->storage->at($index);
+    // discharged by the check above
+    unsafe {
+        return $a->storage->at($index);
+    }
 }
 
 /**
@@ -1014,30 +1060,28 @@ operator<T> (const array<T>& $a)[usize $index] : const T&
  * every append kept a cap phi of "fitted or grown", so a reserved fill never proved realloc
  * dead. The missing-room arm still calls `grow_by(1)`, which owns overflow and doubling.
  *
- * `&$a[]` below is the uninitialized-slot form, gated to a T that is just bytes.
+ * `&$a[]` below is the uninitialized-slot form, for a `plain` T.
  */
 #[inline]
 operator<T> (array<T>& $a)[] = (T $value) : void
 {
-    $a->storage->put($a->bump(), mv $value);
+    // `bump` answers a slot nothing is in
+    unsafe {
+        $a->storage->put($a->bump(), mv $value);
+    }
 }
 
 /**
  * The append borrow: `&$a[]` grows by one and hands back the new slot.
  *
- * **Only for a `T` that is bytes.** The slot is uninitialized; writing through `T&` is a
- * reassignment. `$a[] = $v` is the owning fill, through `[]=` above. The losing `const if`
- * arm is a `die` at this line: `is_trivially_copyable` is not a `where` constraint.
+ * **`T` is `plain`.** The slot is uninitialized, and any bytes are such a `T`. For any other,
+ * `$a[] = $v` is the fill, through `[]=` above.
  */
 #[inline]
-#[echoc::raw]
 #[echoc::element]
-operator<T> (array<T>& $a)[] : T&
+operator<T : plain> (array<T>& $a)[] : T&
 {
-    const if (mem::is_trivially_copyable<T>()) {
+    unsafe {
         return $a->storage->at($a->bump());
-    }
-    else {
-        die('&$a[] needs elements that are just bytes - writing through T& would destroy leftover storage');
     }
 }

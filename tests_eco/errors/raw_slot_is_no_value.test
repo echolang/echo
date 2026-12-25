@@ -1,70 +1,69 @@
 expect: fail
 
 --- OUT --->
-[error] UnsafeRawValue  raw_slot_is_no_value.eco:5:20
+[error] UnsatisfiedTypeConstraint  raw_slot_is_no_value.eco:5:20
 
-  'slot' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+  Type parameter 'T' of 'slot' is constrained to 'plain' but was given 'Two': 'Two' is one of its cases and nothing else, so not every byte pattern is one
 
   4 | array<Two> $all = arr::room<Two>(4);
   5 | Two& $slot = $all->slot();
     :                    ^^^^
   6 | $all->commit(1);
 
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+[error] UnsatisfiedTypeConstraint  raw_slot_is_no_value.eco:6:7
 
-[error] UnsafeRawValue  raw_slot_is_no_value.eco:6:7
-
-  'commit' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+  Type parameter 'T' of 'commit' is constrained to 'plain' but was given 'Two': 'Two' is one of its cases and nothing else, so not every byte pattern is one
 
   5 | Two& $slot = $all->slot();
   6 | $all->commit(1);
     :       ^^^^^^
   7 | Two& $appended = &$all[];
 
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+[error] UnsatisfiedTypeConstraint  raw_slot_is_no_value.eco:11:11
 
-[error] UnsafeRawValue  raw_slot_is_no_value.eco:7:23
-
-  'operator []' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
-
-  6 | $all->commit(1);
-  7 | Two& $appended = &$all[];
-    :                       ^^^
-  8 | mem::buffer<Two> $buffer;
-
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
-
-[error] UnsafeRawValue  raw_slot_is_no_value.eco:10:15
-
-  'at' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
-
-   9 | $buffer->resize(4);
-  10 | echo $buffer->at(0)->value();
-     :               ^^
-  11 | echo mem::bit_cast<Two, int32>(7)->value();
-
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
-
-[error] UnsafeRawValue  raw_slot_is_no_value.eco:11:11
-
-  'mem::bit_cast' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'Two': 'Two' is one of its cases and nothing else, so not every byte pattern is one
 
   10 | echo $buffer->at(0)->value();
   11 | echo mem::bit_cast<Two, int32>(7)->value();
      :           ^^^^^^^^
   12 | mem::zero<Two>(&$all[0], 1);
 
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+[error] UnsatisfiedTypeConstraint  raw_slot_is_no_value.eco:12:6
 
-[error] UnsafeRawValue  raw_slot_is_no_value.eco:12:6
-
-  'mem::zero' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+  Type parameter 'T' of 'zero' is constrained to 'plain' but was given 'Two': 'Two' is one of its cases and nothing else, so not every byte pattern is one
 
   11 | echo mem::bit_cast<Two, int32>(7)->value();
   12 | mem::zero<Two>(&$all[0], 1);
      :      ^^^^
   13 | 
 
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+[error] UnsatisfiedTypeConstraint  raw_slot_is_no_value.eco:7:23
 
-6 errors, nothing was compiled.
+  Type parameter 'T' of 'operator []' is constrained to 'plain' but was given 'Two': 'Two' is one of its cases and nothing else, so not every byte pattern is one
+
+  6 | $all->commit(1);
+  7 | Two& $appended = &$all[];
+    :                       ^^^
+  8 | mem::buffer<Two> $buffer;
+
+[error] InvalidTypeConversion  raw_slot_is_no_value.eco:7:6
+
+  Invalid type conversion: cannot implicitly convert '[unknown]&' to 'Two&' - write the cast explicitly to assert it is not null
+
+  6 | $all->commit(1);
+  7 | Two& $appended = &$all[];
+    :      ^^^^^^^^^
+  8 | mem::buffer<Two> $buffer;
+
+[error] UnsafeCall  raw_slot_is_no_value.eco:10:15
+
+  'mem::buffer::at' is an 'unsafe function', and calling it is 'unsafe'.
+
+   9 | $buffer->resize(4);
+  10 | echo $buffer->at(0)->value();
+     :               ^^
+  11 | echo mem::bit_cast<Two, int32>(7)->value();
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+7 errors, nothing was compiled.

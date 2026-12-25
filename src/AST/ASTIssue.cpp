@@ -996,20 +996,43 @@ std::vector<AST::IssueNote> AST::Issue::UnsafeExternWrite::notes() const
         "inside 'unsafe { }' you assert that what the function writes keeps that promise; or hand it a 'ptr<const T>'" } };
 }
 
-ISSUE_MESSAGE_FNC(UnsafeRawValue)
+ISSUE_MESSAGE_FNC(UnsafeCall)
+{
+    if (is_reference) {
+        return fmt::format(
+            "'{}' is an 'unsafe function', and a call through its address could not say so: taking it is 'unsafe'.",
+            function
+        );
+    }
+
+    return fmt::format("'{}' is an 'unsafe function', and calling it is 'unsafe'.", function);
+}
+
+std::vector<AST::IssueNote> AST::Issue::UnsafeCall::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        "inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says" } };
+}
+
+ISSUE_MESSAGE_FNC(MisplacedUnsafe)
+{
+    return fmt::format("'{}' cannot be an 'unsafe function': {}.", function, reason);
+}
+
+ISSUE_MESSAGE_FNC(InvariantOfAnyBytes)
 {
     return fmt::format(
-        "'{}' hands out a '{}' from bytes nothing made into one, which is 'unsafe': {}, and arbitrary bytes are not that.",
+        "'{}' takes a 'plain' type and may make a '{}' of any bytes, which need not keep its invariant '{}'.",
         function,
         type_name,
-        reason
+        law_name
     );
 }
 
-std::vector<AST::IssueNote> AST::Issue::UnsafeRawValue::notes() const
+std::vector<AST::IssueNote> AST::Issue::InvariantOfAnyBytes::notes() const
 {
     return { IssueNote { NoteKind::t_help,
-        "build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them" } };
+        "build the value with its constructor; inside 'unsafe { }' you assert that the bytes keep the invariant" } };
 }
 
 ISSUE_MESSAGE_FNC(ContainerFieldWrite)

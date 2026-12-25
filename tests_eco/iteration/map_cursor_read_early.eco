@@ -1,0 +1,4 @@
+// a cursor names nothing before its first advance, in a release build too
+map<int32, string> $a; $a[1] = 'x';
+$it = $a->iterate();
+echo $it->current();

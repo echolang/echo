@@ -1,6 +1,24 @@
 expect: fail
 
 --- OUT --->
+[error] UnsatisfiedTypeConstraint  pointer_made_from_bytes.eco:25:25
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'ptr<uint32>': a 'ptr<uint32>' holds the address of storage, so not every byte pattern is one
+
+  24 | 
+  25 | ptr<uint32> $one = mem::bit_cast<ptr<uint32>, ptr<const uint32>>($k:$);
+     :                         ^^^^^^^^
+  26 | Writes $two = mem::bit_cast<Writes, Reads>($reads);
+
+[error] UnsatisfiedTypeConstraint  pointer_made_from_bytes.eco:26:20
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'Writes': a 'Writes' holds the address of storage, so not every byte pattern is one
+
+  25 | ptr<uint32> $one = mem::bit_cast<ptr<uint32>, ptr<const uint32>>($k:$);
+  26 | Writes $two = mem::bit_cast<Writes, Reads>($reads);
+     :                    ^^^^^^^^
+  27 | 
+
 [error] UnsafePointerCast  pointer_made_from_bytes.eco:20:40
 
   cannot read a 'ptr<ptr<const uint32>>' as a 'ptr<const ptr<uint32>>' outside an 'unsafe' block. A 'ptr<uint32>' holds an address, and one read out of another type's bytes may name anything.
@@ -22,27 +40,5 @@ expect: fail
   24 | 
 
   help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
-
-[error] UnsafeRawValue  pointer_made_from_bytes.eco:25:25
-
-  'mem::bit_cast' hands out a 'ptr<uint32>' from bytes nothing made into one, which is 'unsafe': a 'ptr<uint32>' holds the address of storage, and arbitrary bytes are not that.
-
-  24 | 
-  25 | ptr<uint32> $one = mem::bit_cast<ptr<uint32>, ptr<const uint32>>($k:$);
-     :                         ^^^^^^^^
-  26 | Writes $two = mem::bit_cast<Writes, Reads>($reads);
-
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
-
-[error] UnsafeRawValue  pointer_made_from_bytes.eco:26:20
-
-  'mem::bit_cast' hands out a 'Writes' from bytes nothing made into one, which is 'unsafe': a 'Writes' holds the address of storage, and arbitrary bytes are not that.
-
-  25 | ptr<uint32> $one = mem::bit_cast<ptr<uint32>, ptr<const uint32>>($k:$);
-  26 | Writes $two = mem::bit_cast<Writes, Reads>($reads);
-     :                    ^^^^^^^^
-  27 | 
-
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
 
 4 errors, nothing was compiled.

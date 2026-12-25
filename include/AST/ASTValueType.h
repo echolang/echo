@@ -107,6 +107,8 @@ namespace AST
         t_kind_class,
         // `T : extern interface` - the open kind predicate for plugin contracts
         t_kind_extern_interface,
+        // `T : plain` - any bytes of `T`'s size are a `T`. AST::plain_refusal
+        t_kind_plain,
         // **a compile-time integer used as a generic argument**, the bound `10` in
         // `fixed_array<int32, 10>`. not a type a program holds: it sits in `instantiation_args`
         // so the intern cache, TypeSubstitution and the mangler keep talking in ValueType. the
@@ -331,6 +333,10 @@ namespace AST
 
         static ValueType make_extern_interface_kind_constraint() {
             return ValueType(ValueTypeKind::t_kind_extern_interface, ValueTypePrimitive::t_void);
+        }
+
+        static ValueType make_plain_kind_constraint() {
+            return ValueType(ValueTypeKind::t_kind_plain, ValueTypePrimitive::t_void);
         }
 
         static ValueType void_type() {
@@ -689,6 +695,10 @@ namespace AST
             return kind == ValueTypeKind::t_kind_extern_interface;
         }
 
+        bool is_plain_kind_constraint() const {
+            return kind == ValueTypeKind::t_kind_plain;
+        }
+
         bool is_interface() const {
             return kind == ValueTypeKind::t_interface;
         }
@@ -887,6 +897,7 @@ namespace AST
                 // no extra state: every `class` atom is the same predicate
                 case ValueTypeKind::t_kind_class:
                 case ValueTypeKind::t_kind_extern_interface:
+                case ValueTypeKind::t_kind_plain:
                     return true;
 
                 // identity is the value: same primitive (what N was declared as) and the same
@@ -1834,6 +1845,7 @@ namespace std
             case AST::ValueTypeKind::t_unknown:
             case AST::ValueTypeKind::t_kind_class:
             case AST::ValueTypeKind::t_kind_extern_interface:
+            case AST::ValueTypeKind::t_kind_plain:
                 break;
             }
 

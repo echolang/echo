@@ -386,6 +386,10 @@ public struct ordered_map_iterator<K, V> : contract::iterator<V>, contract::keye
      */
     function current() : V&
     {
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
         // **a receiver auto-borrow is a promotion too**, and this is the one in this file: `$table` is
         // a raw `ptr<>` the cursor holds, so calling a method on it establishes a trusted borrow of
         // the table. discharged by the cursor's own contract - it is created from a live map and does
@@ -397,6 +401,10 @@ public struct ordered_map_iterator<K, V> : contract::iterator<V>, contract::keye
 
     function key() : K
     {
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
         return $this->order[$this->pos - 1];
     }
 }
@@ -447,6 +455,10 @@ public struct ordered_map_const_iterator<K, V> : contract::iterator<const V>, co
      */
     function current() : const V&
     {
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
         // the promotion the mutable cursor makes, unchanged and for its reason: `$table` is a raw
         // pointer, so calling a method on it establishes a trusted borrow of the table
         unsafe {
@@ -456,6 +468,10 @@ public struct ordered_map_const_iterator<K, V> : contract::iterator<const V>, co
 
     function key() : K
     {
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
         return $this->order[$this->pos - 1];
     }
 }

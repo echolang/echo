@@ -93,6 +93,7 @@ static bool cursor_starts_statement(const Parser::Cursor &cursor)
     case Token::Type::t_internal:
     case Token::Type::t_const:
     case Token::Type::t_static:
+    case Token::Type::t_unsafe:
     case Token::Type::t_hash:
         return true;
     default:

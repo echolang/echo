@@ -1,0 +1,51 @@
+expect: fail
+
+--- OUT --->
+[error] MisplacedUnsafe  unsafe_function_misplaced.eco:4:5
+
+  'read' cannot be an 'unsafe function': a call through the interface could not see the word.
+
+  3 | {
+  4 |     unsafe function read() : int32;
+    :     ^^^^^^
+  5 | }
+
+[error] InvalidImplicitConversion  unsafe_function_misplaced.eco:21:7
+
+  'number' is an 'unsafe function', and a conversion the compiler writes has no 'unsafe' block to stand in.
+
+  20 | 
+  21 |     #[implicit]
+     :       ^^^^^^^^^
+  22 |     unsafe const function number() : int32 { return $this->n; }
+     : ^^^^^^^^^^
+  23 | }
+
+[error] MisplacedUnsafe  unsafe_function_misplaced.eco:25:1
+
+  'law function' cannot be an 'unsafe function': no program runs a 'law function'.
+
+  24 | 
+  25 | unsafe law function halved(int32 $n) : int32 { return $n / 2; }
+     : ^^^^^^
+  26 | 
+
+[error] DuplicateFunctionSignature  unsafe_function_misplaced.eco:28:10
+
+  'unsafe same(int32)' is already declared with these parameter types. Overloads must differ in their parameters or labels.
+
+  27 | unsafe function same(int32 $n) : int32 { return $n; }
+  28 | function same(int32 $n) : int32 { return $n; }
+     :          ^^^^
+  29 | 
+
+[error] UnmetInterfaceRequirement  unsafe_function_misplaced.eco:12:8
+
+  'Tally' says it conforms to 'Counts' but does not satisfy 'count() : int32' - the closest it declares is 'unsafe Tally::count()'.
+
+  11 | 
+  12 | struct Tally : Counts
+     :        ^^^^^
+  13 | {
+
+5 errors, nothing was compiled.

@@ -2,37 +2,48 @@ mode: prove
 expect: fail
 
 --- OUT --->
-[error] UnsafeRawValue  a_slot_nothing_wrote.eco:22:12
+[error] InvariantOfAnyBytes  a_slot_nothing_wrote.eco:22:12
 
-  'slot' hands out a 'Percent' from bytes nothing made into one, which is 'unsafe': a 'Percent' keeps its invariant 'positive', and arbitrary bytes are not that.
+  'slot' takes a 'plain' type and may make a 'Percent' of any bytes, which need not keep its invariant 'positive'.
 
   21 | array<Percent> $all = arr::room<Percent>(4);
   22 | echo $all->slot()->get();
      :            ^^^^
   23 | $all->commit(1);
 
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+  help: build the value with its constructor; inside 'unsafe { }' you assert that the bytes keep the invariant
 
-[error] UnsafeRawValue  a_slot_nothing_wrote.eco:23:7
+[error] InvariantOfAnyBytes  a_slot_nothing_wrote.eco:23:7
 
-  'commit' hands out a 'Percent' from bytes nothing made into one, which is 'unsafe': a 'Percent' keeps its invariant 'positive', and arbitrary bytes are not that.
+  'commit' takes a 'plain' type and may make a 'Percent' of any bytes, which need not keep its invariant 'positive'.
 
   22 | echo $all->slot()->get();
   23 | $all->commit(1);
      :       ^^^^^^
   24 | echo $all[0]->get();
 
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+  help: build the value with its constructor; inside 'unsafe { }' you assert that the bytes keep the invariant
 
-[error] UnsafeRawValue  a_slot_nothing_wrote.eco:25:11
+[error] InvariantOfAnyBytes  a_slot_nothing_wrote.eco:25:11
 
-  'mem::bit_cast' hands out a 'Percent' from bytes nothing made into one, which is 'unsafe': a 'Percent' keeps its invariant 'positive', and arbitrary bytes are not that.
+  'mem::bit_cast' takes a 'plain' type and may make a 'Percent' of any bytes, which need not keep its invariant 'positive'.
 
   24 | echo $all[0]->get();
   25 | echo mem::bit_cast<Percent, int32>(0)->get();
      :           ^^^^^^^^
-  26 | 
+  26 | Percent& $more = &$all[];
 
-  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+  help: build the value with its constructor; inside 'unsafe { }' you assert that the bytes keep the invariant
 
-3 errors, nothing was compiled.
+[error] InvariantOfAnyBytes  a_slot_nothing_wrote.eco:26:23
+
+  'operator []' takes a 'plain' type and may make a 'Percent' of any bytes, which need not keep its invariant 'positive'.
+
+  25 | echo mem::bit_cast<Percent, int32>(0)->get();
+  26 | Percent& $more = &$all[];
+     :                       ^^^
+  27 | 
+
+  help: build the value with its constructor; inside 'unsafe { }' you assert that the bytes keep the invariant
+
+4 errors, nothing was compiled.

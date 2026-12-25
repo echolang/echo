@@ -30,6 +30,8 @@
 #include "Parser/SymbolParser.h"
 #include "Parser/AttributeParser.h"
 #include "Parser/VisibilityParser.h"
+#include "Parser/LawDeclParser.h"
+#include "Parser/OperatorDeclParser.h"
 #include "Token.h"
 
 #include <fmt/core.h>
@@ -364,7 +366,8 @@ size_t Parser::function_modifier_length(const Parser::Cursor &cursor)
     size_t offset = cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "law" ? 1 : 0;
 
     while (cursor.peek_is_type(offset, Token::Type::t_static)
-        || cursor.peek_is_type(offset, Token::Type::t_const)) {
+        || cursor.peek_is_type(offset, Token::Type::t_const)
+        || cursor.peek_is_type(offset, Token::Type::t_unsafe)) {
         offset++;
     }
 
@@ -943,7 +946,6 @@ void Parser::publish_declaration_markers(
     // it ever looks at this flag, so the combination costs nothing and refusing it would break that file
     funcdecl->is_inline = funcdecl->attributes.get_first("inline") != nullptr;
     funcdecl->is_cold = funcdecl->attributes.get_first(std::string(AST::compiler_attribute::cold)) != nullptr;
-    funcdecl->hands_out_raw = funcdecl->attributes.get_first(std::string(AST::compiler_attribute::raw)) != nullptr;
     funcdecl->hands_out_element = funcdecl->attributes.get_first(std::string(AST::compiler_attribute::element)) != nullptr;
     funcdecl->tracks_caller = funcdecl->attributes.get_first("caller") != nullptr;
 
@@ -1057,6 +1059,13 @@ void Parser::publish_implicit_conversion(
         report(fmt::format(
             "Only a method can declare an implicit conversion - a {} cannot be one.",
             funcdecl->is_constructor() ? "constructor" : "destructor"));
+        return;
+    }
+
+    if (funcdecl->is_unsafe) {
+        report(fmt::format(
+            "'{}' is an 'unsafe function', and a conversion the compiler writes has no 'unsafe' block to stand in.",
+            nametoken.value()));
         return;
     }
 
@@ -1231,7 +1240,7 @@ std::optional<Parser::MemberModifiers> Parser::take_funcdecl_keyword(
 )
 {
     auto &cursor = payload.cursor;
-    MemberModifiers modifiers { visibility, std::nullopt, std::nullopt, std::nullopt };
+    MemberModifiers modifiers { visibility, std::nullopt, std::nullopt, std::nullopt, std::nullopt };
 
     if (cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "law") {
         modifiers.law_token.emplace(cursor.current());
@@ -1240,9 +1249,12 @@ std::optional<Parser::MemberModifiers> Parser::take_funcdecl_keyword(
 
     // both orders, because starts_funcdecl accepts both - a refusal about the pair is worth more than
     // one about whichever of them happened to be second
-    while (cursor.is_type({ Token::Type::t_const, Token::Type::t_static })) {
+    while (cursor.is_type({ Token::Type::t_const, Token::Type::t_static, Token::Type::t_unsafe })) {
         if (cursor.is_type(Token::Type::t_static)) {
             modifiers.static_token.emplace(cursor.current());
+        }
+        else if (cursor.is_type(Token::Type::t_unsafe)) {
+            modifiers.unsafe_token.emplace(cursor.current());
         }
         else {
             modifiers.const_token.emplace(cursor.current());
@@ -1275,6 +1287,86 @@ AST::FunctionDeclNode *Parser::parse_funcdecl(
     }
 
     return parse_funcdecl_at_name(payload, kind, *modifiers, block_attributes);
+}
+
+void Parser::refuse_misplaced_unsafe(Parser::Payload &payload)
+{
+    auto &cursor = payload.cursor;
+
+    if (!cursor.is_type(Token::Type::t_unsafe) || starts_lawdecl(cursor)) {
+        return;
+    }
+
+    const auto at_unsafe = cursor.snapshot();
+    const TokenReference written = cursor.current();
+    cursor.skip();
+
+    if (cursor.is_done()) {
+        cursor.restore(at_unsafe);
+        return;
+    }
+
+    std::string word = cursor.current().value();
+    const bool opens_parameters = cursor.peek_is_type(1, Token::Type::t_open_paren);
+    const char *reason = nullptr;
+
+    if (starts_operatordecl(cursor)) {
+        reason = "an operator is written without a name to look its promise up by. Write a named function instead";
+    }
+    else if (word == "constructor" && opens_parameters) {
+        reason = "a constructor also runs where the compiler builds the value. Write an 'unsafe static function' instead";
+    }
+    else if (word == "init" && cursor.peek_is_type(1, Token::Type::t_open_brace)) {
+        reason = "every constructor runs it";
+    }
+    else if (cursor.is_type(Token::Type::t_destructor)) {
+        reason = "the compiler calls it, and nobody could write the block";
+    }
+    else if (cursor.is_type(Token::Type::t_identifier) && word == "law" && starts_funcdecl(cursor)) {
+        word = "law function";
+        reason = "no program runs a 'law function'";
+    }
+
+    if (reason == nullptr) {
+        cursor.restore(at_unsafe);
+        return;
+    }
+
+    payload.collector.collect_issue<AST::Issue::MisplacedUnsafe>(payload.context.code_ref(written), word, reason);
+}
+
+// whether the word stays: refused where a call has nobody to write the block around it
+static bool takes_unsafe(
+    Parser::Payload &payload,
+    Parser::FuncDeclKind kind,
+    const Parser::MemberModifiers &modifiers,
+    const TokenReference &nametoken
+)
+{
+    if (!modifiers.unsafe_token.has_value()) {
+        return false;
+    }
+
+    const char *reason = nullptr;
+
+    if (modifiers.law_token.has_value()) {
+        reason = "no program runs a 'law function'";
+    }
+    else if (kind == Parser::FuncDeclKind::t_requirement
+        || (payload.context.self_struct_ptr != nullptr
+            && payload.context.self_struct_ptr->complex_type().kind == AST::ComplexTypeKind::t_interface)) {
+        reason = "a call through the interface could not see the word";
+    }
+
+    if (reason != nullptr) {
+        payload.collector.collect_issue<AST::Issue::MisplacedUnsafe>(
+            payload.context.code_ref(modifiers.unsafe_token.value()),
+            nametoken.value(),
+            reason
+        );
+    }
+
+    return reason == nullptr;
 }
 
 AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
@@ -1381,6 +1473,7 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
     funcdecl->visibility = modifiers.visibility.value;
     funcdecl->declared_in = AST::origin_at(payload.context);
     funcdecl->is_specification = modifiers.law_token.has_value();
+    funcdecl->is_unsafe = takes_unsafe(payload, kind, modifiers, nametoken);
 
     // a `function` written inside a `{ }` block is a scoped declaration - the lexical namespace above
     // is the block's - and it has no access to the enclosing frame. an enclosing *type parameter* is

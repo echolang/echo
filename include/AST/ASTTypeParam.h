@@ -105,7 +105,7 @@ namespace AST
         // unconstrained. aliases (e.g. `numeric`) are expanded into this set at parse time,
         // so checking is exact set membership. `class` is not expanded: it is one
         // ValueTypeKind::t_kind_class atom, and constraint_admits asks is_class() of the
-        // argument rather than enumerating types
+        // argument rather than enumerating types. `plain` is one too, asked of AST::plain_refusal
         std::vector<ValueType> constraint;
 
         // the original constraint source (e.g. "numeric|bool"), kept for diagnostics so an

@@ -26,7 +26,7 @@ ptr<uint32> $one = mem::bit_cast<ptr<uint32>, ptr<const uint32>>($k:$);
 Writes $two = mem::bit_cast<Writes, Reads>($reads);
 
 unsafe {
-    ptr<uint32> $ok = mem::bit_cast<ptr<uint32>, ptr<const uint32>>($k:$);
+    ptr<uint32> $ok = mem::assume_bits<ptr<uint32>, ptr<const uint32>>($k:$);
 }
 
 // the address as a number names nothing

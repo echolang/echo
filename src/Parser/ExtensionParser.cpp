@@ -174,6 +174,8 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
         const Parser::VisibilityPrefix visibility =
             Parser::parse_visibility_prefix(payload, Parser::VisibilityPosition::t_declaration);
 
+        Parser::refuse_misplaced_unsafe(payload);
+
         if (cursor.is_type(Token::Type::t_hash)) {
             // the modifier goes ahead of the attribute, not behind it. the arm consumes the
             // attribute and comes back around, at which point the prefix is gone - so without

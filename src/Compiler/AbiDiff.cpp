@@ -264,11 +264,12 @@ namespace
         "name", "discriminant", "payload", "line", "doc", "value", "indirect",
     };
 
-    // `default` is a requirement's body, compared where the requirements are
+    // `default` is a requirement's body, compared where the requirements are. `unsafe` asks for a word in the
+    // caller's source, and nothing of a program built before
     const std::set<std::string> k_callable_keys {
         "kind", "name", "qualified", "owner", "const", "visibility", "spi", "file", "line", "column", "doc", "tools",
         "export", "symbol", "params", "return", "generics", "default", "link", "moves_receiver", "moves", "names",
-        "compiled_in",
+        "compiled_in", "unsafe",
     };
 
     const std::set<std::string> k_param_keys { "name", "type", "default", "default_value" };

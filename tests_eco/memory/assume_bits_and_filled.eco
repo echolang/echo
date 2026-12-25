@@ -1,0 +1,26 @@
+// what `bit_cast` and `commit` refuse, for a caller who knows what the bytes are
+enum Two : int32 { case a = 1; case b = 2; }
+
+int32 $n = 5;
+usize $address = mem::bit_cast<usize, ptr<int32>>(&$n);
+
+unsafe {
+    ptr<int32> $again = mem::assume_bits<ptr<int32>, usize>($address);
+    echo $again;
+    echo mem::assume_bits<Two, int32>(2)->value();
+
+    array<ptr<int32>> $all = arr::room<ptr<int32>>(2);
+    ptr<ptr<int32>> $spare = $all->spare();
+    mem::init<ptr<int32>>($spare:$[0], &$n);
+    $all->assume_filled(1);
+    echo $all->count();
+    echo $all[0];
+}
+
+// a local whose address goes out through a raw pointer holds what was written there
+unsafe {
+    Two $two;
+    int32 $one = 1;
+    mem::copy<uint8>(ptr<uint8>(&$two), ptr<const uint8>(&$one), 4);
+    echo $two->value();
+}

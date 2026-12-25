@@ -288,15 +288,18 @@ public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>,
     }
 
     /**
-     * Indexed **unchecked**, on purpose: `advance()` already established that this element is there,
-     * and that is the entire content of "valid after a true advance". Routing this through `->at()`
-     * would re-test the bound every step in a debug build, checking something the protocol guarantees.
+     * The element the last `advance()` stepped to. Stops the program when nothing has advanced yet.
+     *
+     * The bound itself is not tested: `advance()` never leaves `$pos` past the window, so "not before the
+     * first" is all there is to ask. A `foreach` always advances first, and the test folds away there.
      */
-    #[echoc::raw]
     function current() : T&
     {
-        // unchecked on purpose, and the promotion says so out loud: `advance()` already established
-        // that this element is there, which is the entire content of "valid after a true advance"
+        if ($this->pos == 0) {
+            mem::cold_die('a cursor was read before advance() found an element');
+        }
+
+        // discharged by the test above and by `advance()`, which keeps `$pos` inside the window
         unsafe {
             return &$this->window->data:$[$this->pos - 1];
         }

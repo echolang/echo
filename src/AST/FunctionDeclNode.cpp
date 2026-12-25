@@ -147,6 +147,10 @@ const std::string AST::FunctionDeclNode::signature_description() const
     // `const at()` - and those two differ in nothing else this string renders, since the receiver
     // itself is deliberately absent from it. without the prefix, NoMatchingOverload and
     // AmbiguousCall would list the same line twice and name nothing the author could act on
+    if (is_unsafe) {
+        buffer += "unsafe ";
+    }
+
     if (AST::receiver_is_const(*this)) {
         buffer += "const ";
     }

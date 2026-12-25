@@ -1,0 +1,40 @@
+expect: fail
+
+--- OUT --->
+[error] MisplacedUnsafe  unsafe_constructor.eco:5:5
+
+  'constructor' cannot be an 'unsafe function': a constructor also runs where the compiler builds the value. Write an 'unsafe static function' instead.
+
+  4 |     public int32 $n;
+  5 |     unsafe constructor(int32 $n) { $this->n = $n; }
+    :     ^^^^^^
+  6 |     unsafe destructor() { echo 'gone'; }
+
+[error] MisplacedUnsafe  unsafe_constructor.eco:6:5
+
+  'destructor' cannot be an 'unsafe function': the compiler calls it, and nobody could write the block.
+
+  5 |     unsafe constructor(int32 $n) { $this->n = $n; }
+  6 |     unsafe destructor() { echo 'gone'; }
+    :     ^^^^^^
+  7 | }
+
+[error] MisplacedUnsafe  unsafe_constructor.eco:13:5
+
+  'init' cannot be an 'unsafe function': every constructor runs it.
+
+  12 |     public int32 $twice;
+  13 |     unsafe init { $this->twice = $this->n * 2; }
+     :     ^^^^^^
+  14 | }
+
+[error] MisplacedUnsafe  unsafe_constructor.eco:16:1
+
+  'operator' cannot be an 'unsafe function': an operator is written without a name to look its promise up by. Write a named function instead.
+
+  15 | 
+  16 | unsafe operator (const Raw& $a) + (const Raw& $b) : int32 { return $a->n + $b->n; }
+     : ^^^^^^
+  17 | 
+
+4 errors, nothing was compiled.

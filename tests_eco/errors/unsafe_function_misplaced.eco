@@ -1,0 +1,28 @@
+// where nobody could write the block around the call
+interface Reads
+{
+    unsafe function read() : int32;
+}
+
+interface Counts
+{
+    function count() : int32;
+}
+
+struct Tally : Counts
+{
+    unsafe function count() : int32 { return 1; }
+}
+
+struct Meters
+{
+    public int32 $n;
+
+    #[implicit]
+    unsafe const function number() : int32 { return $this->n; }
+}
+
+unsafe law function halved(int32 $n) : int32 { return $n / 2; }
+
+unsafe function same(int32 $n) : int32 { return $n; }
+function same(int32 $n) : int32 { return $n; }

@@ -860,6 +860,22 @@ namespace AST
                     return Result::t_failed;
                 }
 
+                // **one that fits but for its constraint** is the near miss to name: `&$words[]` of strings
+                for (const FunctionDeclNode *candidate : candidates) {
+                    if (!candidate->is_generic() || candidate->args.size() != call.arguments.size()) {
+                        continue;
+                    }
+
+                    const Instantiation tried = can_instantiate(candidate, call, _collector);
+
+                    if (tried.blame == InstantiationBlame::t_constraint) {
+                        _collector.collect_issue<Issue::UnsatisfiedTypeConstraint>(at, unsatisfied_constraint_sentence(
+                            tried.param->name, name, tried.constraint_label(), tried.bound
+                        ));
+                        return Result::t_failed;
+                    }
+                }
+
                 if (match.tied.empty()) {
                     _collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
                         "no overload of operator '{}' accepts {}. Declare one for it, or convert the "

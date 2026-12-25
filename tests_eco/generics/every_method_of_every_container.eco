@@ -90,6 +90,25 @@ function put<T>(T& $place, const T& $v) : void
     $place = $v;
 }
 
+// what an array hands out only where any bytes are an element
+function slots_of_plain() : void
+{
+    $l = arr::room<int32>(3);
+    int32& $first = $l->slot();
+    $first = 1;
+    int32& $next = &$l[];
+    $next = 2;
+    ptr<int32> $free = $l->spare();
+    $free:$[0] = 3;
+    $l->commit(1);
+    assert($l->count() == 3 && $l[0] == 1 && $l[1] == 2 && $l[2] == 3);
+
+    $s = stable_array<int32>();
+    int32& $only = $s->slot();
+    $only = 4;
+    assert($s->count() == 1 && $s[0] == 4);
+}
+
 // $a, $b and $c have the ranks 1, 2 and 3
 function an_array<T>(T $a, T $b, T $c) : void
 {
@@ -103,9 +122,8 @@ function an_array<T>(T $a, T $b, T $c) : void
     // for elements that are bytes alone, so compiled and never run
     if ($l->empty()) {
         unsafe {
-            $l->slot();
-            $l->commit(0);
             $l->spare();
+            $l->assume_filled(0);
         }
     }
     assert($l->count() == 3 && $l->room() + 3 == $l->capacity());
@@ -210,11 +228,6 @@ function a_stable_array<T>(T $a, T $b, T $c) : void
     $l->push($a);
     $l[] = $b;
     $l->push($c);
-    if ($l->empty()) {
-        unsafe {
-            $l->slot();
-        }
-    }
     assert($l->count() == 3 && $l->room() + 3 == $l->capacity());
     const stable_array<T> $fixed = $l->clone();
     assert(rank($l->get(0)) == 1 && rank($fixed->at(1)) == 2 && rank($fixed[2]) == 3);
@@ -350,6 +363,11 @@ test every_method_over_an_optional
     Held? $b = Held(2);
     Held? $c = Held(3);
     every($a, $b, $c);
+}
+
+test slots_handed_out_before_they_are_filled
+{
+    slots_of_plain();
 }
 
 test every_method_over_an_enum_with_an_indirect_case

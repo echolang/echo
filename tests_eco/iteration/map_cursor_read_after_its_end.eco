@@ -1,0 +1,10 @@
+// the slots behind the last entry are empty, so an ended cursor names none of them
+map<int32, string> $a;
+$a[1] = 'x';
+$it = $a->iterate();
+
+while ($it->advance()) {
+    echo $it->current();
+}
+
+echo $it->current();

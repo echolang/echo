@@ -446,6 +446,11 @@ std::string AST::ValueType::get_mangled_name() const
         mangled_name += "UA";
         break;
 
+    case ValueTypeKind::t_kind_plain:
+        assert(false && "a plain-kind constraint is not a type that mangles");
+        mangled_name += "UA";
+        break;
+
     case ValueTypeKind::t_kind_extern_interface:
         assert(false && "an extern-interface constraint is not a type that mangles");
         mangled_name += "UA";
@@ -544,6 +549,9 @@ std::string AST::ValueType::get_type_desciption() const
 
     case ValueTypeKind::t_kind_extern_interface:
         return prefix + "extern interface" + suffix;
+
+    case ValueTypeKind::t_kind_plain:
+        return prefix + "plain" + suffix;
 
     case ValueTypeKind::t_const_value:
         return prefix + std::to_string(_const_bits) + suffix;

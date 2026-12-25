@@ -310,6 +310,7 @@ namespace
             case AST::ValueTypeKind::t_generic:
             case AST::ValueTypeKind::t_kind_class:
             case AST::ValueTypeKind::t_kind_extern_interface:
+            case AST::ValueTypeKind::t_kind_plain:
                 return true;
         }
 

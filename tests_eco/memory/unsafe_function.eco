@@ -1,0 +1,49 @@
+// an `unsafe function` is an ordinary one whose caller promises something, and says so in a block
+public struct Window
+{
+    private ptr<int32> $at;
+
+    constructor(ptr<int32> $at) { $this->at:$ = $at; }
+
+    /**
+     * `$i` is inside what the window was made over.
+     */
+    public unsafe const function read(usize $i) : int32
+    {
+        return $this->at:$[$i];
+    }
+
+    static unsafe function second(ptr<int32> $at) : int32
+    {
+        return $at:$[1];
+    }
+}
+
+extern {
+    unsafe function abs as c_abs(int32 $n) : int32;
+}
+
+unsafe function twice<T : numeric>(T $n) : T { return $n + $n; }
+unsafe function negate(int32 $n) : int32 { return -$n; }
+function call(function<int32(int32)> $f) : int32 { return $f(5); }
+
+int32[3] $three = [7, 8, 9];
+
+unsafe {
+    $w = Window(&$three[0]);
+    echo $w->read(2);
+    echo Window::second(&$three[0]);
+    echo c_abs(-4);
+    echo twice(21);
+    echo twice(1.5);
+
+    // the promise is made where the address is taken, and covers each call through it
+    function<int32(int32)> $f = &negate;
+    echo call($f);
+}
+
+// one written in a block is one too
+{
+    unsafe function local() : int32 { return 11; }
+    unsafe { echo local(); }
+}

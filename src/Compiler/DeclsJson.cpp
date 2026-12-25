@@ -604,6 +604,10 @@ Json json_function(Emit &emit, const AST::FunctionDeclNode &fn)
         { "generics", json_generics(fn.type_parameters, fn.inherited_type_param_count) },
     };
 
+    if (fn.is_unsafe) {
+        out["unsafe"] = true;
+    }
+
     // a requirement written with a body, which a conformer may leave out
     if (fn.default_decl != nullptr) {
         out["default"] = true;

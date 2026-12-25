@@ -1,0 +1,136 @@
+expect: fail
+
+--- OUT --->
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:14:42
+
+  'danger' is an 'unsafe function', and calling it is 'unsafe'.
+
+  13 | unsafe function wide<T>(T $v) : T { return $v; }
+  14 | unsafe function outer() : int32 { return danger(); }
+     :                                          ^^^^^^
+  15 | function defaulted(int32 $n = danger()) : int32 { return $n; }
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:15:31
+
+  'danger' is an 'unsafe function', and calling it is 'unsafe'.
+
+  14 | unsafe function outer() : int32 { return danger(); }
+  15 | function defaulted(int32 $n = danger()) : int32 { return $n; }
+     :                               ^^^^^^
+  16 | 
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:18:12
+
+  'Box::peek' is an 'unsafe function', and calling it is 'unsafe'.
+
+  17 | $box = Box(1);
+  18 | echo $box->peek();
+     :            ^^^^
+  19 | echo Box::make()->n;
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:19:11
+
+  'Box::make' is an 'unsafe function', and calling it is 'unsafe'.
+
+  18 | echo $box->peek();
+  19 | echo Box::make()->n;
+     :           ^^^^
+  20 | echo c_abs(-1);
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:20:6
+
+  'c_abs' is an 'unsafe function', and calling it is 'unsafe'.
+
+  19 | echo Box::make()->n;
+  20 | echo c_abs(-1);
+     :      ^^^^^
+  21 | echo danger();
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:21:6
+
+  'danger' is an 'unsafe function', and calling it is 'unsafe'.
+
+  20 | echo c_abs(-1);
+  21 | echo danger();
+     :      ^^^^^^
+  22 | echo wide(4);
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:22:6
+
+  'wide' is an 'unsafe function', and calling it is 'unsafe'.
+
+  21 | echo danger();
+  22 | echo wide(4);
+     :      ^^^^
+  23 | function<int32()> $f = &danger;
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:23:25
+
+  'danger' is an 'unsafe function', and a call through its address could not say so: taking it is 'unsafe'.
+
+  22 | echo wide(4);
+  23 | function<int32()> $f = &danger;
+     :                         ^^^^^^
+  24 | echo defaulted();
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:28:9
+
+  'mem::buffer::put' is an 'unsafe function', and calling it is 'unsafe'.
+
+  27 | $slots->resize(2);
+  28 | $slots->put(0, 1);
+     :         ^^^
+  29 | echo $slots->at(100000000);
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:29:14
+
+  'mem::buffer::at' is an 'unsafe function', and calling it is 'unsafe'.
+
+  28 | $slots->put(0, 1);
+  29 | echo $slots->at(100000000);
+     :              ^^
+  30 | 
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:33:39
+
+  'danger' is an 'unsafe function', and calling it is 'unsafe'.
+
+  32 |     // the block does not reach into a function written inside it
+  33 |     function inner() : int32 { return danger(); }
+     :                                       ^^^^^^
+  34 |     echo inner();
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+[error] UnsafeCall  unsafe_function_outside_unsafe.eco:7:26
+
+  'danger' is an 'unsafe function', and calling it is 'unsafe'.
+
+  6 |     unsafe static function make() : Box { return Box(1); }
+  7 |     public int32 $held = danger();
+    :                          ^^^^^^
+  8 | }
+
+  help: inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says
+
+12 errors, nothing was compiled.
