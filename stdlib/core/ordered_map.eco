@@ -286,8 +286,13 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
     {
         usize $i = 0;
 
-        while (!($this->order[$i] == $key)) {
+        // a key whose `==` changed its answer is in the table and equal to none of these
+        while ($i < $this->order->count() && !($this->order[$i] == $key)) {
             $i = $i + 1;
+        }
+
+        if ($i >= $this->order->count()) {
+            mem::cold_die('ordered map key not found in its order');
         }
 
         return $this->order->remove($i);

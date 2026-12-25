@@ -175,3 +175,75 @@ TEST_CASE("a type that keeps what a law assumes is enough in one of the programs
     REQUIRE(with.exit_code == 0);
     REQUIRE(with.output.find(unkept) == std::string::npos);
 }
+
+TEST_CASE("an error of a later program that breaks no law is shown", "[law_programs]")
+{
+    ScopedProject project("shared_name");
+    write_manifest(
+        project,
+        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\", \"src/more.eco\"]] }\n"
+    );
+    write_file(project.root() / "src/lib.eco", k_library + "law f::one(int32 $x) => f($x) == 1;\n");
+    write_file(project.root() / "src/b.eco", "echo app::f(1);\n");
+    write_file(project.root() / "src/more.eco", "namespace app;\n");
+    REQUIRE(project.echoc("prove --approve-spec").exit_code == 0);
+
+    // two laws of one name, which nothing but a lock minds
+    write_file(
+        project.root() / "src/more.eco",
+        "namespace app;\n"
+        "interface ordered<T>\n{\n    law irreflexive(const T& $a) => !($a < $a);\n}\n\n"
+        "interface strict<T>\n{\n    law irreflexive(const T& $a) => !($a < $a) && !($a < $a);\n}\n\n"
+        "struct Gate : ordered<Gate>, strict<Gate>\n{\n    public int32 $n;\n}\n\n"
+        "operator (const Gate& $a) < (const Gate& $b) : bool\n{\n    return $a->n < $b->n;\n}\n"
+    );
+
+    for (const std::string command : {"prove", "prove --approve-spec"}) {
+        const ProcessResult proven = project.echoc(command);
+        INFO(proven.output);
+        REQUIRE(proven.exit_code != 0);
+        REQUIRE(proven.output.find("LawLockNameShared") != std::string::npos);
+    }
+}
+
+TEST_CASE("a law that fails in every program is reported once", "[law_programs]")
+{
+    ScopedProject project("fails_twice");
+    write_manifest(project, "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\"]] }\n");
+    write_file(project.root() / "src/lib.eco", k_library + "law f::two(int32 $x) => f($x) == 2;\n");
+    write_file(project.root() / "src/b.eco", "echo app::f(1);\n");
+
+    const ProcessResult proven = project.echoc("prove");
+    INFO(proven.output);
+    REQUIRE(proven.exit_code != 0);
+    REQUIRE(proven.output.find("the target 'b'") == std::string::npos);
+}
+
+TEST_CASE("a lock is left alone where the first program does not parse", "[law_programs]")
+{
+    ScopedProject project("tests_do_not_parse");
+    write_manifest(
+        project,
+        "#[target: test] { #[sources: [\"tests/*.eco\"]] }\n"
+        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\"]] }\n"
+    );
+    const std::string helper = "function h(int32 $x) : int32 { return app::f($x); }\nlaw h::one(int32 $x) => h($x) == 1;\n";
+    write_file(project.root() / "src/lib.eco", k_library + "law f::one(int32 $x) => f($x) == 1;\n");
+    write_file(project.root() / "src/b.eco", "echo app::f(1);\n");
+    write_file(project.root() / "tests/helper.eco", helper);
+    REQUIRE(project.echoc("prove --approve-spec").exit_code == 0);
+
+    write_file(project.root() / "tests/helper.eco", helper + "function broken( {\n");
+
+    const ProcessResult plain = project.echoc("prove");
+    INFO(plain.output);
+    REQUIRE(plain.exit_code != 0);
+    REQUIRE(plain.output.find("declares no such law any more") == std::string::npos);
+    REQUIRE(project.echoc("prove --approve-spec").exit_code != 0);
+
+    // the approval of the tests' own law is still there
+    write_file(project.root() / "tests/helper.eco", helper);
+    const ProcessResult again = project.echoc("prove");
+    INFO(again.output);
+    REQUIRE(again.exit_code == 0);
+}

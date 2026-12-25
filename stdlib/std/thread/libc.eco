@@ -12,6 +12,8 @@
 
 namespace std::thread;
 
+use std::io::os_handle;
+
 #[if: family != windows]
 internal extern {
     function pthread_create as c_pthread_create(
@@ -52,10 +54,10 @@ internal extern {
         ptr<uint8> $arg,
         uint32 $flags,
         ptr<uint32> $tid
-    ) : ptr<uint8>;
+    ) : ptr<os_handle>;
 
-    function WaitForSingleObject as c_WaitForSingleObject(ptr<uint8> $handle, uint32 $ms) : uint32;
-    function CloseHandle as c_CloseHandle(ptr<uint8> $handle) : int32;
+    function WaitForSingleObject as c_WaitForSingleObject(ptr<os_handle> $handle, uint32 $ms) : uint32;
+    function CloseHandle as c_CloseHandle(ptr<os_handle> $handle) : int32;
     function GetCurrentThreadId as c_GetCurrentThreadId() : uint32;
     function SwitchToThread as c_SwitchToThread() : int32;
     function GetActiveProcessorCount as c_GetActiveProcessorCount(uint16 $group) : uint32;
@@ -83,19 +85,19 @@ internal function c_pthread_create(
 ) : int32
 {
     uint32 $tid = 0;
-    ptr<uint8> $handle = c_CreateThread(ptr<uint8>(null), 0, $start, $arg, 0, &$tid);
+    ptr<os_handle> $handle = c_CreateThread(ptr<uint8>(null), 0, $start, $arg, 0, &$tid);
 
     if ($handle:$ == null) {
         return ENOMEM;
     }
 
-    $thread:$[0] = mem::bit_cast<usize, ptr<uint8>>($handle);
+    $thread:$[0] = mem::bit_cast<usize, ptr<os_handle>>($handle);
     return 0;
 }
 
 internal function c_pthread_join(usize $thread, ptr<ptr<uint8>> $retval) : int32
 {
-    ptr<uint8> $handle = mem::bit_cast<ptr<uint8>, usize>($thread);
+    ptr<os_handle> $handle = mem::bit_cast<ptr<os_handle>, usize>($thread);
     c_WaitForSingleObject($handle, WIN_INFINITE);
     c_CloseHandle($handle);
     return 0;
@@ -103,7 +105,7 @@ internal function c_pthread_join(usize $thread, ptr<ptr<uint8>> $retval) : int32
 
 internal function c_pthread_detach(usize $thread) : int32
 {
-    ptr<uint8> $handle = mem::bit_cast<ptr<uint8>, usize>($thread);
+    ptr<os_handle> $handle = mem::bit_cast<ptr<os_handle>, usize>($thread);
     c_CloseHandle($handle);
     return 0;
 }

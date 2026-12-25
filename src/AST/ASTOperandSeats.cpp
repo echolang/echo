@@ -218,6 +218,22 @@ bool has_leaving_arm(ScopeNode &body)
     return finder.found;
 }
 
+bool OperandSeats::names(ExprNode &expr, const VarDeclNode &root)
+{
+    struct Finder : public RecursiveVisitor
+    {
+        const VarDeclNode *root = nullptr;
+        bool found = false;
+
+        void visitVarRef(VarRefNode &node) override { found |= place_root_of(&node) == root; }
+    };
+
+    Finder finder;
+    finder.root = &root;
+    expr.accept(finder);
+    return finder.found;
+}
+
 ExprNode *OperandSeats::place_of(VarDeclNode &decl)
 {
     auto &var = _context.nodes.emplace_back<VarNode>(&decl, decl.token_varname);
@@ -236,7 +252,9 @@ bool OperandSeats::place_reads_what_goes(ExprNode &call, const std::vector<Seate
 
     return std::any_of(operands.begin(), operands.end() - 1, [&](const SeatedOperand &operand) {
         return operand.edge.get() != nullptr && std::any_of(taken.begin(), taken.end(), [&](const Handover &one) {
-            return beside.reads(*operand.edge.get(), one);
+            // a plain field of it still says the same, and is no place to read once the variable is gone
+            return beside.reads(*operand.edge.get(), one)
+                || (!operand.is_container && one.place.root != nullptr && names(*operand.edge.get(), *one.place.root));
         });
     });
 }
@@ -666,25 +684,12 @@ bool OperandSeats::goes_as_well_later(const std::vector<SeatedOperand> &operands
         return false;
     }
 
+    const VarDeclNode *root = place_root_of(place);
+
     // one that names it is judged for what it reads of what is gone
-    struct Finder : public RecursiveVisitor
-    {
-        const VarDeclNode *root = nullptr;
-        bool found = false;
-
-        void visitVarRef(VarRefNode &node) override { found |= place_root_of(&node) == root; }
-    };
-
-    Finder finder;
-    finder.root = place_root_of(place);
-
-    for (size_t i = at + 1; i < operands.size(); i++) {
-        if (ExprNode *later = operands[i].edge.get()) {
-            later->accept(finder);
-        }
-    }
-
-    return !finder.found;
+    return root == nullptr || std::none_of(operands.begin() + at + 1, operands.end(), [&](const SeatedOperand &later) {
+        return later.edge.get() != nullptr && names(*later.edge.get(), *root);
+    });
 }
 
 bool OperandSeats::is_done_with(const SeatedOperand &operand) const
@@ -1438,6 +1443,38 @@ void OperandSeats::order_by_running(std::vector<SeatedOperand> &operands)
             }
         }
     }
+
+    copy_what_goes_ahead(operands);
+}
+
+void OperandSeats::copy_what_goes_ahead(std::vector<SeatedOperand> &operands)
+{
+    for (size_t k = 1; k < operands.size(); k++) {
+        if (!operands[k].turn.runs_ahead || operands[k].turn.goes_later) {
+            continue;
+        }
+
+        const std::vector<Handover> taken = handovers_in(operands[k].edge.get(), &_context.stored);
+
+        for (size_t i = 0; i < k && !taken.empty(); i++) {
+            SeatedOperand &operand = operands[i];
+            ExprNode *expr = operand.edge.get();
+
+            if (expr == nullptr || operand.is_container || !operand.is_only_read || operand.use != OperandUse::t_lent
+                || operand.keeping.copied || operand.keeping.slotted || !operand.keeping.held.empty()
+                || classify_copy(value_type_of(value_result_type(*expr))) == CopyKind::t_none) {
+                continue;
+            }
+
+            if (std::any_of(taken.begin(), taken.end(), [&](const Handover &one) {
+                return one.place.root != nullptr && names(*expr, *one.place.root);
+            })) {
+                operand.keeping.copied = true;
+                operand.turn.stays = true;
+                operand.turn.found_last = false;
+            }
+        }
+    }
 }
 
 std::vector<Seat> OperandSeats::seats_in(std::vector<SeatedOperand> &operands, bool is_alone)
@@ -1735,9 +1772,13 @@ void OperandSeats::seat_indices(AssignNode &assign, const std::vector<Handover> 
 
     const BesideMove beside(_context.flow(), assign);
 
+    const bool is_place_run = runs_something(*assign.target);
+
     const auto is_late = [&](ExprNode &expr) {
         return std::any_of(taken.begin(), taken.end(), [&](const Handover &one) {
-            return (!one.whole || runs_something(expr)) && beside.reads(expr, one);
+            // a plain field of what goes says the same, but the value may be put ahead of the place
+            return ((!one.whole || runs_something(expr)) && beside.reads(expr, one))
+                || ((!one.whole || is_place_run) && one.place.root != nullptr && names(expr, *one.place.root));
         });
     };
 

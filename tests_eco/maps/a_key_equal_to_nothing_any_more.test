@@ -1,0 +1,6 @@
+expect: fail
+
+--- OUT --->
+2
+fatal error: ordered map key not found in its order
+  at <runtime>:0

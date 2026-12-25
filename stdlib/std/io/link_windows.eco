@@ -8,17 +8,6 @@ namespace std::io;
 use std::fs::fileinfo;
 
 #[unique]
-private struct link_handle
-{
-    ptr<uint8> $h;
-
-    destructor()
-    {
-        c_CloseHandle($this->h);
-    }
-}
-
-#[unique]
 private struct link_bytes
 {
     ptr<uint8> $p;
@@ -81,9 +70,7 @@ internal function hard_link_path(const std::fs::path& $from, const std::fs::path
 
 internal function readlink_of(const std::fs::path& $path) : result<string, ioerror>
 {
-    ptr<uint8> $raw = try query_handle($path, false, GENERIC_READ);
-
-    link_handle $h = link_handle($raw);
+    owned_handle $h = try query_handle($path, false, GENERIC_READ);
     ptr<uint8> $buf = mem::alloc<uint8>(REPARSE_BUF);
 
     if ($buf:$ == null) {

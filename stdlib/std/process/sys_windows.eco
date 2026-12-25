@@ -18,6 +18,7 @@
 namespace std::process;
 
 use std::io::ioerror;
+use std::io::os_handle;
 
 #[if: os == windows]
 
@@ -39,10 +40,10 @@ private struct spawn_scratch
 {
     // the child's three standard handles, inheritable. a `.merge` stderr is the stdout handle again, so
     // it is closed once
-    ptr<uint8>[3] $theirs;
+    ptr<os_handle>[3] $theirs;
 
     // this process's ends of `.piped` streams
-    ptr<uint8>[3] $mine;
+    ptr<os_handle>[3] $mine;
     bool $handed_over;
 
     ptr<uint8> $attributes;
@@ -50,8 +51,8 @@ private struct spawn_scratch
 
     constructor()
     {
-        $this->theirs = [ptr<uint8>(null), ptr<uint8>(null), ptr<uint8>(null)];
-        $this->mine = [ptr<uint8>(null), ptr<uint8>(null), ptr<uint8>(null)];
+        $this->theirs = [ptr<os_handle>(null), ptr<os_handle>(null), ptr<os_handle>(null)];
+        $this->mine = [ptr<os_handle>(null), ptr<os_handle>(null), ptr<os_handle>(null)];
         $this->handed_over = false;
         $this->attributes:$ = null;
         $this->attributes_live = false;
@@ -92,28 +93,30 @@ private function bytes_of<T>(T& $value) : ptr<uint8>
     }
 }
 
-private function invalid(ptr<uint8> $h) : bool
+private function invalid(ptr<os_handle> $h) : bool
 {
     return $h:$ == null || std::io::invalid_handle($h);
 }
 
-// a handle the child may inherit, duplicated from one this process holds. the original is left alone
-private function inheritable_copy(ptr<uint8> $h) : result<ptr<uint8>, ioerror>
+// gives the child a handle it may inherit, duplicated from one this process holds. the original is left alone
+private function lend_copy(spawn_scratch& $s, usize $target, ptr<os_handle> $h) : status<ioerror>
 {
-    ptr<uint8> $copy = ptr<uint8>(null);
-    ptr<uint8> $self = c_GetCurrentProcess();
+    ptr<os_handle> $copy = ptr<os_handle>(null);
+    ptr<os_handle> $self = c_GetCurrentProcess();
 
     if (c_DuplicateHandle($self, $h, $self, &$copy, 0, 1, DUPLICATE_SAME_ACCESS) == 0) {
         return .error(std::io::win32_ioerror());
     }
 
-    return .ok($copy);
+    $s->theirs[$target]:$ = $copy;
+
+    return .ok;
 }
 
 private struct win_pipe
 {
-    ptr<uint8> $mine;
-    ptr<uint8> $theirs;
+    ptr<os_handle> $mine;
+    ptr<os_handle> $theirs;
 }
 
 // a named pipe: this process's end overlapped, the child's end synchronous and inheritable
@@ -140,7 +143,7 @@ private function open_pipe(bool $child_reads) : result<win_pipe, ioerror>
             return .error(std::io::wide_error());
         }
 
-        ptr<uint8> $mine = c_CreateNamedPipeW(
+        ptr<os_handle> $mine = c_CreateNamedPipeW(
             $wide->data(),
             $access | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
             PIPE_REJECT_REMOTE_CLIENTS,
@@ -161,14 +164,14 @@ private function open_pipe(bool $child_reads) : result<win_pipe, ioerror>
         }
 
         security_attributes $sa = security_attributes();
-        ptr<uint8> $theirs = std::io::c_CreateFileW(
+        ptr<os_handle> $theirs = std::io::c_CreateFileW(
             $wide->data(),
             $theirs_access,
             0,
             bytes_of($sa),
             std::io::OPEN_EXISTING,
             0,
-            ptr<uint8>(null));
+            ptr<os_handle>(null));
 
         if (invalid($theirs)) {
             ioerror $e = std::io::win32_ioerror();
@@ -196,15 +199,13 @@ private function arrange(spawn_scratch& $s, usize $target, stdio $how) : status<
                 $which = STD_ERROR_HANDLE;
             }
 
-            ptr<uint8> $own = c_GetStdHandle($which);
+            ptr<os_handle> $own = c_GetStdHandle($which);
 
             // a process with no console has no standard handle to pass on, and the child starts without one
             if (!invalid($own)) {
-                ptr<uint8> $copy = guard inheritable_copy($own) else ($e) {
+                guard lend_copy($s, $target, $own) else ($e) {
                     return .error($e);
                 }
-
-                $s->theirs[$target]:$ = $copy;
             }
         },
         .piped => {
@@ -223,14 +224,14 @@ private function arrange(spawn_scratch& $s, usize $target, stdio $how) : status<
             }
 
             security_attributes $sa = security_attributes();
-            ptr<uint8> $h = std::io::c_CreateFileW(
+            ptr<os_handle> $h = std::io::c_CreateFileW(
                 $wide->data(),
                 GENERIC_READ | GENERIC_WRITE,
                 std::io::FILE_SHARE_ALL,
                 bytes_of($sa),
                 std::io::OPEN_EXISTING,
                 0,
-                ptr<uint8>(null));
+                ptr<os_handle>(null));
 
             if (invalid($h)) {
                 return .error(std::io::win32_ioerror());
@@ -242,38 +243,34 @@ private function arrange(spawn_scratch& $s, usize $target, stdio $how) : status<
             $s->theirs[2]:$ = $s->theirs[1];
         },
         .file($f) => {
-            ptr<uint8> $copy = guard inheritable_copy(std::io::c_get_osfhandle($f->fd())) else ($e) {
+            guard lend_copy($s, $target, std::io::c_get_osfhandle($f->fd())) else ($e) {
                 return .error($e);
             }
-
-            $s->theirs[$target]:$ = $copy;
         },
         .pipe($r) => {
-            ptr<uint8> $relayed = guard relay($r->end()) else ($e) {
+            guard relay($s, $target, $r->end()) else ($e) {
                 return .error($e);
             }
-
-            $s->theirs[$target]:$ = $relayed;
         },
     }
 
     return .ok;
 }
 
-// a synchronous pipe the next child reads, fed from `$from` by a detached thread until end of input. the
+// gives the child a synchronous pipe to read, fed from `$from` by a detached thread until end of input. the
 // thread holds its own duplicate of the overlapped handle, so closing the reader here does not stop it
-private function relay(std::io::raw_end $from) : result<ptr<uint8>, ioerror>
+private function relay(spawn_scratch& $s, usize $target, std::io::raw_end $from) : status<ioerror>
 {
-    ptr<uint8> $read = ptr<uint8>(null);
-    ptr<uint8> $write = ptr<uint8>(null);
+    ptr<os_handle> $read = ptr<os_handle>(null);
+    ptr<os_handle> $write = ptr<os_handle>(null);
     security_attributes $sa = security_attributes();
 
     if (c_CreatePipe(&$read, &$write, &$sa, 0) == 0) {
         return .error(std::io::win32_ioerror());
     }
 
-    ptr<uint8> $self = c_GetCurrentProcess();
-    ptr<uint8> $source = ptr<uint8>(null);
+    ptr<os_handle> $self = c_GetCurrentProcess();
+    ptr<os_handle> $source = ptr<os_handle>(null);
 
     if (c_DuplicateHandle($self, $from->handle, $self, &$source, 0, 0, DUPLICATE_SAME_ACCESS) == 0) {
         ioerror $e = std::io::win32_ioerror();
@@ -301,10 +298,12 @@ private function relay(std::io::raw_end $from) : result<ptr<uint8>, ioerror>
 
     $worker->detach();
 
-    return .ok($read);
+    $s->theirs[$target]:$ = $read;
+
+    return .ok;
 }
 
-private function relay_copy(std::io::raw_end $from, ptr<uint8> $to) : void
+private function relay_copy(std::io::raw_end $from, ptr<os_handle> $to) : void
 {
     std::io::raw_end $source = $from;
     uint8[8192] $buf;
@@ -408,12 +407,12 @@ internal function sys_spawn(const prepared& $p, stdio $in, stdio $out, stdio $er
 
     // the inherited handles, each once: a merged stderr is the stdout handle, and a list naming one twice
     // is refused
-    ptr<uint8>[3] $list = [ptr<uint8>(null), ptr<uint8>(null), ptr<uint8>(null)];
+    ptr<os_handle>[3] $list = [ptr<os_handle>(null), ptr<os_handle>(null), ptr<os_handle>(null)];
     usize $count = 0;
     usize $i = 0;
 
     while ($i < 3) {
-        ptr<uint8> $h = $s->theirs[$i];
+        ptr<os_handle> $h = $s->theirs[$i];
 
         if ($h:$ != null && !($i == 2 && $h:$ == $s->theirs[1]:$)) {
             $list[$count]:$ = $h;
@@ -454,8 +453,8 @@ internal function sys_spawn(const prepared& $p, stdio $in, stdio $out, stdio $er
             $s->attributes,
             0,
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-            bytes_of<ptr<uint8>>($list[0]),
-            $count * mem::size<ptr<uint8>>(),
+            bytes_of<ptr<os_handle>>($list[0]),
+            $count * mem::size<ptr<os_handle>>(),
             ptr<uint8>(null),
             ptr<usize>(null)) == 0) {
         return .error(std::io::win32_ioerror());
@@ -481,7 +480,7 @@ internal function sys_spawn(const prepared& $p, stdio $in, stdio $out, stdio $er
         return .error(std::io::win32_ioerror());
     }
 
-    ptr<uint8> $job = ptr<uint8>(null);
+    ptr<os_handle> $job = ptr<os_handle>(null);
 
     if ($p->group) {
         $job:$ = c_CreateJobObjectW(ptr<uint8>(null), ptr<uint16>(null));
@@ -513,7 +512,7 @@ internal function sys_spawn(const prepared& $p, stdio $in, stdio $out, stdio $er
     std::io::pipe_reader? $stderr = null;
 
     if ($s->mine[0]:$ != null) {
-        ptr<uint8> $h = $s->mine[0];
+        ptr<os_handle> $h = $s->mine[0];
         $s->mine[0]:$ = null;
         std::io::raw_end $end = guard std::io::overlapped_end($h) else ($e) {
             abort_spawned($info->process, $job);
@@ -523,7 +522,7 @@ internal function sys_spawn(const prepared& $p, stdio $in, stdio $out, stdio $er
     }
 
     if ($s->mine[1]:$ != null) {
-        ptr<uint8> $h = $s->mine[1];
+        ptr<os_handle> $h = $s->mine[1];
         $s->mine[1]:$ = null;
         std::io::raw_end $end = guard std::io::overlapped_end($h) else ($e) {
             abort_spawned($info->process, $job);
@@ -533,7 +532,7 @@ internal function sys_spawn(const prepared& $p, stdio $in, stdio $out, stdio $er
     }
 
     if ($s->mine[2]:$ != null) {
-        ptr<uint8> $h = $s->mine[2];
+        ptr<os_handle> $h = $s->mine[2];
         $s->mine[2]:$ = null;
         std::io::raw_end $end = guard std::io::overlapped_end($h) else ($e) {
             abort_spawned($info->process, $job);
@@ -558,7 +557,7 @@ private function abort_unresumed(process_information& $info) : void
 
 // CreateProcess already succeeded: stop the child and drop the process handle so a failed event does
 // not leave a running process and a leaked HANDLE
-private function abort_spawned(ptr<uint8> $process, ptr<uint8> $job) : void
+private function abort_spawned(ptr<os_handle> $process, ptr<os_handle> $job) : void
 {
     if ($job:$ != null) {
         c_TerminateJobObject($job, 1);
@@ -585,7 +584,7 @@ private function wide_cwd_of(const prepared& $p, std::env::wide_string& $wide) :
     return $wide->load_utf8($dir);
 }
 
-internal function sys_wait(int32 $pid, ptr<uint8> $process, bool $block) : result<exit_status?, ioerror>
+internal function sys_wait(int32 $pid, ptr<os_handle> $process, bool $block) : result<exit_status?, ioerror>
 {
     uint32 $ms = 0;
 
@@ -612,15 +611,15 @@ internal function sys_wait(int32 $pid, ptr<uint8> $process, bool $block) : resul
     return .ok(exit_status($code as int32, null));
 }
 
-internal function sys_kill(int32 $pid, ptr<uint8> $process) : status<ioerror>
+internal function sys_kill(int32 $pid, ptr<os_handle> $process) : status<ioerror>
 {
     return terminate_handle($process);
 }
 
 internal function sys_stop(
     int32 $pid,
-    ptr<uint8> $process,
-    ptr<uint8> $job,
+    ptr<os_handle> $process,
+    ptr<os_handle> $job,
     bool $grouped,
     std::time::duration $grace
 ) : result<exit_status, ioerror>
@@ -651,7 +650,7 @@ internal function sys_stop(
     return .ok($done);
 }
 
-private function terminate_handle(ptr<uint8> $process) : status<ioerror>
+private function terminate_handle(ptr<os_handle> $process) : status<ioerror>
 {
     if (c_TerminateProcess($process, 1) != 0) {
         return .ok;
@@ -667,7 +666,7 @@ private function terminate_handle(ptr<uint8> $process) : status<ioerror>
     return .error($e);
 }
 
-internal function sys_release(ptr<uint8> $process, ptr<uint8> $job) : void
+internal function sys_release(ptr<os_handle> $process, ptr<os_handle> $job) : void
 {
     if ($process:$ != null) {
         std::io::c_CloseHandle($process);

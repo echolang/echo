@@ -73,9 +73,9 @@ private function info_of(const handle_info& $hi, uint32 $tag, bool $executable) 
  * A handle this scope owns, closed on every way out of it.
  */
 #[unique]
-private struct owned_handle
+internal struct owned_handle
 {
-    ptr<uint8> $h;
+    ptr<os_handle> $h;
 
     destructor()
     {
@@ -96,7 +96,7 @@ internal function query_handle(
     const std::fs::path& $path,
     bool $follow,
     uint32 $access = 0
-) : result<ptr<uint8>, ioerror>
+) : result<owned_handle, ioerror>
 {
     std::env::wide_string $wide = try std::env::wide_of($path);
 
@@ -106,17 +106,17 @@ internal function query_handle(
         $flags = $flags | FILE_FLAG_OPEN_REPARSE_POINT;
     }
 
-    ptr<uint8> $h = c_CreateFileW(
-        $wide->data(), $access, FILE_SHARE_ALL, ptr<uint8>(null), OPEN_EXISTING, $flags, ptr<uint8>(null));
+    ptr<os_handle> $h = c_CreateFileW(
+        $wide->data(), $access, FILE_SHARE_ALL, ptr<uint8>(null), OPEN_EXISTING, $flags, ptr<os_handle>(null));
 
     if (invalid_handle($h)) {
         return .error(win32_ioerror());
     }
 
-    return .ok($h);
+    return .ok(owned_handle($h));
 }
 
-private function handle_info_of(ptr<uint8> $h) : result<handle_info, ioerror>
+private function handle_info_of(ptr<os_handle> $h) : result<handle_info, ioerror>
 {
     handle_info $hi = handle_info();
 
@@ -129,7 +129,7 @@ private function handle_info_of(ptr<uint8> $h) : result<handle_info, ioerror>
 
 // the path `GetFinalPathNameByHandleW` writes, `\\?\` prefix still on. `realpath` strips it;
 // `copy` keeps it so long paths survive the second open
-private function final_path(ptr<uint8> $h) : result<string, ioerror>
+private function final_path(ptr<os_handle> $h) : result<string, ioerror>
 {
     std::env::wide_string $buf = std::env::wide_string();
     uint32 $room = MAX_PATH;
@@ -163,9 +163,7 @@ private function final_path(ptr<uint8> $h) : result<string, ioerror>
 
 internal function stat_path(const std::fs::path& $path, bool $follow) : result<fileinfo, ioerror>
 {
-    ptr<uint8> $raw = try query_handle($path, $follow);
-
-    owned_handle $h = owned_handle($raw);
+    owned_handle $h = try query_handle($path, $follow);
     handle_info $hi = try handle_info_of($h->h);
 
     uint32 $tag = 0;
@@ -188,7 +186,7 @@ internal function stat_path(const std::fs::path& $path, bool $follow) : result<f
 // is `_fstat64`'s answer too
 internal function stat_fd(int32 $fd) : result<fileinfo, ioerror>
 {
-    ptr<uint8> $h = c_get_osfhandle($fd);
+    ptr<os_handle> $h = c_get_osfhandle($fd);
 
     if (invalid_handle($h)) {
         return .error(ioerror(EBADF));
@@ -203,9 +201,7 @@ internal function stat_fd(int32 $fd) : result<fileinfo, ioerror>
 // is opened following, so a symlink's target is what is marked read-only
 internal function chmod_path(const std::fs::path& $path, fileperms $perms) : result<bool, ioerror>
 {
-    ptr<uint8> $raw = try query_handle($path, true, FILE_WRITE_ATTRIBUTES);
-
-    owned_handle $h = owned_handle($raw);
+    owned_handle $h = try query_handle($path, true, FILE_WRITE_ATTRIBUTES);
     handle_info $hi = try handle_info_of($h->h);
 
     uint32 $attr = $hi->attributes;
@@ -235,9 +231,7 @@ internal function chmod_path(const std::fs::path& $path, fileperms $perms) : res
 
 internal function realpath_of(const std::fs::path& $path) : result<string, ioerror>
 {
-    ptr<uint8> $raw = try query_handle($path, true);
-
-    owned_handle $h = owned_handle($raw);
+    owned_handle $h = try query_handle($path, true);
     string $full = try final_path($h->h);
 
     return .ok(strip_verbatim($full));
@@ -309,9 +303,7 @@ private function full_path(const string& $path) : result<string, ioerror>
 // CopyFileW copies the source's timestamps. stamp them to now so dest matches Unix O_CREAT
 private function stamp_copy_now(const std::fs::path& $path) : result<bool, ioerror>
 {
-    ptr<uint8> $raw = try query_handle($path, true, FILE_WRITE_ATTRIBUTES);
-
-    owned_handle $h = owned_handle($raw);
+    owned_handle $h = try query_handle($path, true, FILE_WRITE_ATTRIBUTES);
     uint64 $now = 0;
     std::time::c_GetSystemTimePreciseAsFileTime(&$now);
     int64 $ticks = $now as int64;
@@ -342,42 +334,40 @@ private function copy_wide(const string& $from, const string& $to) : result<bool
     return .ok(true);
 }
 
+// the file a copy to `$path` writes: the target of a link already there, or the path itself when nothing is
+private function landing_of(const string& $path, const handle_info& $source) : result<string, ioerror>
+{
+    owned_handle $h = guard query_handle($path, true) else ($e) {
+        if ($e->missing()) {
+            return .ok($path);
+        }
+
+        return .error($e);
+    }
+
+    handle_info $hi = try handle_info_of($h->h);
+
+    try require_regular_file(kind_from_attributes($hi->attributes, 0));
+
+    if (same_file($source, $hi)) {
+        return .error(ioerror(EINVAL));
+    }
+
+    return final_path($h->h);
+}
+
 // CopyFileW of the resolved source, so a symlink copies the target's bytes. dest is resolved too
 // when it already exists, so a symlink dest is overwritten at the target the way Unix `open` does
 internal function copy_file(const std::fs::path& $from, const std::fs::path& $to) : result<bool, ioerror>
 {
-    ptr<uint8> $src_raw = try query_handle($from, true);
-
-    owned_handle $src = owned_handle($src_raw);
+    owned_handle $src = try query_handle($from, true);
     handle_info $src_hi = try handle_info_of($src->h);
 
     try require_regular_file(kind_from_attributes($src_hi->attributes, 0));
 
     string $src_path = try final_path($src->h);
-    string $dst_path = try full_path($to->string());
-
-    result<ptr<uint8>, ioerror> $dst_r = query_handle($dst_path, true);
-
-    if ($dst_r->failed()) {
-        ioerror $e = $dst_r->failure();
-
-        if (!$e->missing()) {
-            return .error($e);
-        }
-    }
-    else {
-        owned_handle $dst = owned_handle($dst_r->unwrap());
-        handle_info $dst_hi = try handle_info_of($dst->h);
-
-        try require_regular_file(kind_from_attributes($dst_hi->attributes, 0));
-
-        if (same_file($src_hi, $dst_hi)) {
-            return .error(ioerror(EINVAL));
-        }
-
-        string $resolved = try final_path($dst->h);
-        $dst_path = $resolved;
-    }
+    string $full = try full_path($to->string());
+    string $dst_path = try landing_of($full, $src_hi);
 
     try copy_wide($src_path, $dst_path);
 

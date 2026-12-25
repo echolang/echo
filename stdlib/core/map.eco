@@ -336,7 +336,8 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
      */
     function extend(const map<K, V>& $other) : void
     {
-        if ($other->cap == 0) {
+        // a map extended from itself holds all of it already, and a rehash would move what is walked
+        if ($other->cap == 0 || $other->ctrl:$ == $this->ctrl:$) {
             return;
         }
 

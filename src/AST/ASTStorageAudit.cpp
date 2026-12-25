@@ -142,12 +142,14 @@ namespace
         bool is_known() const { return root.decl != nullptr; }
     };
 
+    struct CellPart;
+
     struct Cell
     {
         Mask mask = k_whole;
 
         // filled once they stopped being alike
-        std::vector<std::pair<uint32_t, Cell>> parts;
+        std::vector<CellPart> parts;
 
         // the storage behind it, where something was done to that
         std::vector<Cell> beyond;
@@ -155,26 +157,36 @@ namespace
         // the statement that emptied it
         uint32_t emptied_at = 0;
 
-        Cell *part(uint32_t id)
-        {
-            for (auto &[key, cell] : parts) {
-                if (key == id) {
-                    return &cell;
-                }
-            }
-
-            return nullptr;
-        }
-
+        Cell *part(uint32_t id);
         const Cell *part(uint32_t id) const { return const_cast<Cell *>(this)->part(id); }
 
-        void set(Mask now)
-        {
-            mask = now;
-            parts.clear();
-            beyond.clear();
-        }
+        void set(Mask now);
     };
+
+    // a pair would need `Cell` whole while it is being declared
+    struct CellPart
+    {
+        uint32_t id;
+        Cell cell;
+    };
+
+    Cell *Cell::part(uint32_t id)
+    {
+        for (CellPart &one : parts) {
+            if (one.id == id) {
+                return &one.cell;
+            }
+        }
+
+        return nullptr;
+    }
+
+    void Cell::set(Mask now)
+    {
+        mask = now;
+        parts.clear();
+        beyond.clear();
+    }
 
     // a cell per root there is, found by the number the audit gave it. a branch copies it, so what no way
     // touched is shared
@@ -851,7 +863,7 @@ void StorageAudit::unfold(Cell &cell, const AST::ValueType &type)
         Cell part;
         part.mask = id == k_self_part ? cell.mask : inherited(cell.mask, type, Step{StepKind::t_part, id});
         part.emptied_at = cell.emptied_at;
-        cell.parts.emplace_back(id, std::move(part));
+        cell.parts.push_back({ id, std::move(part) });
     }
 }
 
@@ -907,14 +919,14 @@ void StorageAudit::change_from(
 
     // alike again
     const bool alike = std::all_of(cell.parts.begin(), cell.parts.end(), [&](const auto &entry) {
-        return entry.second.parts.empty() && entry.second.beyond.empty() && entry.second.mask == cell.parts.front().second.mask;
+        return entry.cell.parts.empty() && entry.cell.beyond.empty() && entry.cell.mask == cell.parts.front().cell.mask;
     });
 
     // a struct that lost every owner in it still has its other fields
     if (alike && type.is_inline_array() && !cell.parts.empty()) {
-        const Mask now = cell.parts.front().second.mask;
+        const Mask now = cell.parts.front().cell.mask;
 
-        cell.emptied_at = cell.parts.front().second.emptied_at;
+        cell.emptied_at = cell.parts.front().cell.emptied_at;
         cell.mask = now;
         cell.parts.clear();
     }

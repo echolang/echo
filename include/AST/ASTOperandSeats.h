@@ -230,6 +230,12 @@ namespace AST
         // that code may move what the address points into. `found_last` and `runs_ahead` say which are which
         void order_by_running(std::vector<SeatedOperand> &operands);
 
+        // what is lent out of a value that a later operand, run ahead of it, hands over is copied first
+        void copy_what_goes_ahead(std::vector<SeatedOperand> &operands);
+
+        // is the variable mentioned anywhere in it
+        static bool names(ExprNode &expr, const VarDeclNode &root);
+
         void seat_address(const PendingEdge &edge, bool is_read_through, std::vector<Seat> &into);
         ExprNode *seat_copy(ExprNode *read, std::vector<Seat> &into);
 

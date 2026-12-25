@@ -664,7 +664,7 @@ namespace
                     auto found = _seeds.find(signature);
 
                     if (found == _seeds.end()) {
-                        seed.publish = _seed_root / std::to_string(_seeds.size());
+                        seed.publish = _seed_root / std::to_string(_next_seed++);
                         _seeds.emplace(signature, fs::path());
                     }
                     else {
@@ -698,6 +698,9 @@ namespace
         const fs::path _root;
         const fs::path _seed_root = fs::path(EchoTests::e2e_tmp_dir()) / "_stdlib_seed";
         std::map<std::string, fs::path> _seeds;
+
+        // never a number twice: an entry erased would hand its neighbour's directory out again
+        size_t _next_seed = 0;
         std::vector<Slot> _slots;
         std::deque<size_t> _queue;
         std::vector<std::thread> _workers;

@@ -32,7 +32,8 @@ std::filesystem::path Compiler::law_store_directory()
 
 std::string Compiler::law_store_line(const std::filesystem::path &store)
 {
-    const std::string path = store.string();
+    // read alike everywhere, a separator the line would have to escape included
+    const std::string path = store.generic_string();
 
     // the line has no escapes
     if (path.empty() || path.find_first_of("\"\\\n") != std::string::npos) {

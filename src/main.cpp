@@ -9,6 +9,7 @@
 #include "AST/ASTCollector.h"
 #include "AST/ASTFileRoot.h"
 #include "AST/ASTSourceToken.h"
+#include "AST/ASTDiagnostic.h"
 #include "AST/ASTDiagnosticRenderer.h"
 #include "AST/ASTValueType.h"
 #include "AST/ASTModuleEmbedder.h"
@@ -241,6 +242,9 @@ struct LawSession
 
     // each law's result in the first program that has it, or in the first that breaks it
     std::vector<Compiler::LawResult> laws;
+
+    // every error a program of the run already showed, see says_something_new
+    std::set<std::string> shown_errors;
 
     // the programs read so far, and whether each one's laws were
     size_t programs = 0;
@@ -582,6 +586,27 @@ static bool merge_laws(LawSession &session, const Program &program, std::vector<
     return broke;
 }
 
+// notes what this program's errors say, and answers whether any of them is new to the run
+static bool says_something_new(LawSession &session, const AST::Bundle &bundle)
+{
+    bool is_new = false;
+
+    for (const auto &issue : bundle.collector.issues) {
+        if (!issue->is_critical()) {
+            continue;
+        }
+
+        const AST::Diagnostic said = AST::to_diagnostic(*issue);
+        const std::string file = said.primary.file != nullptr ? said.primary.file->get_path().string() : "";
+
+        is_new = session.shown_errors.insert(fmt::format(
+            "{}:{}:{} {} {}", file, said.primary.start.line, said.primary.start.column, said.code.value_or(""), said.message
+        )).second || is_new;
+    }
+
+    return is_new;
+}
+
 // the analysis pipeline between parsing and codegen. shared for the same reason build_bundle is:
 // a pass added to one entry point and forgotten in the other is a silent behaviour difference.
 // Compiler::run_semantic_pipeline is the sequence; this is the driver's ProgressStep, dump, flush
@@ -637,7 +662,8 @@ static int run_semantic_passes(
             run.emit_obligations /= program.name.empty() ? "without-targets" : program.name;
         }
 
-        repeated = !merge_laws(session, program, Compiler::prove_laws(bundle, run));
+        const bool broke = merge_laws(session, program, Compiler::prove_laws(bundle, run));
+        repeated = !says_something_new(session, bundle) && !broke;
     }
     else {
         session.complete = false;
@@ -645,9 +671,10 @@ static int run_semantic_passes(
 
     // a later program with nothing new to say about any law says nothing
     if (repeated) {
-        step.finish(true);
+        const bool passed = !bundle.collector.has_critical_issues();
+        step.finish(passed);
         AST::retire_laws(bundle, {});
-        return 0;
+        return passed ? 0 : 1;
     }
 
     if (session.programs > 1 || (session.programs == 1 && !session.complete)) {
@@ -3232,6 +3259,9 @@ static bool check_other_programs(
 )
 {
     bool checked = true;
+
+    // the first program did not get as far as its laws
+    session.complete = session.complete && session.programs == 1;
 
     for (size_t i = 1; i < invocation.programs.size(); i++) {
         AST::Bundle bundle;
