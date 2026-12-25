@@ -1,0 +1,118 @@
+// a function whose every return is an element of its container answers one too, with nothing written on it.
+// a read of one has the element's own tag, and any other `T&` the borrowed one
+
+struct ring
+{
+    private mem::buffer<int32> $slots;
+
+    constructor(usize $n)
+    {
+        $this->slots = mem::buffer<int32>();
+        $this->slots->resize($n);
+    }
+
+    function put(usize $i, int32 $v) : void
+    {
+        // the caller stays below `$n`, and an int32 owns nothing
+        unsafe {
+            $this->slots->put($i, $v);
+        }
+    }
+
+    function at(usize $i) : int32&
+    {
+        unsafe {
+            return $this->slots->at($i);
+        }
+    }
+}
+
+operator (ring& $r)[usize $i] : int32&
+{
+    return $r->at($i);
+}
+
+struct cell
+{
+    public int32 $kept;
+    public int32 $spare;
+}
+
+// one way out is a field of its own
+struct mixed
+{
+    public array<int32> $items;
+    public int32 $none;
+
+    function at(usize $i) : int32&
+    {
+        if ($i >= $this->items->count()) {
+            return &$this->none;
+        }
+
+        return $this->items->at($i);
+    }
+}
+
+// a part of an element may be an enum's payload
+struct table
+{
+    public array<cell> $rows;
+
+    function kept_at(usize $i) : int32&
+    {
+        return &$this->rows[$i]->kept;
+    }
+}
+
+// what an element points to lies anywhere
+struct links
+{
+    public array<ptr<int32>> $to;
+
+    function at(usize $i) : int32&
+    {
+        unsafe {
+            return &$this->to[$i]:$[0];
+        }
+    }
+}
+
+// the element is the key's, which is no part of the container
+struct other
+{
+    public int32 $x;
+
+    function at(array<int32>& $key) : int32&
+    {
+        return $key->at(0);
+    }
+}
+
+function read_ring(ring& $r) : int32 { return $r->at(0); }
+function read_ring_operator(ring& $r) : int32 { return $r[1]; }
+function read_mixed(mixed& $m) : int32 { return $m->at(0); }
+function read_field(table& $t) : int32 { return $t->kept_at(0); }
+function read_link(links& $l) : int32 { return $l->at(0); }
+function read_other(other& $o, array<int32>& $a) : int32 { return $o->at($a); }
+
+ring $r = ring(2);
+$r->put(0, 1);
+$r->put(1, 2);
+echo read_ring($r);
+echo read_ring_operator($r);
+
+mixed $m = mixed([3, 4], 0);
+echo read_mixed($m);
+
+table $t = table([cell(4, 0)]);
+echo read_field($t);
+
+int32 $n = 5;
+links $l = links([]);
+$l->to[] = ptr<int32>(&$n);
+echo read_link($l);
+
+array<int32> $a = [6];
+other $o = other(0);
+echo read_other($o, $a);
