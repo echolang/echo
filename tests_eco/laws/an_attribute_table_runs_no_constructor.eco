@@ -1,0 +1,39 @@
+// `attr::of` fills a row from what the tag says, so a type with an invariant inside one may break it: what rests on
+// that invariant is given up
+
+struct Percent
+{
+    private int32 $n;
+
+    law kept() => 0 <= $this->n && $this->n <= 100;
+
+    constructor(int32 $n) { if ($n >= 0 && $n <= 100) { $this->n = $n; } else { $this->n = 0; } }
+    const function get() : int32 { return $this->n; }
+}
+
+// one no row holds
+struct Digit
+{
+    private int32 $n;
+
+    law kept() => 0 <= $this->n && $this->n <= 9;
+
+    constructor(int32 $n) { if ($n >= 0 && $n <= 9) { $this->n = $n; } else { $this->n = 0; } }
+    const function get() : int32 { return $this->n; }
+}
+
+struct Limits { public Percent $most; }
+struct Job { public Limits $limits; public function<int32()> $call; }
+
+function of(const Percent& $p) : int32 { return $p->get(); }
+function digit(const Digit& $d) : int32 { return $d->get(); }
+
+law of::bounded(Percent $p) => of($p) <= 100;
+law digit::bounded(Digit $d) => digit($d) <= 9;
+
+#[app::job: { limits: { most: { n: 5000 } } }]
+function job() : int32 { return 1; }
+
+foreach (attr::of<Job>('app::job') as const &$row) {
+    echo of($row->limits->most);
+}

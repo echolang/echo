@@ -1,0 +1,50 @@
+// a view, a window and a foreach's cursor name storage they do not own: a write to it while one is still
+// read later is refused, as a law would read them as what they named before
+function stale() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    string::view $v = $s->view();
+    $s->clear();
+    $s->push(120);
+    return $v->byte(0);
+}
+
+law stale::first() => stale() == 97;
+
+function total(array<int32> $a) : int32
+{
+    int32 $s = 0;
+
+    foreach ($a as $x) {
+        $s = $s + $x;
+        $a[1] = 100;
+    }
+
+    return $s;
+}
+
+law total::three(array<int32> $a) where $a->count() == 2 && $a[0] == 1 && $a[1] == 2 => total($a) == 3;
+
+function grow_then_read(string& $s, string::view $v) : uint8
+{
+    $s->clear();
+    $s->push(120);
+    return $v->byte(0);
+}
+
+function handed() : uint8
+{
+    string $s = 'ab';
+    return grow_then_read($s, $s->view());
+}
+
+law handed::first() => handed() == 97;
+
+echo stale();
+echo ' ';
+array<int32> $w = [1, 2];
+echo total($w);
+echo ' ';
+echo handed();

@@ -7,6 +7,7 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <string>
@@ -107,6 +108,19 @@ namespace
         }
 
         (void)parsed;
+        return true;
+    }
+
+    bool check_checker_memory(const std::string &value, std::string &out_error)
+    {
+        const bool digits = !value.empty() && value.size() <= 9
+            && std::all_of(value.begin(), value.end(), [](char c) { return c >= '0' && c <= '9'; });
+
+        if (!digits || std::stoul(value) == 0) {
+            out_error = "the checker's memory is a number of megabytes above zero, got '" + value + "'.";
+            return false;
+        }
+
         return true;
     }
 
@@ -1208,6 +1222,20 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "A certificate in the module's proofs/ directory is offered for its law in place of\n"
             "the one echoc would build.",
             {}, nullptr
+        },
+        {
+            Opt::t_checker_memory, "checker-memory", nullptr, '\0',
+            OptionArity::t_value, OptionCategory::t_report,
+            accepts::prove | accepts::test, 0, ExclusionGroup::t_none,
+            "<MB>", "",
+            "the most memory the law checker may hold",
+            "Stop the law checker once it holds more than this many megabytes:\n"
+            "  echoc prove --checker-memory 16384\n"
+            "The law it was searching for is reported as not proven, the rest of the laws are\n"
+            "checked again without that search, and nothing is recorded, so the next run searches\n"
+            "again. Without this flag the limit is 8 GB, or half the machine's memory where that\n"
+            "is less.",
+            {}, check_checker_memory
         },
         {
             Opt::t_prove, "prove", nullptr, '\0',

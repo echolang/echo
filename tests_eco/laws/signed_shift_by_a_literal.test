@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/signed_shift_by_a_literal.eco::halved::below
+proven  main/signed_shift_by_a_literal.eco::halved::above
+proven  main/signed_shift_by_a_literal.eco::halved::keeps_the_sign
+proven  main/signed_shift_by_a_literal.eco::sixteenths::bounded
+4 laws proven

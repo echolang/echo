@@ -1,0 +1,46 @@
+// `floor_mod` has a contract, so its call is a value the search could name and split. a split of `$d`
+// computes it: every case is a constructor, so the day is split first and the claim evaluates
+enum Day : uint8
+{
+    case mon = 1;
+    case tue = 2;
+    case wed = 3;
+
+    const function number() : int64
+    {
+        return $this->value() as int64;
+    }
+
+    const function plus(int64 $count) : Day
+    {
+        int64 $n = floor_mod($this->number() - 1 + $count, 3) + 1;
+        Day $d = guard Day::from($n as uint8);
+        return $d;
+    }
+
+    const function next() : Day
+    {
+        return $this->plus(1);
+    }
+
+    const function previous() : Day
+    {
+        return $this->plus(-1);
+    }
+}
+
+function floor_mod(int64 $a, int64 $b) : int64
+{
+    int64 $r = $a % $b;
+
+    if ($r != 0 && (($r < 0) != ($b < 0))) {
+        $r = $r + $b;
+    }
+
+    return $r;
+}
+
+law floor_mod::three(int64 $a) => floor_mod($a, 3) >= 0 && floor_mod($a, 3) < 3;
+
+law Day::plus::cycle(Day $d) => $d->plus(3) == $d;
+law Day::next::undone(Day $d) => $d->next()->previous() == $d;

@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] LawDefinedOutsideALaw  law_fits_outside_a_law.eco:4:17
+
+  'law::fits' states that a program can hold every sequence in its argument, and only a law or a proof can state that.
+
+  3 | {
+  4 |     return law::fits($s);
+    :                 ^^^^
+  5 | }
+
+1 error, nothing was compiled.

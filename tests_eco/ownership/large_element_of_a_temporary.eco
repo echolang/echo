@@ -1,0 +1,68 @@
+// a value too large for a register is where it was read from until it is stored. out of a temporary that is storage
+// the statement gives back, so it is copied out before anything ends
+
+struct Big
+{
+    public int64 $a;
+    public int64 $b;
+    public int64 $c;
+    public int64 $d;
+    public int64 $e;
+}
+
+struct Rows
+{
+    public array<Big> $l;
+
+    public function at() : Big&
+    {
+        return $this->l[1];
+    }
+}
+
+function big(int64 $v) : Big
+{
+    return Big($v, $v, $v, $v, $v);
+}
+
+function rows() : Rows
+{
+    return Rows([big(1), big(2), big(3)]);
+}
+
+function maybe() : array<Big?>
+{
+    return [null, big(4)];
+}
+
+function set(Big& $b) : int64
+{
+    $b->a = 100;
+    return 5;
+}
+
+function total(Big $x, int64 $y) : int64
+{
+    return $x->a * 10 + $y;
+}
+
+function main_() : void
+{
+    Big $x = rows()->l[1];
+    echo $x->a + $x->e;
+    Big $y = rows()->at();
+    echo $y->a + $y->e;
+    Big $z = maybe()[1] ?? big(9);
+    echo $z->a + $z->e;
+    Big $w = guard maybe()[1] else { return; }
+    echo $w->a + $w->e;
+    echo null != maybe()[1];
+
+    // an argument is what it was when it was reached
+    Big $q = big(7);
+    echo total($q, set($q));
+    array<Big> $l = rows()->l;
+    echo total($l[1], set($l[1]));
+}
+
+main_();

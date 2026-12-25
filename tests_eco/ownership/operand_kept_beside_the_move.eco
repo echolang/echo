@@ -1,0 +1,97 @@
+// an operand beside a move is shown apart from it, kept in a slot of its own ahead of it, or has the handle it is read
+// through held: whatever shape the operand has, and whatever kind of expression hands the value over
+struct In
+{
+    public array<string> $names;
+    public array<int32> $l;
+    const function me() : const In& { return $this; }
+}
+struct Doc { public string $title; public array<string> $lines; public Leaf $leaf; }
+class Leaf { public string $name; }
+class Obj { public Leaf $leaf; public string $name; }
+enum Kind { case one; case none; }
+class Log { public int32 $n; }
+struct Counted
+{
+    public int32 $count;
+    public Log $log;
+    function next() : int32 { $this->count = $this->count + 1; return $this->count; }
+}
+
+function long(int32 $n) : string { return str::from(1234567890123456000 + ($n as int64)); }
+function churn() : usize { $other = [long(900), long(901), long(902)]; return $other->count(); }
+function end<T>(T $b) : void { { $gone = mv $b; } churn(); }
+function eats<T>(T $b) : string { end(mv $b); return "e"; }
+function make(int32 $n) : Doc { return Doc(long($n), [long($n + 1)], Leaf(long($n + 2))); }
+
+function first<T>(const string& $s, T $b) : string { end(mv $b); return "{$s}"; }
+function num<T>(const int32& $n, T $b) : int32 { end(mv $b); return $n; }
+function pick(const string& $s, const Doc& $other) : const string& { return $s; }
+function filled(const string& $s, array<string> $more) : const string& { return $s; }
+function given(const string& $s, Doc $more) : const string& { return $s; }
+function either(const string& $a, const string& $b) : const string& { return $b; }
+function two(int32 $a, const string& $b) : string { return "{$a}|{$b}"; }
+function text(string $a, const string& $b) : string { return "{$a}|{$b}"; }
+function yes(bool $a, const string& $b) : string { return "{$a}|{$b}"; }
+function both(int32 $a, int32 $b) : string { return "{$a} {$b}"; }
+function size(Counted $d) : int32 { return $d->count + 1; }
+
+// a part reached through what a call answers
+function behind_a_call() : void
+{
+    $a = box<In>(In([long(1)], [4, 5]));
+    echo num($a->get()->l[0], mv $a);
+    $b = box<In>(In([long(2)], [4, 5]));
+    echo first($b->get()->names[0], mv $b);
+    $c = In([long(3)], [4, 5]);
+    echo first($c->me()->names[0], mv $c);
+}
+
+// a call that answers a borrow is evaluated once, with what it made for itself
+function a_call_in_the_operand() : void
+{
+    $a = make(10);
+    echo first(pick($a->title, make(11)), mv $a);
+    $b = make(12);
+    echo first(filled($b->title, ["x"]), mv $b);
+    $c = make(13);
+    $d = make(14);
+    echo first(given($c->title, mv $d), mv $c);
+    $o = Obj(Leaf("first"), long(15));
+    echo first(either($o->leaf->name, $o->name), mv $o);
+}
+
+// a value read by an operator, a cast, a match or an interpolation runs ahead of the move after it
+function read_by_an_expression() : void
+{
+    $a = [5, 6];
+    echo two($a[1] + 1, eats(mv $a));
+    $b = [5, 6];
+    echo two(-$b[1], eats(mv $b));
+    $c = [5, 6];
+    echo two(($c[1] as int64) as int32, eats(mv $c));
+    $d = [5, 6];
+    echo yes($d[0] == 5 && $d[1] > 5, eats(mv $d));
+    $e = [long(20)];
+    echo text(text($e[0], "u"), eats(mv $e));
+    array<string>? $f = [long(21)];
+    echo text($f?->at(0) ?? "u", eats(mv $f));
+    $g = [long(22)];
+    echo text("{$g[0]}-{$g[0]}", eats(mv $g));
+    $h = Kind::one;
+    $i = [long(23), long(24)];
+    echo text(match ($h) { .one => $i[1], .none => "none" }, eats(mv $i));
+}
+
+// one that is over before the move is left alone, a changed object and all
+function finished_before() : void
+{
+    $d = Counted(0, Log(1));
+    echo both($d->next(), size(mv $d));
+}
+
+behind_a_call();
+a_call_in_the_operand();
+read_by_an_expression();
+finished_before();
+echo mem::live_allocations();

@@ -3,6 +3,8 @@ flags: --target-os wasi
 expect: fail
 
 --- OUT --->
+refuted  main/usize_at_the_target_width.eco::next_nonzero
+0 laws proven, 1 not proven
 [error] LawRefuted  usize_at_the_target_width.eco:8:5
 
   The law 'next_nonzero' is false.

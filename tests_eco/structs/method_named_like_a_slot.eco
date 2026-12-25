@@ -1,0 +1,13 @@
+// the compiler's slots are properties, so a method may have the name of one
+struct A
+{
+    public int32 $x = 1;
+    function __value() : int32 { return 5 + $this->x; }
+    static function __has() : bool { return true; }
+}
+
+$a = A();
+echo $a->__value();
+echo A::__has();
+array<A> $all = [$a];
+echo $all[0]->__value();

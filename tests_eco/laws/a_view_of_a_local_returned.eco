@@ -1,0 +1,19 @@
+// a local ends when its function returns: a view of it handed back names freed storage
+function mk() : string::view
+{
+    string $t;
+
+    for (int32 $i = 0; $i < 40; $i = $i + 1) {
+        $t->push(97);
+    }
+
+    return $t->view();
+}
+
+function reuse() : uint8
+{
+    string::view $v = mk();
+    return $v->byte(0);
+}
+
+law reuse::first() => reuse() == 97;

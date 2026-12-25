@@ -1,0 +1,15 @@
+// an argument moved in is storage of its own to a law, and to the program: the borrow beside it lends a copy
+function clear(mv array<int32> $a, const int32& $b) : int32
+{
+    if ($a->count() > 0) {
+        $a[0] = 9;
+    }
+
+    return $b;
+}
+
+law clear::keeps(array<int32> $a, int32 $b) => clear(mv $a, $b) == $b;
+
+array<int32> $a = [1, 2];
+int32& $e = $a[0];
+echo clear(mv $a, $e);

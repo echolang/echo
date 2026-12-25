@@ -1,0 +1,15 @@
+expect: fail
+
+--- OUT --->
+[error] TemporaryMember  a_match_in_a_condition_under_a_made_key.eco:4:21
+
+  'int32' has no storage of its own, so the address of it would point into a value destroyed at the end of this statement.
+
+  3 | $l = [0 => E::i(4), 1 => .n]; $i = 0;
+  4 | while (match ($l[$i + 0]) { .i($x) => $x, .n => 0, } > 0) { $i++; }
+    :                     ^
+  5 | echo $i;
+
+  help: Bind it to a variable first.
+
+1 error, nothing was compiled.

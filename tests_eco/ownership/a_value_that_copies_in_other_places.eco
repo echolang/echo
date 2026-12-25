@@ -1,0 +1,80 @@
+class Hub
+{
+    public array<Row> $rows;
+    public bool $on;
+}
+
+struct Row
+{
+    public array<Gate?> $maybe;
+    public array<Kept> $kept;
+    public array<function<int32()>> $calls;
+    public array<Gate[2]> $pairs;
+}
+
+struct Gate
+{
+    public int32 $n;
+    public Hub $hub;
+
+    constructor(int32 $n, Hub $hub) { $this->n = $n; $this->hub = $hub; }
+
+    constructor(const Gate& $other)
+    {
+        $this->n = $other->n;
+        $this->hub = $other->hub;
+        grow($other->hub);
+    }
+}
+
+// copied by copying the gate in it
+struct Kept
+{
+    public Gate $gate;
+}
+
+function empty() : Row
+{
+    return Row([], [], [], []);
+}
+
+function grow(Hub $hub) : void
+{
+    if ($hub->on) {
+        $hub->on = false;
+
+        for (int32 $i = 0; $i < 40; $i++) {
+            $hub->rows[] = empty();
+        }
+    }
+}
+
+function start(Hub $hub) : void
+{
+    $hub->rows = [empty()];
+    $hub->rows->shrink();
+    $hub->on = true;
+}
+
+Hub $hub = Hub([], false);
+Gate $gate = Gate(7, $hub);
+Kept $kept = Kept(Gate(8, $hub));
+Gate[2] $pair = [Gate(9, $hub), Gate(10, $hub)];
+
+start($hub);
+$hub->rows[0]->maybe[] = $gate;
+echo $hub->rows[0]->maybe->count();
+
+start($hub);
+$hub->rows[0]->kept[] = $kept;
+echo $hub->rows[0]->kept[0]->gate->n;
+
+start($hub);
+$hub->rows[0]->calls[] = function() : int32 { return $gate->n; };
+echo $hub->rows[0]->calls[0]();
+
+start($hub);
+$hub->rows[0]->pairs[] = $pair;
+echo $hub->rows[0]->pairs[0][1]->n;
+
+$hub->rows = [];

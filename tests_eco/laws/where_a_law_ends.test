@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/where_a_law_ends.eco::of_a_type
+proven  main/where_a_law_ends.eco::of_a_name
+proven  main/where_a_law_ends.eco::cut
+proven  main/where_a_law_ends.eco::one
+4 laws proven

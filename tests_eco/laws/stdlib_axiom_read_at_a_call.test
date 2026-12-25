@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/stdlib_axiom_read_at_a_call.eco::scans
+1 test passed

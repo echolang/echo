@@ -1,0 +1,39 @@
+// a generic body that builds a struct over its parameter calls that struct's constructor, which no
+// other module can declare again: the law is read
+interface Sized<S>
+{
+    const function width() : usize;
+}
+
+struct Box<C: Sized<C>>
+{
+    private C $held;
+
+    public constructor(C $held)
+    {
+        $this->held = $held;
+    }
+
+    public const function width() : usize
+    {
+        return $this->held->width();
+    }
+}
+
+function boxed<C: Sized<C>>(C $c) : usize
+{
+    $b = Box<C>($c);
+    return $b->width();
+}
+
+law boxed::width<C: Sized<C>>(C $c) => boxed($c) == $c->width();
+
+struct Two : Sized<Two>
+{
+    public const function width() : usize
+    {
+        return 2;
+    }
+}
+
+echo boxed(Two());

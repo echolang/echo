@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/shift_by_a_literal.eco::high::with_low
+proven  main/shift_by_a_literal.eco::low::below_sixteen
+proven  main/shift_by_a_literal.eco::scaled::by_eight
+3 laws proven

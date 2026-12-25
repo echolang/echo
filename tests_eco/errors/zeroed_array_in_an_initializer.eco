@@ -1,0 +1,19 @@
+// a zeroed `fixed_array` of a type with no zero, wherever an author writes one: a static, a default of any kind
+enum Cell : int32 { case empty = 1; case cross = 2; }
+struct Holder { public Cell $c; }
+struct Game
+{
+    public static array<fixed_array<Cell, 9>> $boards = [fixed_array<Cell, 9>()];
+    public static map<int32, fixed_array<Cell, 2>> $by = [1 => fixed_array<Cell, 2>()];
+    public static fixed_array<Cell, 2>? $maybe = fixed_array<Cell, 2>();
+    public static fixed_array<Holder, 2> $held = fixed_array<Holder, 2>();
+    public static fixed_array<Cell, 2> $fine = [.empty, .cross];
+    public static fixed_array<int32, 2> $zeroes = fixed_array<int32, 2>();
+    private array<fixed_array<Cell, 3>> $list = [fixed_array<Cell, 3>()];
+}
+struct Box<T> { public static fixed_array<T, 2> $two = fixed_array<T, 2>(); private fixed_array<T, 2> $own = fixed_array<T, 2>(); const function n() : usize { return $this->own->count(); } }
+enum Deck { case none; case board(fixed_array<Cell, 4> $b = fixed_array<Cell, 4>()); }
+function lay(fixed_array<Cell, 5> $b = fixed_array<Cell, 5>()) : int32 { return 1; }
+echo Game::$boards->count(); echo Game::$by->count(); echo Game::$maybe == null; echo Game::$held->count(); echo Game::$fine->count(); echo Game::$zeroes[1];
+echo Box<int32>::$two[0]; echo Box<Cell>::$two->count(); echo Box<Cell>()->n(); echo Box<int32>()->n();
+echo lay(); $d = Deck::board(); $g = Game();

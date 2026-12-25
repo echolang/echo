@@ -1,0 +1,43 @@
+// a guard's binding names what its subject named, through a value that may be absent and through the
+// protocol alike
+function maybe(string::view $v) : string::view?
+{
+    return $v;
+}
+
+function via_optional() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    string::view $v = guard maybe($s->view()) else {
+        return 0;
+    }
+    $s->clear();
+    $s->push(120);
+    return $v->byte(0);
+}
+
+law via_optional::first() => via_optional() == 97;
+
+function found(string::view $v) : result<string::view, int32>
+{
+    return .ok($v);
+}
+
+function via_protocol() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    string::view $v = guard found($s->view()) else {
+        return 0;
+    }
+    $s->clear();
+    $s->push(120);
+    return $v->byte(0);
+}
+
+law via_protocol::first() => via_protocol() == 97;
+
+echo via_optional(); echo ' '; echo via_protocol();

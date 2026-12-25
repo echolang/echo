@@ -1,0 +1,36 @@
+// at the types a law is proven for, `T`, `U` and `int32` are three types and no storage is two of them. at the
+// types a program gives them they may be one, or one may hold the other
+struct Q { public int32 $x = 0; }
+
+function store<T, U>(T& $a, const U& $b, T $v) : U
+{
+    $a = $v;
+    return $b;
+}
+
+function first<T>(T& $a, int32& $n, T $v) : int32
+{
+    $n = 5;
+    $a = $v;
+    return $n;
+}
+
+function swapped<T, U>(array<T>& $a, const U& $x, T $v) : U
+{
+    $a->pop();
+    $a->push($v);
+    return $x;
+}
+
+law store::keeps<T, U>(T $a, U $b, T $v) => store($a, $b, $v) === $b;
+law first::five<T>(T $a, int32 $n, T $v) => first($a, $n, $v) == 5;
+law swapped::keeps<T, U>(array<T> $a, U $x, T $v) where !$a->empty() => swapped($a, $x, $v) === $x;
+
+int32 $z = 4;
+echo store($z, $z, 9);
+
+Q $q;
+echo first($q, $q->x, Q(7));
+
+array<int32> $a = [1];
+echo swapped($a, $a[0], 4);

@@ -1,0 +1,46 @@
+// the method stands below its caller, which has to know what it takes all the same
+struct item
+{
+    public int32 $id;
+    public array<int32> $data;
+
+    public constructor(int32 $id)
+    {
+        $this->id = $id;
+        $this->data = [$id, $id, $id];
+    }
+
+    destructor()
+    {
+        echo "end {$this->id}";
+    }
+}
+
+function eat(mv item $i) : int32
+{
+    return $i->data[1];
+}
+
+function twice() : int32
+{
+    holder $h = holder(1);
+    int32 $a = eat($h->take());
+    return $a + $h->i->id;
+}
+
+struct holder
+{
+    public item $i;
+
+    public constructor(int32 $id)
+    {
+        $this->i = item($id);
+    }
+
+    public function take() : item
+    {
+        return mv $this->i;
+    }
+}
+
+echo twice();

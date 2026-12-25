@@ -64,6 +64,9 @@ namespace Compiler::LLVM
         // holding a `C` - and without a counter that recursion is bounded only by the compiler's stack
         static constexpr size_t max_depth = 8;
 
+        // how many elements of a `T[N]` are written out before the rest is only counted
+        static constexpr uint64_t max_elements = 16;
+
         // flush once the vararg list reaches this, even with nowhere to branch. a 200-property struct
         // otherwise emits one printf whose IR line no one can read, and printf's own vararg handling is
         // not free at that width either. costs nothing in the common case
@@ -119,10 +122,19 @@ namespace Compiler::LLVM
             std::string_view type_name, std::string_view label, size_t depth);
 
         // one line of a body: the indent, the recursive render, the newline. goes through
-        // property_place so a packed payload carries t_overlapping
+        // property_place so a packed payload carries t_borrowed
         void render_property(
             const LValue &aggregate, const Structure &structure, const AST::ComplexType &complex,
             size_t index, size_t depth);
+
+        // a `T[N]`, one element a line up to max_elements
+        void render_inline_array(
+            const LValue &place, const AST::ValueType &type, std::string_view type_name,
+            std::string_view label, size_t depth);
+
+        // a `simd<T, N>`, its lanes on one line
+        void render_lanes(
+            const LValue &place, const AST::ValueType &type, std::string_view type_name, std::string_view label);
 
         // an enum: `__tag` always, then only the live case's payload. walking every property
         // would load a dead `string` slot as a handle after the cases overlay

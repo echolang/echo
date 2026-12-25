@@ -1,0 +1,33 @@
+// a text builder is the bytes put into it, and a take leaves it empty
+function twice(const string& $a, string::view $b) : string
+{
+    str::text $out = str::text();
+    $out->reserve(10);
+    $out->append($a);
+    $out->append($b);
+    $out->push(33);
+    return $out->take();
+}
+
+function emptied(const string& $a) : usize
+{
+    str::text $out = str::text();
+    $out->append($a);
+    string $x = $out->take();
+    return $out->size() + $x->size();
+}
+
+law twice::joins(string $a, string $b)
+    where $a->size() < 1000, $b->size() < 1000
+    => twice($a, $b) === $a->concat($b)->concat('!');
+law emptied::size(string $a) => emptied($a) == $a->size();
+law first_comma() => 'ab,c,'->view()->index_of(44, 0) == 2 && 'ab,c,'->view()->index_of(44, 3) == 4 && 'ab'->view()->index_of(44, 0) == 2;
+
+test values_agree_at_run_time
+{
+    assert(twice('ab', 'c') == 'abc!');
+    assert(emptied('a text longer than what stays inline in the value') == 49);
+    assert('ab,c,'->view()->index_of(44, 0) == 2);
+    assert('ab,c,'->view()->index_of(44, 3) == 4);
+    assert('ab'->view()->index_of(44, 9) == 2);
+}

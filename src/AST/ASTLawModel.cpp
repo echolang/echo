@@ -22,14 +22,24 @@ namespace
     typedef AST::ModelOperation Op;
 
     // each interface's requirements in declaration order, the slot order: no requirement name is in the compiler
-    constexpr std::array k_sequence_slots { Op::t_count, Op::t_empty, Op::t_pop, Op::t_clear, Op::t_reserve };
-    constexpr std::array k_fixed_sequence_slots { Op::t_count, Op::t_empty };
-    constexpr std::array k_window_slots { Op::t_count, Op::t_empty, Op::t_sub };
+    constexpr std::array k_sequence_slots {
+        Op::t_count,
+        Op::t_empty,
+        Op::t_pop,
+        Op::t_clear,
+        Op::t_reserve,
+        Op::t_get,
+        Op::t_get,
+        Op::t_get,
+        Op::t_push,
+    };
+    constexpr std::array k_fixed_sequence_slots { Op::t_count, Op::t_empty, Op::t_get, Op::t_get, Op::t_get };
+    constexpr std::array k_window_slots { Op::t_count, Op::t_empty, Op::t_sub, Op::t_get, Op::t_get, Op::t_get };
     constexpr std::array k_const_window_slots { Op::t_sub };
     constexpr std::array k_iterable_slots { Op::t_iterate };
     constexpr std::array k_iterator_slots { Op::t_advance, Op::t_current };
     constexpr std::array k_keyed_slots { Op::t_key };
-    constexpr std::array k_text_slots { Op::t_empty, Op::t_get, Op::t_sub, Op::t_equals, Op::t_less };
+    constexpr std::array k_text_slots { Op::t_empty, Op::t_get, Op::t_sub, Op::t_equals, Op::t_less, Op::t_first };
     constexpr std::array k_owned_text_slots {
         Op::t_count,
         Op::t_empty,
@@ -37,11 +47,24 @@ namespace
         Op::t_sub,
         Op::t_equals,
         Op::t_identity,
+        Op::t_identity,
         Op::t_concat,
         Op::t_append,
         Op::t_push,
         Op::t_clear,
         Op::t_reserve,
+    };
+
+    constexpr std::array k_text_builder_slots {
+        Op::t_count,
+        Op::t_empty,
+        Op::t_identity,
+        Op::t_append,
+        Op::t_append,
+        Op::t_push,
+        Op::t_clear,
+        Op::t_reserve,
+        Op::t_take,
     };
 
     // a `law::` row names a model; a `contract::` row only lends its slots to a type a `law::` row modelled
@@ -59,17 +82,13 @@ namespace
         ModelTable { AST::CoreTypeKind::t_law_cursor, AST::ContainerModel::t_cursor, {} },
         ModelTable { AST::CoreTypeKind::t_law_text, AST::ContainerModel::t_text, k_text_slots },
         ModelTable { AST::CoreTypeKind::t_law_owned_text, AST::ContainerModel::t_text, k_owned_text_slots },
+        ModelTable { AST::CoreTypeKind::t_law_text_builder, AST::ContainerModel::t_text, k_text_builder_slots },
         ModelTable { AST::CoreTypeKind::t_law_const_window, AST::ContainerModel::t_none, k_const_window_slots },
         ModelTable { AST::CoreTypeKind::t_iterable, AST::ContainerModel::t_none, k_iterable_slots },
         ModelTable { AST::CoreTypeKind::t_const_iterable, AST::ContainerModel::t_none, k_iterable_slots },
         ModelTable { AST::CoreTypeKind::t_iterator, AST::ContainerModel::t_none, k_iterator_slots },
         ModelTable { AST::CoreTypeKind::t_keyed, AST::ContainerModel::t_none, k_keyed_slots },
     };
-
-    const AST::FunctionDeclNode &declared_of(const AST::FunctionDeclNode &decl)
-    {
-        return decl.template_ref != nullptr ? *decl.template_ref : decl;
-    }
 
     // under every wrapping that leaves the value alone: implicit cast, deref, address, move, copy, element operator
     const AST::ExprNode *forwarded_expression(const AST::ExprNode *expr)
@@ -212,15 +231,17 @@ const AST::ComplexType *AST::ContainerModels::modelled_owner(const AST::Function
     return decl.declared_in.same_module(owner->template_or_self()->declared_in) ? owner : nullptr;
 }
 
-bool AST::ContainerModels::is_length_field(const AST::ComplexType *owner, const std::string &field) const
+bool AST::ContainerModels::is_text_view(const AST::ComplexType *type) const
 {
-    if (owner == nullptr || model_of(owner) != ContainerModel::t_text) {
-        return false;
-    }
-
     const TypeDeclNode *view = _core->declaration(CoreTypeKind::t_string_view);
 
-    if (view == nullptr || &view->complex_type() != owner->template_or_self()) {
+    return type != nullptr && model_of(type) == ContainerModel::t_text
+        && view != nullptr && &view->complex_type() == type->template_or_self();
+}
+
+bool AST::ContainerModels::is_length_field(const AST::ComplexType *owner, const std::string &field) const
+{
+    if (!is_text_view(owner)) {
         return false;
     }
 
@@ -297,7 +318,7 @@ AST::ModelOperation AST::ContainerModels::derive(const AST::FunctionDeclNode &de
 
     const Operations &slots = answered_slots(owner);
 
-    if (const auto slot = slots.find(&declared_of(decl)); slot != slots.end()) {
+    if (const auto slot = slots.find(decl.template_or_self()); slot != slots.end()) {
         return slot->second;
     }
 
@@ -385,6 +406,7 @@ bool AST::model_operation_writes(AST::ModelOperation operation)
         case ModelOperation::t_advance:
         case ModelOperation::t_append:
         case ModelOperation::t_reserve:
+        case ModelOperation::t_take:
             return true;
 
         case ModelOperation::t_none:
@@ -399,6 +421,7 @@ bool AST::model_operation_writes(AST::ModelOperation operation)
         case ModelOperation::t_sub:
         case ModelOperation::t_equals:
         case ModelOperation::t_less:
+        case ModelOperation::t_first:
         case ModelOperation::t_identity:
         case ModelOperation::t_concat:
             return false;

@@ -1,0 +1,38 @@
+// a conformer that declares another member of a requirement's name and arity is outside a generic
+// law's range: a call in generic code may choose that one instead of the answer
+interface valued<T>
+{
+    const function value() : int32;
+}
+
+struct Foo : valued<Foo>
+{
+    public int32 $k;
+
+    const function value() : int32
+    {
+        return 1;
+    }
+
+    function value() : int32
+    {
+        return 2;
+    }
+}
+
+function via_const<T: valued<T>>(const T& $a) : int32
+{
+    return $a->value();
+}
+
+function via_mut<T: valued<T>>(T $a) : int32
+{
+    return $a->value();
+}
+
+law via_mut::agrees<T: valued<T>>(T $a) => via_mut($a) == via_const($a);
+
+Foo $f = Foo(0);
+echo via_mut($f);
+echo ' ';
+echo via_const($f);

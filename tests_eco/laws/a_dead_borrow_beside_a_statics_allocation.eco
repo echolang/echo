@@ -1,0 +1,21 @@
+// `$r` names an array that was given back. the first read of the static makes an array, which may be that very one
+struct Table { public static const array<int32> $a = made(); }
+struct Number { public static const int32 $n = 40 + 2; }
+
+function made() : array<int32> { array<int32> $a = []; $a->reserve(8); $a->push(5); return $a; }
+
+function f(const int32& $x) : int32 { int32 $was = $x; int32 $k = Table::$a[0]; return $x - $was; }
+law f::none(int32 $x) => f($x) == 0;
+
+function g(const int32& $x) : int32 { int32 $was = $x; int32 $k = Number::$n; return $x - $was; }
+law g::none(int32 $x) => g($x) == 0;
+
+function dangle() : int32
+{
+    array<int32> $q = [];
+    $q->reserve(8);
+    $q->push(7);
+    const int32& $r = $q[0];
+    $q = [];
+    return f($r) + g($r);
+}

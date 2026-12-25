@@ -1,0 +1,29 @@
+// a method hands out a way to write its field inside another value: a struct, an optional, a container, an
+// enum's payload, an iterator and a struct over a type parameter
+struct Ref { public int32& $r; }
+struct Deep { public Ref $in; }
+struct Over<T> { public T& $r; }
+
+enum Way
+{
+    case none;
+    case some(Ref $r);
+}
+
+struct Positive
+{
+    private int32 $x = 0;
+    private array<int32> $all = [];
+
+    constructor() { }
+
+    law positive() => $this->x >= 0;
+
+    public function direct() : Ref { $this->x = 0; return Ref($this->x); }
+    public function deep() : Deep { $this->x = 0; return Deep(Ref($this->x)); }
+    public function maybe() : Ref? { $this->x = 0; return Ref($this->x); }
+    public function many() : array<Ref> { $this->x = 0; return [Ref($this->x)]; }
+    public function way() : Way { $this->x = 0; return .some(Ref($this->x)); }
+    public function over() : Over<int32> { $this->x = 0; return Over<int32>($this->x); }
+    public function each() : slice_iterator<int32> { return $this->all->sub()->iterate(); }
+}

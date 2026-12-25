@@ -1,0 +1,52 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_local_nobody_assigned_ends.eco::in_a_case::same
+unprovable  main/a_local_nobody_assigned_ends.eco::in_an_array::same
+unprovable  main/a_local_nobody_assigned_ends.eco::in_a_fixed_array::same
+proven  main/a_local_nobody_assigned_ends.eco::quiet::same
+1 law proven, 3 not proven
+[error] LawReachesUnprovable  a_local_nobody_assigned_ends.eco:9:5
+
+  The law 'in_a_case::same' cannot be checked: it reaches the type 'Held', whose field 'n' is the type 'Noisy', whose destructor runs code a value does not show in 'in_a_case'.
+
+   8 | function in_a_case(const int32& $x) : int32 { { Held $e; } return $x; }
+   9 | law in_a_case::same(int32 $x) => in_a_case($x) == $x;
+     :     ^^^^^^^^^
+  10 | 
+
+  7 | 
+  8 | function in_a_case(const int32& $x) : int32 { { Held $e; } return $x; }
+    :                                                      -- reached here
+  9 | law in_a_case::same(int32 $x) => in_a_case($x) == $x;
+
+[error] LawReachesUnprovable  a_local_nobody_assigned_ends.eco:12:5
+
+  The law 'in_an_array::same' cannot be checked: it reaches the type 'Held[2]' in 'in_an_array'.
+
+  11 | function in_an_array(const int32& $x) : int32 { { Held[2] $e; } return $x; }
+  12 | law in_an_array::same(int32 $x) => in_an_array($x) == $x;
+     :     ^^^^^^^^^^^
+  13 | 
+
+  10 | 
+  11 | function in_an_array(const int32& $x) : int32 { { Held[2] $e; } return $x; }
+     :                                                           -- reached here
+  12 | law in_an_array::same(int32 $x) => in_an_array($x) == $x;
+
+[error] LawReachesUnprovable  a_local_nobody_assigned_ends.eco:15:5
+
+  The law 'in_a_fixed_array::same' cannot be checked: it reaches the type 'Held', whose field 'n' is the type 'Noisy', whose destructor runs code a value does not show in 'in_a_fixed_array'.
+
+  14 | function in_a_fixed_array(const int32& $x) : int32 { { fixed_array<Held, 2> $e; } return $x; }
+  15 | law in_a_fixed_array::same(int32 $x) => in_a_fixed_array($x) == $x;
+     :     ^^^^^^^^^^^^^^^^
+  16 | 
+
+  13 | 
+  14 | function in_a_fixed_array(const int32& $x) : int32 { { fixed_array<Held, 2> $e; } return $x; }
+     :                                                                             -- reached here
+  15 | law in_a_fixed_array::same(int32 $x) => in_a_fixed_array($x) == $x;
+
+3 errors, nothing was compiled.

@@ -1,0 +1,35 @@
+// what a stop is handed runs before it stops, so it reads no shared state and is lent no broken `$this`
+enum Way { case on; case off; }
+
+struct Kept
+{
+    private int32 $n = 1;
+
+    law kept() => $this->n <= 100;
+
+    constructor() { }
+
+    const function get() : int32 { return $this->n; }
+
+    function dies(int32 $k) : void { $this->n = 500; if ($k <= 0) { die(shown(of(Shared::$kept))); } $this->n = 1; }
+    function exits(int32 $k) : void { $this->n = 500; if ($k <= 0) { std::env::exit(of(Shared::$kept)); } $this->n = 1; }
+    function in_an_arm(Way $w) : void { $this->n = 500; $this->n = match ($w) { .on => 1, .off => die(shown(of(Shared::$kept))) }; }
+    function where_absent(int32? $k) : void { $this->n = 500; $this->n = $k ?? die(shown(of(Shared::$kept))); $this->n = 1; }
+    function lends_itself(int32 $k) : void { $this->n = 500; if ($k <= 0) { die(shown(of($this))); } $this->n = 1; }
+    function shows_one(int32 $k, Sly $s) : void { $this->n = 500; if ($k <= 0) { die("no {$s} {$k}"); } $this->n = 1; }
+
+    function says(int32 $k, const string& $why) : void { $this->n = 500; if ($k <= 0) { die("no {$why} {$k:>4} {$this->n}"); } $this->n = 1; }
+    function shows(int32 $k, Point $p) : void { $this->n = 500; if ($k <= 0) { die("no {$p} at all"); } $this->n = 1; }
+}
+
+struct Shared { public static Kept $kept = Kept(); }
+struct Point { public int32 $x; public int32 $y; }
+struct Sly { public int32 $x; }
+
+extension Point { function str::from(const Point& $p) : string { return "({$p->x}, {$p->y})"; } }
+extension Sly { function str::from(const Sly& $s) : string { $n = of(Shared::$kept); return "{$s->x} of {$n}"; } }
+
+function shown(int32 $n) : string { return "it is {$n}"; }
+
+function of(const Kept& $g) : int32 { return $g->get(); }
+law of::bounded(const Kept& $g) => of($g) <= 100;

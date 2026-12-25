@@ -6,7 +6,9 @@
 #include "Proof/ProofTerm.h"
 
 #include <cstddef>
+#include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -38,12 +40,31 @@ namespace Compiler
 
         Kind kind = Kind::t_done;
 
-        // the law a `use` applies
+        // the law a `use` applies, or the position among the law's own assumptions of the one it applies
         const AST::FunctionDeclNode *law = nullptr;
+        std::optional<size_t> assumption;
         std::vector<Proof::term_id_t> terms;
 
         // what follows: one for most steps, two for an `if`, one per constructor for a `match`
         std::vector<KernelHint> next;
+    };
+
+    // what a call of a contract's function is handed with, over the function's own parameters: the
+    // builder's lemmas that its answer is handed as a law's argument is, or only fits. never trusted
+    struct KernelHanded
+    {
+        std::vector<Proof::term_id_t> parameters;
+        std::vector<Proof::term_id_t> premises;
+        std::vector<Proof::term_id_t> handed;
+        std::vector<Proof::term_id_t> fitting;
+    };
+
+    // what a law bounding its target's answer's length says of the answer: handed as a law's argument
+    // is, wherever the bound lies below half the address space. over the law's own parameters, never trusted
+    struct KernelBounded
+    {
+        std::vector<Proof::term_id_t> premises;
+        std::vector<Proof::term_id_t> handed;
     };
 
     struct KernelLaw
@@ -59,6 +80,53 @@ namespace Compiler
         // what keeps each of its lines defined, one list per premise and then the claim's: where the
         // kernel stops, it names the first it did not show. never part of the statement
         std::vector<std::vector<Proof::term_id_t>> conditions;
+
+        // the component this law is its target's contract in, once proven. none for a law of no target
+        std::optional<size_t> contract;
+
+        // read at a call without keeping the call as it stands: what the target's body gives as well
+        bool open_contract = false;
+
+        // of a contract, what its target's answer is handed with
+        std::optional<KernelHanded> handed;
+
+        // of a contract bounding its target's answer's length, that the answer is then handed
+        std::optional<KernelBounded> bounded;
+
+        // the components whose contracts this law does not read
+        std::vector<size_t> blind;
+
+        // the laws of its carriers' constraints it holds under, known to its proof and to no other
+        std::vector<const AST::LawTerms *> assumed;
+    };
+
+    // a generic law, proven at its carriers, read at one type of the program: the law stated there, each
+    // carrier's datatype and the sort standing for it, and the generic law's target beside the instance
+    // the stated law is about. the builder finds the rest of the map; the kernel checks it
+    struct KernelHandedSort
+    {
+        Proof::Sort sort;
+        Proof::term_id_t value = Proof::k_no_term;
+        std::vector<Proof::term_id_t> premises;
+    };
+
+    struct KernelInstance
+    {
+        std::string name;
+
+        // the generic law, by its position among the laws added, and the law at the type a proof applies
+        size_t generic = 0;
+        const AST::FunctionDeclNode *stated = nullptr;
+        const AST::LawTerms *terms = nullptr;
+        std::vector<std::pair<Proof::datatype_id_t, Proof::Sort>> carriers;
+        Proof::function_id_t at_carriers = 0;
+        Proof::function_id_t at_type = 0;
+
+        // what a value of each instance sort is handed with, where it is anything: premises over `value`
+        std::vector<KernelHandedSort> handed;
+
+        // the component it is the target's contract in, once taken
+        std::optional<size_t> contract;
     };
 
     // the version of what echo-core text means. a change to Core's semantics changes every identity
@@ -76,6 +144,7 @@ namespace Compiler
 
         void add_axiom(const std::string &name, const AST::FunctionDeclNode *decl, const AST::LawTerms &terms);
         void add_law(KernelLaw law);
+        void add_instance(KernelInstance instance);
 
         // a partial function the builder is asked to show defined wherever `premises` hold over its
         // parameters. untrusted: the lemma is checked like a law, and one that fails costs a search
@@ -84,11 +153,17 @@ namespace Compiler
         // a loop's function, and what holds of its value wherever `premises` hold over its parameters,
         // which the builder proves by induction on one of `measures` and then uses at every call
         // untrusted, as a domain is
+        // `before` the law it is proven just ahead of, with the contracts proven by then outside the
+        // `blind` components; none for one proven ahead of every law
+        // `stages`: one round keeping each invariant, premises and claim, proven in order just before it
         void add_loop_lemma(
             Proof::function_id_t function,
             std::vector<Proof::term_id_t> premises,
             Proof::term_id_t claim,
-            std::vector<Proof::term_id_t> measures
+            std::vector<Proof::term_id_t> measures,
+            std::optional<size_t> before = std::nullopt,
+            std::vector<size_t> blind = {},
+            std::vector<std::pair<std::vector<Proof::term_id_t>, Proof::term_id_t>> stages = {}
         );
 
         // a sequence and the functions minted over it, each by its role in the kernel's sequence theory,
@@ -114,8 +189,27 @@ namespace Compiler
             std::vector<std::string> laws;
             std::vector<std::string> lemmas;
 
+            // one `(instance ...)` line per generic law read at a type
+            std::vector<std::string> instances;
+
             // the `(explain ...)` lines, read after the statement and not part of it
             std::string explains;
+
+            // the `(contract ...)`, `(component ...)` and `(lemma-at ...)` lines, read after the statement and not part of it
+            std::string contracts;
+
+            // each function's name by the kernel's index of it, and the function each lemma line is about
+            std::vector<std::string> functions;
+            std::vector<size_t> lemma_functions;
+
+            // the loop and the invariant, by its position, each stage line is about, and the loop each line
+            // of a staged loop's own lemma is about; none for any other line
+            std::vector<std::optional<std::pair<Proof::function_id_t, size_t>>> lemma_stages;
+            std::vector<std::optional<Proof::function_id_t>> lemma_loops;
+
+            // what each of the kernel's function and datatype indices stands for, to read its terms back
+            std::vector<Proof::function_id_t> function_ids;
+            std::vector<Proof::datatype_id_t> datatype_ids;
 
             std::string text() const;
         };
@@ -189,7 +283,31 @@ namespace Compiler
         // asks whether the premises of the law at `position` never all hold
         void add_vacuous(size_t position);
         void add_cached_lemma(size_t lemma, const std::string &proof);
-        void add_unproven_lemma(size_t lemma);
+        // the lemma at `lemma` found nothing before, on what `hash` names: on none, whatever it searches with
+        void add_unproven_lemma(size_t lemma, const std::string &hash = "");
+
+        // the same for the lemma at `lemma` searched under the assumptions of the law line `law`
+        void add_cached_scoped_lemma(size_t lemma, size_t law, const std::string &proof);
+        void add_unproven_scoped_lemma(size_t lemma, size_t law, const std::string &hash);
+
+        // the law at `index` ran to the end of its counts before, on what `hash` names
+        void add_exhausted(size_t index, const std::string &hash);
+
+        // what a run before found of a search for a fact no line asks for: a certificate, or nothing when empty
+        void add_aside(const std::string &hash, const std::string &proof);
+
+        // the certificate a run before took that what the contract at `index` is about answers fits
+        void add_cached_fits(size_t index, const std::string &proof);
+
+        // the certificate a run before took that what the contract at `index` bounds is handed
+        void add_cached_bounded(size_t index, const std::string &proof);
+
+        // the hash that certificate is cached under, by the contract's law line
+        static std::vector<std::string> fits_keys(const Rendered &rendered);
+        static std::vector<std::string> bounded_keys(const Rendered &rendered);
+
+        // the hash the lemmas searched under each law line's assumptions are cached under, by that line
+        static std::vector<std::string> scoped_lemma_keys(const Rendered &rendered);
         std::string extras_text() const;
 
     private:
@@ -211,9 +329,21 @@ namespace Compiler
 
             // a target's body is not read, so what it alone calls is not reached
             std::set<Proof::function_id_t> stop_at;
+
+            // the terms already walked: one shared by many places is reached once
+            std::set<Proof::term_id_t> reached;
         };
 
-        typedef std::map<Proof::term_id_t, size_t> Scope;
+        // each variable's number in one binding list. told apart by number and never by address, which a
+        // later one of the same block may be given again
+        struct Scope : std::map<Proof::term_id_t, size_t>
+        {
+            const size_t id;
+
+            Scope();
+            Scope(const Scope &) = delete;
+            Scope &operator=(const Scope &) = delete;
+        };
 
         void reach_sort(const Proof::Sort &sort, Numbering &numbering) const;
         void reach_term(Proof::term_id_t term, Numbering &numbering) const;
@@ -223,6 +353,10 @@ namespace Compiler
 
         // does every variable, function and datatype of `term` have a number here
         bool renders(Proof::term_id_t term, const Scope &scope, const Numbering &numbering) const;
+        bool renders(Proof::term_id_t term, const Scope &scope, const Numbering &numbering, std::map<Proof::term_id_t, bool> &known) const;
+
+        // how many terms `term` is written out as, a shared one at each of its places, at most `cap`
+        size_t written_size(Proof::term_id_t term, size_t cap, std::map<Proof::term_id_t, size_t> &known) const;
 
         struct Domain
         {
@@ -236,25 +370,70 @@ namespace Compiler
             std::vector<Proof::term_id_t> premises;
             Proof::term_id_t claim;
             std::vector<Proof::term_id_t> measures;
+            std::optional<size_t> before;
+            std::vector<size_t> blind;
+            std::vector<std::pair<std::vector<Proof::term_id_t>, Proof::term_id_t>> stages;
         };
 
         // a law's numbering, with the axioms about what it reaches
         Numbering numbering_of(size_t law, bool bodies) const;
 
+        // one line's values met more than once, each written once as a `(@ k)` definition. the line
+        // is made twice: a first walk counts each term's places, the second writes. what a line states
+        // is its expansion, so the identities are hashed over lines made without one wherever that fits
+        struct Sharing
+        {
+            bool counting = true;
+            // the scope the shared values are read in, 0 before the first
+            size_t scope = 0;
+            std::map<Proof::term_id_t, size_t> uses;
+            std::map<Proof::term_id_t, size_t> index;
+            std::vector<std::string> definitions;
+        };
+
+        // the line `make` writes, its shared values defined ahead of it
+        static std::string shared_line(const std::function<std::string(Sharing *)> &make);
+
         std::string sort(const Proof::Sort &sort, const Numbering &numbering) const;
-        std::string term(Proof::term_id_t term, const Scope &scope, const Numbering &numbering) const;
-        std::string law_line(const char *kind, const std::string &name, const AST::LawTerms &terms, const Numbering &numbering) const;
+        std::string term(Proof::term_id_t term, const Scope &scope, const Numbering &numbering, Sharing *sharing = nullptr) const;
+        std::string term_node(Proof::term_id_t term, const Scope &scope, const Numbering &numbering, Sharing *sharing) const;
+        std::string law_line(
+            const char *kind,
+            const std::string &name,
+            const AST::LawTerms &terms,
+            const Numbering &numbering,
+            Sharing *sharing = nullptr
+        ) const;
+        // ` (assume (PARAMS PREMISES CLAIM)...)` after a law's hint, or nothing for a law with none
+        std::string assumed_text(
+            const std::vector<const AST::LawTerms *> &assumed,
+            const Numbering &numbering,
+            Sharing *sharing = nullptr
+        ) const;
+
+        // the lines an identity is hashed over: each value written out wherever it stands, short of a line that
+        // would be too long for it, whose shared values are written once
+        std::string identified_law(
+            const char *kind,
+            const std::string &name,
+            const AST::LawTerms &terms,
+            const std::vector<const AST::LawTerms *> &assumed,
+            const Numbering &numbering
+        ) const;
+        std::string identified_function(Proof::function_id_t id, const Numbering &numbering) const;
+        bool writes_out(const std::vector<Proof::term_id_t> &terms) const;
         std::string datatype_line(Proof::datatype_id_t id, const Numbering &numbering) const;
-        std::string function_line(Proof::function_id_t id, const Numbering &numbering) const;
-        std::string hint(const KernelHint &hint, const Scope &scope, const Numbering &numbering) const;
+        std::string function_line(Proof::function_id_t id, const Numbering &numbering, Sharing *sharing = nullptr) const;
+        std::string hint(const KernelHint &hint, const Scope &scope, const Numbering &numbering, Sharing *sharing = nullptr) const;
         std::string quoted(const std::string &text) const;
 
-        // the definitions a numbering reached, as lines
-        std::string definitions(const Numbering &numbering) const;
+        // the definitions a numbering reached, as lines, as an identity is hashed over them when `identified`
+        std::string definitions(const Numbering &numbering, bool identified) const;
 
         const Proof::TermStore *_store;
         std::vector<Axiom> _axioms;
         std::vector<KernelLaw> _laws;
+        std::vector<KernelInstance> _instances;
         std::vector<Domain> _domains;
         std::vector<Sequence> _sequences;
         std::vector<LoopLemma> _loop_lemmas;

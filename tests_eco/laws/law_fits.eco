@@ -1,0 +1,60 @@
+// what a requirement answers has no body to read: a law of the interface says it is a value a program holds
+interface Digest<S>
+{
+    const function digest() : string;
+
+    law digest_fits(const S& $s) => law::fits($s->digest());
+}
+
+struct Two : Digest<Two>
+{
+    public uint8 $a;
+
+    public const function digest() : string
+    {
+        $s = '';
+        $s->push($this->a);
+        $s->push(1);
+        return $s;
+    }
+}
+
+function keep(string $s) : usize
+{
+    usize $n = 0;
+
+    while ($n < $s->size()) {
+        law::invariant($n <= $s->size());
+        $n = $n + 1;
+    }
+
+    return $n;
+}
+
+law keep::all(string $s) => keep($s) == $s->size();
+law kept<D: Digest<D>>(D $d) => keep($d->digest()) == $d->digest()->size();
+
+function fill(usize $n) : string
+{
+    $s = '';
+    usize $i = 0;
+
+    while ($i < $n) {
+        law::invariant($i <= $n && $s->size() == $i);
+        $s->push(65);
+        $i = $i + 1;
+    }
+
+    return $s;
+}
+
+law fill::some(usize $n) where $n < 1000 => law::fits(fill($n));
+
+struct Tag { public string $text; public string $more; }
+
+law tag(Tag $t) => law::fits($t);
+law number(int32 $a) => law::fits($a);
+
+// nothing shows any of these
+law fill::any(usize $n) => law::fits(fill($n));
+law joined(string $a, string $b) => law::fits($a->concat($b));

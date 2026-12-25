@@ -19,7 +19,7 @@
 namespace str;
 
 #[unique]
-public struct text
+public struct text : law::text_builder
 {
     // same accounting as `str::buf`: `$cap` is text bytes, the allocation is `$cap + 1`.
     // private so a field-wise constructor cannot forge a second owner of one block.
@@ -51,7 +51,10 @@ public struct text
     #[inline]
     private function sso_bytes() : ptr<uint8>
     {
-        return ptr<uint8>(&$this->sso_lo);
+        // the inline words are the bytes: nothing else reads them as words
+        unsafe {
+            return ptr<uint8>(&$this->sso_lo);
+        }
     }
 
     #[inline]
@@ -176,7 +179,7 @@ public struct text
         // `string::append`: an arm here stops a tight loop inlining. dest starts
         // at `$len`, so a self-view `[0, len)` does not overlap
         if ($this->bytes:$ != null && $count <= $this->cap - $this->len) {
-            mem::copy<uint8>($this->bytes:$ + $this->len, ptr<uint8>($src:$), $count);
+            mem::copy<uint8>($this->bytes:$ + $this->len, $src:$, $count);
             $this->len = $this->len + $count;
             return;
         }
@@ -208,7 +211,7 @@ public struct text
             $src:$ = ptr<const uint8>($dst:$ + $from);
         }
 
-        mem::copy<uint8>($dst:$ + $this->len, ptr<uint8>($src:$), $count);
+        mem::copy<uint8>($dst:$ + $this->len, $src:$, $count);
         $this->len = $this->len + $count;
     }
 

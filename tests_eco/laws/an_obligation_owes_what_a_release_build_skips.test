@@ -1,0 +1,92 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/an_obligation_owes_what_a_release_build_skips.eco::read::nonneg
+proven  main/an_obligation_owes_what_a_release_build_skips.eco::Pos::constructor::nonneg
+unproven  main/an_obligation_owes_what_a_release_build_skips.eco::Pos::set_spec::nonneg
+unproven  main/an_obligation_owes_what_a_release_build_skips.eco::Pos::set_assert::nonneg
+unproven  main/an_obligation_owes_what_a_release_build_skips.eco::Pos::set_divided::nonneg
+proven  main/an_obligation_owes_what_a_release_build_skips.eco::Pos::$zero::nonneg
+2 laws proven, 4 not proven
+[error] InvariantNotEstablished  an_obligation_owes_what_a_release_build_skips.eco:15:14
+
+  The method 'Pos::set_spec(int32)' is not shown to keep the invariant 'nonneg' of 'Pos'.
+
+  14 | 
+  15 |     function set_spec(int32 $v) : void
+     :              ^^^^^^^^
+  16 |     {
+
+  note: stuck on: (0 <= ((0 <= $v) ? set_spec$out(Pos($v)) : unreachable())->$this->x)
+  help: every law handed a 'Pos' assumes 'nonneg' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  an_obligation_owes_what_a_release_build_skips.eco:15:14
+
+  Where the search for 'Pos::set_spec::nonneg' stopped, it still had to show (0 <= set_spec(Pos(x2), $v)->$this->x).
+
+  14 | 
+  15 |     function set_spec(int32 $v) : void
+     :              ^^^^^^^^
+  16 |     {
+
+  note: known there: (0 <= x2)
+
+[error] InvariantNotEstablished  an_obligation_owes_what_a_release_build_skips.eco:21:14
+
+  The method 'Pos::set_assert(int32)' is not shown to keep the invariant 'nonneg' of 'Pos'.
+
+  20 | 
+  21 |     function set_assert(int32 $v) : void
+     :              ^^^^^^^^^^
+  22 |     {
+
+  note: stuck on: (0 <= ((0 <= $v) ? set_assert$out(Pos($v)) : unreachable())->$this->x)
+  help: every law handed a 'Pos' assumes 'nonneg' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  an_obligation_owes_what_a_release_build_skips.eco:21:14
+
+  Where the search for 'Pos::set_assert::nonneg' stopped, it still had to show (0 <= set_assert(Pos(x2), $v)->$this->x).
+
+  20 | 
+  21 |     function set_assert(int32 $v) : void
+     :              ^^^^^^^^^^
+  22 |     {
+
+  note: known there: (0 <= x2)
+
+[error] InvariantNotEstablished  an_obligation_owes_what_a_release_build_skips.eco:27:14
+
+  The method 'Pos::set_divided(int32)' is not shown to keep the invariant 'nonneg' of 'Pos'.
+
+  26 | 
+  27 |     function set_divided(int32 $v) : void
+     :              ^^^^^^^^^^^
+  28 |     {
+
+  note: stuck on: (0 <= $v)
+  help: every law handed a 'Pos' assumes 'nonneg' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  an_obligation_owes_what_a_release_build_skips.eco:27:14
+
+  Where the search for 'Pos::set_divided::nonneg' stopped, it still had to show (0 <= set_divided(Pos(x2), $v)->$this->x).
+
+  26 | 
+  27 |     function set_divided(int32 $v) : void
+     :              ^^^^^^^^^^^
+  28 |     {
+
+  note: known there: (0 <= x2)
+
+[error] LawRestsOnInvariant  an_obligation_owes_what_a_release_build_skips.eco:39:5
+
+  The law 'read::nonneg' holds where its 'Pos' keeps the invariant 'nonneg', which the method 'Pos::set_spec(int32)' is not shown to keep.
+
+  38 | 
+  39 | law read::nonneg(Pos $p) => read($p) >= 0;
+     :     ^^^^
+  40 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+4 errors, nothing was compiled.

@@ -1,0 +1,63 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/law_fits_says_no_more.eco::below_nine
+unprovable  main/law_fits_says_no_more.eco::maybe
+unprovable  main/law_fits_says_no_more.eco::rows
+unprovable  main/law_fits_says_no_more.eco::made
+proven  main/law_fits_says_no_more.eco::Low::constructor::small
+proven  main/law_fits_says_no_more.eco::Low::$zero::small
+2 laws proven, 4 not proven
+[error] LawReachesUnprovable  law_fits_says_no_more.eco:19:5
+
+  The law 'maybe' cannot be checked: it reaches 'law::fits' of a value holding a sequence in one of its cases.
+
+  18 | // a value that may hold a sequence and may not is not read
+  19 | law maybe(string? $a) => law::fits($a);
+     :     ^^^^^
+  20 | 
+
+[error] LawReachesUnprovable  law_fits_says_no_more.eco:22:5
+
+  The law 'rows' cannot be checked: it reaches 'law::fits' of a value holding a sequence in its elements.
+
+  21 | // nor is one whose elements hold sequences: only the outer length would be said
+  22 | law rows(array<string> $r) => law::fits($r);
+     :     ^^^^
+  23 | 
+
+[error] LawReachesUnprovable  law_fits_says_no_more.eco:36:5
+
+  The law 'made' cannot be checked: it reaches 'law::fits' of a type parameter's value, which may hold any sequence.
+
+  35 | 
+  36 | law made<S: Make<S>>(S $s) => law::fits($s->make());
+     :     ^^^^
+  37 | 
+
+[error] LawNotProven  law_fits_says_no_more.eco:16:5
+
+  The law 'below_nine' could not be proven.
+
+  15 | 
+  16 | law below_nine(uint8 $v, string $s) where law::fits(Low($v, $s)) => Low($v, $s)->v < 9;
+     :     ^^^^^^^^^^
+  17 | 
+
+  note: stuck on: (($v % 10) < 9)
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[info] LawStoppedWith  law_fits_says_no_more.eco:16:5
+
+  Where the search for 'below_nine' stopped, it still had to show (($v % 10) < 9).
+
+  15 | 
+  16 | law below_nine(uint8 $v, string $s) where law::fits(Low($v, $s)) => Low($v, $s)->v < 9;
+     :     ^^^^^^^^^^
+  17 | 
+
+  note: known there: (count<sequence<uint8>>($s) < 9223372036854775808)
+  note: known there: fits<sequence<uint8>>($s)
+
+4 errors, nothing was compiled.

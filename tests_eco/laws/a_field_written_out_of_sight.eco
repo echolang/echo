@@ -1,0 +1,32 @@
+// a field of a type with an invariant, written from outside through a `?->` and through a match over places
+
+struct Pair
+{
+    public array<int32>? $l = [1];
+    public array<int32> $m;
+
+    law one() => $this->m->count() == 1;
+
+    constructor() { $this->m = [1]; }
+    const function count() : usize { return $this->m->count(); }
+}
+
+enum Side { case left; case right; }
+
+function grow(array<int32>& $x) : void { $x->push(3); }
+function count(const Pair& $p) : usize { return $p->count(); }
+
+law count::one(Pair $p) => count($p) == 1;
+
+$p = Pair();
+$q = Pair();
+
+// reading is no write
+echo $p->m->count();
+echo $p->l?->count() ?? 0;
+
+$p->l?->push(2);
+grow(match (Side::left) { .left => $p->m, .right => $q->m });
+
+array<Pair?> $some = [Pair()];
+$some[0]?->m->push(2);

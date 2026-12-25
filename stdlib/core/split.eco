@@ -2,30 +2,32 @@
  * Cutting text: `split`, `lines`, `replace`.
  *
  * `str::parts` and `join` stay in str.eco; this file is the walks that mint parts or rewrite a
- * buffer. `find_byte` lives here so the comma scan has no `push` inside it.
+ * buffer. `walk_to` lives here so the comma scan has no `push` inside it.
  */
 
 namespace str;
 
 /**
- * Offset of the first `$b` in `$n` bytes at `$p`, or `$n` when it is not there.
+ * Where the first `$b` stands from `$from` on, or `$v->size` when there is none, by a walk.
  *
  * Its own function so the loop has no `push` inside it. Fields here are a
  * handful of bytes; a `memchr` call per field is slower than this walk.
  */
-private function find_byte(ptr<const uint8> $p, usize $n, uint8 $b) : usize
+private function walk_to(const string::view& $v, uint8 $b, usize $from) : usize
 {
-    usize $i = 0;
+    usize $i = $from;
 
-    while ($i < $n) {
-        if ($p:$[$i] == $b) {
+    while ($i < $v->size) {
+        law::invariant($from <= $i && $i <= $v->size);
+
+        if ($v->byte($i) == $b) {
             return $i;
         }
 
         $i = $i + 1;
     }
 
-    return $n;
+    return $v->size;
 }
 
 /**
@@ -57,9 +59,10 @@ public function split(const string& $text, const string& $sep, usize $limit) : p
 {
     array<part> $spans = array<part>();
     string::view $all = $text->view();
+    string::view $needle = $sep->view();
     usize $n = $all->size;
 
-    if ($sep->empty()) {
+    if ($needle->size == 0) {
         $spans->push(part(0, $n));
 
         return parts($text, $spans);
@@ -72,45 +75,75 @@ public function split(const string& $text, const string& $sep, usize $limit) : p
         $cuts = $limit - 1;
     }
 
-    string::view $needle = $sep->view();
-    bool $one = $needle->size == 1;
-    uint8 $b = 0;
-
-    if ($one) {
-        $b = $sep->byte(0);
-    }
-
-    ptr<const uint8> $bytes = $all->bytes;
     usize $start = 0;
 
-    while (true) {
-        usize $remain = $n - $start;
-        // with no cut left the rest is the last part, which is the not-found answer
-        usize $at = $remain;
+    while ($cuts > 0) {
+        law::invariant($start <= $n);
+        law::invariant($spans->count() <= $start);
+        law::invariant(tiles($all, $needle, $spans, $start));
 
-        if ($cuts > 0) {
-            // a character separator is a byte scan with no store inside it, then one
-            // push. a loop that stores a view on every comma will not vectorise
-            if ($one) {
-                $at = find_byte($bytes:$ + $start, $remain, $b);
-            }
-            else {
-                $at = $all->sub($start, $remain)->find($needle);
-            }
+        usize $at = next_cut($all, $needle, $start);
+
+        if ($at >= $n) {
+            break;
         }
 
-        // `find` answers the haystack's own size when there is no match - there is no `Option`
-        // to hand back, and the size is the one value always to hand and never a valid index
-        if ($at >= $remain) {
-            $spans->push(part($start, $remain));
-
-            return parts($text, $spans);
-        }
-
-        $spans->push(part($start, $at));
-        $start = $start + $at + $needle->size;
+        $spans->push(part($start, $at - $start));
+        $start = $at + $needle->size;
         $cuts = $cuts - 1;
     }
+
+    $spans->push(part($start, $n - $start));
+
+    return parts($text, $spans);
+}
+
+/**
+ * Where the next `$needle` stands from `$start` on, or `$all->size` when there is none.
+ *
+ * A one byte separator is a byte scan of its own: fields are short, and a walk beats a search there.
+ */
+#[inline]
+function next_cut(const string::view& $all, string::view $needle, usize $start) : usize
+{
+    if ($needle->size == 1) {
+        return walk_to($all, $needle->byte(0), $start);
+    }
+
+    return find_from($all, $needle, $start);
+}
+
+// what the next cut answers: `split` reads these, never the search under it
+law one_byte_same(string $a, string $b) where $a->size() == 1, $b->size() == 1, $a->byte(0) == $b->byte(0) => $a == $b;
+law stands::one_byte(string $t, string $n, usize $at) where $n->size() == 1, $at < $t->size(), $t->byte($at) == $n->byte(0) => stands($t, $n, $at)
+{ of_a_sub($t, $at, 1, 0); one_byte_same($t->sub($at, 1), $n); }
+law walk_to::tells(string $t, uint8 $b, usize $from) where $from <= $t->size()
+    => walk_to($t, $b, $from) <= $t->size() && (walk_to($t, $b, $from) < $t->size() ==> $from <= walk_to($t, $b, $from) && $t->byte(walk_to($t, $b, $from)) == $b);
+law next_cut_tells(string $t, string $n, usize $start) where $n->size() > 0, $start <= $t->size()
+    => next_cut($t, $n, $start) <= $t->size() && (next_cut($t, $n, $start) < $t->size() ==> $start <= next_cut($t, $n, $start) && stands($t, $n, next_cut($t, $n, $start)))
+{
+    if ($n->size() == 1) {
+        walk_to::tells($t, $n->byte(0), $start);
+        if (walk_to($t, $n->byte(0), $start) < $t->size()) { stands::one_byte($t, $n, walk_to($t, $n->byte(0), $start)); }
+    } else { find_from::tells($t, $n, $start); }
+}
+law stands_fits(string $t, string $n, usize $at) where stands($t, $n, $at) => $n->size() <= $t->size() && $at <= $t->size() - $n->size();
+law tiles_with(string $t, string $n, array<part> $spans, usize $start, usize $at)
+    where $start <= $at, $at <= $t->size(), $start <= $t->size(), stands($t, $n, $at), tiles($t, $n, $spans, $start)
+    => tiles($t, $n, with_part($spans, part($start, $at - $start)), $at + $n->size());
+law next_cut::fits(string $t, string $n, usize $start) where $n->size() > 0, $start <= $t->size()
+    => next_cut($t, $n, $start) <= $t->size() && (next_cut($t, $n, $start) < $t->size() ==> $start <= next_cut($t, $n, $start)
+        && next_cut($t, $n, $start) + $n->size() <= $t->size())
+{
+    next_cut_tells($t, $n, $start);
+    if (next_cut($t, $n, $start) < $t->size()) { stands_fits($t, $n, next_cut($t, $n, $start)); }
+}
+law next_cut::lays(string $t, string $n, usize $start, array<part> $spans)
+    where $n->size() > 0, $start <= $t->size(), tiles($t, $n, $spans, $start), next_cut($t, $n, $start) < $t->size()
+    => tiles($t, $n, with_part($spans, part($start, next_cut($t, $n, $start) - $start)), next_cut($t, $n, $start) + $n->size())
+{
+    next_cut_tells($t, $n, $start);
+    tiles_with($t, $n, $spans, $start, next_cut($t, $n, $start));
 }
 
 /**
@@ -128,19 +161,18 @@ public function lines(const string& $text) : parts
     array<part> $spans = array<part>();
     string::view $all = $text->view();
     usize $n = $all->size;
-    ptr<const uint8> $bytes = $all->bytes;
     usize $start = 0;
 
     while ($start < $n) {
-        usize $at = find_byte($bytes:$ + $start, $n - $start, CH_LF);
-        usize $len = $at;
+        usize $at = walk_to($all, CH_LF, $start);
+        usize $end = $at;
 
-        if ($start + $at < $n && $at > 0 && $bytes:$[$start + $at - 1] == CH_CR) {
-            $len = $at - 1;
+        if ($at < $n && $at > $start && $all->byte($at - 1) == CH_CR) {
+            $end = $at - 1;
         }
 
-        $spans->push(part($start, $len));
-        $start = $start + $at + 1;
+        $spans->push(part($start, $end - $start));
+        $start = $at + 1;
     }
 
     return parts($text, $spans);

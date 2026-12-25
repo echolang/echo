@@ -8,6 +8,10 @@
 namespace AST
 {
     // which accesses may alias: the language table `!tbaa` is generated from.
+    //
+    // a family says what storage holds *now*. an enum's cases share their bytes, and a borrow of a payload
+    // is an ordinary `T&`, so what one access knows of another needs AccessStorage beside the family.
+    //
     // coarser than the types, wherever two spellings can name one live object:
     //   - `int8` / `uint8` are byte, the ancestor of every typed family
     //   - signed and unsigned of one width share a family
@@ -34,16 +38,27 @@ namespace AST
         t_address,
     };
 
+    // may the bytes behind an access hold another family later, while their allocation lives
+    enum class AccessStorage
+    {
+        // no: a local, a static, the fields of a class, an element of a container's own buffer
+        t_fixed,
+
+        // yes, for all an access through a `T&` can know: a payload another case overwrites
+        t_reused,
+    };
+
     // the family a scalar access at this type belongs to. const-blind, because `const int32` and
     // `int32` name the same bytes and a permission is not a storage type
     AccessFamily access_family_of(const ValueType &type);
 
-    // **may an access in family `a` reach storage last written by one in `b`?**
-    //
-    // the relation the metadata graph encodes, said once so a diagnostic can quote it. `t_none` is
-    // compatible with everything (it claims nothing) and `t_byte` is compatible with everything (it
-    // is the ancestor), which is the same statement made from the two ends
+    // may an access in family `a` and one in `b` reach the same live value. `t_none` claims nothing and
+    // `t_byte` is the ancestor, so both answer yes to everything
     bool access_families_may_alias(AccessFamily a, AccessFamily b);
+
+    // may two accesses ever reach the same bytes, whatever is written between them. what an optimizer may
+    // act on: the graph separates two accesses only where this does, and may separate fewer
+    bool accesses_may_alias(AccessFamily a, AccessStorage a_storage, AccessFamily b, AccessStorage b_storage);
 
     // the node name this family contributes to the `!tbaa` graph, and the string a diagnostic uses.
     // one spelling, so the two cannot describe different graphs

@@ -100,7 +100,8 @@ bool AST::FunctionRegistry::claim_declaration_site(
         // than another lands here. an assert gives no location and, under NDEBUG, is exactly the
         // silent path above. this is a defect in the compiler either way, and the location is the
         // only thing anybody can act on
-        if (claimed->second != decl) {
+        // a program refused already has said what is wrong with it
+        if (claimed->second != decl && !collector.has_critical_issues()) {
             collector.collect_issue<AST::Issue::GenericError>(
                 at,
                 fmt::format(

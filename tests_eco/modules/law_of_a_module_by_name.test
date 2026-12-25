@@ -1,0 +1,8 @@
+modules: modules/lib_laws
+mode: prove
+
+--- OUT --->
+proven  lawlib/twice.eco::lawlib::twice::even
+proven  lawlib/twice.eco::lawlib::twice::sums
+proven  main/law_of_a_module_by_name.eco::quad::even
+3 laws proven

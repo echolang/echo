@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_law_not_read_where_an_answer_outgrows_its_values.eco::lowest::not_above
+proven  main/generic_law_not_read_where_an_answer_outgrows_its_values.eco::Twice::lower_not_above
+proven  main/generic_law_not_read_where_an_answer_outgrows_its_values.eco::floor::not_above
+3 laws proven

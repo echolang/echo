@@ -1,0 +1,70 @@
+expect: fail
+
+--- OUT --->
+[error] UnsafeRawValue  raw_slot_is_no_value.eco:5:20
+
+  'slot' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  4 | array<Two> $all = arr::room<Two>(4);
+  5 | Two& $slot = $all->slot();
+    :                    ^^^^
+  6 | $all->commit(1);
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  raw_slot_is_no_value.eco:6:7
+
+  'commit' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  5 | Two& $slot = $all->slot();
+  6 | $all->commit(1);
+    :       ^^^^^^
+  7 | Two& $appended = &$all[];
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  raw_slot_is_no_value.eco:7:23
+
+  'operator []' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  6 | $all->commit(1);
+  7 | Two& $appended = &$all[];
+    :                       ^^^
+  8 | mem::buffer<Two> $buffer;
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  raw_slot_is_no_value.eco:10:15
+
+  'at' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+   9 | $buffer->resize(4);
+  10 | echo $buffer->at(0)->value();
+     :               ^^
+  11 | echo mem::bit_cast<Two, int32>(7)->value();
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  raw_slot_is_no_value.eco:11:11
+
+  'mem::bit_cast' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  10 | echo $buffer->at(0)->value();
+  11 | echo mem::bit_cast<Two, int32>(7)->value();
+     :           ^^^^^^^^
+  12 | mem::zero<Two>(&$all[0], 1);
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  raw_slot_is_no_value.eco:12:6
+
+  'mem::zero' hands out a 'Two' from bytes nothing made into one, which is 'unsafe': 'Two' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  11 | echo mem::bit_cast<Two, int32>(7)->value();
+  12 | mem::zero<Two>(&$all[0], 1);
+     :      ^^^^
+  13 | 
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+6 errors, nothing was compiled.

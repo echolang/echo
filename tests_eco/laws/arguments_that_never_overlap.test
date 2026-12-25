@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/arguments_that_never_overlap.eco::clear::keeps
+proven  main/arguments_that_never_overlap.eco::reset::keeps
+2 laws proven

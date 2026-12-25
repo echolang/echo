@@ -1,0 +1,7 @@
+// a literal cast to the type it has anyway was given that type, and a cast around it narrows the value
+echo ((9223372036854775807 as int64) as int8);
+echo (300 as int32) as uint8;
+int8 $y = (300 as int32) as int8;
+echo $y;
+echo ((5000000000 as int64) as int32);
+echo ((1.5 as float64) as float32);

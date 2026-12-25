@@ -1,0 +1,18 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_over_a_shared_value.eco::indep::holds
+0 laws proven, 1 not proven
+[error] LawGenericTypeOutside  generic_law_over_a_shared_value.eco:53:5
+
+  The law 'indep::holds' is about every type its parameters stand for, and 'Cell' conforms but is not one it speaks for: it is a class, whose copies share one object.
+
+  52 | 
+  53 | law indep::holds<T: counter>(T $a) => indep($a);
+     :     ^^^^^
+  54 | 
+
+  help: a law about every type reads each as a value whose answers are functions of their arguments: a class, a struct holding a handle, and an answer that writes shared state are none
+
+1 error, nothing was compiled.

@@ -58,6 +58,10 @@ public struct buffer<T>
     destructor()
     {
         mem::free<T>($this->data);
+
+        // what is gone is empty: an append to a container whose end is over goes into a new block
+        $this->data:$ = null;
+        $this->cap = 0;
     }
 
     /**
@@ -85,7 +89,7 @@ public struct buffer<T>
      */
     function resize(usize $count) : void
     {
-        $this->data:$ = regrow<T>($this->data, $count);
+        $this->data:$ = buffer<T>::regrow($this->data, $count);
         $this->cap = $count;
     }
 
@@ -116,6 +120,7 @@ public struct buffer<T>
      * the raw address: a `slice<T>` is an address and a count together, so a caller cannot walk off
      * the end by arithmetic the buffer never saw.
      */
+    #[echoc::raw]
     function sub(usize $from, usize $count) : slice<T>
     {
         return slice<T>($this->data:$ + $from, $count);
@@ -128,6 +133,7 @@ public struct buffer<T>
      * `slice<const T>` rather than a `const slice<T>`: the const belongs to the *elements* here, and a
      * window carries what it may do with them in its own type. See slice.eco's const `iterate()`.
      */
+    #[echoc::raw]
     const function sub(usize $from, usize $count) : slice<const T>
     {
         return slice<const T>($this->data:$ + $from, $count);
@@ -147,7 +153,8 @@ public struct buffer<T>
      */
     function copy(usize $to, usize $from, usize $count) : void
     {
-        mem::copy<T>($this->data:$ + $to, $this->data:$ + $from, $count);
+        // cast, so the call matches exactly and no other module's `mem::copy` can match it better
+        mem::copy<T>($this->data:$ + $to, ptr<const T>($this->data:$ + $from), $count);
     }
 
     /**
@@ -172,7 +179,7 @@ public struct buffer<T>
      */
     function copy(usize $to, const buffer<T>& $src, usize $from, usize $count) : void
     {
-        mem::copy<T>($this->data:$ + $to, $src->data:$ + $from, $count);
+        mem::copy<T>($this->data:$ + $to, ptr<const T>($src->data:$ + $from), $count);
     }
 
     /**
@@ -183,6 +190,8 @@ public struct buffer<T>
      * one that can check; testing capacity here would be a bounds check that passes for exactly the
      * reads that are wrong.
      */
+    #[echoc::raw]
+    #[echoc::element]
     function at(usize $index) : T&
     {
         // **the promotion, discharged here.** the caller gets an ordinary `T&` and inherits nothing:
@@ -194,6 +203,8 @@ public struct buffer<T>
         }
     }
 
+    #[echoc::raw]
+    #[echoc::element]
     const function at(usize $index) : const T&
     {
         unsafe {
@@ -205,6 +216,7 @@ public struct buffer<T>
      * The value in the slot at `$index`, handed over, **unchecked**. The slot is left holding bytes that
      * own nothing. `mem::take` on `$b->at($index)` is refused: that borrow is a slot something still counts.
      */
+    #[echoc::raw]
     function take(usize $index) : T
     {
         return mem::take<T>($this->data:$[$index]);
@@ -218,24 +230,29 @@ public struct buffer<T>
     {
         mem::init<T>($this->data:$[$index], mv $value);
     }
-}
 
-/**
- * `$data` reallocated to `$count` elements, **never a block smaller than that**. A count whose bytes do
- * not fit, or an allocator that says no, stops the program rather than let `resize` record a capacity it
- * did not get. **Inline**, so LLVM can remove an allocation it can see is freed unused.
- */
-#[inline]
-private function regrow<T>(ptr<T> $data, usize $count) : ptr<T>
-{
-    ptr<T> $moved = mem::realloc<T>($data, $count);
+    /**
+     * `$data` reallocated to `$count` elements, **never a block smaller than that**. A count whose bytes do
+     * not fit, or an allocator that says no, stops the program rather than let `resize` record a capacity it
+     * did not get. **Inline**, so LLVM can remove an allocation it can see is freed unused.
+     */
+    #[inline]
+    private static function regrow(ptr<T> $data, usize $count) : ptr<T>
+    {
+        ptr<T> $moved = mem::realloc<T>($data, $count);
 
-    // `$count` is elements. a zero-size `T` asks the allocator for 0 bytes even at a
-    // positive count, and glibc / wasi-libc return null from `realloc(p, 0)` as a
-    // legitimate free. macOS often returns non-null, which is why this is easy to miss
-    if ($moved:$ == null && $count != 0 && mem::size<T>() != 0) {
-        out_of_memory();
+        // `$count` is elements. a zero-size `T` asks the allocator for 0 bytes even at a
+        // positive count, and glibc / wasi-libc return null from `realloc(p, 0)` as a
+        // legitimate free. macOS often returns non-null, which is why this is easy to miss
+        if ($moved:$ == null && $count != 0 && mem::size<T>() != 0) {
+            out_of_memory();
+        }
+
+        // no count reaches half the address space, a zero-size `T`'s included, whose bytes never overflow
+        if ($count > (~(0 as usize) >> 1)) {
+            out_of_memory();
+        }
+
+        return $moved;
     }
-
-    return $moved;
 }

@@ -1,0 +1,10 @@
+// a proof applies a public law of another module by its namespace and name, as a call names a function
+function quad(uint32 $x) : uint32
+{
+    return lawlib::twice($x) + lawlib::twice($x);
+}
+
+law quad::even(uint32 $x) where $x < 1000 => quad($x) % 2 == 0
+{
+    lawlib::twice::even($x);
+}

@@ -52,6 +52,8 @@ namespace
     class BodyPending : public RecursiveVisitor
     {
     public:
+        BodyPending() : RecursiveVisitor(WrittenTypes::t_passed_over) {};
+
         bool pending = false;
         std::vector<ScopeNode *> visiting;
 
@@ -457,6 +459,16 @@ namespace
                 }
             }
 
+            // and what the whole answers is stored on it, a round behind the call it reaches: an owner nobody would end
+            if (node.continuation != nullptr) {
+                const ValueType reached = node.continuation->result_type();
+
+                if (!is_undetermined_type(reached) && (is_undetermined_type(node.result) || reached.is_void() != node.result.is_void())) {
+                    pending = true;
+                    return;
+                }
+            }
+
             RecursiveVisitor::visit_optional_chain(node);
         }
 
@@ -511,6 +523,8 @@ namespace
     class CollectLiveCalls : public RecursiveVisitor
     {
     public:
+        CollectLiveCalls() : RecursiveVisitor(WrittenTypes::t_passed_over) {};
+
         Module *module = nullptr;
         std::vector<LiveCall> calls;
         std::vector<LiveIndirectCall> indirect_calls;

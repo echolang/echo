@@ -2,6 +2,7 @@
 
 #include "AST/VarDeclNode.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTUnassignedLocals.h"
 #include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
 #include "AST/GuardNode.h"
@@ -295,6 +296,24 @@ static AST::ExprNode *bind_incdec_target(
 
     auto &read_var = payload.context.emplace_node<AST::VarNode>(&tmp);
     return &payload.context.emplace_node<AST::VarRefNode>(&read_var);
+}
+
+AST::ExprNode *Parser::parse_incdec_of_place(Parser::Payload &payload, AST::ExprNode *&target)
+{
+    const TokenReference op_token = payload.cursor.current();
+
+    if (!AST::is_assignable_target(*target)) {
+        payload.collector.collect_issue<AST::Issue::AssignToNonPlace>(
+            payload.context.code_ref(op_token),
+            "'" + op_token.value() + "' needs an expression with storage to step");
+        payload.cursor.try_skip_to_next_statement();
+        return nullptr;
+    }
+
+    payload.cursor.skip();
+
+    AST::ExprNode *operand = bind_incdec_target(payload, target, op_token, target);
+    return build_incdec_value(payload, operand, op_token);
 }
 
 AST::ExprNode *Parser::parse_assigned_value(
@@ -683,6 +702,7 @@ AST::VarDeclNode *Parser::parse_varexpr(
     auto expr = parse_expr(payload, vardecl->optional_type_node());
     payload.hiding_static_property = previous_hiding;
     vardecl->init_expr = expr;
+    vardecl->initializer_refused = expr == nullptr;
 
     if (!vardecl->has_type()) {
         // if there is no explicit type we need to be able to infer it
@@ -690,6 +710,15 @@ AST::VarDeclNode *Parser::parse_varexpr(
             payload.collector.collect_issue<AST::Issue::GenericError>(payload.context.code_ref(cursor.here()), "cannot infer type of variable without an initializer");
             cursor.try_skip_to_next_statement();
             return nullptr;
+        }
+        else if (AST::VarNode *own = AST::own_name_in(*vardecl->init_expr, *vardecl)) {
+            // the type is the initializer's, and the initializer's is this one's
+            payload.collector.collect_issue<AST::Issue::ReadsItself>(
+                payload.context.code_ref(own->use_token()),
+                vardecl->name_full(),
+                "Declare it before this line.");
+            vardecl->initializer_refused = true;
+            vardecl->set_type_node(&payload.context.emplace_node<AST::TypeNode>(AST::ValueType::make_unknown()));
         }
         else {
             // AST::infer_declaration_type owns the rule - see it for both halves and for the

@@ -1,0 +1,31 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  move_beside_a_borrow_of_itself.eco:22:15
+
+  'mv' cannot hand '$t' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  21 | Tree $t = Tree([], 1);
+  22 | $t->below[] = mv $t;
+     :               ^^
+  23 | 
+
+[error] PartialMove  move_beside_a_borrow_of_itself.eco:25:17
+
+  'mv' cannot hand '$u' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  24 | Tree $u = Tree([], 1);
+  25 | $u->below->push(mv $u);
+     :                 ^^
+  26 | 
+
+[error] PartialMove  move_beside_a_borrow_of_itself.eco:28:11
+
+  'mv' cannot hand '$v' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  27 | Tree $v = Tree([], 1);
+  28 | graft($v, mv $v);
+     :           ^^
+  29 | 
+
+3 errors, nothing was compiled.

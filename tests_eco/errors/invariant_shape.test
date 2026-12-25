@@ -1,0 +1,41 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] invariant_shape.eco:8:9
+
+  A law in the body of 'Even' is its invariant, a statement about '$this', so it takes no parameters - write `law with_parameters() => ...;`. A law about other values belongs at file scope.
+
+  7 |     law even() => $this->n % 2 == 0;
+  8 |     law with_parameters(int32 $x) => $x == $x;
+    :         ^^^^^^^^^^^^^^^
+  9 |     law premised() where $this->n > 0 => true;
+
+[error] invariant_shape.eco:9:9
+
+  The invariant 'premised' holds of every value of 'Even', so it has no premises - write `p ==> q` for what holds only where 'p' does.
+
+   8 |     law with_parameters(int32 $x) => $x == $x;
+   9 |     law premised() where $this->n > 0 => true;
+     :         ^^^^^^^^
+  10 |     law proven_here() => true {}
+
+[error] invariant_shape.eco:10:31
+
+  The invariant 'proven_here' has no proof of its own - each constructor of 'Even' and each method that changes one is shown to keep it.
+
+   9 |     law premised() where $this->n > 0 => true;
+  10 |     law proven_here() => true {}
+     :                               ^
+  11 | }
+
+[error] invariant_shape.eco:18:9
+
+  'Side' is declared `enum`, so it cannot state a law - a law belongs at file scope or in an interface, and a struct's states its invariant. A type proves a law it inherits with `law name { }`.
+
+  17 | 
+  18 |     law sided() => true;
+     :         ^^^^^
+  19 | }
+
+4 errors, nothing was compiled.

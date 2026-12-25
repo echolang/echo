@@ -1,0 +1,36 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_container_holds_what_it_was_handed.eco::pushed::first
+unprovable  main/a_container_holds_what_it_was_handed.eco::literal::first
+0 laws proven, 2 not proven
+[error] LawReachesUnprovable  a_container_holds_what_it_was_handed.eco:14:5
+
+  The law 'pushed::first' cannot be checked: it reaches a write to '$s' while '$vs', which names its storage, is read after it, which a law would read as what it named before in 'pushed'.
+
+  13 | 
+  14 | law pushed::first() => pushed() == 97;
+     :     ^^^^^^
+  15 | 
+
+   8 |     $vs->push($s->view());
+   9 |     $s->clear();
+     :         ----- reached here
+  10 |     $s->push(120);
+
+[error] LawReachesUnprovable  a_container_holds_what_it_was_handed.eco:27:5
+
+  The law 'literal::first' cannot be checked: it reaches a write to '$s' while '$vs', which names its storage, is read after it, which a law would read as what it named before in 'literal'.
+
+  26 | 
+  27 | law literal::first() => literal() == 97;
+     :     ^^^^^^^
+  28 | 
+
+  21 |     array<string::view> $vs = [$s->view()];
+  22 |     $s->clear();
+     :         ----- reached here
+  23 |     $s->push(120);
+
+2 errors, nothing was compiled.

@@ -1,0 +1,26 @@
+// a method answering a view of one field names that field: a write to another leaves it as it was
+struct Rec
+{
+    public string $name;
+    public int32 $hits;
+
+    const function name_view() : string::view
+    {
+        return $this->name->view();
+    }
+
+    function touch() : uint8
+    {
+        string::view $n = $this->name_view();
+        $this->hits = $this->hits + 1;
+        return $n->byte(0);
+    }
+}
+
+function go() : uint8
+{
+    Rec $r = Rec('ab', 0);
+    return $r->touch();
+}
+
+law go::first() => go() == 97;

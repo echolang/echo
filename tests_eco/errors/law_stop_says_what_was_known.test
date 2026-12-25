@@ -1,0 +1,30 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/law_stop_says_what_was_known.eco::commutes_past_zero
+0 laws proven, 1 not proven
+[error] LawNotProven  law_stop_says_what_was_known.eco:17:5
+
+  The law 'commutes_past_zero' could not be proven.
+
+  16 | 
+  17 | law commutes_past_zero(const Nat& $x, const Nat& $y) where $y !== Nat::zero => add($x, $y) === add($y, $x);
+     :     ^^^^^^^^^^^^^^^^^^
+  18 | 
+
+  note: stuck on: (add($x, $y) == add($y, $x))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[info] LawStoppedWith  law_stop_says_what_was_known.eco:17:5
+
+  Where the search for 'commutes_past_zero' stopped, it still had to show (add($x, $y) == add($y, $x)).
+
+  16 | 
+  17 | law commutes_past_zero(const Nat& $x, const Nat& $y) where $y !== Nat::zero => add($x, $y) === add($y, $x);
+     :     ^^^^^^^^^^^^^^^^^^
+  18 | 
+
+  note: known there: !($y == Nat::zero)
+
+1 error, nothing was compiled.

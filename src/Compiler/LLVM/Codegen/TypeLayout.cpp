@@ -3,6 +3,7 @@
 #include "AST/ASTCompleteness.h"
 #include "AST/ASTValueType.h"
 #include "Compiler/CompilerException.h"
+#include "Compiler/LLVM/Codegen/SizedLayout.h"
 #include "Compiler/LLVM/Codegen/StructureLayout.h"
 #include "Compiler/LLVM/Codegen/TargetMachine.h"
 #include "Compiler/TargetSubtarget.h"
@@ -24,7 +25,7 @@ namespace
     struct LayoutState
     {
         llvm::LLVMContext context;
-        llvm::DataLayout layout;
+        Compiler::LLVM::SizedLayout layout;
         std::unordered_map<const AST::ComplexType *, llvm::Type *> structs;
         LayoutState *previous = nullptr;
 
@@ -49,7 +50,7 @@ namespace
         }
 
         llvm::Type *llvm_ty = t_current->llvm_type(type);
-        if (llvm_ty == nullptr || llvm_ty->isVoidTy()) {
+        if (llvm_ty == nullptr || !llvm_ty->isSized()) {
             return std::nullopt;
         }
 
@@ -67,7 +68,7 @@ namespace
         }
 
         llvm::Type *llvm_ty = t_current->llvm_type(type);
-        if (llvm_ty == nullptr || llvm_ty->isVoidTy()) {
+        if (llvm_ty == nullptr || !llvm_ty->isSized()) {
             return std::nullopt;
         }
 

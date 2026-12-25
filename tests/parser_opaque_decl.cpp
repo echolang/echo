@@ -277,3 +277,31 @@ TEST_CASE("a generic struct that stores itself optionally is a layout cycle", "[
     REQUIRE(bundle->collector.has_critical_issues());
     REQUIRE(has_issue_containing(*bundle, "contains itself"));
 }
+
+TEST_CASE("a type is refused where no value of it can exist, and nowhere else", "[opaque][layout]")
+{
+    struct Row
+    {
+        const char *source;
+        bool is_refused;
+    };
+
+    const std::vector<Row> rows = {
+        { "enum T {\n    indirect case more(T $t);\n}\n", true },
+        { "enum T {\n    indirect case a(T $t);\n    indirect case b(T $x, T $y);\n}\n", true },
+        { "enum T {\n    indirect case more(T $t);\n    case end;\n}\n", false },
+        { "enum T {\n    indirect case more(T? $t);\n}\n", false },
+        { "enum T {\n    indirect case more(ptr<T> $t);\n}\n", false },
+
+        // a ring of three, one of them a struct, and the same with a way out in the last
+        { "enum T {\n    indirect case a(B $b);\n}\nstruct B {\n    C $c;\n}\nenum C {\n    indirect case c(T $t);\n}\n", true },
+        { "enum T {\n    indirect case a(B $b);\n}\nstruct B {\n    C $c;\n}\nenum C {\n    indirect case c(T $t);\n    case end;\n}\n", false },
+    };
+
+    for (const Row &row : rows) {
+        auto bundle = EchoTests::tests_make_parsed_bundle(std::string(row.source) + "echo 1;\n");
+        INFO(row.source);
+        REQUIRE(has_issue_containing(*bundle, "no value of 'T' can exist") == row.is_refused);
+        REQUIRE(bundle->collector.has_critical_issues() == row.is_refused);
+    }
+}

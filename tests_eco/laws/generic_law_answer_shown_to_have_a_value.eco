@@ -1,0 +1,22 @@
+// each type in range owes a value of every answer the law read: one that always answers shows it
+interface Sized<S>
+{
+    const function width() : int32;
+}
+
+struct Good : Sized<Good>
+{
+    public int32 $z;
+
+    public const function width() : int32
+    {
+        return $this->z / 3;
+    }
+}
+
+function w<T: Sized<T>>(const T& $x) : int32
+{
+    return $x->width();
+}
+
+law w::total<T: Sized<T>>(T $x) => law::defined(w<T>($x));

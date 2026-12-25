@@ -37,7 +37,11 @@ bool AST::bind_null_to(AST::ExprNode *expr, const AST::ValueType &destination)
 
     NullNode *null_node = written_null_of(expr);
 
-    if (null_node == nullptr || null_node->is_bound()) {
+    // one bound while the destination still named a type parameter is bound again once it does not
+    const bool stale = null_node != nullptr && null_node->is_bound()
+        && is_undetermined_type(*null_node->bound_type) && !is_undetermined_type(destination);
+
+    if (null_node == nullptr || (null_node->is_bound() && !stale)) {
         return false;
     }
 
@@ -125,7 +129,11 @@ AST::ValueType AST::unwrapped_type_of(const AST::ValueType &type)
 
 AST::ValueType AST::chain_base_type_of(const AST::ExprNode &base)
 {
-    return unwrapped_type_of(value_result_type(base));
+    const ValueType held = value_result_type(base);
+    const ValueType payload = unwrapped_type_of(held);
+
+    // the payload is a part of the optional, so what may not be written there may not be written here
+    return held.is_const() ? ValueType::make_const(payload) : payload;
 }
 
 bool AST::arrival_wraps_optional(const AST::ValueType &from, const AST::ValueType &to)
@@ -182,7 +190,12 @@ AST::ValueType AST::optional_chain_result_type(const AST::ExprNode *continuation
         return reached;
     }
 
-    return registry.get_or_create_optional(reached);
+    // a borrow is read through, as at every value edge: the chain answers what is there, never its address.
+    // and what is there is read out of it, so a const of the storage does not come along
+    return registry.get_or_create_optional(
+        reached.is_pointer() && !reached.is_nullable()
+            ? ValueType::make_mutable(borrow_target_of(reached))
+            : ValueType::make_mutable(reached));
 }
 
 std::string AST::null_operand_refusal(const std::string &operator_spelling)

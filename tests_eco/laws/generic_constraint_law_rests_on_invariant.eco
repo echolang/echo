@@ -1,0 +1,41 @@
+// the same through a constraint law: the type's instance of it is proven under its invariant, which a
+// producer breaks, so the generic law that assumed it is not proven
+interface Sized<S>
+{
+    const function width() : int32;
+
+    law positive(const S& $s) => $s->width() > 0;
+}
+
+struct Bad : Sized<Bad>
+{
+    private int32 $z;
+
+    law natural() => $this->z > 0;
+
+    constructor()
+    {
+        $this->z = 1;
+    }
+
+    function spoil() : void
+    {
+        $this->z = 0;
+    }
+
+    public const function width() : int32
+    {
+        return $this->z;
+    }
+}
+
+function w<T: Sized<T>>(const T& $x) : int32
+{
+    return $x->width();
+}
+
+law w::positive<T: Sized<T>>(T $x) => w<T>($x) > 0;
+
+Bad $b = Bad();
+$b->spoil();
+echo w<Bad>($b) > 0;

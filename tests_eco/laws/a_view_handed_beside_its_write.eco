@@ -1,0 +1,20 @@
+// a call that writes through one argument and is handed a borrow of a view of the same storage reads
+// that view after its own write
+function grow_then_read(string& $s, const string::view& $v) : uint8
+{
+    $s->clear();
+    $s->push(120);
+    return $v->byte(0);
+}
+
+function handed() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    return grow_then_read($s, $s->view());
+}
+
+law handed::first() => handed() == 97;
+
+echo handed();

@@ -1,0 +1,22 @@
+// storage nothing was written to is zero for a scalar too, and two reads of it agree
+
+function start() : uint32
+{
+    uint32 $x;
+    return $x;
+}
+
+function picked() : int32
+{
+    bool $b;
+    if ($b) {
+        return 1;
+    }
+    return 2;
+}
+
+uint32 $x;
+float64 $f;
+$start = start();
+$picked = picked();
+echo "{$x * 2 % 2} {$x} {$start} {$picked} {$f}";

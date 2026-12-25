@@ -158,8 +158,7 @@ void SourceLocationCodegen::abort_from_call(
     const bool explicit_at = has_at && !node.arguments[at_index]->from_parameter_default;
 
     if (explicit_at) {
-        node.arguments[at_index]->accept(*_ctx.visitor);
-        const CodegenValue at = _ctx.pop_value();
+        const CodegenValue at = _ctx.gen_value(*node.arguments[at_index]);
         loc_addr = at.value;
 
         // **a location read out of a field or a by-value parameter can arrive as an SSA struct**,

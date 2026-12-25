@@ -1,0 +1,33 @@
+// an address read out of another type's bytes names storage no cast was asked about: through a read-only
+// view, or as a value made of them
+struct Tab
+{
+    public static const uint32 $k = 7;
+}
+
+struct Reads
+{
+    public ptr<const uint32> $at;
+}
+
+struct Writes
+{
+    public ptr<uint32> $at;
+}
+
+ptr<const uint32> $k = &Tab::$k;
+ptr<ptr<const uint32>> $slot = &$k;
+ptr<const ptr<uint32>> $view = $slot:$ as ptr<const ptr<uint32>>;
+
+Reads $reads = Reads(&Tab::$k);
+ptr<const Writes> $writes = ptr<const Writes>(&$reads);
+
+ptr<uint32> $one = mem::bit_cast<ptr<uint32>, ptr<const uint32>>($k:$);
+Writes $two = mem::bit_cast<Writes, Reads>($reads);
+
+unsafe {
+    ptr<uint32> $ok = mem::bit_cast<ptr<uint32>, ptr<const uint32>>($k:$);
+}
+
+// the address as a number names nothing
+usize $at = mem::bit_cast<usize, ptr<const uint32>>($k:$);

@@ -1,0 +1,10 @@
+// a field of a container is written by that container's own operations: lent to any other code that
+// writes it, the standard library's builtins included, it is `unsafe`
+string $s = 'abc';
+string::view $v = $s->view();
+mem::atomic::store(&$v->size, 9223372036854775900);
+echo $v->size;
+
+unsafe {
+    mem::atomic::store(&$v->size, 3);
+}

@@ -1,8 +1,17 @@
 expect: fail
 
-# die is baked into the method, so the location names array.eco. update the number if
-# the die moves; the claim is that an owning element is refused rather than filled through T&
+# the bytes of a string are no string until something writes one, so the call itself is refused
 
 --- OUT --->
-fatal error: slot() needs elements that are just bytes - writing through T& would destroy leftover storage
-  at core/array.eco:603
+[error] UnsafeRawValue  array_slot_owning.eco:5:22
+
+  'slot' hands out a 'string' from bytes nothing made into one, which is 'unsafe': a 'string' keeps its length and its storage consistent, and arbitrary bytes are not that.
+
+  4 | array<string> $words = [];
+  5 | string& $s = $words->slot();
+    :                      ^^^^
+  6 | 
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+1 error, nothing was compiled.

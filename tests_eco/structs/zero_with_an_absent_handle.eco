@@ -1,0 +1,7 @@
+// what may be absent has a zero: absent
+class Node { public int32 $n = 1; }
+struct Handle { public Node? $node; public ptr<int32> $raw; public int32 $n; }
+
+Handle $handle;
+echo $handle->node == null;
+echo $handle->n;

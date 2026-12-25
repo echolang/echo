@@ -1,0 +1,87 @@
+// each law reads the index of an element again once the call, or a later argument, has changed it
+function next(usize& $k) : usize
+{
+    $k = $k + 1;
+    return $k;
+}
+
+function inc(int32& $x) : void
+{
+    $x = $x + 1;
+}
+
+function both(usize& $i, int32& $e) : void
+{
+    $i = 1;
+    $e = 9;
+}
+
+function put(int32& $e, usize $v) : void
+{
+    $e = $v as int32;
+}
+
+struct Walk
+{
+    public usize $i = 0;
+    public array<int32> $a;
+}
+
+function digits(const array<int32>& $a) : int32
+{
+    return $a[0] * 100 + $a[1] * 10 + $a[2];
+}
+
+function lent() : usize
+{
+    array<int32> $a = [1, 2, 3];
+    usize $k = 0;
+    inc($a[next($k)]);
+    return $k;
+}
+
+function changed_by_the_call() : int32
+{
+    array<int32> $a = [1, 2, 3];
+    usize $i = 0;
+    both($i, $a[$i]);
+    return digits($a);
+}
+
+function changed_by_an_argument() : int32
+{
+    array<int32> $a = [1, 2, 3];
+    usize $i = 0;
+    put($a[$i], next($i));
+    return digits($a);
+}
+
+function receiver() : usize
+{
+    array<array<usize>> $a = [[1], [2]];
+    usize $i = 0;
+    $a[$i]->push(next($i));
+    return $a[0]->count() * 10 + $a[1]->count();
+}
+
+function field() : int32
+{
+    Walk $w = Walk(0, [1, 2, 3]);
+    both($w->i, $w->a[$w->i]);
+    return digits($w->a);
+}
+
+function assigned() : int32
+{
+    array<int32> $a = [1, 2, 3];
+    usize $i = 0;
+    $a[$i] = next($i) as int32 + 6;
+    return digits($a);
+}
+
+law lent::twice() => lent() == 2;
+law changed_by_the_call::elsewhere() => changed_by_the_call() == 193;
+law changed_by_an_argument::elsewhere() => changed_by_an_argument() == 113;
+law receiver::elsewhere() => receiver() == 12;
+law field::elsewhere() => field() == 193;
+law assigned::before_the_value() => assigned() == 723;

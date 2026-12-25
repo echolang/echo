@@ -51,7 +51,12 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function get(usize $index) : T
     {
-        return $this[$index];
+        assert($index < $this->len, "slice index out of range");
+
+        // the bound check above discharges the promotion, as in the element operator
+        unsafe {
+            return $this->data:$[$index];
+        }
     }
 
     /**
@@ -60,12 +65,17 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      * The method form of `$s[$index]`, which is the spelling to prefer - a place needs no name to
      * be bound to before it is useful.
      *
-     * Written *through* the element operator, so the bounds rule and its message have one
-     * implementation and `$s->at($i)` cannot drift from `$s[$i]`.
+     * The element operator's own body, and not a call of it: an operator is a free declaration, so
+     * another module may write one for its own element type.
      */
     function at(usize $index) : T&
     {
-        return &$this[$index];
+        assert($index < $this->len, "slice index out of range");
+
+        // the bound check above discharges the promotion, as in the element operator
+        unsafe {
+            return &$this->data:$[$index];
+        }
     }
 
     /**
@@ -76,7 +86,12 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function at(usize $index) : const T&
     {
-        return &$this[$index];
+        assert($index < $this->len, "slice index out of range");
+
+        // the bound check above discharges the promotion, as in the element operator
+        unsafe {
+            return &$this->data:$[$index];
+        }
     }
 
     /**
@@ -292,6 +307,7 @@ public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>,
      * and that is the entire content of "valid after a true advance". Routing this through `->at()`
      * would re-test the bound every step in a debug build, checking something the protocol guarantees.
      */
+    #[echoc::raw]
     function current() : T&
     {
         // unchecked on purpose, and the promotion says so out loud: `advance()` already established

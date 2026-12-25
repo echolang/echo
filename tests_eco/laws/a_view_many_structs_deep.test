@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_view_many_structs_deep.eco::stale::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_view_many_structs_deep.eco:35:5
+
+  The law 'stale::first' cannot be checked: it reaches a write to '$s' while '$x', which names its storage, is read after it, which a law would read as what it named before in 'stale'.
+
+  34 | 
+  35 | law stale::first() => stale() == 97;
+     :     ^^^^^
+  36 | 
+
+  29 |     S20 $x = S20(S19(S18(S17(S16(S15(S14(S13(S12(S11(S10(S9(S8(S7(S6(S5(S4(S3(S2(S1(S0($s->view())))))))))))))))))))));
+  30 |     $s->clear();
+     :         ----- reached here
+  31 |     $s->push(120);
+
+1 error, nothing was compiled.

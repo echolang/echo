@@ -39,6 +39,11 @@ namespace AST
     // ConstructionLeavesFieldUnassigned, InitReadsUnassignedField. asked of the type after bodies
     // exist - TypeChecker::visit_type_decl, including on a generic template
     void check_construction(TypeDeclNode &type, Collector &collector, Module &module);
+
+    // **may this constructor's zeroes be seen?** a field whose type has no value among them
+    // (`zero_value_refusal`) is assigned before it is read, before `$this` goes anywhere whole and before
+    // the constructor hands it back. asked of each constructor, an instance's at its own types
+    void check_construction_reads(FunctionDeclNode &ctor, Collector &collector, Module &module);
 };
 
 #endif

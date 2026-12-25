@@ -1,0 +1,30 @@
+// a method called on what a call made answers a `T&`, which is read where it stands
+function half(int32 $n) : result<int32, string>
+{
+    if ($n % 2 == 1) { return .error("odd, on the heap {$n}"); }
+    return .ok($n / 2);
+}
+struct Box { public int32 $n; public float64 $f; public string $s; function num() : int32& { return &$this->n; } const function fl() : const float64& { return &$this->f; } function txt() : string& { return &$this->s; } }
+class Obj { public int32 $n; function num() : int32& { return &$this->n; } }
+struct V { public int32 $x; } operator (const V& $a) + (const V& $b) : V { return V($a->x + $b->x); }
+struct W { public V $v; public string $s; function get() : V& { return &$this->v; } }
+function w(int32 $n) : W { return W(V($n), "w {$n} on the heap"); }
+function box_(int32 $n) : Box { return Box($n, 1.5, "text {$n} on the heap"); }
+function obj(int32 $n) : Obj { return Obj($n); }
+function list() : array<int32> { return [4, 5]; }
+function one() : void {
+    echo half(4)->unwrap() + 1;
+    if (half(4)->unwrap() > 1) { echo 'y'; }
+    int32 $i = 0;
+    while (box_($i)->num() < 3) { $i++; }
+    echo $i;
+    echo 1 + box_(2)->num() * obj(3)->num(); echo -box_(2)->num(); echo list()->at(0) + 1; echo list()[1] + 1;
+    echo box_(1)->fl() * 2.0; echo box_(1)->num() == obj(1)->num();
+    bool $b = box_(1)->num() == 1 && obj(2)->num() != 1; echo $b;
+    echo box_(1)->txt() == "text 1 on the heap";
+    echo ((w(1)->get() + w(2)->get()) + V(4))->x;
+    int64 $w = box_(1)->num() + 5; echo $w; echo 7;
+    echo (box_(7)->num() << 2) | 1; echo !(box_(1)->num() == 1);
+    foreach (0 .. box_(2)->num() + 1 as $k) { echo $k; }
+}
+one(); echo mem::live_allocations();

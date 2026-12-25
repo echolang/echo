@@ -82,6 +82,7 @@ public struct string : contract::comparable<string>, law::owned_text
          * Checked with `assert`, so `echoc build` drops the check - the bargain C's `assert` makes.
          * Reading past the end is a mistake in the caller, not a condition to recover from.
          */
+        #[inline]
         const function byte(usize $index) : uint8
         {
             assert($index < $this->size, 'string index out of bounds');
@@ -96,6 +97,7 @@ public struct string : contract::comparable<string>, law::owned_text
          * sum wraps, and a wrapped sum lets an enormous `$len` through the very check meant to
          * catch it.
          */
+        #[inline]
         const function sub(usize $from, usize $len) : string::view
         {
             assert($from <= $this->size, 'substring starts past the end of the string');
@@ -182,68 +184,39 @@ public struct string : contract::comparable<string>, law::owned_text
         }
 
         /**
-         * The byte offset of `$needle`, or **`$this->size` when there is none**. Never a valid
-         * index: the test is `$i < $v->size`, and a found offset feeds into `sub`. An empty
-         * needle is found at 0; in an empty window that is the sentinel, and `contains` says
-         * false.
+         * The offset of the first `$byte` at `$from` or after it, or `$this->size` when there is none.
          *
-         * `memchr` the last byte, reject on the first, then `memcmp`. A first-byte walk
-         * calls `memchr` once per common prefix; the last byte is the one a miss can
-         * prove in a single scan. A handful of bytes still walks in `str::find_byte`.
+         * One `memchr` of what is left. `find` is this with a longer needle.
          */
         #[inline]
-        const function find(string::view $needle) : usize
-        {
-            usize $n = $needle->size;
-            usize $m = $this->size;
-
-            if ($n > $m) {
-                return $m;
-            }
-
-            if ($n == 0) {
-                return 0;
-            }
-
-            ptr<const uint8> $hay = $this->bytes;
-            ptr<const uint8> $nd = $needle->bytes;
-            uint8 $first = $nd:$[0];
-            uint8 $lastb = $nd:$[$n - 1];
-            usize $from = $n - 1;
-
-            while ($from < $m) {
-                usize $left = $m - $from;
-                usize $hit = mem::find_byte($hay:$ + $from, $lastb, $left);
-
-                if ($hit == $left) {
-                    return $m;
-                }
-
-                usize $at = $from + $hit - ($n - 1);
-
-                if ($hay:$[$at] == $first) {
-                    if ($n == 1 || mem::compare_bytes($hay:$ + $at + 1, $nd:$ + 1, $n - 1) == 0) {
-                        return $at;
-                    }
-                }
-
-                $from = $from + $hit + 1;
-            }
-
-            return $m;
-        }
-
-        /**
-         * `find` from byte `$from`. Same sentinel. `$from` is clamped because `sub` asserts a
-         * start past the end. A miss in the tail is `$from + rest.size`, which is `$this->size`.
-         */
-        const function find(string::view $needle, usize $from) : usize
+        const function index_of(uint8 $byte, usize $from) : usize
         {
             if ($from >= $this->size) {
                 return $this->size;
             }
 
-            return $from + $this->sub($from, $this->size - $from)->find($needle);
+            return $from + mem::find_byte($this->bytes:$ + $from, $byte, $this->size - $from);
+        }
+
+        /**
+         * The byte offset of `$needle`, or **`$this->size` when there is none**. Never a valid
+         * index: the test is `$i < $v->size`, and a found offset feeds into `sub`. An empty
+         * needle is found at 0; in an empty window that is the sentinel, and `contains` says
+         * false.
+         */
+        #[inline]
+        const function find(string::view $needle) : usize
+        {
+            return str::find_from($this, $needle, 0);
+        }
+
+        /**
+         * `find` from byte `$from`. Same sentinel.
+         */
+        #[inline]
+        const function find(string::view $needle, usize $from) : usize
+        {
+            return str::find_from($this, $needle, $from);
         }
 
         /**
@@ -376,7 +349,10 @@ public struct string : contract::comparable<string>, law::owned_text
     #[inline]
     private function sso_bytes() : ptr<uint8>
     {
-        return ptr<uint8>(&$this->sso_lo);
+        // the inline words are the bytes: nothing else reads them as words
+        unsafe {
+            return ptr<uint8>(&$this->sso_lo);
+        }
     }
 
     #[inline]
@@ -419,7 +395,7 @@ public struct string : contract::comparable<string>, law::owned_text
         ptr<uint8> $dst = $this->sso_bytes();
 
         if ($n > 0) {
-            mem::copy<uint8>($dst, ptr<uint8>($src:$), $n);
+            mem::copy<uint8>($dst, $src:$, $n);
         }
 
         $dst:$[$n] = 0;
@@ -897,7 +873,7 @@ public struct string : contract::comparable<string>, law::owned_text
 
                 if ($count <= $cap - $n) {
                     ptr<uint8> $dst = $this->owner?->data() ?? mem::cold_die('string has no buffer');
-                    mem::copy<uint8>($dst:$ + $n, ptr<uint8>($src:$), $count);
+                    mem::copy<uint8>($dst:$ + $n, $src:$, $count);
                     usize $end = $n + $count;
                     $this->owner?->set_used($end);
                     $dst:$[$end] = 0;
@@ -935,7 +911,7 @@ public struct string : contract::comparable<string>, law::owned_text
         }
 
         ptr<uint8> $dst = $this->dest();
-        mem::copy<uint8>($dst:$ + $n, ptr<uint8>($src:$), $count);
+        mem::copy<uint8>($dst:$ + $n, $src:$, $count);
         $this->finish($n + $count);
     }
 
@@ -950,7 +926,7 @@ public struct string : contract::comparable<string>, law::owned_text
         usize $n = $this->window->size;
         ptr<uint8> $dst = $this->dest();
 
-        mem::copy<uint8>($dst:$ + $n, ptr<uint8>($src:$), $count);
+        mem::copy<uint8>($dst:$ + $n, $src:$, $count);
         $this->finish($n + $count);
     }
 
@@ -1027,9 +1003,38 @@ public struct string : contract::comparable<string>, law::owned_text
     #[inline]
     function push(uint8 $byte) : void
     {
+        usize $n = $this->window->size;
+
+        // text short enough to be inline is written a byte at a time more than any other, digits above all.
+        // an empty literal holds nothing to clone, so it takes the inline store too
+        if ($this->owner == null) {
+            if (($this->window->bytes:$ == null || $n == 0) && $n < self::INLINE) {
+                ptr<uint8> $dst = $this->sso_bytes();
+                $dst:$[$n] = $byte;
+                $dst:$[$n + 1] = 0;
+                $this->window = string::view(null, $n + 1);
+                return;
+            }
+        }
+        else if ($this->uniquely_owned() && $n < ($this->owner?->capacity ?? mem::cold_die('string has no buffer'))) {
+            ptr<uint8> $dst = $this->owner?->data() ?? mem::cold_die('string has no buffer');
+            usize $end = $n + 1;
+            $dst:$[$n] = $byte;
+            $dst:$[$end] = 0;
+            $this->owner?->set_used($end);
+            $this->window = string::view($dst, $end);
+            return;
+        }
+
+        $this->push_slow($byte);
+    }
+
+    #[echoc::cold]
+    private function push_slow(uint8 $byte) : void
+    {
         uint8 $one = $byte;
 
-        $this->append(ptr<const uint8>(&$one), 1);
+        $this->append_slow(ptr<const uint8>(&$one), 1);
     }
 
     /**

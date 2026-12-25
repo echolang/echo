@@ -8,6 +8,7 @@
 #include "AST/FunctionDeclNode.h"
 #include "AST/TypeNode.h"
 #include "Parser/AttributeParser.h"
+#include "Parser/DroppedDeclaration.h"
 #include "Parser/FuncDeclParser.h"
 #include "Parser/ScopeParser.h"
 #include "Parser/SymbolParser.h"
@@ -123,6 +124,7 @@ bool Parser::starts_testdecl(Parser::Cursor &cursor)
 void Parser::parse_testdecl(Parser::Payload &payload, bool symbol_only)
 {
     auto &cursor = payload.cursor;
+    const DroppableRead read(payload);
 
     const TokenReference test_token = cursor.current();
 

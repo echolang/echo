@@ -2,7 +2,9 @@
 
 #include "AST/ASTFile.h"
 #include "AST/ASTRegion.h"
+#include "AST/ASTArrayLiteral.h"
 #include "AST/ASTCollectionLiteral.h"
+#include "AST/ASTMapLiteral.h"
 #include "AST/ASTCollectionLiteralExpansion.h"
 #include "AST/ASTBundle.h"
 #include "AST/ASTCollector.h"
@@ -20,6 +22,7 @@
 #include "AST/ASTSourceToken.h"
 #include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
+#include "AST/ForeachNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/IfStatementNode.h"
 #include "AST/LiteralValueNode.h"
@@ -48,7 +51,7 @@ namespace AST
 {
 
 OperatorRewriter::OperatorRewriter(Bundle &bundle)
-    : _bundle(bundle), _collector(bundle.collector)
+    : RecursiveVisitor(WrittenTypes::t_passed_over), _bundle(bundle), _collector(bundle.collector)
 {
 }
 
@@ -486,6 +489,7 @@ void OperatorRewriter::resolve_index_write(ScopeNode &scope, size_t index)
     auto &call = build_operator_call(
         OperatorRegistry::bracket_spelling(), OpFixity::t_index_write, bracket->token_bracket,
         std::move(operands));
+    call.fills_literal = assign->fills_literal;
 
     // **release what is kept, before collecting what is going.** every operand belongs to the call now,
     // and AST::forget_subtree's collector is total by construction - so an operand still hanging off the
@@ -699,11 +703,39 @@ void OperatorRewriter::visitVarDecl(VarDeclNode &node)
     // a collection literal initializer belongs to the enclosing scope, which has already had its
     // turn at it above - descending here would report it as an expression in a position that cannot
     // hold one
-    if (collection_literal_of(node.init_expr)) {
+    if (CollectionLiteralExprNode *literal = collection_literal_of(node.init_expr)) {
+        if (!node.has_type() || is_undetermined_type(node.type())) {
+            settle_first_entry(*literal);
+        }
+
         return;
     }
 
     RecursiveVisitor::visitVarDecl(node);
+}
+
+void OperatorRewriter::settle_first_entry(CollectionLiteralExprNode &literal)
+{
+    const auto settle = [&](ExprNode *&entry) {
+        if (CollectionLiteralExprNode *inner = collection_literal_of(entry)) {
+            settle_first_entry(*inner);
+        }
+        else if (entry != nullptr && is_undetermined_type(value_result_type(*entry))) {
+            bind_value_if_hoisted(entry, literal.token_bracket);
+        }
+    };
+
+    if (ArrayLiteralExprNode *array = array_literal_of(&literal)) {
+        if (!array->elements.empty()) {
+            settle(array->elements.front());
+        }
+    }
+    else if (MapLiteralExprNode *map = map_literal_of(&literal)) {
+        if (!map->entries.empty()) {
+            settle(map->entries.front().key);
+            settle(map->entries.front().value);
+        }
+    }
 }
 
 void OperatorRewriter::visit_assign(AssignNode &node)
@@ -803,8 +835,10 @@ void OperatorRewriter::visit_guard(GuardNode &node)
 
     // `tested()` / `set_tested()`: the initializer stores the subject on the binding, the
     // statement form on `subject`. rewriting only `init_expr` left a substituted `weak<T>`
-    // un-upgraded on the new spelling
-    node.set_tested(upgrade_optional_operand(node.tested(), node.token));
+    // un-upgraded on the new spelling. behind a protocol's test it is the payload, which stays what it is
+    if (node.presence_test == nullptr) {
+        node.set_tested(upgrade_optional_operand(node.tested(), node.token));
+    }
 }
 
 ExprNode *OperatorRewriter::bind_expression_hoists(ExprNode *expr, const TokenReference &at)
@@ -842,6 +876,19 @@ bool OperatorRewriter::waiting_on_dest(ExprNode *expr) const
     return literal != nullptr && !literal->bound_type.has_value() && !_finalizing;
 }
 
+void OperatorRewriter::visit_foreach(ForeachNode &node)
+{
+    // what a loop goes over is typed by itself alone
+    const ExprNode *outside = std::exchange(_foreach_source, node.source);
+
+    if (CollectionLiteralExprNode *literal = collection_literal_of(node.source); literal != nullptr && !literal->bound_type.has_value()) {
+        settle_first_entry(*literal);
+    }
+
+    RecursiveVisitor::visit_foreach(node);
+    _foreach_source = outside;
+}
+
 void OperatorRewriter::visitReturn(ReturnNode &node)
 {
     if (waiting_on_dest(node.expr)) {
@@ -859,7 +906,7 @@ void OperatorRewriter::visit_match(MatchExprNode &node)
     for (MatchExprNode::Arm &arm : node.arms) {
         statement_edge(arm.scope);
 
-        if (arm.value == nullptr || waiting_on_dest(arm.value)) {
+        if (arm.value == nullptr || (&node != _foreach_source && waiting_on_dest(arm.value))) {
             continue;
         }
 
@@ -904,7 +951,6 @@ void OperatorRewriter::visit_null_coalesce(NullCoalesceExprNode &node)
     // `$a ?? [1, 2]` evaluates its right side only when the left was null. wrap the RHS like `&&` / `||`
     value_edge(node.lhs);
     bind_value_if_hoisted(node.rhs, node.token);
-    value_edge(node.present_value);
 
     node.lhs = upgrade_optional_operand(node.lhs, node.token);
 }

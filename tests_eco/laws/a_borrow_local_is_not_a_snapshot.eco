@@ -1,0 +1,45 @@
+// a borrow local names its place: a write to that place while the borrow is still read is refused, since a
+// law would read the borrow as the value it named where it was declared
+struct S
+{
+    public int32 $x;
+}
+
+function via_field() : int32
+{
+    S $s = S(1);
+    int32& $r = $s->x;
+    $s->x = 5;
+    return $r;
+}
+
+function via_elem(array<int32> $a) : int32
+{
+    int32& $r = $a[0];
+    $a[0] = 5;
+    return $r;
+}
+
+function via_local() : int32
+{
+    int32 $n = 1;
+    int32& $r = $n;
+    $n = 5;
+    return $r;
+}
+
+function write_through() : int32
+{
+    int32 $n = 1;
+    int32& $r = $n;
+    $r = 5;
+    return $n;
+}
+
+law via_field::one() => via_field() == 1;
+law via_elem::one(array<int32> $a) where $a->count() == 1 && $a[0] == 1 => via_elem($a) == 1;
+law via_local::one() => via_local() == 1;
+law write_through::one() => write_through() == 1;
+
+array<int32> $v = [1];
+echo via_field(); echo ' '; echo via_elem($v); echo ' '; echo via_local(); echo ' '; echo write_through();

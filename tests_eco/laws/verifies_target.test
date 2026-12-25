@@ -8,6 +8,7 @@ proven  main/verifies_target.eco::halve::halved
 
 axioms
 proven under axioms
+proven of every type that keeps
 vacuous
 premises not shown satisfiable
 waived

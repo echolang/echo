@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_body_builds_a_struct_over_its_parameter.eco::boxed::width
+1 law proven

@@ -376,7 +376,7 @@ void Backend::init_target()
         throw Compiler::InternalCompilerException(error);
     }
 
-    _ctx.data_layout = _target_machine->createDataLayout();
+    _ctx.data_layout.emplace(_target_machine->createDataLayout());
 }
 
 namespace

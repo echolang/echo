@@ -6,6 +6,7 @@
 #include "AST/ASTRegion.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/ExprNode.h"
+#include "AST/MatchExprNode.h"
 #include "AST/TypeNode.h"
 #include "AST/TypeCastNode.h"
 #include "AST/TypeDeclNode.h"
@@ -13,11 +14,15 @@
 #include "AST/VarDeclNode.h"
 #include "AST/VarRefNode.h"
 #include "AST/VarNode.h"
+#include "AST/ASTBuiltin.h"
 #include "AST/ASTCallResolution.h"
 #include "AST/ASTCallableProperty.h"
+#include "AST/ASTCollectionLiteral.h"
 #include "AST/ASTConformance.h"
+#include "AST/ASTControlFlow.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTLiteralTyping.h"
+#include "AST/ASTNullability.h"
 #include "AST/ASTTypeParam.h"
 #include "AST/ASTOwnership.h"
 #include "AST/ASTPlaceExpr.h"
@@ -40,6 +45,40 @@ namespace AST
         constexpr size_t MAX_INSTANCES = 1'000'000;
         constexpr size_t MAX_ROUNDS = 256;
 
+        // what `$x = match { ... => $list, else => [0] }` declares: a literal waits for a destination, and
+        // the arm that has a type is it. unknown where no arm waits, or none has one yet
+        ValueType met_by_literal_arms(const ExprNode &init, Collector &collector)
+        {
+            if (init.get_node_type() != NodeType::n_expr_match) {
+                return ValueType::make_unknown();
+            }
+
+            ValueType met = ValueType::make_unknown();
+            CollectionLiteralExprNode *waiting = nullptr;
+            bool typed = false;
+
+            for (const MatchExprNode::Arm &arm : static_cast<const MatchExprNode &>(init).arms) {
+                if (arm.value == nullptr || is_written_null(arm.value) || expression_never_returns(*arm.value)) {
+                    continue;
+                }
+
+                CollectionLiteralExprNode *written = collection_literal_of(arm.value);
+
+                if (written != nullptr && !written->bound_type.has_value()) {
+                    waiting = waiting != nullptr ? waiting : written;
+                }
+                else if (!typed) {
+                    typed = true;
+                    met = ValueType::make_mutable(value_type_of(arm.value->result_type()));
+                }
+            }
+
+            if (waiting == nullptr) {
+                return ValueType::make_unknown();
+            }
+
+            return typed ? met : collection_literal_type_for(*waiting, collector.core_types, collector.type_registry).type;
+        }
     }
 
     Monomorphizer::Monomorphizer(Bundle &bundle)
@@ -163,8 +202,11 @@ namespace AST
             }
         }
 
+        // `law::defined` is asked of a call that may answer nothing, and is never run
+        const bool asks_defined = builtin_kind_of(tmpl) == BuiltinKind::t_law_defined;
+
         for (const ValueType &arg : inst.type_arguments) {
-            if (auto refusal = void_as_value_refusal(arg)) {
+            if (auto refusal = void_as_value_refusal(arg); refusal.has_value() && !asks_defined) {
                 // a void *call* is rewrite_value_edge's "'f()' produces no value". do not
                 // instantiate T = void on top of that, and do not add a second sentence
                 if (!argument_produces_no_value) {
@@ -405,13 +447,11 @@ namespace AST
                 // is_undetermined_type rather than contains_type_param: an unresolved call answers
                 // void, so a variable initialized from one is stale in exactly the same way as one
                 // that captured a `T`, and reads as undetermined for exactly the same reason
-                if (!is_undetermined_type(decl->type())) {
-                    continue;
-                }
-
+                //
                 // a written type_token is information: a `T` waits for substitution, a miss is
-                // unresolved_type_name_refusal. only a minted undetermined type is stale
-                if (decl->type_node()->type_token.has_value()) {
+                // unresolved_type_name_refusal. only a minted undetermined type is stale. asked first,
+                // since it is one load and the other reads the whole type
+                if (decl->type_node()->type_token.has_value() || !is_undetermined_type(decl->type())) {
                     continue;
                 }
 
@@ -419,8 +459,20 @@ namespace AST
                 // `binds_unwrapped` *means* "this declaration's type is not its initializer's type", so
                 // deriving it from the initializer is guaranteed to be one level wrong. a deferred one
                 // carries an unknown placeholder that would look like an invitation - AST::GuardLowering
-                // is what types it, from the payload the plan gave
+                // is what types it, from the payload the plan gave.
+                //
+                // one over a `T?` was typed by the parser, and is read off what its subject has become
                 if (decl->binds_unwrapped) {
+                    const ValueType subject = decl->init_expr->result_type();
+
+                    if (!contains_type_param(decl->type()) || !subject.is_nullable() || is_undetermined_type(subject)) {
+                        continue;
+                    }
+
+                    decl->set_type_node(&mod.nodes.emplace_back<TypeNode>(
+                        infer_declaration_type(unwrapped_type_of(subject), decl->type().is_const())
+                    ));
+                    progressed = true;
                     continue;
                 }
 
@@ -428,8 +480,12 @@ namespace AST
                 // it: the value the initializer reads as, and the `const` the declaration was
                 // written with - which is still on the stale type, since make_const survives the
                 // initializer's type being undetermined
-                const ValueType derived =
+                ValueType derived =
                     infer_declaration_type(*decl->init_expr, decl->type().is_const());
+
+                if (is_undetermined_type(derived)) {
+                    derived = infer_declaration_type(met_by_literal_arms(*decl->init_expr, _collector), decl->type().is_const());
+                }
 
                 if (is_undetermined_type(derived)) {
                     continue;  // initializer is not concrete yet either; revisit next round
@@ -741,6 +797,8 @@ namespace AST
         bool progressed = instantiate_generic_calls(round);
         progressed |= instantiate_interface_methods();
         progressed |= instantiate_law_obligations();
+        progressed |= instantiate_generic_laws();
+        progressed |= instantiate_invariants();
         return progressed;
     }
 
@@ -907,6 +965,12 @@ namespace AST
             progressed |= desugar();
             progressed |= retype();
             progressed |= settle();
+
+            // the pipeline says so, and nothing can be made of such a type
+            if (_collector.type_registry.has_growing_type()) {
+                return;
+            }
+
             progressed |= own();
         }
 

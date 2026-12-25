@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] LawDefinedOutsideALaw  law_defined_outside_a_law.eco:8:17
+
+  'law::defined' states that evaluating its argument reaches no stop, and only a law or a proof can state that.
+
+  7 | {
+  8 |     return law::defined(per(1, $b));
+    :                 ^^^^^^^
+  9 | }
+
+1 error, nothing was compiled.

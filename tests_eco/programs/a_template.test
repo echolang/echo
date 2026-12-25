@@ -1,0 +1,8 @@
+flags: --track-allocations
+
+--- OUT --->
+Dear Ann, you owe 12 for 3 things.
+- tea
+- cake
+missing: who
+live 0

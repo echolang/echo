@@ -1,0 +1,30 @@
+// a method of a type with an invariant that answers a mutable address into it would let a caller write
+// a field with no member access in sight
+
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+
+    constructor(int32 $m)
+    {
+        $this->minutes = 0;
+    }
+
+    function slot() : int32&
+    {
+        return &$this->minutes;
+    }
+
+    // the whole value lent is written through its fields, which the write rule reads
+    function self() : Clock&
+    {
+        return $this;
+    }
+}
+
+Clock $c = Clock(5);
+int32& $m = $c->slot();
+$m = 5000;
+echo $c->minutes;

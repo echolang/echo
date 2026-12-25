@@ -128,6 +128,9 @@ namespace AST
         // meaningful iff `param_kind == t_value`. the type `N` has as a value, typically `usize`
         ValueType value_type;
 
+        // what a generic law is proven of in this parameter's place, once AST::law_carrier_of minted it
+        ComplexType *law_carrier = nullptr;
+
         TypeParamDecl(std::string name, size_t ordinal, std::optional<TokenReference> name_token) :
             name(std::move(name)),
             name_token(name_token),

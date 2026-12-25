@@ -1,0 +1,23 @@
+// a view names bytes of whoever owns them, so it is not handed to the call that gives the owner away. a view of
+// something else is, and one whose value was read first
+function eat(string::view $v, string $x) : uint8
+{
+    $x->clear();
+    $x->push(120);
+    return $v->byte(0);
+}
+
+function first(uint8 $b, string $x) : uint8 { return $b; }
+
+string $s = "ab";
+string $other = "cd";
+echo eat($other->view(), mv $s);
+
+string $t = "ab";
+string::view $v = $t->view();
+echo first($v->byte(0), mv $t);
+
+string $u = "ab";
+string::view $w = $u->view();
+echo eat($w, mv $u);
+echo eat($other->view(), $other);

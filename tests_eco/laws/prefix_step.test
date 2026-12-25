@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/prefix_step.eco::agrees_with_equality
+1 test passed

@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] a_type_that_grows_without_end.eco:3:6
+
+  each 'Nest' holds a larger one, and that one a larger one again, so there is no last type.
+
+  2 | 
+  3 | enum Nest<T>
+    :      ^^^^
+  4 | {
+
+1 error, nothing was compiled.

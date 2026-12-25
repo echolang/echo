@@ -210,9 +210,7 @@ namespace Compiler::LLVM
                 node.decl->builtin.value(), index, _ctx.function_context()));
         }
 
-        node.arguments[index]->accept(*_ctx.visitor);
-
-        return _ctx.pop_scalar();
+        return _ctx.gen_scalar(*node.arguments[index]);
     }
 
     unsigned SimdCodegen::bound_n(AST::FunctionCallExprNode &node, size_t arg_index)

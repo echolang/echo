@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_law_read_at_a_type.eco::longest::not_below
+proven  main/generic_law_read_at_a_type.eco::Rope::irreflexive
+proven  main/generic_law_read_at_a_type.eco::Rope::transitive
+proven  main/generic_law_read_at_a_type.eco::pick::not_below
+4 laws proven

@@ -1,0 +1,9 @@
+// a `foreach` over a `match` of literals, one arm of which leaves
+enum E { case none; case some(int32 $n); }
+function go(E $e) : int32
+{
+    int32 $sum = 0;
+    foreach (match ($e) { .none => { return -1; }, .some($n) => [$n, 2], } as $x) { $sum = $sum + $x; }
+    return $sum;
+}
+echo go(.some(1)); echo go(.none);

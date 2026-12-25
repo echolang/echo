@@ -1,0 +1,14 @@
+flags: --track-allocations
+
+--- OUT --->
+swapped 1, on the heap me1 2
+swapped 2, on the heap
+one again 1 b 2
+first, on the heap 1 2
+written 3
+again
+p0 on the heap me1 me2 7
+none
+next 8 1
+next 8 5
+0

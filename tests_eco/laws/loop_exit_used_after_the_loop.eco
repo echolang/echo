@@ -1,0 +1,16 @@
+// what a loop leaves is read where it ended: its condition is false there, which is all this law needs
+
+function trim(array<uint32>& $limbs) : void
+{
+    while (!$limbs->empty() && $limbs[$limbs->count() - 1] == 0) {
+        $limbs->pop();
+    }
+}
+
+function trimmed(array<uint32> $a) : array<uint32>
+{
+    trim($a);
+    return $a;
+}
+
+law trimmed::no_top_zero(array<uint32> $a) => trimmed($a)->empty() || trimmed($a)[trimmed($a)->count() - 1] != 0;

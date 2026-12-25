@@ -1,0 +1,23 @@
+// the object is held until the call is over, so what is lent out of its own bytes stays where it is
+class Held
+{
+    public int32 $n;
+    public string $s;
+    constructor(int32 $n) { $this->n = $n; $this->s = "a long text on the heap {$n}"; }
+    destructor() { echo "~{$this->n}"; $this->n = -1; }
+}
+
+function id<T>(T $a) : T { return $a; }
+function written(int32& $p, Held $o) : string { { $q = mv $o; } echo "in"; $p = $p + 100; return "{$p}"; }
+function read(const string& $s, Held $o) : string { { $q = mv $o; } echo "in"; return "{$s}"; }
+
+function go() : void
+{
+    $x = Held(4);
+    echo written($x->n, id(mv $x));
+    $y = Held(5);
+    echo read($y->s, id(mv $y));
+}
+
+go();
+echo mem::live_allocations();

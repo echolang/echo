@@ -1,0 +1,40 @@
+// a law about every type says which type it leaves out, one that waived a law it assumed, and its row for a
+// tool says so too
+interface joined<T>
+{
+    const function join(const T& $other) : T;
+    const function size() : uint32;
+
+    law either_way(const T& $a, const T& $b) => $a->join($b)->size() == $b->join($a)->size();
+}
+
+enum Nat : joined<Nat>
+{
+    case zero;
+    indirect case succ(Nat $pred);
+
+    unsafe law either_way 'it needs an induction on both values';
+
+    const function join(const Nat& $other) : Nat
+    {
+        return match ($this) {
+            Nat::zero => $other,
+            Nat::succ($p) => Nat::succ($p->join($other)),
+        };
+    }
+
+    const function size() : uint32
+    {
+        return match ($this) {
+            Nat::zero => 0,
+            Nat::succ($p) => $p->size() + 1,
+        };
+    }
+}
+
+function both<T: joined<T>>(const T& $a, const T& $b) : uint32
+{
+    return $a->join($b)->size();
+}
+
+law both::either_way<T: joined<T>>(T $a, T $b) => both($a, $b) == both($b, $a);

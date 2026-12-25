@@ -1,0 +1,19 @@
+// `&` is a weak reference wherever the type says so, an element and a parameter bound to one too
+class A { public string $s; }
+function one() : void {
+    $a = A("a on the heap, a bit longer");
+    array<weak<A>> $list = [&$a];
+    $list[0] = &$a;
+    $map = map<string, weak<A>>(); $map->set("k", &$a);
+    $b = box<weak<A>>(&$a);
+    result<weak<A>, string> $r = .ok(&$a);
+    weak<A>[2] $two = [&$a, &$a];
+    $two[1] = &$a;
+    stable_array<weak<A>> $st = [&$a];
+    $st[0] = &$a;
+    echo mem::weaks($a); echo ' ';
+    echo strong($list[0])?->s ?? "gone";
+    echo strong($two[1])?->s ?? "gone";
+}
+one();
+echo mem::live_allocations();

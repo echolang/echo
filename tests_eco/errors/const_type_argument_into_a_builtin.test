@@ -1,0 +1,15 @@
+expect: fail
+
+--- OUT --->
+[error] UnsafePointerCast  const_type_argument_into_a_builtin.eco:14:14
+
+  cannot read a 'ptr<const int32>' as a 'ptr<int32>' outside an 'unsafe' block. What it points at is declared const, and a write through it would change that.
+
+  13 | 
+  14 | mem::atomic::store<const int32>(&K::$k, 5);
+     :              ^^^^^
+  15 | echo read();
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+1 error, nothing was compiled.

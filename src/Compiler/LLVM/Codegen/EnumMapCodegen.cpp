@@ -77,7 +77,7 @@ llvm::Value *load_enum_tag(
 )
 {
     const AST::ComplexType *ct = enum_type.get_complex_type();
-    Compiler::LLVM::LValue place { enum_address, enum_type, Compiler::LLVM::Provenance::t_typed };
+    Compiler::LLVM::LValue place { enum_address, enum_type, Compiler::LLVM::Provenance::t_borrowed };
 
     return ctx.lvalues->gen_load(
         ctx.lvalues->property_place(

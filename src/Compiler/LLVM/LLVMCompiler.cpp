@@ -402,11 +402,11 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
     _backend.init_target();
 
     // AST usize and DataLayout pointer width must agree
-    if (_ctx.layout().getPointerSize(0) != AST::target_pointer_size()) {
+    if (_ctx.layout().getPointerSize() != AST::target_pointer_size()) {
         throw _ctx.error(fmt::format(
             "the AST pointer width ({} bytes) is not the target's ({} bytes) - the front end did not "
             "install the row's AST::PointerSizeScope",
-            AST::target_pointer_size(), _ctx.layout().getPointerSize(0)));
+            AST::target_pointer_size(), _ctx.layout().getPointerSize()));
     }
 
     {

@@ -24,6 +24,10 @@ namespace AST
         // branch. optional because AST::ConstFolding and the foreach lowering both mint one
         std::optional<TokenReference> token_if;
 
+        // planted by AST::OwnershipPass around the end of a value the statement may not have made. it
+        // changes nothing a program can read
+        bool ends_if_made = false;
+
         IfStatementNode() = default;
         IfStatementNode(
             ExprNode *condition,

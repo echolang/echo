@@ -1,0 +1,18 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_over_an_answer_with_state.eco::twice::agrees
+0 laws proven, 1 not proven
+[error] LawGenericTypeOutside  generic_law_over_an_answer_with_state.eco:28:5
+
+  The law 'twice::agrees' is about every type its parameters stand for, and 'Ticker' conforms but is not one it speaks for: its answer 'get' is not read as a function: it reaches the static property '$calls', which is not 'const': it is shared state any function may write.
+
+  27 | 
+  28 | law twice::agrees<T: probe>(T $a) => twice($a);
+     :     ^^^^^
+  29 | 
+
+  help: a law about every type reads each as a value whose answers are functions of their arguments: a class, a struct holding a handle, and an answer that writes shared state are none
+
+1 error, nothing was compiled.

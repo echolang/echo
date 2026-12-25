@@ -1,0 +1,40 @@
+expect: fail
+
+--- OUT --->
+[error] NoValueToStartWith  init_hands_on_an_unfinished_value.eco:5:75
+
+  '$this' is handed on before '$k' is assigned: a 'Kind' has no value to start with, as no case of 'Kind' is 0.
+
+  4 | 
+  5 | struct Lent { public int32 $w; public Kind $k; init { $this->k = classify($this); } }
+    :                                                                           ^^^^^
+  6 | struct Copied { public int32 $w; public Kind $k; init { $before = $this; $this->k = .small; } }
+
+[error] NoValueToStartWith  init_hands_on_an_unfinished_value.eco:6:67
+
+  '$this' is handed on before '$k' is assigned: a 'Kind' has no value to start with, as no case of 'Kind' is 0.
+
+  5 | struct Lent { public int32 $w; public Kind $k; init { $this->k = classify($this); } }
+  6 | struct Copied { public int32 $w; public Kind $k; init { $before = $this; $this->k = .small; } }
+    :                                                                   ^^^^^
+  7 | struct Handle { public int32 $w; public Node $root; init { peek($this); $this->root = Node(); } }
+
+[error] NoValueToStartWith  init_hands_on_an_unfinished_value.eco:7:65
+
+  '$this' is handed on before '$root' is assigned: a 'Node' has no value to start with, as a 'Node' always holds an object, and zeroes hold none.
+
+  6 | struct Copied { public int32 $w; public Kind $k; init { $before = $this; $this->k = .small; } }
+  7 | struct Handle { public int32 $w; public Node $root; init { peek($this); $this->root = Node(); } }
+    :                                                                 ^^^^^
+  8 | struct Itself { public int32 $w; public Kind $k; public Kind $shown; init { $this->k = .small; $this->shown = shown($this); } }
+
+[error] NoValueToStartWith  init_hands_on_an_unfinished_value.eco:8:117
+
+  '$this' is handed on before '$shown' is assigned: a 'Kind' has no value to start with, as no case of 'Kind' is 0.
+
+  7 | struct Handle { public int32 $w; public Node $root; init { peek($this); $this->root = Node(); } }
+  8 | struct Itself { public int32 $w; public Kind $k; public Kind $shown; init { $this->k = .small; $this->shown = shown($this); } }
+    :                                                                                                                     ^^^^^
+  9 | 
+
+4 errors, nothing was compiled.

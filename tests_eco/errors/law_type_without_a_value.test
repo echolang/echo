@@ -1,0 +1,37 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/law_type_without_a_value.eco::nothing
+unprovable  main/law_type_without_a_value.eco::maybe_nothing
+unprovable  main/law_type_without_a_value.eco::around
+proven  main/law_type_without_a_value.eco::same::same
+1 law proven, 3 not proven
+[error] LawReachesUnprovable  law_type_without_a_value.eco:16:5
+
+  The law 'nothing' cannot be checked: it reaches the type 'Nothing', of which no value can exist.
+
+  15 | 
+  16 | law nothing(Nothing $n, int32 $x) => $x == $x + 1;
+     :     ^^^^^^^
+  17 | 
+
+[error] LawReachesUnprovable  law_type_without_a_value.eco:18:5
+
+  The law 'maybe_nothing' cannot be checked: it reaches the type 'Nothing', of which no value can exist.
+
+  17 | 
+  18 | law maybe_nothing(Nothing? $n, int32 $x) => $x == $x;
+     :     ^^^^^^^^^^^^^
+  19 | 
+
+[error] LawReachesUnprovable  law_type_without_a_value.eco:20:5
+
+  The law 'around' cannot be checked: it reaches the type 'Around', of which no value can exist.
+
+  19 | 
+  20 | law around(Around $a, int32 $x) => $x == $x;
+     :     ^^^^^^
+  21 | 
+
+3 errors, nothing was compiled.

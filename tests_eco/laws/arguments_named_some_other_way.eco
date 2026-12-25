@@ -1,0 +1,155 @@
+// each call hands its function one storage under two names, a different way each time. every law is true of two
+// values, and none may be proven of this program
+struct S { public int32 $a; public int32 $b; }
+struct Holder { public S& $of; }
+struct View { public const int32& $of; }
+class Cell { public S $s; public int32 $n; public constructor(S $s) { $this->s = $s; $this->n = 1; } }
+class Owner { public Cell $cell; public int32 $n; public constructor(Cell $cell) { $this->cell = $cell; $this->n = 5; } }
+
+// a class handle read out of a container
+function in_a_container(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law in_a_container::keeps(S $s, int32 $x) => in_a_container($s, $x) == $x;
+
+// a forwarder lends a local borrow of its parameter
+function rebound(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law rebound::keeps(S $s, int32 $x) => rebound($s, $x) == $x;
+
+function forward(S& $s, const int32& $x) : int32
+{
+    S& $t = &$s;
+    return rebound($t, $x);
+}
+
+// a borrow a loop bound
+function over_elements(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law over_elements::keeps(S $s, int32 $x) => over_elements($s, $x) == $x;
+
+// a borrow pointed at other storage
+function reseated(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law reseated::keeps(S $s, int32 $x) => reseated($s, $x) == $x;
+
+// a borrow held in a field
+function held(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law held::keeps(S $s, int32 $x) => held($s, $x) == $x;
+
+// a holder another function filled
+function stored(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law stored::keeps(S $s, int32 $x) => stored($s, $x) == $x;
+
+function put(Holder& $h, S& $s) : void
+{
+    $h->of:$ = &$s;
+}
+
+// a borrow a function answered
+function answered(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law answered::keeps(S $s, int32 $x) => answered($s, $x) == $x;
+
+function pick(Cell $c) : S&
+{
+    return $c->s;
+}
+
+// a borrow a class kept
+function kept(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law kept::keeps(S $s, int32 $x) => kept($s, $x) == $x;
+
+class Keeper
+{
+    public S& $of;
+
+    public constructor(S& $s) { $this->of:$ = &$s; }
+    public function get() : S& { return $this->of; }
+}
+
+// one object through two handles
+function through_handles(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law through_handles::keeps(S $s, int32 $x) => through_handles($s, $x) == $x;
+
+function lend(Owner $o, Cell $c) : int32
+{
+    return through_handles($o->cell->s, $c->s->b);
+}
+
+// a closure's two parameters
+function by_closure(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law by_closure::keeps(S $s, int32 $x) => by_closure($s, $x) == $x;
+
+// a function lending on the fields of its own holder
+function local_holder(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law local_holder::keeps(S $s, int32 $x) => local_holder($s, $x) == $x;
+
+struct Two { public S& $s; public const int32& $x; }
+
+function pair(S& $s, const int32& $x) : int32
+{
+    Two $t = Two(&$s, &$x);
+    return local_holder($t->s, $t->x);
+}
+
+// a value holding a view of what is written, reached through a second handle
+function viewed(S& $s, const View& $v) : int32 { $s = S(9, 8); return $v->of; }
+law viewed::keeps(S $s, View $v) => viewed($s, $v) == $v->of;
+
+Cell $c = Cell(S(1, 2));
+array<Cell> $cs = [$c];
+echo in_a_container($cs[0]->s, $c->s->a);
+
+S $r = S(1, 2);
+echo forward($r, $r->a);
+
+array<S> $all = [S(1, 2)];
+foreach ($all as &$e) {
+    echo over_elements($e, $all[0]->a);
+}
+
+S $a = S(1, 2);
+S $b = S(3, 4);
+S& $q = &$b;
+$q:$ = &$a;
+echo reseated($q, $a->a);
+
+S $h1 = S(1, 2);
+Holder $h = Holder(&$h1);
+echo held($h->of, $h1->a);
+
+S $p1 = S(1, 2);
+S $p2 = S(3, 4);
+Holder $p = Holder(&$p2);
+put($p, $p1);
+echo stored($p->of, $p1->a);
+
+Cell $k = Cell(S(1, 2));
+echo answered(pick($k), $k->s->a);
+
+S $s1 = S(1, 2);
+Keeper $keeper = Keeper($s1);
+echo kept($keeper->get(), $s1->a);
+
+Cell $x1 = Cell(S(1, 2));
+echo lend(Owner($x1), $x1);
+
+function<int32(S&, int32&)> $q1 = function(S& $s, int32& $x) : int32 { return by_closure($s, $x); };
+S $s2 = S(1, 2);
+echo $q1($s2, $s2->a);
+
+S $s3 = S(1, 2);
+echo pair($s3, $s3->a);
+
+Cell $v1 = Cell(S(1, 2));
+Cell $v2 = $v1;
+echo viewed($v1->s, View(&$v2->s->a));
+
+// a holder sent through a handle and received through another one
+function received(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law received::keeps(S $s, int32 $x) => received($s, $x) == $x;
+
+S $m1 = S(1, 2);
+S $m2 = S(3, 4);
+std::thread::channel<Holder> $wire = std::thread::channel<Holder>();
+std::thread::sender<Holder> $tx = $wire->tx();
+std::thread::receiver<Holder> $rx = $wire->rx();
+$tx->send(Holder(&$m1));
+Holder $got = Holder(&$m2);
+$got = $rx->recv() ?? $got;
+echo received($got->of, $m1->a);

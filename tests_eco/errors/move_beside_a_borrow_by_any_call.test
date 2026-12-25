@@ -1,0 +1,58 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  move_beside_a_borrow_by_any_call.eco:8:62
+
+  'mv' cannot hand '$t' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  7 | 
+  8 | function direct() : usize { $t = Tree([1]); return graft($t, mv $t); }
+    :                                                              ^^
+  9 | function on_the_spot() : usize { $t = Tree([1]); return &graft($t, mv $t); }
+
+[error] PartialMove  move_beside_a_borrow_by_any_call.eco:9:68
+
+  'mv' cannot hand '$t' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+   8 | function direct() : usize { $t = Tree([1]); return graft($t, mv $t); }
+   9 | function on_the_spot() : usize { $t = Tree([1]); return &graft($t, mv $t); }
+     :                                                                    ^^
+  10 | function valued() : usize { function<usize(Tree&, Tree)> $f = &graft; $t = Tree([1]); return $f($t, mv $t); }
+
+[error] PartialMove  move_beside_a_borrow_by_any_call.eco:10:101
+
+  'mv' cannot hand '$t' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+   9 | function on_the_spot() : usize { $t = Tree([1]); return &graft($t, mv $t); }
+  10 | function valued() : usize { function<usize(Tree&, Tree)> $f = &graft; $t = Tree([1]); return $f($t, mv $t); }
+     :                                                                                                     ^^
+  11 | function closed() : usize { $f = function(Tree& $a, Tree $b) : usize { return $b->l->count(); }; $t = Tree([1]); return $f($t, mv $t); }
+
+[error] PartialMove  move_beside_a_borrow_by_any_call.eco:11:128
+
+  'mv' cannot hand '$t' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  10 | function valued() : usize { function<usize(Tree&, Tree)> $f = &graft; $t = Tree([1]); return $f($t, mv $t); }
+  11 | function closed() : usize { $f = function(Tree& $a, Tree $b) : usize { return $b->l->count(); }; $t = Tree([1]); return $f($t, mv $t); }
+     :                                                                                                                                ^^
+  12 | function further_down() : int32 { $t = Tree([1]); return grow($t, gone(mv $t)); }
+
+[error] PartialMove  move_beside_a_borrow_by_any_call.eco:12:72
+
+  'mv' cannot hand '$t' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  11 | function closed() : usize { $f = function(Tree& $a, Tree $b) : usize { return $b->l->count(); }; $t = Tree([1]); return $f($t, mv $t); }
+  12 | function further_down() : int32 { $t = Tree([1]); return grow($t, gone(mv $t)); }
+     :                                                                        ^^
+  13 | function written_after() : void { $t = Tree([1]); $t->l[0] = gone(mv $t); }
+
+[error] PartialMove  move_beside_a_borrow_by_any_call.eco:13:67
+
+  'mv' cannot hand '$t' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  12 | function further_down() : int32 { $t = Tree([1]); return grow($t, gone(mv $t)); }
+  13 | function written_after() : void { $t = Tree([1]); $t->l[0] = gone(mv $t); }
+     :                                                                   ^^
+  14 | 
+
+6 errors, nothing was compiled.

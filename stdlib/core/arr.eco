@@ -73,7 +73,7 @@ public function extend_from<T>(array<T>& $into, ptr<const T> $src, usize $count)
     $into->grow_by($count);
 
     const if (mem::is_trivially_copyable<T>()) {
-        mem::copy<T>($into->spare(), ptr<T>($src:$), $count);
+        mem::copy<T>($into->spare(), $src:$, $count);
         $into->commit($count);
     }
     else {

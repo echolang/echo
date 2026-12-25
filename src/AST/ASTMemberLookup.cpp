@@ -170,7 +170,8 @@ const AST::ComplexType::Property *AST::callable_property_of(
     const std::string &name
 )
 {
-    if (!type.has_property_layout()) {
+    // the compiler's own slots are nobody's to read, called or not
+    if (!type.has_property_layout() || !AST::compiler_slot_refusal(name).empty()) {
         return nullptr;
     }
 

@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/invariant_restored.eco::ticks_round_the_day
+1 test passed

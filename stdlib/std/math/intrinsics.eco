@@ -385,7 +385,7 @@ public function max(uint64 $a, uint64 $b) : uint64;
 // each pair names the input it returns, and everything else about them is proven from that
 
 #[echoc::axiom]
-law
+public law
 {
     min_int32_picks_b(int32 $a, int32 $b) where $b < $a => min($a, $b) == $b;
     min_int32_picks_a(int32 $a, int32 $b) where !($b < $a) => min($a, $b) == $a;

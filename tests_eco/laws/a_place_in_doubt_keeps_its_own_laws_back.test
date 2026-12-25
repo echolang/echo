@@ -1,0 +1,53 @@
+mode: prove
+env: ECO_STORAGE_AUDIT=off
+expect: fail
+
+--- OUT --->
+unprovable  main/a_place_in_doubt_keeps_its_own_laws_back.eco::real::holds
+unprovable  main/a_place_in_doubt_keeps_its_own_laws_back.eco::harmless::holds
+proven  main/a_place_in_doubt_keeps_its_own_laws_back.eco::capped::holds
+unprovable  main/a_place_in_doubt_keeps_its_own_laws_back.eco::generic::holds
+1 law proven, 3 not proven
+[error] LawReachesUnprovable  a_place_in_doubt_keeps_its_own_laws_back.eco:14:5
+
+  The law 'real::holds' cannot be checked: it reaches a write to '$b' while an argument of 'two' waiting for the call names its storage, which a law would read as what it named before in 'real'.
+
+  13 | 
+  14 | law real::holds() => real() == 23;
+     :     ^^^^
+  15 | law harmless::holds() => harmless() == 24;
+
+   8 | 
+   9 | function real() : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], emptied($b)); }
+     :                                                                             ------- reached here
+  10 | function harmless() : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], next(3)); }
+
+[error] LawReachesUnprovable  a_place_in_doubt_keeps_its_own_laws_back.eco:15:5
+
+  The law 'harmless::holds' cannot be checked: it reaches 'harmless', which works out an address ahead of code that may move what it names.
+
+  14 | law real::holds() => real() == 23;
+  15 | law harmless::holds() => harmless() == 24;
+     :     ^^^^^^^^
+  16 | law generic::holds<T>(T $v) => generic($v) == 24;
+
+   9 | function real() : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], emptied($b)); }
+  10 | function harmless() : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], next(3)); }
+     :                                                                            - reached here
+  11 | function generic<T>(T $v) : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], next(3)); }
+
+[error] LawReachesUnprovable  a_place_in_doubt_keeps_its_own_laws_back.eco:16:5
+
+  The law 'generic::holds' cannot be checked: it reaches 'generic', which works out an address ahead of code that may move what it names.
+
+  15 | law harmless::holds() => harmless() == 24;
+  16 | law generic::holds<T>(T $v) => generic($v) == 24;
+     :     ^^^^^^^
+  17 | law capped::holds(int32 $x) => capped($x) <= 9;
+
+  10 | function harmless() : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], next(3)); }
+  11 | function generic<T>(T $v) : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], next(3)); }
+     :                                                                                  - reached here
+  12 | function capped(int32 $x) : int32 { if ($x > 9) { return 9; } return $x; }
+
+3 errors, nothing was compiled.

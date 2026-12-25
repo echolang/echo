@@ -19,7 +19,7 @@ function window(array<int32> $a) : usize
     return $a->sub()->count();
 }
 
-function first(fixed_array<int32, 100> $f) : int32
+function first(fixed_array<int32, 200> $f) : int32
 {
     return $f[0];
 }
@@ -27,4 +27,4 @@ function first(fixed_array<int32, 100> $f) : int32
 law roomy::holds(array<int32> $a) => roomy($a);
 law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
 law lending(array<int32> $a) => window($a) == $a->count();
-law large(fixed_array<int32, 100> $f) => first($f) == $f[0];
+law large(fixed_array<int32, 200> $f) => first($f) == $f[0];

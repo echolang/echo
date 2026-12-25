@@ -1,0 +1,32 @@
+// a release build does not evaluate the claim, and owes nothing for what it would have made
+enum shape
+{
+    case dot(int32 $v);
+    case text(int32 $v, string $w);
+}
+
+function make(int32 $n) : shape
+{
+    if ($n > 5) {
+        return shape::text($n, str::repeat("x", 40));
+    }
+
+    return shape::dot($n);
+}
+
+function checked(int32 $n) : int32
+{
+    assert(match (make($n)) {
+        .dot($v) => $v > 0,
+        .text($v, $w) => match (make($v)) {
+            .dot($x) => false,
+            .text($x, $y) => $y->size() == $w->size(),
+        },
+    }, 'a shape is one or the other');
+
+    return $n;
+}
+
+echo checked(3);
+echo checked(8);
+echo mem::live_allocations();

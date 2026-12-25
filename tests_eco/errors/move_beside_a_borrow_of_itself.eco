@@ -1,0 +1,31 @@
+// a value handed over while a part of it is the place written, or lent to the same call: what took it and what still
+// names it would both hold one buffer. a field moved into another field is two places
+
+struct Tree
+{
+    public array<Tree> $below;
+    public int32 $n;
+}
+
+struct Pair
+{
+    public array<int32> $a;
+    public array<int32> $b;
+}
+
+function graft(Tree& $onto, Tree $t) : void
+{
+    $onto->below->push(mv $t);
+}
+
+Tree $t = Tree([], 1);
+$t->below[] = mv $t;
+
+Tree $u = Tree([], 1);
+$u->below->push(mv $u);
+
+Tree $v = Tree([], 1);
+graft($v, mv $v);
+
+Pair $p = Pair([1], [2]);
+$p->a = mv $p->b;

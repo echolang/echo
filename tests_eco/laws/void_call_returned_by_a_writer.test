@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/void_call_returned_by_a_writer.eco::t1::right
+proven  main/void_call_returned_by_a_writer.eco::other::id
+2 laws proven

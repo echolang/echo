@@ -1,0 +1,29 @@
+// an array of views names what each view it was handed names, by an append and by a literal alike
+function pushed() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    array<string::view> $vs;
+    $vs->push($s->view());
+    $s->clear();
+    $s->push(120);
+    return $vs[0]->byte(0);
+}
+
+law pushed::first() => pushed() == 97;
+
+function literal() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    array<string::view> $vs = [$s->view()];
+    $s->clear();
+    $s->push(120);
+    return $vs[0]->byte(0);
+}
+
+law literal::first() => literal() == 97;
+
+echo pushed(); echo ' '; echo literal();

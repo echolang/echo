@@ -1,0 +1,24 @@
+// the whole is lent and one of its fields is handed over behind it: what is only read is copied first
+struct In { public array<int32> $c; }
+struct R { public array<int32> $c; public string $s; public In $i;
+    const function get(int32 $k) : int32 { return $this->c[0] * 10 + $k; }
+    function take() : array<int32> { return mv $this->c; }
+}
+class C { public R $r; }
+function look(const R& $r, int32 $k) : int32 { return $r->c[0] * 10 + $k; }
+function looki(const In& $r, int32 $k) : int32 { return $r->c[0] * 10 + $k; }
+function other(const string& $r, int32 $k) : string { return "{$r}{$k}"; }
+function eat(mv array<int32> $v) : int32 { return $v->count() as int32; }
+function eatv(array<int32> $v) : int32 { return $v->count() as int32; }
+function q() : R { return R([8, 9], "s and more s to be on the heap", In([5, 6])); }
+function a() : int32 { $q = q(); return look($q, eat(mv $q->c)); }
+function b() : int32 { $q = q(); return $q->get(eat(mv $q->c)); }
+function c() : int32 { $q = q(); return looki($q->i, eat(mv $q->i->c)); }
+function d() : int32 { $q = q(); return look($q, eat(mv $q->i->c)); }
+function e() : string { $q = q(); return other($q->s, eat(mv $q->c)); }
+function f() : int32 { $q = q(); return look($q, eatv(mv $q->c)); }
+function g() : int32 { $q = q(); return look($q, eat($q->take())); }
+function h() : int32 { $q = q(); $f = function(const R& $r, int32 $k) : int32 { return look($r, $k); }; return $f($q, eat(mv $q->c)); }
+function i() : int32 { $q = q(); return look($q, eat(mv $q->c)) + look(q(), 1); }
+echo a(); echo b(); echo c(); echo d(); echo e(); echo f(); echo g(); echo h(); echo i();
+echo mem::live_allocations();

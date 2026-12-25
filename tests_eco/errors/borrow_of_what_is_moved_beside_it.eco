@@ -1,0 +1,10 @@
+struct In { public string $a; public string $b; }
+struct Out { public In $in; public In $other; }
+function eats(mv In $i) : string { return $i->a; }
+function both(string& $p0, string $p1) : string { return '{$p0}/{$p1}'; }
+function main_() : void {
+    $x = Out(In('aaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbb'), In('cccccccccccccccccccccccccccc', 'dddddddddddddddddddddddddd'));
+    string& $r0 = &$x->in->b;
+    echo both($r0, eats(mv $x->in));
+}
+main_();

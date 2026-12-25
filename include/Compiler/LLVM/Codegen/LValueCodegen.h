@@ -77,6 +77,10 @@ namespace Compiler::LLVM
         // of a pointer-typed non-place already is the address. see the body
         LValue gen_place(AST::ExprNode &expr);
 
+        // the place a borrow argument lends, for a builtin that reads or writes it: `mem::take`, `mem::init`,
+        // the atomics, `dprint`. `&place` keeps what is known of the place
+        LValue gen_lent_place(AST::ExprNode &borrow);
+
         // evaluates `expr` as a pointer-typed rvalue, i.e. the address it holds rather than
         // the address it lives at. the seam pointer indexing and arithmetic need
         llvm::Value *gen_address_value(AST::ExprNode &expr);
@@ -86,7 +90,7 @@ namespace Compiler::LLVM
         const Structure &structure_of(const AST::ComplexType *complex, const AST::ValueType &type);
 
         // one AST property of a lowered aggregate: the address *and* the provenance. a packed
-        // payload field of a typed base becomes overlapping; a raw base stays raw. the tag
+        // payload field of a typed base becomes borrowed; a raw base stays raw. the tag
         // stays typed. this is the one GEP
         LValue property_place(
             const Structure &structure,
@@ -115,6 +119,10 @@ namespace Compiler::LLVM
         // the address of the struct that a member access is reaching into, with any pointer
         // base already dereferenced
         LValue gen_member_lvalue(AST::ExprNode &expr);
+
+        // is this `$buffer->data`, the address of the one block a `mem::buffer<T>` owns. it holds nothing
+        // but `T`s until it is freed
+        bool addresses_a_buffers_block(AST::ExprNode &address) const;
 
         // attaches the type tag, or deliberately nothing. one place, so a load and a store cannot
         // come to disagree about what an access at a type may reach

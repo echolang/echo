@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_law_zero_a_case_names.eco::Two::small
+proven  main/generic_law_zero_a_case_names.eco::fresh::small
+2 laws proven

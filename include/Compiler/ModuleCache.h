@@ -102,8 +102,8 @@ namespace Compiler
     // an object this user's echoc wrote and sealed, and nothing else. see Compiler::artifact_is_sealed
     bool cached_object_is_hit(const std::filesystem::path &object);
 
-    // what this link was: the argv plus each object's path, once it is on disk.
-    // filenames already carry the content hex (module cache key, partition hash).
+    // what this link was: the argv plus each object's path and bytes, once it is on disk. a filename
+    // carries its module's key, which two targets of one module share while their entry differs.
     // a missing object is a miss
     std::optional<std::string> link_inputs_digest(
         const std::vector<std::string> &command,

@@ -1,0 +1,56 @@
+// what a function that calls itself answers names only what its `return`s do
+function swap(int32& $a, int32& $b) : void { int32 $t = $a; $a = $b; $b = $t; }
+law function swapped(int32 $x, int32 $y) : int32 { int32 $p = $x; int32 $q = $y; swap($p, $q); return $p; }
+
+law swap::swaps(int32 $x, int32 $y) => swapped($x, $y) == $y;
+
+struct Pair
+{
+    public int32 $n;
+    public int32 $m;
+
+    function at(int32 $i) : int32& { if ($i > 0) { return $this->at($i - 1); } return $this->n; }
+}
+
+function pick(int32& $a, int32& $b, int32 $i) : int32& { if ($i == 0) { return $a; } return pick($b, $a, $i - 1); }
+
+function half(slice<int32> $s) : slice<int32>
+{
+    if ($s->count() < 2) { return $s; }
+
+    return half($s->sub(0 as usize, $s->count() / 2));
+}
+
+function rest(string::view $s) : string::view
+{
+    if ($s->count() == 0) { return $s; }
+
+    return rest($s->sub(1 as usize, $s->count() - 1));
+}
+
+struct Nest<T> { public T $x; public int64 $more; }
+
+function deep<T>(T $x, int32& $o, int32 $n) : int32&
+{
+    if ($n <= 0) { return $o; }
+
+    const if (mem::size<T>() < 40) { return deep(Nest<T>($x, 1), $o, $n - 1); }
+
+    return $o;
+}
+
+$t = Pair(1, 2);
+$u = Pair(3, 4);
+swap($t->at(3), $u->at(2));
+swap($t->at(3), $t->m);
+
+int32 $x = 1;
+int32 $y = 2;
+int32 $z = 3;
+swap(pick($x, $y, 1), $z);
+swap(deep(1 as int64, $x, 3), $z);
+
+$l = [1, 2, 3];
+$k = [4];
+swap(half($l->sub())[0], $k[0]);
+echo rest('ab')->count();

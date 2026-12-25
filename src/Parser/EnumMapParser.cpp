@@ -25,6 +25,7 @@
 
 #include <fmt/core.h>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -65,7 +66,20 @@ void synthesize_map_forward(
         ? map.name_span.first()
         : map.map_span.first();
 
-    if (!AST::find_member_functions(&owner, map.name).empty()) {
+    const std::vector<AST::FunctionDeclNode *> written = AST::find_member_functions(&owner, map.name);
+
+    if (!written.empty()) {
+        // one the author wrote answers for the map. one the compiler did, `value()`, says something else
+        if (std::any_of(written.begin(), written.end(), [](const AST::FunctionDeclNode *fn) { return fn->is_implicitly_generated; })) {
+            payload.collector.collect_issue<AST::Issue::GenericError>(
+                payload.context.code_ref(at),
+                fmt::format(
+                    "'{}' already answers '{}()' on its own, so no map can take that name - give the map another.",
+                    owner.namespaced_name(), map.name
+                )
+            );
+        }
+
         return;
     }
 

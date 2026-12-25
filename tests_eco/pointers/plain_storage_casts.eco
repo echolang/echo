@@ -1,0 +1,56 @@
+// numbers, inline arrays, vectors and structs of them say nothing beyond their bytes, so an address of one
+// is read and written as an address of another with no `unsafe`
+
+struct Vertex
+{
+    public float32[2] $at;
+    public uint32 $color;
+}
+
+struct Triangle
+{
+    public Vertex $a;
+    public Vertex $b;
+}
+
+function bytes_of<T>(T& $value) : ptr<uint8>
+{
+    return ptr<uint8>(&$value);
+}
+
+uint32 $n = 0x01020304;
+ptr<uint8> $bytes = ptr<uint8>(&$n);
+$bytes:$[0] = 9;
+echo $n;
+
+// a buffer of bytes as what was put into it
+ptr<uint8> $raw = mem::alloc<uint8>(16);
+ptr<float32> $floats = $raw:$ as ptr<float32>;
+$floats:$[1] = 1.5;
+ptr<uint32> $bits = $raw:$ as ptr<uint32>;
+echo $bits:$[1];
+mem::free($raw);
+
+array<float32> $list = [1.0, 2.0];
+ptr<uint8> $front = bytes_of<float32>($list[0]);
+$front:$[3] = 0x40;
+ptr<uint8> $data = $list->data() as ptr<uint8>;
+$data:$[7] = 0xC0;
+echo $list[0];
+echo $list[1];
+
+Triangle $t = Triangle(Vertex([1.0, 2.0], 3), Vertex([4.0, 5.0], 6));
+ptr<uint32> $words = ptr<uint32>(&$t);
+$words:$[5] = 77;
+echo $t->b->color;
+
+simd<float32, 4> $v = simd::splat<float32, 4>(1.0);
+ptr<uint32> $lanes = ptr<uint32>(&$v);
+$lanes:$[2] = 0;
+float32[4] $after = simd::to_array<float32, 4>($v);
+echo $after[2];
+
+// read only, any value may be looked at as bytes
+bool $flag = true;
+ptr<const uint8> $seen = ptr<const uint8>(&$flag);
+echo $seen:$[0];

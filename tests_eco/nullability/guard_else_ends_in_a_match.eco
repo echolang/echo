@@ -1,0 +1,47 @@
+// the arms of a match are every way on, so an `else` whose last statement is one that always leaves is left
+
+enum Kind { case plain; case named(string $name); }
+
+function pick(bool $yes, int32 $n) : int32?
+{
+    if ($yes) {
+        return $n;
+    }
+
+    return null;
+}
+
+function run(Kind $k, bool $yes) : int32
+{
+    int32 $v = guard pick($yes, 7) else {
+        match ($k) {
+            .plain => { return -1; },
+            .named($name) => { return $name->size() as int32; },
+        };
+    };
+
+    return $v;
+}
+
+function skipped(array<Kind> $all) : int32
+{
+    int32 $sum = 0;
+
+    foreach ($all as $k) {
+        int32 $v = guard pick($sum == 0, 5) else {
+            match ($k) {
+                .plain => { continue; },
+                .named($name) => { break; },
+            };
+        };
+
+        $sum = $sum + $v;
+    }
+
+    return $sum;
+}
+
+echo run(.plain, true);
+echo run(.plain, false);
+echo run(.named("a name of some length"), false);
+echo skipped([.plain, .plain, .named("last"), .plain]);

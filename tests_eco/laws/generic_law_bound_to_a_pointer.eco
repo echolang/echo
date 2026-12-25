@@ -1,0 +1,20 @@
+// a constrained parameter bound to a pointer conforms by its operators, and a law cannot read an
+// address as a value: the law about every type is not proven, and nothing is minted at the pointee
+interface lt<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    law never(const T& $a, const T& $b) => !($a < $b);
+}
+
+function less<T: lt<T>>(T $a, T $b) : bool
+{
+    return $a < $b;
+}
+
+law less::never<T: lt<T>>(T $a, T $b) => !less($a, $b);
+
+fixed_array<int32, 2> $xs = [1, 2];
+ptr<int32> $p = &$xs[0];
+ptr<int32> $q = &$xs[1];
+echo less<ptr<int32>>($p, $q);

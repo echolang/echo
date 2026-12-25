@@ -69,7 +69,7 @@ TEST_CASE("a run under -g always relinks, its debug map naming objects by mtime"
     REQUIRE_FALSE(std::filesystem::exists(runner_link_record(project)));
 }
 
-TEST_CASE("a link digest keys on the object path, so a same-path rewrite agrees", "[cache][link]")
+TEST_CASE("a link digest keys on the object's bytes, so another program under one name is another link", "[cache][link]")
 {
     EchoTests::ScopedProject project("run_link_reuse", "digest");
     const std::filesystem::path object = project.root() / "mod-abc.o";
@@ -87,9 +87,18 @@ TEST_CASE("a link digest keys on the object path, so a same-path rewrite agrees"
     }
     REQUIRE(Compiler::seal_artifact(object));
     const auto second = Compiler::link_inputs_digest(command, { object });
+    {
+        std::ofstream(object, std::ios::binary) << "one";
+    }
+    REQUIRE(Compiler::seal_artifact(object));
+    const auto third = Compiler::link_inputs_digest(command, { object });
+
+    const bool same_bytes_agree = first == third;
+    const bool other_bytes_differ = second.has_value() && first != second;
 
     REQUIRE(first.has_value());
-    REQUIRE(first == second);
+    REQUIRE(same_bytes_agree);
+    REQUIRE(other_bytes_differ);
 }
 
 TEST_CASE("a link digest refuses an object this user's echoc did not seal", "[cache][link]")

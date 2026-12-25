@@ -2,6 +2,8 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_invariant_names_its_own_loop.eco::spread::defined
+0 laws proven, 1 not proven
 [error] LawOperationNotShownDefined  law_invariant_names_its_own_loop.eco:20:5
 
   The law 'spread::defined' reaches a division by zero in 'spread', and nothing shows that it cannot happen.

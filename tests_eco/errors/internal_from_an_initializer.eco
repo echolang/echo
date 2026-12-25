@@ -1,0 +1,10 @@
+// a static's initializer and a field's default stand in bodies the compiler writes. what they name is the author's
+struct Mine
+{
+    public static int32 $a = defaults::hidden();
+    public int32 $b = defaults::hidden();
+    private int32 $c = defaults::Inner()->n;
+}
+
+echo Mine::$a;
+echo Mine()->b;

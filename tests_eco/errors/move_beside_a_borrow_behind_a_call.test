@@ -1,0 +1,58 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  move_beside_a_borrow_behind_a_call.eco:16:79
+
+  'mv' cannot hand '$f' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  15 | function a_method_target() : void { $d = Doc("a", ["b"]); $d->me()->title = eats(mv $d); }
+  16 | function a_fixed_element() : void { $f = Fixed(["a", "b"]); $f->two[1] = eats(mv $f); }
+     :                                                                               ^^
+  17 | 
+
+[error] PartialMove  move_beside_a_borrow_behind_a_call.eco:13:92
+
+  'mv' cannot hand '$b' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  12 | function handed_on() : void { $b = In([[1, 2]]); echo grow(on($b->rows[0]), mv $b); }
+  13 | function a_field_target() : void { $b = box<Doc>(Doc("a", ["b"])); $b->get()->title = eats(mv $b); }
+     :                                                                                            ^^
+  14 | function an_element_target() : void { $c = box<Doc>(Doc("a", ["b"])); $c->get()->lines[0] = eats(mv $c); }
+
+[error] PartialMove  move_beside_a_borrow_behind_a_call.eco:15:82
+
+  'mv' cannot hand '$d' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  14 | function an_element_target() : void { $c = box<Doc>(Doc("a", ["b"])); $c->get()->lines[0] = eats(mv $c); }
+  15 | function a_method_target() : void { $d = Doc("a", ["b"]); $d->me()->title = eats(mv $d); }
+     :                                                                                  ^^
+  16 | function a_fixed_element() : void { $f = Fixed(["a", "b"]); $f->two[1] = eats(mv $f); }
+
+[error] PartialMove  move_beside_a_borrow_behind_a_call.eco:11:90
+
+  'mv' cannot hand '$b' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  10 | 
+  11 | function an_element() : void { $b = box<In>(In([[1, 2]])); echo grow($b->get()->rows[0], mv $b); }
+     :                                                                                          ^^
+  12 | function handed_on() : void { $b = In([[1, 2]]); echo grow(on($b->rows[0]), mv $b); }
+
+[error] PartialMove  move_beside_a_borrow_behind_a_call.eco:12:77
+
+  'mv' cannot hand '$b' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  11 | function an_element() : void { $b = box<In>(In([[1, 2]])); echo grow($b->get()->rows[0], mv $b); }
+  12 | function handed_on() : void { $b = In([[1, 2]]); echo grow(on($b->rows[0]), mv $b); }
+     :                                                                             ^^
+  13 | function a_field_target() : void { $b = box<Doc>(Doc("a", ["b"])); $b->get()->title = eats(mv $b); }
+
+[error] PartialMove  move_beside_a_borrow_behind_a_call.eco:14:98
+
+  'mv' cannot hand '$c' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  13 | function a_field_target() : void { $b = box<Doc>(Doc("a", ["b"])); $b->get()->title = eats(mv $b); }
+  14 | function an_element_target() : void { $c = box<Doc>(Doc("a", ["b"])); $c->get()->lines[0] = eats(mv $c); }
+     :                                                                                                  ^^
+  15 | function a_method_target() : void { $d = Doc("a", ["b"]); $d->me()->title = eats(mv $d); }
+
+6 errors, nothing was compiled.

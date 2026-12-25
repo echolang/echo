@@ -3,6 +3,8 @@
 #include "Parser/ConditionalFilter.h"
 #include "Parser/LawDeclParser.h"
 #include "Parser/ParserCursor.h"
+#include "Parser/TokenScan.h"
+#include "Parser/ParserPayload.h"
 #include "Parser/TypeDeclParser.h"
 
 #include <fmt/core.h>
@@ -16,64 +18,10 @@ namespace
 {
     typedef Compiler::TargetFacts TargetFacts;
 
-    void locate(
-        const TokenCollection &tokens,
-        size_t index,
-        const std::string &message,
-        AST::TokenFilterRefusal &out)
+    // `#[wasm: export "..."]` stands on its own, attached to nothing after it (Parser::parse_attribute)
+    bool stands_alone(const TokenCollection &tokens, size_t index)
     {
-        out.message = message;
-        if (index >= tokens.size()) {
-            return;
-        }
-
-        out.line = tokens.tokens[index].line;
-        out.column = tokens.tokens[index].char_offset;
-        if (out.column == 0) {
-            out.column = 1;
-        }
-
-        const std::string &text = tokens.token_values[index];
-        out.width = text.empty() ? 1u : static_cast<uint32_t>(text.size());
-    }
-
-    std::string attribute_name_at(const TokenCollection &tokens, size_t index)
-    {
-        if (index + 2 >= tokens.size()) {
-            return "";
-        }
-
-        if (!tokens.tokens[index].is_a(Token::Type::t_hash)
-            || !tokens.tokens[index + 1].is_a(Token::Type::t_open_bracket)) {
-            return "";
-        }
-
-        const Token &name = tokens.tokens[index + 2];
-
-        if (!name.is_one_of({ Token::Type::t_identifier, Token::Type::t_if, Token::Type::t_else })) {
-            return "";
-        }
-
-        return tokens.token_values[index + 2];
-    }
-
-    size_t balanced_group_end(const TokenCollection &tokens, size_t index, Token::Type open, Token::Type close)
-    {
-        Parser::Cursor cursor(tokens, index);
-        cursor.skip_balanced_group(open, close);
-
-        const size_t after = cursor.snapshot().index;
-
-        if (after <= index || !tokens.tokens[after - 1].is_a(close)) {
-            return std::string::npos;
-        }
-
-        return after;
-    }
-
-    size_t attribute_end(const TokenCollection &tokens, size_t index)
-    {
-        return balanced_group_end(tokens, index + 1, Token::Type::t_open_bracket, Token::Type::t_close_bracket);
+        return Parser::attribute_name_at(tokens, index) == "wasm" && index + 4 < tokens.size() && tokens.token_values[index + 4] == "export";
     }
 
     // could a declaration this build drops begin at this token at all: the token types
@@ -125,6 +73,7 @@ namespace
         t_file,
         t_interface_body,
         t_extern_interface_body,
+        t_struct_body,
         t_type_body,
         t_other
     };
@@ -145,8 +94,8 @@ namespace
         {
             while (_next < write) {
                 // an attribute's interior is data rather than structure, and a kept one is kept whole
-                if (!attribute_name_at(tokens, _next).empty()) {
-                    const size_t after = attribute_end(tokens, _next);
+                if (!Parser::attribute_name_at(tokens, _next).empty()) {
+                    const size_t after = Parser::attribute_end(tokens, _next);
 
                     if (after != std::string::npos && after <= write) {
                         _next = after;
@@ -209,6 +158,10 @@ namespace
                     _pending = Enclosure::t_extern_interface_body;
                     break;
 
+                case AST::ComplexTypeKind::t_struct:
+                    _pending = Enclosure::t_struct_body;
+                    break;
+
                 default:
                     _pending = Enclosure::t_type_body;
                     break;
@@ -229,6 +182,7 @@ namespace
     {
         t_test,
         t_law,
+        t_invariant,
         t_proof,
         t_waiver,
         t_law_block
@@ -238,8 +192,14 @@ namespace
     DroppedKind dropped_law_kind(const Parser::Cursor &head)
     {
         switch (Parser::law_declaration_kind(head)) {
-        case Parser::LawDeclarationKind::t_statement:
-            return DroppedKind::t_law;
+        case Parser::LawDeclarationKind::t_statement: {
+            // `law name()`: in a struct's body, its invariant
+            const size_t open = 1 + Parser::law_name_length(head, 1);
+            const bool takes_nothing = !head.is_type(Token::Type::t_unsafe)
+                && head.peek_is_type(open, Token::Type::t_open_paren) && head.peek_is_type(open + 1, Token::Type::t_close_paren);
+
+            return takes_nothing ? DroppedKind::t_invariant : DroppedKind::t_law;
+        }
 
         case Parser::LawDeclarationKind::t_proof:
             return DroppedKind::t_proof;
@@ -255,8 +215,8 @@ namespace
     }
 
     // is this a place the parser accepts one, mirroring its arms: a test or a law at file scope, a law
-    // in an interface, a proof in a type that holds no requirements, a waiver in any type, and a block
-    // of laws wherever one of those may stand
+    // in an interface, an invariant in a struct, a proof in a type that holds no requirements, a waiver
+    // in any type, and a block of laws wherever one of those may stand
     bool belongs_in(DroppedKind kind, Enclosure enclosure)
     {
         switch (kind) {
@@ -266,12 +226,16 @@ namespace
         case DroppedKind::t_law:
             return enclosure == Enclosure::t_file || enclosure == Enclosure::t_interface_body;
 
+        case DroppedKind::t_invariant:
+            return enclosure == Enclosure::t_file || enclosure == Enclosure::t_interface_body
+                || enclosure == Enclosure::t_struct_body;
+
         case DroppedKind::t_proof:
-            return enclosure == Enclosure::t_type_body;
+            return enclosure == Enclosure::t_type_body || enclosure == Enclosure::t_struct_body;
 
         case DroppedKind::t_waiver:
-            return enclosure == Enclosure::t_type_body || enclosure == Enclosure::t_interface_body
-                || enclosure == Enclosure::t_extern_interface_body;
+            return enclosure == Enclosure::t_type_body || enclosure == Enclosure::t_struct_body
+                || enclosure == Enclosure::t_interface_body || enclosure == Enclosure::t_extern_interface_body;
 
         case DroppedKind::t_law_block:
             return enclosure != Enclosure::t_other;
@@ -296,7 +260,7 @@ namespace
         // missing name in front of `{` is a malformed header
         if (cursor >= tokens.size() || !tokens.tokens[cursor].is_a(Token::Type::t_identifier)) {
             if (cursor < tokens.size() && tokens.tokens[cursor].is_a(Token::Type::t_open_brace)) {
-                locate(tokens, test_at, "'test' must be followed by the test's name", out);
+                Parser::locate(tokens, test_at, "'test' must be followed by the test's name", out);
                 return DroppedScan::t_malformed;
             }
 
@@ -306,16 +270,16 @@ namespace
         cursor++;
 
         if (cursor >= tokens.size() || !tokens.tokens[cursor].is_a(Token::Type::t_open_brace)) {
-            locate(tokens, test_at, "a test's name must be followed by its body, '{'", out);
+            Parser::locate(tokens, test_at, "a test's name must be followed by its body, '{'", out);
             return DroppedScan::t_malformed;
         }
 
         // counting braces is sound at token level: an interpolated string's holes never produce one, the
         // lexer having consumed them itself while lexing the literal
-        const size_t after = balanced_group_end(tokens, cursor, Token::Type::t_open_brace, Token::Type::t_close_brace);
+        const size_t after = Parser::balanced_group_end(tokens, cursor, Token::Type::t_open_brace, Token::Type::t_close_brace);
 
         if (after == std::string::npos) {
-            locate(tokens, test_at, "this test's body is never closed - add '}'", out);
+            Parser::locate(tokens, test_at, "this test's body is never closed - add '}'", out);
             return DroppedScan::t_malformed;
         }
 
@@ -335,7 +299,7 @@ namespace
         Parser::Cursor cursor(tokens, law_at);
 
         if (const char *refusal = Parser::skip_law_declaration(cursor)) {
-            locate(tokens, law_at, refusal, out);
+            Parser::locate(tokens, law_at, refusal, out);
             return DroppedScan::t_malformed;
         }
 
@@ -366,24 +330,36 @@ namespace
         EnclosureTracker &enclosure,
         size_t write,
         size_t &out_after,
-        AST::TokenFilterRefusal &out
+        AST::TokenFilterRefusal &out,
+        size_t &out_head
     )
     {
         size_t cursor = index;
 
+        if (stands_alone(tokens, index)) {
+            return DroppedScan::t_absent;
+        }
+
+        // the first attribute of the run that attaches to nothing
+        std::optional<size_t> alone;
+
         // the attribute run. a directive stops it: `#[if: ...]` belongs to the frame stack and is the
         // outer loop's business, not this declaration's
         while (true) {
-            const std::string name = attribute_name_at(tokens, cursor);
+            const std::string name = Parser::attribute_name_at(tokens, cursor);
 
             if (name.empty() || Parser::ConditionalDirective::is_directive(name)) {
                 break;
             }
 
-            const size_t after = attribute_end(tokens, cursor);
+            const size_t after = Parser::attribute_end(tokens, cursor);
 
             if (after == std::string::npos) {
                 return DroppedScan::t_absent;
+            }
+
+            if (!alone.has_value() && stands_alone(tokens, cursor)) {
+                alone = cursor;
             }
 
             cursor = after;
@@ -422,11 +398,20 @@ namespace
             return DroppedScan::t_kept;
         }
 
+        // only what stands before it goes now, the rest once the walk is past it
+        if (alone.has_value()) {
+            out_after = *alone;
+            return DroppedScan::t_located;
+        }
+
+        out_head = cursor;
+
         switch (*kind) {
         case DroppedKind::t_test:
             return test_block_end(tokens, cursor, out_after, out);
 
         case DroppedKind::t_law:
+        case DroppedKind::t_invariant:
         case DroppedKind::t_proof:
         case DroppedKind::t_waiver:
         case DroppedKind::t_law_block:
@@ -471,62 +456,143 @@ Parser::DroppedScan Parser::DroppedDeclarationScanner::locate(
     AST::TokenFilterRefusal &out
 )
 {
-    return locate_dropped_declaration(tokens, index, facts, _state->enclosure, write, out_after, out);
+    _head = index;
+    return locate_dropped_declaration(tokens, index, facts, _state->enclosure, write, out_after, out, _head);
 }
+
+namespace
+{
+    struct Extent
+    {
+        // the first attribute, the `law`, `unsafe` or `test` itself, and one past the end
+        size_t begin = 0;
+        size_t head = 0;
+        size_t end = 0;
+    };
+
+    // every declaration `facts` drops, by the scan the filter drops one with. nothing is removed. a head
+    // whose end cannot be found goes to `unended`
+    std::vector<Extent> dropped_extents(
+        const TokenCollection &tokens,
+        size_t until,
+        const TargetFacts &facts,
+        std::vector<size_t> &unended
+    )
+    {
+        std::vector<Extent> extents;
+        size_t index = 0;
+
+        while (index < until) {
+            // one scan per file, as the filter does: its brace tracking starts at the file
+            const AST::File *file = tokens.tokens[index].file;
+            size_t end = index;
+
+            while (end < until && tokens.tokens[end].file == file) {
+                end++;
+            }
+
+            Parser::DroppedDeclarationScanner scanner(index);
+            size_t at = index;
+
+            while (at < end) {
+                if (scanner.may_start(tokens, at, facts)) {
+                    size_t after = 0;
+                    AST::TokenFilterRefusal refusal;
+
+                    // nothing is removed, so the write cursor is the read cursor
+                    const Parser::DroppedScan found = scanner.locate(tokens, at, facts, at, after, refusal);
+
+                    if (found == Parser::DroppedScan::t_malformed) {
+                        unended.push_back(scanner.head());
+                    }
+
+                    if (found == Parser::DroppedScan::t_located) {
+                        extents.push_back(Extent { at, scanner.head(), after });
+                    }
+
+                    if (found == Parser::DroppedScan::t_located || found == Parser::DroppedScan::t_kept) {
+                        at = after;
+                        continue;
+                    }
+                }
+
+                // an attribute is one step, interior included - a `law` inside one is a word
+                const size_t attribute = Parser::attribute_name_at(tokens, at).empty()
+                    ? std::string::npos
+                    : Parser::attribute_end(tokens, at);
+
+                at = attribute != std::string::npos && attribute > at ? attribute : at + 1;
+            }
+
+            index = end;
+        }
+
+        return extents;
+    }
+};
 
 std::vector<std::pair<size_t, size_t>> Parser::law_token_ranges(const TokenCollection &tokens)
 {
-    std::vector<std::pair<size_t, size_t>> ranges;
-
     // a build that keeps its tests and drops its laws: only a law is located
     Compiler::TargetFacts facts;
     facts.tests = true;
     facts.laws = false;
 
-    size_t index = 0;
+    std::vector<std::pair<size_t, size_t>> ranges;
+    std::vector<size_t> unended;
 
-    while (index < tokens.size()) {
-        // one scan per file, as the filter does: its brace tracking starts at the file
-        const AST::File *file = tokens.tokens[index].file;
-        size_t end = index;
-
-        while (end < tokens.size() && tokens.tokens[end].file == file) {
-            end++;
-        }
-
-        DroppedDeclarationScanner scanner(index);
-        size_t at = index;
-
-        while (at < end) {
-            if (scanner.may_start(tokens, at, facts)) {
-                size_t after = 0;
-                AST::TokenFilterRefusal refusal;
-
-                // nothing is removed, so the write cursor is the read cursor
-                const DroppedScan found = scanner.locate(tokens, at, facts, at, after, refusal);
-
-                if (found == DroppedScan::t_located) {
-                    ranges.emplace_back(at, after);
-                    at = after;
-                    continue;
-                }
-
-                if (found == DroppedScan::t_kept) {
-                    at = after;
-                    continue;
-                }
-            }
-
-            // an attribute is one step, interior included - a `law` inside one is a word
-            const size_t attribute = attribute_name_at(tokens, at).empty()
-                ? std::string::npos
-                : attribute_end(tokens, at);
-
-            at = attribute != std::string::npos && attribute > at ? attribute : at + 1;
-        }
-
-        index = end;
+    for (const Extent &extent : dropped_extents(tokens, tokens.size(), facts, unended)) {
+        ranges.emplace_back(extent.begin, extent.end);
     }
 
     return ranges;
+}
+
+std::vector<size_t> Parser::misread_declarations(
+    const TokenCollection &tokens,
+    size_t until,
+    const std::map<size_t, size_t> &parsed
+)
+{
+    Compiler::TargetFacts facts;
+    facts.tests = false;
+    facts.laws = false;
+
+    std::vector<size_t> misread;
+    std::map<size_t, size_t> unseen = parsed;
+
+    for (const Extent &extent : dropped_extents(tokens, until, facts, misread)) {
+        const auto read = unseen.find(extent.head);
+
+        // attributes alone, the declaration behind them its own extent
+        if (read == unseen.end() && extent.head == extent.begin && tokens.tokens[extent.head].is_a(Token::Type::t_hash)) {
+            continue;
+        }
+
+        if (read == unseen.end() || read->second != extent.end) {
+            misread.push_back(extent.head);
+        }
+
+        if (read != unseen.end()) {
+            unseen.erase(read);
+        }
+    }
+
+    for (const auto &[head, end] : unseen) {
+        misread.push_back(head);
+    }
+
+    return misread;
+}
+
+Parser::DroppableRead::DroppableRead(Payload &payload) :
+    _payload(payload), _head(payload.cursor.snapshot().index)
+{
+}
+
+Parser::DroppableRead::~DroppableRead()
+{
+    if (_payload.pass == Pass::t_bodies) {
+        _payload.context.module.droppable_read[_head] = _payload.cursor.snapshot().index;
+    }
 }

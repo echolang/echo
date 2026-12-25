@@ -1,0 +1,125 @@
+expect: fail
+
+--- OUT --->
+[error] UnsafeRawValue  unsafe_in_an_initializer.eco:3:44
+
+  'mem::bit_cast' hands out a 'K' from bytes nothing made into one, which is 'unsafe': 'K' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  2 | enum K : int32 { case a = 3; case b = 4; }
+  3 | enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+    :                                            ^^^^^^^^
+  4 | function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] ContainerBuiltFromFields  unsafe_in_an_initializer.eco:3:97
+
+  a 'string::view' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+  2 | enum K : int32 { case a = 3; case b = 4; }
+  3 | enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+    :                                                                                                 ^^^^
+  4 | function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+[error] UnsafeRawValue  unsafe_in_an_initializer.eco:4:27
+
+  'mem::bit_cast' hands out a 'K' from bytes nothing made into one, which is 'unsafe': 'K' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  3 | enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+  4 | function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+    :                           ^^^^^^^^
+  5 | struct Table
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] ContainerBuiltFromFields  unsafe_in_an_initializer.eco:4:67
+
+  a 'slice<const int32>' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+  3 | enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+  4 | function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+    :                                                                   ^^^^^
+  5 | struct Table
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+[error] UnsafeRawValue  unsafe_in_an_initializer.eco:9:24
+
+  'mem::bit_cast' hands out a 'K' from bytes nothing made into one, which is 'unsafe': 'K' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+   8 |     public static uint32 $fine = mem::bit_cast<uint32>(1.5 as float32);
+   9 |     public K $f = mem::bit_cast<K>(0);
+     :                        ^^^^^^^^
+  10 |     private K $g = mem::bit_cast<K>(0);
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] ContainerBuiltFromFields  unsafe_in_an_initializer.eco:11:38
+
+  a 'string::view' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+  10 |     private K $g = mem::bit_cast<K>(0);
+  11 |     public string::view $v = string::view(null, 9);
+     :                                      ^^^^
+  12 | }
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+[error] UnsafeRawValue  unsafe_in_an_initializer.eco:10:25
+
+  'mem::bit_cast' hands out a 'K' from bytes nothing made into one, which is 'unsafe': 'K' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+   9 |     public K $f = mem::bit_cast<K>(0);
+  10 |     private K $g = mem::bit_cast<K>(0);
+     :                         ^^^^^^^^
+  11 |     public string::view $v = string::view(null, 9);
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  unsafe_in_an_initializer.eco:13:33
+
+  'mem::bit_cast' hands out a 'K' from bytes nothing made into one, which is 'unsafe': 'K' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  12 | }
+  13 | class Obj { private K $g = mem::bit_cast<K>(0); }
+     :                                 ^^^^^^^^
+  14 | struct Gen<T> { public static T $k = mem::bit_cast<T>(0); private T $p = mem::bit_cast<T>(0); }
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  unsafe_in_an_initializer.eco:14:79
+
+  'mem::bit_cast' hands out a 'K' from bytes nothing made into one, which is 'unsafe': 'K' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  13 | class Obj { private K $g = mem::bit_cast<K>(0); }
+  14 | struct Gen<T> { public static T $k = mem::bit_cast<T>(0); private T $p = mem::bit_cast<T>(0); }
+     :                                                                               ^^^^^^^^
+  15 | echo take(); $p = Pay::one(); $q = Pay::view(); $t = Table(); echo Table::$k == K::a; $o = Obj(); $gg = Gen<K>(); echo Gen<K>::$k == K::a; echo Table::$fine;
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  unsafe_in_an_initializer.eco:7:31
+
+  'mem::bit_cast' hands out a 'K' from bytes nothing made into one, which is 'unsafe': 'K' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  6 | {
+  7 |     public static K $k = mem::bit_cast<K>(0);
+    :                               ^^^^^^^^
+  8 |     public static uint32 $fine = mem::bit_cast<uint32>(1.5 as float32);
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+[error] UnsafeRawValue  unsafe_in_an_initializer.eco:14:43
+
+  'mem::bit_cast' hands out a 'K' from bytes nothing made into one, which is 'unsafe': 'K' is one of its cases and nothing else, and arbitrary bytes are not that.
+
+  13 | class Obj { private K $g = mem::bit_cast<K>(0); }
+  14 | struct Gen<T> { public static T $k = mem::bit_cast<T>(0); private T $p = mem::bit_cast<T>(0); }
+     :                                           ^^^^^^^^
+  15 | echo take(); $p = Pay::one(); $q = Pay::view(); $t = Table(); echo Table::$k == K::a; $o = Obj(); $gg = Gen<K>(); echo Gen<K>::$k == K::a; echo Table::$fine;
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+11 errors, nothing was compiled.

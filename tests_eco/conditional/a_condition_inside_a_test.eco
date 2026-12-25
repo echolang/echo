@@ -1,0 +1,9 @@
+// the conditions are settled before anybody asks where a test ends
+#[if: arch == wasm32]
+test cut { assert(true);
+#[else]
+test cut { assert(1 == 1);
+#[end]
+}
+
+echo 1;

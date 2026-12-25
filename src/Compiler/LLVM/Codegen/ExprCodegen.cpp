@@ -17,6 +17,7 @@
 
 #include "AST/ASTCast.h"
 #include "AST/ASTControlFlow.h"
+#include "AST/ASTLaw.h"
 #include "Compiler/LLVM/Codegen/ReturnAbi.h"
 #include "AST/ASTNullability.h"
 #include "AST/ASTConstFold.h"
@@ -65,6 +66,7 @@
 #include "AST/ASTPlaceExpr.h"
 #include "AST/NullNode.h"
 
+#include <llvm/IR/CFG.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Instructions.h>
@@ -74,6 +76,7 @@
 #include <fmt/core.h>
 
 #include <cassert>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -83,16 +86,7 @@ namespace Compiler::LLVM
 void ExprCodegen::gen_type_cast(AST::TypeCastNode &node)
 {
     // visit the expression
-    node.expr->accept(*_ctx.visitor);
-
-    // a never-returning operand (`die() as T`) terminates and pushes nothing. the conversion
-    // is unreachable; pushing a dummy so the parent can pop would still store after a
-    // terminator. match and `??` already skip the read for the same reason
-    if (_ctx.block_is_terminated()) {
-        return;
-    }
-
-    CodegenValue value = _ctx.pop_value();
+    CodegenValue value = _ctx.gen_value(*node.expr);
 
     // asked once each rather than five times: result_type() builds its answer, and for a pointer
     // it heap-allocates the pointee
@@ -200,16 +194,14 @@ void ExprCodegen::gen_binary_expr(AST::BinaryExprNode &node)
         }
     }
 
-    node.lhs->accept(*_ctx.visitor);
-    node.rhs->accept(*_ctx.visitor);
+    CodegenValue left_v = _ctx.gen_value(*node.lhs);
+    CodegenValue right_v = _ctx.gen_value(*node.rhs);
 
     // raw, not collapsed to the pointee: after the adjustment pass a pointer here means the
     // address really was asked for, through `:$`, and the pointer arm below needs to see it
     auto lhsret = node.lhs->result_type();
     auto rhsret = node.rhs->result_type();
 
-    CodegenValue right_v = _ctx.pop_value();
-    CodegenValue left_v = _ctx.pop_value();
     auto right = right_v.is_aggregate() ? nullptr : right_v.scalar();
     auto left = left_v.is_aggregate() ? nullptr : left_v.scalar();
 
@@ -605,9 +597,7 @@ void ExprCodegen::gen_binary_expr(AST::BinaryExprNode &node)
 
 void ExprCodegen::gen_unary_expr(AST::UnaryExprNode &node)
 {
-    node.expr->accept(*_ctx.visitor);
-
-    CodegenValue operand = _ctx.pop_value();
+    CodegenValue operand = _ctx.gen_value(*node.expr);
     llvm::Value *value = operand.is_aggregate() ? nullptr : operand.scalar();
 
     auto type = node.expr->result_type();
@@ -676,9 +666,7 @@ void ExprCodegen::gen_function_call(AST::FunctionCallExprNode &node)
     if (AST::is_print_call(node)) {
 
         for (auto &arg : node.arguments) {
-            arg->accept(*_ctx.visitor);
-
-            CodegenValue printed = _ctx.pop_value();
+            CodegenValue printed = _ctx.gen_value(*arg);
 
             // the argument's own type, with no peeling. the adjustment pass already inserted the
             // auto-deref for a pointer read, so a value-position read has the pointee's type by
@@ -772,16 +760,14 @@ void ExprCodegen::gen_function_call(AST::FunctionCallExprNode &node)
             // which is the point: the promotion table is written once, in AST::variadic_promotion_of
             if (auto *pack = AST::variadic_pack_of(arg)) {
                 for (auto *element : pack->elements) {
-                    element->accept(*_ctx.visitor);
-                    args.push_back(_ctx.materialize(_ctx.pop_value(), "agg.arg"));
+                    args.push_back(_ctx.materialize(_ctx.gen_value(*element), "agg.arg"));
                 }
 
                 continue;
             }
 
-            arg->accept(*_ctx.visitor);
             args.push_back(_ctx.types->outgoing_argument(
-                _ctx.pop_value(), node.decl->args[i]->type(), *_ctx.current_cmp_unit, shape));
+                _ctx.gen_value(*arg), node.decl->args[i]->type(), *_ctx.current_cmp_unit, shape));
         }
 
         _ctx.emit_call(func, args, _ctx.types->return_abi_of(node.decl, *_ctx.current_cmp_unit));
@@ -813,8 +799,7 @@ void ExprCodegen::gen_virtual_call(AST::FunctionCallExprNode &node)
     }
 
     // the erased receiver, addressed by the parser exactly as any other receiver is - `&$d`
-    node.arguments[0]->accept(*_ctx.visitor);
-    llvm::Value *iface_ptr = _ctx.pop_scalar();
+    llvm::Value *iface_ptr = _ctx.gen_scalar(*node.arguments[0]);
 
     // **the address of the object field is the `$this` the concrete method already expects.** a class
     // method's receiver is `Circle&`, the address of a slot holding a handle, and field 0 of the fat
@@ -838,9 +823,8 @@ void ExprCodegen::gen_virtual_call(AST::FunctionCallExprNode &node)
     args.push_back(self);
 
     for (size_t i = 1; i < node.arguments.size(); i++) {
-        node.arguments[i]->accept(*_ctx.visitor);
         args.push_back(_ctx.types->outgoing_argument(
-            _ctx.pop_value(),
+            _ctx.gen_value(*node.arguments[i]),
             node.decl->args[i]->type(),
             *_ctx.current_cmp_unit,
             TypeLowering::FunctionCallingShape::t_echo));
@@ -901,7 +885,7 @@ void ExprCodegen::gen_closure_expr(AST::ClosureExprNode &node)
         for (size_t i = 0; i < node.captured_values.size(); i++) {
             AST::ExprNode *value = node.captured_values[i];
 
-            value->accept(*_ctx.visitor);
+            const CodegenValue captured = _ctx.gen_value(*value);
             const AST::ValueType captured_type = node.environment_type->get_property_type(i);
 
             llvm::Value *slot = _ctx.builder->CreateStructGEP(
@@ -910,7 +894,7 @@ void ExprCodegen::gen_closure_expr(AST::ClosureExprNode &node)
             _ctx.lvalues->gen_store(
                 LValue{ slot, captured_type },
                 _ctx.types->coerce_value(
-                    _ctx.pop_value(), value->result_type(), captured_type, *_ctx.current_cmp_unit));
+                    captured, value->result_type(), captured_type, *_ctx.current_cmp_unit));
         }
     }
     else {
@@ -938,8 +922,7 @@ void ExprCodegen::gen_indirect_call(AST::IndirectCallExprNode &node)
             callee_type.get_type_desciption(), _ctx.function_context()));
     }
 
-    node.callee->accept(*_ctx.visitor);
-    llvm::Value *callee_value = _ctx.pop_scalar();
+    llvm::Value *callee_value = _ctx.gen_scalar(*node.callee);
 
     const bool c_function = callee_type.is_c_function();
 
@@ -965,9 +948,8 @@ void ExprCodegen::gen_indirect_call(AST::IndirectCallExprNode &node)
     for (size_t i = 0; i < node.arguments.size(); i++) {
         AST::ExprNode *arg = node.arguments[i];
 
-        arg->accept(*_ctx.visitor);
         args.push_back(_ctx.types->outgoing_argument(
-            _ctx.pop_value(), signature.parameter_types[i], *_ctx.current_cmp_unit, call_shape));
+            _ctx.gen_value(*arg), signature.parameter_types[i], *_ctx.current_cmp_unit, call_shape));
     }
 
     llvm::FunctionType *fn_type = _ctx.types->get_llvm_function_type(
@@ -1057,19 +1039,19 @@ void ExprCodegen::gen_builtin_call(AST::FunctionCallExprNode &node)
             return;
 
         case AST::BuiltinKind::t_law_invariant:
-            gen_assert_builtin(node, "loop invariant failed");
+            gen_invariant_builtin(node);
             return;
 
-        // a loop's measure is for a proof, and the program has nothing to do with it
+        // a loop's measure and a prover's assertion are for a proof, and the program has nothing to do with them
         case AST::BuiltinKind::t_law_decreases:
+        case AST::BuiltinKind::t_law_assert:
             return;
 
         case AST::BuiltinKind::t_crash_set_hook:
             if (node.arguments.empty() || node.arguments[0] == nullptr) {
                 throw _ctx.error(fmt::format("'set_hook' has no hook {}", _ctx.function_context()));
             }
-            node.arguments[0]->accept(*_ctx.visitor);
-            _ctx.push_scalar(_ctx.abort->swap_hook(_ctx.pop_scalar()));
+            _ctx.push_scalar(_ctx.abort->swap_hook(_ctx.gen_scalar(*node.arguments[0])));
             return;
 
         case AST::BuiltinKind::t_crash_take_hook:
@@ -1081,8 +1063,7 @@ void ExprCodegen::gen_builtin_call(AST::FunctionCallExprNode &node)
                 throw _ctx.error(fmt::format(
                     "'default_hook' has no info {}", _ctx.function_context()));
             }
-            node.arguments[0]->accept(*_ctx.visitor);
-            _ctx.abort->gen_default_hook(_ctx.pop_scalar());
+            _ctx.abort->gen_default_hook(_ctx.gen_scalar(*node.arguments[0]));
             return;
 
         case AST::BuiltinKind::t_ref_count:
@@ -1178,6 +1159,8 @@ void ExprCodegen::gen_builtin_call(AST::FunctionCallExprNode &node)
 
         // a law is retired before codegen, and nothing else may call this
         case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_defined:
+        case AST::BuiltinKind::t_law_fits:
             throw _ctx.error(fmt::format("a 'law::' builtin reached codegen {}", _ctx.function_context()));
 
         case AST::BuiltinKind::t_source_here:
@@ -1226,10 +1209,10 @@ void ExprCodegen::gen_dprint_builtin(AST::FunctionCallExprNode &node)
     // **no load, unlike gen_ref_count_builtin.** that arm wants the handle *out of* the slot; this one
     // wants the slot itself, because a struct is walked by GEP. what arrives is already the address:
     // the parameter is a borrow, so AST::CallResolver wrapped the argument in an AddrOfExprNode
-    node.arguments[0]->accept(*_ctx.visitor);
-    llvm::Value *address = _ctx.pop_scalar();
+    LValue place = _ctx.lvalues->gen_lent_place(*node.arguments[0]);
+    place.storage_type = subject;
 
-    _ctx.debug_print->gen_dprint(LValue{address, subject});
+    _ctx.debug_print->gen_dprint(place);
 
     // and nothing pushed: dprint returns void, exactly as `die` does, which is what makes it a statement
     // rather than an expression
@@ -1281,8 +1264,7 @@ void ExprCodegen::gen_ref_count_builtin(AST::FunctionCallExprNode &node, AST::Bu
     const AST::ValueType argument_type = node.arguments[0]->result_type();
     const AST::ValueType handle_type = AST::value_type_of(argument_type);
 
-    node.arguments[0]->accept(*_ctx.visitor);
-    llvm::Value *handle = _ctx.pop_scalar();
+    llvm::Value *handle = _ctx.gen_scalar(*node.arguments[0]);
 
     // read *through* the borrow. the parameter is `T&`, so what arrives is the address of the slot
     // holding the handle rather than the handle - one load short. the pointer adjuster inserts no deref
@@ -1332,8 +1314,7 @@ void ExprCodegen::gen_die_builtin(AST::FunctionCallExprNode &node)
     // a runtime string: fold the location around the bytes the program already holds. the
     // argument is a `string` by the declaration, so the window is the same two words `echo`
     // reads
-    message->accept(*_ctx.visitor);
-    llvm::Value *value = _ctx.pop_scalar();
+    llvm::Value *value = _ctx.gen_scalar(*message);
     const auto [bytes, size] = _ctx.gen_string_window(
         _ctx.string_as_view(value, message->result_type(), ""), "");
 
@@ -1353,8 +1334,29 @@ void ExprCodegen::gen_assert_builtin(AST::FunctionCallExprNode &node, const char
         throw _ctx.error(fmt::format("'assert' has no condition {}", _ctx.function_context()));
     }
 
-    node.arguments[0]->accept(*_ctx.visitor);
-    llvm::Value *condition = _ctx.pop_scalar();
+    gen_check(node, *node.arguments[0], headline);
+}
+
+void ExprCodegen::gen_invariant_builtin(AST::FunctionCallExprNode &node)
+{
+    if (!_ctx.options.assertions_enabled()) {
+        return;
+    }
+
+    if (node.arguments.empty() || node.arguments[0] == nullptr) {
+        throw _ctx.error(fmt::format("'law::invariant' has no condition {}", _ctx.function_context()));
+    }
+
+    // a conjunct's temporaries are bound inside it, since `&&` may skip its right side, so one left out
+    // takes its own retains and releases with it
+    for (AST::ExprNode *conjunct : AST::checked_invariant_conjuncts(node.arguments[0])) {
+        gen_check(node, *conjunct, "loop invariant failed");
+    }
+}
+
+void ExprCodegen::gen_check(AST::FunctionCallExprNode &node, AST::ExprNode &condition_expr, const char *headline)
+{
+    llvm::Value *condition = _ctx.gen_scalar(condition_expr);
 
     // stop on the *false* path, so the branch reads the way the source does
     const std::string detail = _ctx.abort->detail_of(node);
@@ -1478,8 +1480,11 @@ void ExprCodegen::gen_type_query_builtin(AST::FunctionCallExprNode &node, AST::B
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
         case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_defined:
+        case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
+        case AST::BuiltinKind::t_law_assert:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -1513,11 +1518,9 @@ LValue ExprCodegen::gen_raw_place(AST::FunctionCallExprNode &node, const char *n
             name, place_type.get_type_desciption(), _ctx.function_context()));
     }
 
-    node.arguments[0]->accept(*_ctx.visitor);
-
     // the *pointee*, which is what both callers want: the address names a slot holding a `T`, and
     // `place_type` is the borrow that reached it
-    return LValue{ _ctx.pop_scalar(), AST::value_type_of(place_type) };
+    return _ctx.lvalues->gen_lent_place(*node.arguments[0]);
 }
 
 void ExprCodegen::gen_take_builtin(AST::FunctionCallExprNode &node)
@@ -1541,9 +1544,8 @@ void ExprCodegen::gen_init_builtin(AST::FunctionCallExprNode &node)
 {
     const LValue place = gen_raw_place(node, "init", 2);
 
-    node.arguments[1]->accept(*_ctx.visitor);
     CodegenValue value = _ctx.types->coerce_value(
-        _ctx.pop_value(),
+        _ctx.gen_value(*node.arguments[1]),
         node.arguments[1]->result_type(),
         place.storage_type,
         *_ctx.current_cmp_unit);
@@ -1582,7 +1584,7 @@ void ExprCodegen::gen_raw_memory_builtin(AST::FunctionCallExprNode &node, AST::B
     std::vector<llvm::Value *> args;
 
     for (size_t i = 0; i < node.arguments.size(); i++) {
-        node.arguments[i]->accept(*_ctx.visitor);
+        const CodegenValue argument = _ctx.gen_value(*node.arguments[i]);
 
         // by position rather than by kind: the block, where there is one, is always first
         const AST::ValueType &wanted = (i == 0 && kind != AST::BuiltinKind::t_alloc_bytes)
@@ -1590,7 +1592,7 @@ void ExprCodegen::gen_raw_memory_builtin(AST::FunctionCallExprNode &node, AST::B
             : size_type;
 
         args.push_back(_ctx.types->coerce_value(
-            _ctx.pop_value(), node.arguments[i]->result_type(), wanted, *_ctx.current_cmp_unit).scalar());
+            argument, node.arguments[i]->result_type(), wanted, *_ctx.current_cmp_unit).scalar());
     }
 
     // `free` returns void, so it pushes nothing - the one of the three that is a statement
@@ -1691,13 +1693,11 @@ void ExprCodegen::gen_exit_builtin(AST::FunctionCallExprNode &node)
 {
     // no argument check, for gen_raw_memory_builtin's reason: the declaration takes exactly one code, so
     // AST::CallResolver already refused every call that did not
-    node.arguments[0]->accept(*_ctx.visitor);
-
     // C's exit takes an `int`, which is `int32` here. the declaration already says so and
     // AST::CallResolver already coerced to it, so this is the last spelling difference rather than a
     // conversion
     llvm::Value *code = _ctx.types->coerce_value(
-        _ctx.pop_value(), node.arguments[0]->result_type(),
+        _ctx.gen_value(*node.arguments[0]), node.arguments[0]->result_type(),
         AST::ValueType(AST::ValueTypePrimitive::t_int32), *_ctx.current_cmp_unit).scalar();
 
     // pushes nothing and terminates the block, like `die` - the two ways a program stops share one
@@ -1708,10 +1708,8 @@ void ExprCodegen::gen_exit_builtin(AST::FunctionCallExprNode &node)
 void ExprCodegen::gen_stdio_write_failed_builtin(AST::FunctionCallExprNode &node)
 {
     // one int32 descriptor, already coerced by AST::CallResolver. pushes nothing: the declaration is void
-    node.arguments[0]->accept(*_ctx.visitor);
-
     llvm::Value *fd = _ctx.types->coerce_value(
-        _ctx.pop_value(), node.arguments[0]->result_type(),
+        _ctx.gen_value(*node.arguments[0]), node.arguments[0]->result_type(),
         AST::ValueType(AST::ValueTypePrimitive::t_int32), *_ctx.current_cmp_unit).scalar();
 
     _ctx.process->gen_stdio_write_failed(fd);
@@ -1841,10 +1839,8 @@ void ExprCodegen::gen_strong_expr(AST::StrongExprNode &node)
             operand_type.get_type_desciption(), _ctx.function_context()));
     }
 
-    node.operand->accept(*_ctx.visitor);
-
     _ctx.push_scalar(
-        _ctx.classes->gen_strong_upgrade(_ctx.pop_scalar(), operand_type.weak_target()));
+        _ctx.classes->gen_strong_upgrade(_ctx.gen_scalar(*node.operand), operand_type.weak_target()));
 }
 
 void ExprCodegen::gen_null_assert(llvm::Value *address, const TokenReference &at)
@@ -1921,6 +1917,13 @@ void ExprCodegen::gen_temporary_bind(AST::TemporaryBindExprNode &node)
     const bool has_value = _ctx.value_stack.size() > depth_before;
     CodegenValue value = has_value ? _ctx.pop_value() : CodegenValue{};
 
+    // a large value is where it was read from until somebody stores it, and that may be what ends now
+    if (value.is_aggregate() && !node.teardown.empty() && AST::is_place_expression(*AST::strip_implicit_casts(node.body))) {
+        const LValue slot{ _ctx.entry_alloca(value.aggregate_type, "bind.value"), node.body->result_type() };
+        _ctx.lvalues->gen_store(slot, value);
+        value = CodegenValue::aggregate(slot.address, value.aggregate_type, Provenance::t_typed);
+    }
+
     // the value out of the way *before* the drops rather than after: they are void calls and releases,
     // so they push nothing, and popping first keeps that a fact rather than a hope. it is also what
     // makes the ordering the node promises real - the body has read what it wanted out of the
@@ -1945,8 +1948,7 @@ void ExprCodegen::gen_logical_short_circuit(AST::BinaryExprNode &node)
     const char *done_name = is_and ? "and.done" : "or.done";
     const char *phi_name = is_and ? "and" : "or";
 
-    node.lhs->accept(*_ctx.visitor);
-    llvm::Value *left = _ctx.pop_scalar();
+    llvm::Value *left = _ctx.gen_scalar(*node.lhs);
 
     auto *rhs_block = llvm::BasicBlock::Create(*_ctx.llvm_context, rhs_name, function);
     auto *done_block = llvm::BasicBlock::Create(*_ctx.llvm_context, done_name, function);
@@ -1964,8 +1966,7 @@ void ExprCodegen::gen_logical_short_circuit(AST::BinaryExprNode &node)
 
     _ctx.set_insert_point(rhs_block);
     _ctx.coverage->instrument_branch(node, "rhs");
-    node.rhs->accept(*_ctx.visitor);
-    llvm::Value *right = _ctx.pop_scalar();
+    llvm::Value *right = _ctx.gen_scalar(*node.rhs);
     llvm::BasicBlock *rhs_end = _ctx.builder->GetInsertBlock();
     _ctx.builder->CreateBr(done_block);
 
@@ -1983,8 +1984,7 @@ void ExprCodegen::gen_null_coalesce(AST::NullCoalesceExprNode &node)
     const AST::ValueType lhs_type = node.lhs->result_type();
     const AST::ValueType result = node.result_type();
 
-    node.lhs->accept(*_ctx.visitor);
-    CodegenValue left_v = _ctx.pop_value();
+    CodegenValue left_v = _ctx.gen_value(*node.lhs);
 
     llvm::Type *result_llvm = _ctx.types->get_llvm_type(result, *_ctx.current_cmp_unit);
     const bool result_in_memory = aggregate_lives_in_memory(result_llvm, _ctx.layout());
@@ -2003,23 +2003,11 @@ void ExprCodegen::gen_null_coalesce(AST::NullCoalesceExprNode &node)
     // differ - `lookup($k) ?? 0` over an `int32?` and an untyped literal, or a nullable result the right
     // side made non-nullable
     //
-    // **present_value is the copy AST::OwnershipPass built over the payload place**, when a place
-    // left side still owns what extractvalue would alias. evaluated here and not before the branch,
-    // so a copy constructor's work does not run on the absent path. null is the common case: a
-    // computed left side, or a payload that copies as bytes, and unwrap is the whole of it
+    // the payload is taken as it is: AST::OwnershipPass made the left a value nobody else owns
     _ctx.set_insert_point(present_block);
 
-    CodegenValue unwrapped;
-    AST::ValueType present_type = AST::unwrapped_type_of(lhs_type);
-
-    if (node.present_value != nullptr) {
-        node.present_value->accept(*_ctx.visitor);
-        unwrapped = _ctx.pop_value();
-        present_type = node.present_value->result_type();
-    }
-    else {
-        unwrapped = _ctx.types->gen_unwrapped(left_v, lhs_type);
-    }
+    CodegenValue unwrapped = _ctx.types->gen_unwrapped(left_v, lhs_type);
+    const AST::ValueType present_type = AST::unwrapped_type_of(lhs_type);
 
     unwrapped = _ctx.types->coerce_value(
         unwrapped, present_type, result, *_ctx.current_cmp_unit);
@@ -2153,8 +2141,7 @@ void ExprCodegen::gen_optional_chain(AST::OptionalChainExprNode &node)
             value_ty);
         chain_place = _ctx.types->unwrapped_place(base_place, value_ty);
     } else {
-        node.base->accept(*_ctx.visitor);
-        CodegenValue base_v = _ctx.pop_value();
+        CodegenValue base_v = _ctx.gen_value(*node.base);
         has = _ctx.types->gen_has_value(base_v, base_type);
 
         // spilled to a slot rather than kept as a value: the continuation may call a method, and a
@@ -2190,14 +2177,14 @@ void ExprCodegen::gen_optional_chain(AST::OptionalChainExprNode &node)
     }
 
     _ctx.chain_base_slots[node.chain_base] = chain_place;
-    node.continuation->accept(*_ctx.visitor);
+    const std::optional<CodegenValue> answered = _ctx.try_gen_value(*node.continuation);
 
     const AST::ValueType reached_type = node.continuation->result_type();
     llvm::Value *reached = nullptr;
 
     if (has_value) {
         CodegenValue reached_v = _ctx.types->coerce_value(
-            _ctx.pop_value(), reached_type, result, *_ctx.current_cmp_unit);
+            answered.value(), reached_type, result, *_ctx.current_cmp_unit);
 
         if (result_in_memory) {
             _ctx.lvalues->gen_store(LValue{ result_slot, result }, reached_v);
@@ -2214,6 +2201,11 @@ void ExprCodegen::gen_optional_chain(AST::OptionalChainExprNode &node)
     // the absent arm runs **nothing at all** - that is the whole difference from `??`, which evaluates a
     // replacement. it only supplies the result type's empty value, and for a void chain not even that
     _ctx.set_insert_point(absent_block);
+
+    // but for the ends of what was made for it
+    for (const AST::NodeReference &end : node.ended_if_absent) {
+        end.node()->accept(*_ctx.visitor);
+    }
 
     llvm::Value *absent = nullptr;
 
@@ -2413,6 +2405,18 @@ void ExprCodegen::gen_match(AST::MatchExprNode &node)
     // the arms read its payload off storage rather than re-running whatever produced it
     node.subject->accept(*_ctx.visitor);
 
+    if (node.subject->made_flag != nullptr) {
+        const auto flag = _ctx.var_map.find(node.subject->made_flag);
+
+        if (flag == _ctx.var_map.end()) {
+            throw _ctx.error(fmt::format(
+                "the subject of a 'match' has no flag in scope {}", _ctx.function_context()));
+        }
+
+        const LValue made { flag->second, node.subject->made_flag->type(), Provenance::t_typed };
+        _ctx.lvalues->gen_store(made, CodegenValue::scalar(llvm::ConstantInt::getTrue(*_ctx.llvm_context)));
+    }
+
     // **the subject is a borrow whenever it named storage**, which AST::MatchResolution decided and this
     // reads back off the declaration's type rather than re-deciding. peeled through the one rule, so the
     // layout below is the enum's however the node reached it
@@ -2444,7 +2448,12 @@ void ExprCodegen::gen_match(AST::MatchExprNode &node)
 
     // the discriminant, read as the ordinary property it is - the same GEP any member read emits, which
     // is the whole dividend of `__tag` being in the layout rather than a shape codegen invents
-    LValue subject_place { subject_address, subject_type, Provenance::t_typed };
+    // a borrowed subject may itself be a payload, and then its tag shares bytes with another case too
+    const LValue subject_place {
+        subject_address,
+        subject_type,
+        subject_decl_type.is_pointer() ? Provenance::t_borrowed : Provenance::t_typed
+    };
     llvm::Value *tag = _ctx.lvalues->gen_load(
         _ctx.lvalues->property_place(
             _ctx.lvalues->structure_of(ct, subject_type),
@@ -2516,7 +2525,8 @@ void ExprCodegen::gen_match(AST::MatchExprNode &node)
             else {
                 arm.value->accept(*_ctx.visitor);
 
-                if (has_value) {
+                // a value that left on every way, as a `match` of nothing but leaving arms does, is none
+                if (has_value && !_ctx.block_is_terminated()) {
                     CodegenValue value = _ctx.types->coerce_value(
                         _ctx.pop_value(), arm.value->result_type(), result, *_ctx.current_cmp_unit);
 
@@ -2545,6 +2555,12 @@ void ExprCodegen::gen_match(AST::MatchExprNode &node)
     }
 
     _ctx.set_insert_point(done_block);
+
+    // where every arm left nothing comes here, and what is around it has to see that
+    if (llvm::pred_empty(done_block)) {
+        _ctx.builder->CreateUnreachable();
+        return;
+    }
 
     // a void match is a statement and pushes nothing, exactly as a void call does - so gen_scope's
     // stack-depth assertion stays true rather than being special-cased for this node

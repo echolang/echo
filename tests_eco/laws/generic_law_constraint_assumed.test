@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_law_constraint_assumed.eco::Box::irreflexive
+proven  main/generic_law_constraint_assumed.eco::Box::transitive
+proven  main/generic_law_constraint_assumed.eco::pick::not_below
+3 laws proven

@@ -1,0 +1,41 @@
+// a generic body's call is resolved in every instance, whatever the template could already see: a
+// non-generic overload that fits only at some T is no answer for the others
+
+struct Foo
+{
+    public int32 $n;
+}
+
+struct Box<T>
+{
+    public T $v;
+}
+
+function f(int32 $x) : string { return "int32"; }
+function f<U>(U $x) : string { return "any"; }
+function call<T>(T $x) : string { return f($x); }
+
+function h(const Box<Foo>& $b) : string { return "foo box"; }
+function h<T>(const Box<T>& $b) : string { return "any box"; }
+function call_box<T>(const Box<T>& $b) : string { return h($b); }
+
+function m(Box<int32>& $b) : string { return "int32 box"; }
+function m<T>(const Box<T>& $b) : string { return "any box"; }
+function call_mutable<T>(Box<T>& $b) : string { return m($b); }
+
+// the two answers differ in type, and the local takes the one its instance picked
+function kind(int32 $x) : int32 { return 7; }
+function kind<U>(U $x) : string { return 'other'; }
+function name_of<T>(T $x) : string { $k = kind($x); return "{$k}"; }
+
+echo call(5);
+echo call(true);
+echo call('s');
+echo call_box(Box<Foo>(Foo(1)));
+echo call_box(Box<int32>(3));
+Box<int32> $a = Box<int32>(1);
+Box<bool> $b = Box<bool>(true);
+echo call_mutable($a);
+echo call_mutable($b);
+echo name_of(5);
+echo name_of(true);

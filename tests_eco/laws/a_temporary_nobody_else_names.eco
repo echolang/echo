@@ -1,0 +1,19 @@
+// what a statement made for itself stays where it is, whatever stands beside it
+struct T { public string $s; public int32 $n; constructor(int32 $v) { $this->s = "a long text of its own {$v}"; $this->n = $v; } }
+
+function next(int32 $n) : int32 { $t = T($n); return $t->n + 1; }
+function plus(int32 $n) : int32 { return $n + 1; }
+function two(const int32& $a, int32 $b) : int32 { return $a * 10 + $b; }
+function pair(int32 $n) : array<int32> { return [$n, $n]; }
+
+function boxed(int32 $x) : int32 { return two(box<int32>($x)->get(), next(3)); }
+function counted(int32 $x) : int32 { return two(rc<T>(T($x))->value->n, next(3)); }
+function windowed(int32 $x) : int32 { return two(pair($x)->sub()[1], next(3)); }
+
+function answered() : int32 { return two(result<int32, bool>::ok(2)->unwrap(), plus(3)); }
+function element() : int32 { return two(pair(2)[1], plus(3)); }
+
+law answered::holds() => answered() == 24;
+law element::holds() => element() == 24;
+
+echo boxed(2) + counted(2) + windowed(2);

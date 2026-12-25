@@ -1,0 +1,44 @@
+// the same rule for methods, statics and operators called in a generic body
+
+struct Meter
+{
+    public int32 $n;
+
+    function add(int32 $x) : string { return 'int32'; }
+    function add<U>(U $x) : string { return 'any'; }
+    static function of(bool $x) : string { return 'bool'; }
+    static function of<U>(U $x) : string { return 'any'; }
+}
+
+struct Box<T>
+{
+    public T $v;
+}
+
+operator (const Meter& $a) + (const Box<int32>& $b) : string { return 'plus int32 box'; }
+operator<U> (const Meter& $a) + (const Box<U>& $b) : string { return 'plus any box'; }
+
+function all<T>(T $x) : string
+{
+    Meter $m = Meter(0);
+    $added = $m->add($x);
+    $made = Meter::of($x);
+    $sum = $m + Box<T>($x);
+    return "{$added}, {$made}, {$sum}";
+}
+
+struct Tagger<T>
+{
+    public T $v;
+
+    // no parameters of its own beats one that has some
+    function tag(string $x) : string { return 'string'; }
+    function tag<U>(U $x) : string { return 'any'; }
+    function go<U>(U $x) : string { return $this->tag($x); }
+}
+
+echo all(5);
+echo all(true);
+echo all('s');
+$t = Tagger<bool>(true);
+echo "{$t->go('a')} {$t->go(1)} {$t->tag('a')}";

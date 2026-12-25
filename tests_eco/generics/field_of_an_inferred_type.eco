@@ -1,0 +1,26 @@
+// a local whose type a constructor's call says: its optional fields are the instance's, not the template's
+struct Slot<T>
+{
+    public T? $p;
+    public T[2]? $two;
+    public array<T> $l;
+}
+
+$n = Slot<int32>(4, [1, 2], [3]);
+$v = guard $n->p else { die('absent'); }
+echo $v;
+
+$p = $n->p;
+const $w = guard $p else { die('absent'); }
+echo $w;
+
+$c = $n;
+$c->p = null;
+$c->two = null;
+echo $c->p == null;
+echo $c->two == null;
+echo $n->two == null;
+
+$s = Slot(str::from(9), ["a", "b"], []);
+$t = guard $s->p;
+echo $t->size();

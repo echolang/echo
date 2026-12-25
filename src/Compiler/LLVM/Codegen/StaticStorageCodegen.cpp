@@ -4,6 +4,7 @@
 #include "Compiler/LLVM/Codegen/AbortCodegen.h"
 #include "Compiler/LLVM/Codegen/TypeLowering.h"
 
+#include "AST/ASTZeroValue.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/StaticPropertyExprNode.h"
 #include "AST/VarDeclNode.h"
@@ -294,6 +295,24 @@ namespace Compiler::LLVM
 
         _ctx.builder->SetInsertPoint(slow);
         _ctx.builder->CreateCall(once_helper(), { guard, body });
+
+        // still in flight here is the initializer using its own static, whose zeroes are no value
+        if (AST::static_stops_in_flight(node.result_type())) {
+            llvm::LoadInst *after = _ctx.builder->CreateLoad(i64, guard, "after");
+            after->setAlignment(_ctx.layout().getABITypeAlign(i64));
+
+            if (threaded) {
+                after->setAtomic(llvm::AtomicOrdering::Acquire);
+            }
+
+            _ctx.abort->gen_abort_if(
+                _ctx.builder->CreateICmpNE(after, done_tok, "unseated"),
+                "fatal error",
+                "a static was used by its own initializer",
+                "static_unseated"
+            );
+        }
+
         _ctx.builder->CreateBr(done);
 
         _ctx.builder->SetInsertPoint(done);
@@ -382,6 +401,80 @@ namespace Compiler::LLVM
         return fn;
     }
 
+    llvm::Function *StaticStorageCodegen::written_helper()
+    {
+        constexpr const char *k_written_symbol = "__eco_static_written";
+
+        if (auto *existing = _ctx.current_module()->getFunction(k_written_symbol)) {
+            return existing;
+        }
+
+        llvm::Type *ptr = _ctx.opaque_ptr_type();
+        llvm::Type *i8 = llvm::Type::getInt8Ty(*_ctx.llvm_context);
+        llvm::Type *i1 = llvm::Type::getInt1Ty(*_ctx.llvm_context);
+        llvm::Type *size = _ctx.size_int_ty();
+
+        auto *fn = llvm::Function::Create(
+            llvm::FunctionType::get(i1, { ptr, size }, false),
+            llvm::GlobalValue::LinkOnceODRLinkage,
+            k_written_symbol,
+            _ctx.current_module());
+        fn->addFnAttr(llvm::Attribute::Cold);
+
+        llvm::IRBuilderBase::InsertPointGuard restore_point(*_ctx.builder);
+        _ctx.builder->SetCurrentDebugLocation(llvm::DebugLoc());
+
+        auto *entry = llvm::BasicBlock::Create(*_ctx.llvm_context, "entry", fn);
+        auto *look = llvm::BasicBlock::Create(*_ctx.llvm_context, "look", fn);
+        auto *next = llvm::BasicBlock::Create(*_ctx.llvm_context, "next", fn);
+        auto *done = llvm::BasicBlock::Create(*_ctx.llvm_context, "done", fn);
+
+        _ctx.builder->SetInsertPoint(entry);
+        _ctx.builder->CreateBr(look);
+
+        _ctx.builder->SetInsertPoint(look);
+        llvm::PHINode *at = _ctx.builder->CreatePHI(size, 2, "at");
+        at->addIncoming(llvm::ConstantInt::get(size, 0), entry);
+        llvm::Value *byte = _ctx.builder->CreateLoad(i8, _ctx.builder->CreateGEP(i8, fn->getArg(0), at), "byte");
+        llvm::Value *is_set = _ctx.builder->CreateICmpNE(byte, llvm::ConstantInt::get(i8, 0), "is.set");
+        _ctx.builder->CreateCondBr(is_set, done, next);
+
+        _ctx.builder->SetInsertPoint(next);
+        llvm::Value *after = _ctx.builder->CreateAdd(at, llvm::ConstantInt::get(size, 1), "after");
+        at->addIncoming(after, next);
+        _ctx.builder->CreateCondBr(_ctx.builder->CreateICmpULT(after, fn->getArg(1)), look, done);
+
+        _ctx.builder->SetInsertPoint(done);
+        llvm::PHINode *found = _ctx.builder->CreatePHI(i1, 2, "found");
+        found->addIncoming(llvm::ConstantInt::getTrue(*_ctx.llvm_context), look);
+        found->addIncoming(llvm::ConstantInt::getFalse(*_ctx.llvm_context), next);
+        _ctx.builder->CreateRet(found);
+
+        return fn;
+    }
+
+    void StaticStorageCodegen::gen_end_of_written(AST::StaticPropertyExprNode &node, AST::FunctionDeclNode &end)
+    {
+        llvm::GlobalVariable *storage = storage_for(node, symbol_for(node));
+        llvm::Type *size = _ctx.size_int_ty();
+        llvm::Function *in = _ctx.builder->GetInsertBlock()->getParent();
+
+        auto *written = llvm::BasicBlock::Create(*_ctx.llvm_context, "written", in);
+        auto *fresh = llvm::BasicBlock::Create(*_ctx.llvm_context, "fresh", in);
+
+        llvm::Value *is_written = _ctx.builder->CreateCall(
+            written_helper(),
+            { storage, llvm::ConstantInt::get(size, _ctx.layout().getTypeAllocSize(storage->getValueType())) },
+            "is.written"
+        );
+        _ctx.builder->CreateCondBr(is_written, written, fresh);
+
+        _ctx.set_insert_point(written);
+        _ctx.builder->CreateCall(declare_on_demand(&end));
+        _ctx.builder->CreateBr(fresh);
+        _ctx.set_insert_point(fresh);
+    }
+
     llvm::Value *StaticStorageCodegen::gen_address(AST::StaticPropertyExprNode &node)
     {
         // taken once and handed down: it is what the storage, the guard, the init function and the
@@ -389,6 +482,10 @@ namespace Compiler::LLVM
         const std::string symbol = symbol_for(node);
 
         llvm::GlobalVariable *storage = storage_for(node, symbol);
+
+        if (node.seats && AST::static_stops_in_flight(node.result_type())) {
+            return storage;
+        }
 
         // **one call, at the one place every access already goes through.** emitted here rather than
         // inline so gen_lvalue stays a pure address producer - see the header for why that matters

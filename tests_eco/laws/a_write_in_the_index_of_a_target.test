@@ -1,0 +1,51 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_write_in_the_index_of_a_target.eco::seen::is_a
+unprovable  main/a_write_in_the_index_of_a_target.eco::last::is_five
+proven  main/a_write_in_the_index_of_a_target.eco::quiet::is_three
+proven  main/a_write_in_the_index_of_a_target.eco::Counter::constructor::small
+unprovable  main/a_write_in_the_index_of_a_target.eco::Counter::step::small
+proven  main/a_write_in_the_index_of_a_target.eco::Counter::$zero::small
+3 laws proven, 3 not proven
+[error] LawReachesUnprovable  a_write_in_the_index_of_a_target.eco:13:5
+
+  The law 'seen::is_a' cannot be checked: it reaches a write to '$x' while '$r', which names its storage, is read after it, which a law would read as what it named before in 'seen'.
+
+  12 | }
+  13 | law seen::is_a(int32 $a) => seen($a) == $a;
+     :     ^^^^
+  14 | 
+
+   9 |     array<int32> $z = [0];
+  10 |     $z[up($x)] = 1;
+     :        -- reached here
+  11 |     return $r;
+
+[error] LawReachesUnprovable  a_write_in_the_index_of_a_target.eco:22:5
+
+  The law 'last::is_five' cannot be checked: it reaches a write to '$v' while a 'foreach' over it runs, which a law would read as what it held before in 'last'.
+
+  21 | }
+  22 | law last::is_five(int32 $a) => last($a) == 5;
+     :     ^^^^
+  23 | 
+
+  18 |     array<int32> $z = [0];
+  19 |     foreach ($v as &$x) { $z[up($v[1])] = $x; }
+     :                              -- reached here
+  20 |     return $z[0];
+
+[error] InvariantObligationUnchecked  a_write_in_the_index_of_a_target.eco:31:21
+
+  The method 'Counter::step()' cannot be checked against the invariant 'small' of 'Counter': a write to '$next' while '$now', which names its storage, is read after it, which a law would read as what it named before in 'step'.
+
+  30 | 
+  31 |     public function step() : void
+     :                     ^^^^
+  32 |     {
+
+  note: no law handed a 'Counter' is proven while one of its producers is not checked
+
+3 errors, nothing was compiled.

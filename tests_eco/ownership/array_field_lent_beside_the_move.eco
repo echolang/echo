@@ -1,0 +1,12 @@
+// the callee reads the array the caller had, whatever it does with the one it was handed
+struct Holder { public array<int32> $l; public string $s; }
+
+function ends(mv Holder $j) : void { }
+function first(const array<int32>& $l, mv Holder $j) : int32 { ends(mv $j); return $l[0] + $l[1]; }
+function said(const string& $s, mv Holder $j) : string { ends(mv $j); return $s; }
+
+$j = Holder([4, 5], str::from(7));
+echo first($j->l, mv $j);
+
+$k = Holder([4, 5], str::from(77));
+echo said($k->s, mv $k);

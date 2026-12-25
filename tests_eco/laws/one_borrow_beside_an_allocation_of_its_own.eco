@@ -1,0 +1,22 @@
+// lent one borrow, of an array already given back: the one it makes itself may be that very allocation
+function made(const int32& $x) : array<int32>
+{
+    int32 $was = $x;
+    array<int32> $a = [5];
+    $a->push($x - $was);
+    return $a;
+}
+
+law made::none(int32 $x) => made($x)[1] == 0;
+
+function read(const int32& $x) : int32
+{
+    return $x - $x;
+}
+
+law read::none(int32 $x) => read($x) == 0;
+
+array<int32> $q = [7];
+const int32& $r = $q[0];
+$q = [];
+echo made($r)->count();

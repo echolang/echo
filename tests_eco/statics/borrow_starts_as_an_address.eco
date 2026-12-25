@@ -1,0 +1,11 @@
+// a static borrow is seated by an address. handed a value, it wrote through the null its storage starts as
+struct Point { public int32 $x; }
+struct All { public static int32 $n = 1; public static Point $p = Point(4); }
+
+struct Fine { public static int32& $r = &All::$n; public static int32& $again = Fine::$r; }
+struct Value { public static int32& $r = All::$n; }
+struct Field { public static int32& $r = &All::$p->x; }
+struct Const { public static const int32& $r = 5; }
+struct Made<T> { public static int32& $r = All::$n; }
+
+echo Fine::$r + Fine::$again + Value::$r + Field::$r + Const::$r + Made<int32>::$r;

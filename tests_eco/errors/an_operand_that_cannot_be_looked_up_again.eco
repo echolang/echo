@@ -1,0 +1,30 @@
+// a place a match picks cannot be looked up again behind code that writes what it is picked by
+
+struct Row
+{
+    public string $name;
+}
+
+enum Which { case first; case picked; }
+
+class Table
+{
+    public array<Row> $rows;
+    public int32 $at = 0;
+}
+
+function grow(Table $t) : int32
+{
+    $t->rows[] = Row("c");
+    $t->at = 1;
+    return 1;
+}
+
+function rename(Row& $r, int32 $n) : void
+{
+    $r->name = "renamed {$n}";
+}
+
+$t = Table([Row("a"), Row("b")]);
+Which $w = .picked;
+rename(match ($w) { .first => $t->rows[0], .picked => $t->rows[$t->at as usize], }, grow($t));

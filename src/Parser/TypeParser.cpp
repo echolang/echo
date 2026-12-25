@@ -34,7 +34,7 @@ namespace
         AST::ValueType type;
         std::string spelling;
         const AST::TypeAliasDeclNode *alias = nullptr;
-        std::optional<AST::DeclarationOrigin> hidden_origin;
+        const AST::DeclarationOrigin *hidden_origin = nullptr;
 
         TypeNameSite(const TokenReference &token, AST::ValueType type, std::string spelling = {})
             : token(token), type(std::move(type)), spelling(std::move(spelling))
@@ -60,7 +60,7 @@ namespace
 
     // a type name the filtered lookup missed, asked of every module: the origin of the declaration
     // an unfiltered lookup finds. unresolved_type_name_refusal words it
-    std::optional<AST::DeclarationOrigin> hidden_type_origin(
+    const AST::DeclarationOrigin *hidden_type_origin(
         Parser::Payload &payload,
         const std::string &name,
         const AST::Namespace &from,
@@ -68,7 +68,7 @@ namespace
     )
     {
         if (payload.reach().is_everything()) {
-            return std::nullopt;
+            return nullptr;
         }
 
         const AST::Symbol *symbol = qualified
@@ -77,10 +77,10 @@ namespace
 
         if (symbol == nullptr || symbol->type() != AST::SymbolType::t_type
             || !symbol->node.has_type<AST::TypeDeclNode>()) {
-            return std::nullopt;
+            return nullptr;
         }
 
-        return symbol->node.get<AST::TypeDeclNode>().complex_type().declared_in;
+        return &symbol->node.get<AST::TypeDeclNode>().complex_type().declared_in;
     }
 
     AST::TypeDeclNode *nested_type_in_enclosing(Parser::Payload &payload, const std::string &name)
@@ -941,6 +941,13 @@ static AST::ValueType parse_array_suffix(Parser::Payload &payload, AST::ValueTyp
 {
     auto &cursor = payload.cursor;
 
+    // `const T[N]` is an array nobody writes, the way `const array<T>` is, and not one of `const T`
+    const bool is_const = type.is_const() && cursor.is_type(Token::Type::t_open_bracket);
+
+    if (is_const) {
+        type = AST::ValueType::make_mutable(type);
+    }
+
     while (cursor.is_type(Token::Type::t_open_bracket)) {
         const TokenReference at = cursor.current();
         cursor.skip();
@@ -1013,7 +1020,7 @@ static AST::ValueType parse_array_suffix(Parser::Payload &payload, AST::ValueTyp
         type = AST::ValueType::make_inline_array(std::move(type), std::move(length));
     }
 
-    return type;
+    return is_const ? AST::ValueType::make_const(type) : type;
 }
 
 // reads `<Arg, Arg, ...>` against `params`, cursor at the `<`. nullopt once reported
@@ -1792,7 +1799,7 @@ static std::optional<AST::ValueType> parse_value_type(
     AST::TypeDeclNode *user_type_decl = nullptr;
     const AST::TypeAliasDeclNode *alias_decl = nullptr;
     const AST::TypeParamDecl *type_param = nullptr;
-    std::optional<AST::DeclarationOrigin> hidden_origin;
+    const AST::DeclarationOrigin *hidden_origin = nullptr;
 
     // if it's not a primitive type, check for type parameters first
     if (!primitive_type.is_primitive() && !primitive_type.is_struct() && !primitive_type.is_class()) {

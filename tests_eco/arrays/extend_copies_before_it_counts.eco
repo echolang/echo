@@ -1,0 +1,27 @@
+struct Hub { static array<Gate> $list = []; static bool $on = false; }
+
+struct Gate
+{
+    public string $name;
+
+    constructor(string $name) { $this->name = $name; }
+
+    constructor(const Gate& $other)
+    {
+        $this->name = $other->name;
+
+        if (Hub::$on) {
+            Hub::$on = false;
+            echo Hub::$list->count();
+
+            foreach (Hub::$list as const &$gate) {
+                echo $gate->name;
+            }
+        }
+    }
+}
+
+array<Gate> $more = [Gate('abydos'), Gate('chulak')];
+Hub::$on = true;
+Hub::$list->extend($more);
+echo Hub::$list->count();

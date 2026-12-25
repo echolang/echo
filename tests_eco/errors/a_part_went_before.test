@@ -1,0 +1,67 @@
+expect: fail
+
+--- OUT --->
+[error] UseAfterMove  a_part_went_before.eco:12:21
+
+  '$a->mid->in' has been moved out of.
+
+  11 | 
+  12 | In $copy = $a->mid->in;
+     :                     ^^
+  13 | In $taken = mv $a->mid->in;
+
+[error] UseAfterMove  a_part_went_before.eco:13:25
+
+  '$a->mid->in' has been moved out of.
+
+  12 | In $copy = $a->mid->in;
+  13 | In $taken = mv $a->mid->in;
+     :                         ^^
+  14 | echo look($a->mid->in);
+
+[error] UseAfterMove  a_part_went_before.eco:14:20
+
+  '$a->mid->in' has been moved out of.
+
+  13 | In $taken = mv $a->mid->in;
+  14 | echo look($a->mid->in);
+     :                    ^^
+  15 | $a->mid->touch();
+
+[error] UseAfterMove  a_part_went_before.eco:15:5
+
+  '$a->mid' has been moved out of.
+
+  14 | echo look($a->mid->in);
+  15 | $a->mid->touch();
+     :     ^^^
+  16 | echo eat(mv $a->mid);
+
+[error] UseAfterMove  a_part_went_before.eco:16:17
+
+  '$a->mid' has been moved out of.
+
+  15 | $a->mid->touch();
+  16 | echo eat(mv $a->mid);
+     :                 ^^^
+  17 | 
+
+[error] ConditionalMove  a_part_went_before.eco:19:1
+
+  '$b->mid->in->l' owns a resource and is moved out of on only one branch, so nothing would destroy it on the other. Move it on every branch, or after the 'if'.
+
+  18 | // one side found it whole, one did not
+  19 | $b = Out(Mid(In("a", "b"), "c"), "d");
+     : ^^
+  20 | 
+
+[error] UseAfterMove  a_part_went_before.eco:25:20
+
+  '$b->mid->in' may have been moved out of.
+
+  24 | 
+  25 | echo look($b->mid->in);
+     :                    ^^
+  26 | 
+
+7 errors, nothing was compiled.

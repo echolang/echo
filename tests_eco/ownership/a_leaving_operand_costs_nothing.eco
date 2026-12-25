@@ -1,0 +1,13 @@
+// seats of a statement with an operand that leaves are gone after optimisation: a branch and the arithmetic
+struct Gate { public int32 $id; public int32 $w; constructor(int32 $id) { $this->id = $id; $this->w = $id * 2; } destructor() { $this->w = 0; } }
+enum E { case none; case some(int32 $n); }
+function link(const Gate& $a, int32 $n, const Gate& $b) : int32 { return $a->id * 100 + $n * 10 + $b->w; }
+
+#[export]
+function direct(int32 $k, int32 $m) : int32
+{
+    E $e = .none; if ($m > 0) { $e = E::some($m); }
+    return link(Gate($k), $k + match ($e) { .none => { return 0; }, .some($n) => $n }, Gate(3));
+}
+
+echo direct(1, 2);

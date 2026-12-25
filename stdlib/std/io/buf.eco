@@ -199,7 +199,7 @@ internal function read_from(raw_end $io, readwin& $w, ptr<uint8> $dst, usize $co
         }
 
         ptr<const uint8> $src = $w->buf->data();
-        mem::copy<uint8>($dst:$ + $done, ptr<uint8>($src:$ + $w->pos), $take);
+        mem::copy<uint8>($dst:$ + $done, $src:$ + $w->pos, $take);
         $w->pos = $w->pos + $take;
         $done = $done + $take;
     }

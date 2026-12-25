@@ -18,6 +18,7 @@
 
 #include <fmt/core.h>
 
+#include <algorithm>
 #include <cassert>
 
 namespace Compiler::LLVM
@@ -140,6 +141,16 @@ void DebugPrintCodegen::render(
         return;
     }
 
+    if (type.is_simd()) {
+        render_lanes(place, type, type_name, label);
+        return;
+    }
+
+    if (type.is_inline_array()) {
+        render_inline_array(place, type, type_name, label, depth);
+        return;
+    }
+
     if (type.has_property_layout()) {
         const AST::ComplexType *complex = type.get_complex_type();
         if (complex != nullptr) {
@@ -204,6 +215,61 @@ void DebugPrintCodegen::render_properties(
     }
 
     text(fmt::format("{}}}", indent_for(depth)));
+}
+
+void DebugPrintCodegen::render_inline_array(
+    const LValue &place,
+    const AST::ValueType &type,
+    std::string_view type_name,
+    std::string_view label,
+    size_t depth
+)
+{
+    const uint64_t count = type.bound_array_length().value_or(0);
+
+    if (count == 0) {
+        text(fmt::format("[{}] {}{{}}", type_name, label));
+        return;
+    }
+
+    const uint64_t shown = std::min(count, max_elements);
+    llvm::Type *array_ty = _ctx.types->get_llvm_type(type, *_ctx.current_cmp_unit);
+
+    text(fmt::format("[{}] {}{{\n", type_name, label));
+
+    for (uint64_t i = 0; i < shown; i++) {
+        llvm::Value *address = _ctx.builder->CreateConstInBoundsGEP2_64(array_ty, place.address, 0, i, "dprint.elem");
+
+        text(indent_for(depth + 1));
+        render(LValue{ address, type.array_element(), place.provenance }, fmt::format("[{}] = ", i), depth + 1);
+        text(_ctx.options.codegen.line_ending());
+    }
+
+    if (shown < count) {
+        text(fmt::format("{}<{} more>\n", indent_for(depth + 1), count - shown));
+    }
+
+    text(fmt::format("{}}}", indent_for(depth)));
+}
+
+void DebugPrintCodegen::render_lanes(
+    const LValue &place,
+    const AST::ValueType &type,
+    std::string_view type_name,
+    std::string_view label
+)
+{
+    llvm::Value *lanes = _ctx.lvalues->gen_load(place, "dprint.simd").scalar();
+    const uint64_t count = type.bound_simd_length().value_or(0);
+
+    text(fmt::format("[{}] {}{{", type_name, label));
+
+    for (uint64_t i = 0; i < count; i++) {
+        text(i == 0 ? "" : ", ");
+        render_primitive(_ctx.builder->CreateExtractElement(lanes, i, "dprint.lane"), type.simd_element());
+    }
+
+    text("}");
 }
 
 void DebugPrintCodegen::render_property(

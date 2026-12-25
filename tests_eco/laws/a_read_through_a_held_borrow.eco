@@ -1,0 +1,46 @@
+// reading what a held borrow names is the value it names, and a write to the holder's own fields or to storage
+// beside it is an ordinary write
+struct Spot { public int32 $a; public int32 $b; }
+struct Holder { public Spot& $of; public int32 $n; }
+
+function read() : int32
+{
+    Spot $s = Spot(1, 2);
+    Holder $h = Holder(&$s, 3);
+    return $h->of->a + $h->n;
+}
+
+law read::is() => read() == 4;
+
+function own_field(Spot $s) : int32
+{
+    Holder $h = Holder(&$s, 3);
+    $h->n = 5;
+    return $h->of->b + $h->n;
+}
+
+law own_field::is(Spot $s) where $s->b < 100 => own_field($s) == $s->b + 5;
+
+function beside(Spot $s) : int32
+{
+    Spot $t = $s;
+    Holder $h = Holder(&$s, 3);
+    $t->a = 9;
+    return $h->of->a;
+}
+
+law beside::is(Spot $s) => beside($s) == $s->a;
+
+function set(Spot& $s) : void
+{
+    $s->a = 7;
+}
+
+function lent(Spot $s) : int32
+{
+    set($s);
+    Holder $h = Holder(&$s, 3);
+    return $h->of->a;
+}
+
+law lent::is(Spot $s) => lent($s) == 7;

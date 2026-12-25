@@ -1,0 +1,32 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/generic_law_owes_an_answer_a_value.eco::w::total
+0 laws proven, 1 not proven
+[error] LawOperationNotShownDefined  generic_law_owes_an_answer_a_value.eco:23:5
+
+  The law 'Bad::width$total' reaches a division by zero in 'width', and nothing shows that it cannot happen.
+
+  22 | 
+  23 | law w::total<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+     :     ^
+  24 | 
+
+  13 |     {
+  14 |         return 10 / $this->z;
+     :                   - reached here
+  15 |     }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] generic_law_owes_an_answer_a_value.eco:23:5
+
+  The law 'w::total' reads its parameters' 'width' as having a value wherever it is handed one, and that is not proven of 'Bad', a type of this program in their range.
+
+  22 | 
+  23 | law w::total<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+     :     ^
+  24 | 
+
+2 errors, nothing was compiled.

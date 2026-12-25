@@ -1,0 +1,39 @@
+flags: --track-allocations
+
+--- OUT --->
+end 1
+end 2
+end 3
+55
+-
+end 6
+end 5
+end 1
+end 2
+end 3
+65
+-
+end 6
+end 5
+end 1
+end 2
+end 3
+35
+-
+end 6
+end 5
+end 1
+end 2
+end 3
+text two, on the heap 5
+-
+end 6
+end 5
+end 1
+end 2
+end 3
+6
+-
+end 7
+end 6
+0

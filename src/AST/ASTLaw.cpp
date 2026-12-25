@@ -7,17 +7,28 @@
 #include "AST/ASTConformance.h"
 #include "AST/ASTDetach.h"
 #include "AST/ASTFile.h"
+#include "AST/ASTLawCarrier.h"
 #include "AST/ASTMemberLookup.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTNamespace.h"
 #include "AST/ASTNodeReference.h"
+#include "AST/ASTOps.h"
+#include "AST/ASTPlaceExpr.h"
 #include "AST/ASTRecursiveVisitor.h"
+#include "AST/ASTCopy.h"
+#include "AST/ASTRunWalk.h"
+#include "AST/ASTRunningCode.h"
 #include "AST/ASTSymbol.h"
+#include "AST/ASTTypeInvariant.h"
+#include "AST/ASTUnseenCode.h"
 #include "AST/AttributeNode.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
+#include "AST/OperatorNode.h"
 #include "AST/ReturnNode.h"
 #include "AST/ScopeNode.h"
+#include "AST/StaticPropertyExprNode.h"
+#include "AST/TemporaryBindExprNode.h"
 #include "AST/TypeDeclNode.h"
 #include "AST/VarDeclNode.h"
 
@@ -150,6 +161,13 @@ AST::LawTargets AST::resolve_law_targets(AST::Bundle &bundle, const AST::Functio
     return targets;
 }
 
+std::string AST::reached_name(const AST::FunctionDeclNode &decl)
+{
+    return decl.is_init() && decl.owner_type != nullptr
+        ? fmt::format("{}::init", decl.owner_type->name.value_or("<anonymous>"))
+        : decl.func_name();
+}
+
 std::string AST::law_display_name(const AST::FunctionDeclNode &decl)
 {
     const std::string decorated = decl.func_name();
@@ -192,6 +210,13 @@ AST::LawStatement AST::law_statement_of(const AST::FunctionDeclNode &law)
         }
         else if (child.has_type<AST::ReturnNode>()) {
             statement.claim = child.get<AST::ReturnNode>().expr;
+        }
+        else if (child.has_type<AST::ScopeNode>()) {
+            auto &hoist = child.get<AST::ScopeNode>();
+
+            if (!hoist.children.empty() && hoist.children.back().has_type<AST::ReturnNode>()) {
+                statement.claim = hoist.children.back().get<AST::ReturnNode>().expr;
+            }
         }
     }
 
@@ -274,6 +299,68 @@ std::optional<std::string> AST::law_same_refusal(
            "Compare them with '==' here.";
 }
 
+AST::FunctionCallExprNode *AST::call_under(AST::ExprNode *expr)
+{
+    for (size_t depth = 0; expr != nullptr && depth < 16; depth++) {
+        expr = strip_implicit_casts(expr);
+
+        switch (expr->get_node_type()) {
+        case NodeType::n_expr_call:
+            return static_cast<FunctionCallExprNode *>(expr);
+
+        case NodeType::n_expr_addrof:
+            expr = static_cast<AddrOfExprNode *>(expr)->operand;
+            break;
+
+        case NodeType::n_expr_deref:
+            expr = static_cast<DerefExprNode *>(expr)->operand;
+            break;
+
+        case NodeType::n_expr_temp_bind:
+            expr = static_cast<TemporaryBindExprNode *>(expr)->body;
+            break;
+
+        default:
+            return nullptr;
+        }
+    }
+
+    return nullptr;
+}
+
+AST::FunctionCallExprNode *AST::law_defined_operand(const AST::FunctionCallExprNode &call)
+{
+    if (builtin_kind_of(call.decl) != BuiltinKind::t_law_defined || call.arguments.size() != 1) {
+        return nullptr;
+    }
+
+    return call_under(call.arguments[0]);
+}
+
+std::optional<std::string> AST::law_defined_refusal(
+    const AST::FunctionCallExprNode &call,
+    const AST::FunctionDeclNode *current_function
+)
+{
+    const std::optional<BuiltinKind> kind = builtin_kind_of(call.decl);
+
+    if (kind != BuiltinKind::t_law_defined && kind != BuiltinKind::t_law_fits) {
+        return std::nullopt;
+    }
+
+    if (current_function != nullptr && current_function->is_law_or_proof()) {
+        return std::nullopt;
+    }
+
+    if (kind == BuiltinKind::t_law_fits) {
+        return "'law::fits' states that a program can hold every sequence in its argument, and only a law or a "
+               "proof can state that.";
+    }
+
+    return "'law::defined' states that evaluating its argument reaches no stop, and only a law or a proof "
+           "can state that.";
+}
+
 std::optional<std::string> AST::law_decreases_refusal(
     const AST::FunctionCallExprNode &call,
     const AST::FunctionDeclNode *current_function,
@@ -308,6 +395,101 @@ std::optional<std::string> AST::law_invariant_refusal(const AST::FunctionCallExp
 
     return "'law::invariant' states what holds each time a loop's condition is tested, so it is the first "
            "thing in the body of a 'while' or a 'for'.";
+}
+
+bool AST::is_specification(const AST::FunctionDeclNode *decl)
+{
+    return decl != nullptr && decl->is_specification;
+}
+
+std::optional<std::string> AST::specification_call_refusal(
+    const AST::FunctionDeclNode &callee,
+    const AST::FunctionDeclNode *current_function,
+    bool in_law_step
+)
+{
+    if (!is_specification(&callee) || in_law_step) {
+        return std::nullopt;
+    }
+
+    if (current_function != nullptr && (current_function->is_law_or_proof() || is_specification(current_function))) {
+        return std::nullopt;
+    }
+
+    return fmt::format(
+        "'{}' is a 'law function', which no program runs: only a law, a proof, another 'law function' "
+        "or a 'law::' step's argument can call it.",
+        callee.namespaced_func_name()
+    );
+}
+
+std::optional<std::string> AST::static_constant_refusal(const AST::StaticPropertyExprNode &node)
+{
+    if (node.decl == nullptr) {
+        return "a static property that did not parse";
+    }
+
+    if (!node.result_type().is_const()) {
+        return fmt::format(
+            "the static property '{}', which is not 'const': it is shared state any function may write",
+            node.decl->name_full()
+        );
+    }
+
+    // one storage for the process, and the image seats it too, with what its own version writes
+    if (node.owner.has_complex_type() && AST::is_unseen_type(*node.owner.get_complex_type())) {
+        return fmt::format(
+            "the static property '{}' of a framework, which a later version of its image may start at another value",
+            node.decl->name_full()
+        );
+    }
+
+    return std::nullopt;
+}
+
+std::vector<AST::ExprNode *> AST::checked_invariant_conjuncts(AST::ExprNode *holds)
+{
+    std::vector<ExprNode *> conjuncts;
+    std::vector<ExprNode *> pending { holds };
+
+    // left to right, so the first conjunct that calls a specification ends the list
+    while (!pending.empty()) {
+        ExprNode *expr = pending.back();
+        pending.pop_back();
+
+        if (expr == nullptr) {
+            continue;
+        }
+
+        ExprNode *peeled = strip_implicit_casts(expr);
+
+        if (peeled->get_node_type() == NodeType::n_expr_binary) {
+            auto *bin = static_cast<BinaryExprNode *>(peeled);
+
+            if (bin->op_node != nullptr && bin->op_node->op != nullptr
+                && bin->op_node->op->type == Token::Type::t_logical_and) {
+                pending.push_back(bin->rhs);
+                pending.push_back(bin->lhs);
+                continue;
+            }
+        }
+
+        CollectCalls collect;
+        expr->accept(collect);
+
+        const bool specifies = std::any_of(collect.calls.begin(), collect.calls.end(), [](const FunctionCallExprNode *call) {
+            return is_specification(call->decl);
+        });
+
+        if (specifies) {
+            return conjuncts;
+        }
+
+        conjuncts.push_back(expr);
+    }
+
+    // none calls one: the condition as written, one check
+    return { holds };
 }
 
 std::vector<const AST::FunctionCallExprNode *> AST::leading_loop_steps(const AST::ScopeNode &body)
@@ -367,6 +549,75 @@ std::unordered_set<const AST::FunctionDeclNode *> AST::axiom_vouched_functions(A
     return vouched;
 }
 
+std::vector<const AST::FunctionDeclNode *> AST::law_statement_callees(const AST::FunctionDeclNode &law)
+{
+    std::vector<const AST::FunctionDeclNode *> callees;
+
+    for (const AST::FunctionCallExprNode *call : calls_in_statement(law)) {
+        if (call->decl != nullptr) {
+            callees.push_back(call->decl);
+        }
+    }
+
+    return callees;
+}
+
+std::vector<const AST::FunctionDeclNode *> AST::law_statement_runs(const AST::FunctionDeclNode &law)
+{
+    const LawStatement statement = law_statement_of(law);
+    std::vector<Node *> written(statement.premises.begin(), statement.premises.end());
+    written.push_back(statement.claim);
+
+    std::vector<const FunctionDeclNode *> found = functions_run_by(written);
+
+    // what ends in the statement, or in a `law function`, ends in no program
+    std::erase_if(found, [](const FunctionDeclNode *run) { return RunningCode::is_teardown(*run); });
+
+    for (size_t i = 0; i < found.size(); i++) {
+        if (!is_specification(found[i])) {
+            continue;
+        }
+
+        for (const FunctionDeclNode *run : functions_run_by(*found[i])) {
+            // nor is a copy made there
+            const bool planted = RunningCode::is_teardown(*run) || AST::is_copy_function(run);
+
+            if (!planted && std::find(found.begin(), found.end(), run) == found.end()) {
+                found.push_back(run);
+            }
+        }
+    }
+
+    return found;
+}
+
+std::vector<const AST::FunctionDeclNode *> AST::law_subjects(AST::Bundle &bundle, const AST::FunctionDeclNode &law)
+{
+    std::vector<const FunctionDeclNode *> found = law_statement_runs(law);
+
+    const auto add = [&](const FunctionDeclNode *decl) {
+        if (std::find(found.begin(), found.end(), decl) == found.end()) {
+            found.push_back(decl);
+        }
+    };
+
+    for (const FunctionDeclNode *target : resolve_law_targets(bundle, law, nullptr).decls) {
+        // a requirement's answers are what a claim about it runs
+        if (target->is_interface_requirement()) {
+            continue;
+        }
+
+        if (target->is_generic()) {
+            std::for_each(target->instances.begin(), target->instances.end(), add);
+        }
+        else {
+            add(target);
+        }
+    }
+
+    return found;
+}
+
 AST::FunctionDeclNode *AST::find_inherited_law(const AST::ComplexType &conformer, const std::string &name)
 {
     const std::string wanted = law_function_name(name);
@@ -397,7 +648,37 @@ std::vector<AST::LawObligation> AST::law_obligations(AST::Bundle &bundle)
         }
 
         for (AST::TypeDeclNode *node : module->nodes.of_type<AST::TypeDeclNode>()) {
-            AST::ComplexType &conformer = node->complex_type();
+            AST::ComplexType &declared = node->complex_type();
+
+            // a generic conformer owes its laws at its parameters' carriers, under their constraints' laws
+            AST::LawCarriers carriers;
+            AST::ComplexType *at_carriers = nullptr;
+
+            if (node->is_generic() && node->name_token.has_value()) {
+                bool owes = false;
+
+                for (const AST::ValueType &interface : declared.conformances()) {
+                    owes = owes || (interface.is_interface()
+                        && !interface.get_complex_type()->template_or_self()->law_members().empty());
+                }
+
+                if (owes) {
+                    carriers = law_carriers_of(
+                        bundle,
+                        *module,
+                        declared.type_parameters,
+                        declared.ast_namespace,
+                        declared.declared_in,
+                        *node->name_token
+                    );
+
+                    if (!carriers.carriers.empty()) {
+                        at_carriers = types.get_or_create_instantiation(&declared, carriers.carriers);
+                    }
+                }
+            }
+
+            AST::ComplexType &conformer = at_carriers != nullptr ? *at_carriers : declared;
 
             for (const AST::ValueType &interface : conformer.conformances()) {
                 if (!interface.is_interface()) {
@@ -405,14 +686,15 @@ std::vector<AST::LawObligation> AST::law_obligations(AST::Bundle &bundle)
                 }
 
                 const auto &laws = interface.get_complex_type()->template_or_self()->law_members();
+                const bool unread = node->is_generic() && at_carriers == nullptr;
 
                 // an unanswered requirement is the type checker's to report, and leaves nothing to state
-                if (laws.empty() || (!node->is_generic()
+                if (laws.empty() || (!unread
                         && first_unmet_requirement(&conformer, interface, types, &bundle.collector.functions))) {
                     continue;
                 }
 
-                const AST::TypeSubstitution bound = node->is_generic()
+                const AST::TypeSubstitution bound = unread
                     ? AST::TypeSubstitution {}
                     : conformance_bindings(&conformer, interface, types).substitution;
 
@@ -426,17 +708,20 @@ std::vector<AST::LawObligation> AST::law_obligations(AST::Bundle &bundle)
                     obligation.module = module.get();
                     obligation.law = law;
 
-                    for (AST::FunctionDeclNode *proof : conformer.law_members()) {
+                    for (AST::FunctionDeclNode *proof : declared.law_members()) {
                         if (proof->is_proof() && proof->proven_law != nullptr
                             && (proof->proven_law == law || proof->proven_law->template_ref == law)) {
                             obligation.proof = proof;
                         }
                     }
 
-                    if (node->is_generic()) {
-                        obligation.unchecked = "a generic type is not checked yet";
+                    if (unread) {
+                        obligation.unchecked = carriers.refusal.empty() ? "a generic type is not checked yet" : carriers.refusal;
                     }
                     else {
+                        obligation.carriers = carriers.carriers;
+                        obligation.assumed = law_carrier_assumptions(carriers.carriers);
+
                         for (const AST::TypeParamDecl *param : law->type_parameters) {
                             if (const AST::ValueType *argument = bound.lookup(param)) {
                                 obligation.arguments.push_back(*argument);
@@ -455,6 +740,24 @@ std::vector<AST::LawObligation> AST::law_obligations(AST::Bundle &bundle)
     }
 
     return owed;
+}
+
+namespace
+{
+    // what an unchecked module keeps for a checked law: an interface's template, an axiom, a struct's
+    // invariant, and a law of no type with its proof, which may be lent. a conformer's proof is owed
+    // only where it is checked
+    bool lendable(const AST::FunctionDeclNode &decl)
+    {
+        // an invariant is what a checked law assumes of a value of its type
+        if (decl.is_generic() || AST::law_is_axiom(decl) || AST::law_is_invariant(decl)) {
+            return true;
+        }
+
+        const AST::FunctionDeclNode *law = decl.is_proof() ? decl.proven_law : &decl;
+
+        return law != nullptr && law->law_owner == nullptr;
+    }
 }
 
 void AST::retire_laws(AST::Bundle &bundle, const std::set<std::string> &keeping)
@@ -482,7 +785,7 @@ void AST::retire_laws(AST::Bundle &bundle, const std::set<std::string> &keeping)
 
                 const auto &decl = child.get<AST::FunctionDeclNode>();
 
-                return !decl.is_law_or_proof() || ((decl.is_generic() || law_is_axiom(decl)) && !keeping.empty());
+                return !decl.is_law_or_proof() || (!keeping.empty() && lendable(decl));
             });
 
             for (auto it = retired; it != children.end(); ++it) {

@@ -1,0 +1,145 @@
+// every way an element ends, and its destructor writes the container it was in. each line: how many there are, and their sum
+struct S
+{
+    static int32 $live = 0;
+    static extern function<void()>? $act = null;
+    static array<I> $a = [];
+    static map<int32, I> $m = [];
+    static ordered_map<int32, I> $o = [];
+    static stable_array<I> $s = stable_array<I>();
+    static map<I, int32> $k = [];
+    static ordered_map<I, int32> $ok = [];
+    static I? $t = null;
+    static box<I>? $b = null;
+    static I $w = I(0);
+    static result<I, int32> $u = .error(1);
+    static R $row = R(I(0), 0);
+    static T $two = T();
+}
+
+struct R { public I $i; public int32 $n; }
+struct T { public I[2] $i = [I(0), I(0)]; }
+
+struct I
+{
+    public int32 $n;
+    public string $s;
+    constructor(int32 $n) { $this->n = $n; $this->s = "item {$n} with a tail that is long enough"; S::$live = S::$live + 1; }
+    constructor(const I& $o) { $this->n = $o->n; $this->s = $o->s; S::$live = S::$live + 1; }
+    destructor()
+    {
+        S::$live = S::$live - 1;
+        if ($this->n == 1 && S::$act != null) {
+            extern function<void()> $f = guard S::$act else { return; };
+            S::$act = null;
+            $f();
+        }
+    }
+}
+
+extension I
+{
+    operator (const I& $a) == (const I& $b) : bool { return $a->n == $b->n; }
+    public function hash::of(const I& $k) : uint64 { return hash::of($k->n); }
+}
+
+function more_a() : void { int32 $i = 0; while ($i < 40) { S::$a[] = I(100 + $i); $i = $i + 1; } }
+function more_m() : void { int32 $i = 0; while ($i < 40) { S::$m[100 + $i] = I(100 + $i); $i = $i + 1; } }
+function more_o() : void { int32 $i = 0; while ($i < 40) { S::$o[100 + $i] = I(100 + $i); $i = $i + 1; } }
+function more_s() : void { int32 $i = 0; while ($i < 40) { S::$s[] = I(100 + $i); $i = $i + 1; } }
+function more_k() : void { int32 $i = 0; while ($i < 40) { S::$k[I(100 + $i)] = $i; $i = $i + 1; } }
+function more_ok() : void { int32 $i = 0; while ($i < 40) { S::$ok[I(100 + $i)] = $i; $i = $i + 1; } }
+
+function all() : string
+{
+    int32 $sum = 0;
+    usize $c = S::$a->count() + S::$m->count() + S::$o->count() + S::$s->count() + S::$k->count() + S::$ok->count();
+    foreach (S::$a as const &$x) { $sum = $sum + $x->n; assert($x->s == "item {$x->n} with a tail that is long enough"); }
+    foreach (S::$m as $k => const &$x) { $sum = $sum + $x->n; assert($k == $x->n || $k == 1); assert($x->s == "item {$x->n} with a tail that is long enough"); }
+    foreach (S::$o as $k => const &$x) { $sum = $sum + $x->n; assert($k == $x->n || $k == 1); assert($x->s == "item {$x->n} with a tail that is long enough"); }
+    foreach (S::$s as const &$x) { $sum = $sum + $x->n; assert($x->s == "item {$x->n} with a tail that is long enough"); }
+    foreach (S::$k as $k => $v) { $sum = $sum + $k->n; assert($k->s == "item {$k->n} with a tail that is long enough"); assert(S::$k[$k] == $v); }
+    foreach (S::$ok as $k => $v) { $sum = $sum + $k->n; assert($k->s == "item {$k->n} with a tail that is long enough"); assert(S::$ok[$k] == $v); }
+    return "{$c} {$sum}";
+}
+
+function wipe() : void { S::$act = null; S::$a->clear(); S::$m->clear(); S::$o->clear(); S::$s->clear(); S::$k->clear(); S::$ok->clear(); }
+
+function show(string $name) : void
+{
+    string $x = all();
+    echo "{$name}: {$x}";
+    wipe();
+}
+
+function fill_a() : void { S::$a[] = I(1); S::$a[] = I(2); S::$a[] = I(3); S::$act = &more_a; }
+function fill_m() : void { S::$m[1] = I(1); S::$m[2] = I(2); S::$m[3] = I(3); S::$act = &more_m; }
+function fill_o() : void { S::$o[1] = I(1); S::$o[2] = I(2); S::$o[3] = I(3); S::$act = &more_o; }
+function fill_s() : void { S::$s[] = I(1); S::$s[] = I(2); S::$s[] = I(3); S::$act = &more_s; }
+function fill_k() : void { S::$k[I(1)] = 1; S::$k[I(2)] = 2; S::$k[I(3)] = 3; S::$act = &more_k; }
+function fill_ok() : void { S::$ok[I(1)] = 1; S::$ok[I(2)] = 2; S::$ok[I(3)] = 3; S::$act = &more_ok; }
+
+function late0() : void { S::$t = I(5); }
+function late1() : void { S::$b = box(I(5)); }
+function late2() : void { S::$w = I(5); }
+function late3() : void { S::$u = .ok(I(5)); }
+function late4() : void { S::$row = R(I(5), 5); }
+function late5() : void { S::$row->i = I(5); }
+function late6() : void { S::$two->i[0] = I(5); S::$two->i[1] = I(6); }
+
+function run() : void
+{
+    fill_a(); S::$a[0] = I(9); show('a []');
+    fill_a(); { I& $r = S::$a->at(0); $r = I(9); } show('a at');
+    fill_a(); S::$a->clear(); show('a clear');
+    fill_a(); S::$a->truncate(0); show('a truncate');
+    fill_a(); { S::$a->remove(0); } show('a remove');
+    fill_a(); { S::$a->pluck(0); } show('a pluck');
+    fill_a(); S::$a->truncate(1); { S::$a->pop(); } show('a pop');
+    fill_a(); S::$a = [I(8)]; show('a =');
+    fill_a(); S::$a = []; show('a = []');
+    fill_m(); S::$m[1] = I(9); show('m []');
+    fill_m(); S::$m->set(1, I(9)); show('m set');
+    fill_m(); { int32 $e = 1; I& $r = S::$m->at($e); $r = I(9); } show('m at');
+    fill_m(); S::$m->clear(); show('m clear');
+    fill_m(); { S::$m->remove(1); } show('m remove');
+    fill_m(); { S::$m->take(1); } show('m take');
+    fill_m(); S::$m = []; show('m =');
+    fill_m(); map<int32, I> $x = [1 => I(9)]; S::$m->extend($x); show('m extend');
+    fill_o(); S::$o[1] = I(9); show('o []');
+    fill_o(); S::$o->set(1, I(9)); show('o set');
+    fill_o(); { int32 $e = 1; I& $r = S::$o->at($e); $r = I(9); } show('o at');
+    fill_o(); S::$o->clear(); show('o clear');
+    fill_o(); { S::$o->remove(1); } show('o remove');
+    fill_o(); { S::$o->take(1); } show('o take');
+    fill_o(); S::$o = []; show('o =');
+    fill_s(); S::$s[0] = I(9); show('s []');
+    fill_s(); { I& $r = S::$s->at(0); $r = I(9); } show('s at');
+    fill_s(); S::$s->clear(); show('s clear');
+    fill_s(); S::$s->truncate(0); show('s truncate');
+    fill_s(); S::$s->truncate(1); { S::$s->pop(); } show('s pop');
+    fill_s(); S::$s = stable_array<I>(); show('s =');
+    fill_k(); S::$k->clear(); show('k clear');
+    fill_k(); { S::$k->remove(I(1)); } show('k remove');
+    fill_k(); { S::$k->take(I(1)); } show('k take');
+    fill_k(); S::$k = []; show('k =');
+    fill_ok(); S::$ok->clear(); show('ok clear');
+    fill_ok(); { S::$ok->remove(I(1)); } show('ok remove');
+    fill_ok(); { S::$ok->take(I(1)); } show('ok take');
+    fill_ok(); S::$ok = []; show('ok =');
+
+    S::$t = I(1); S::$act = &late0; S::$t = null;
+    echo S::$t?->n ?? -1; S::$t = null;
+    S::$b = box(I(1)); S::$act = &late1; S::$b = null;
+    echo S::$b != null; S::$b = null;
+    S::$w = I(1); S::$act = &late2; S::$w = I(4); echo S::$w->n;
+    S::$u = .ok(I(1)); S::$act = &late3; S::$u = .error(3);
+    int32 $q = match (S::$u) { .ok($i) => $i->n, .error($e) => $e }; echo $q; S::$u = .error(1);
+    S::$row = R(I(1), 1); S::$act = &late4; S::$row = R(I(4), 4); echo S::$row->n + S::$row->i->n;
+    S::$row->i = I(1); S::$act = &late5; S::$row->i = I(4); echo S::$row->i->n;
+    S::$two->i[0] = I(1); S::$act = &late6; S::$two->i[0] = I(4); echo S::$two->i[0]->n * 10 + S::$two->i[1]->n;
+}
+
+run();
+S::$row = R(I(0), 0);
+echo S::$live;

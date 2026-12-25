@@ -739,27 +739,89 @@ AST::FunctionCallExprNode *Parser::try_parse_filed_law_call(Parser::Payload &pay
         return nullptr;
     }
 
-    std::string spelled;
+    std::vector<std::string> segments;
 
     for (size_t offset = 0; offset < length; offset += 2) {
-        spelled += (offset == 0 ? "" : "::") + cursor.peek(offset).value();
+        segments.push_back(cursor.peek(offset).value());
     }
+
+    const auto joined = [&](size_t from) {
+        std::string out;
+
+        for (size_t k = from; k < segments.size(); k++) {
+            out += (k == from ? "" : "::") + segments[k];
+        }
+
+        return out;
+    };
+
+    const std::string spelled = joined(0);
 
     CallLookup lookup;
     lookup.law_name = AST::law_function_name(spelled);
     lookup.law_namespace = payload.context.current_namespace;
 
-    // a law of this module first, then one the proof's type inherits
+    // a law of this namespace or one around it first, then one the proof's type inherits, then one of a
+    // namespace its leading segments name, as `str::lpad::widens` is `lpad::widens` in `str`
     if (payload.collector.functions.overloads(lookup.law_name, *lookup.law_namespace, payload.reach()).empty()) {
         const AST::FunctionDeclNode *inherited = enclosing->law_owner != nullptr
             ? AST::find_inherited_law(*enclosing->law_owner, spelled)
             : nullptr;
 
-        if (inherited == nullptr) {
-            return nullptr;
+        if (inherited != nullptr) {
+            lookup.law_namespace = inherited->ast_namespace;
         }
+        else {
+            const AST::Namespace *found = nullptr;
 
-        lookup.law_namespace = inherited->ast_namespace;
+            // the namespace written before the target, outward from the proof's as a qualified name is
+            for (size_t split = 1; found == nullptr && split + 1 < segments.size(); split++) {
+                const std::string name = AST::law_function_name(joined(split));
+
+                for (const AST::Namespace *from = payload.context.current_namespace; found == nullptr && from != nullptr;
+                     from = from->parent()) {
+                    const AST::Namespace *ns = from;
+
+                    for (size_t k = 0; ns != nullptr && k < split; k++) {
+                        ns = payload.collector.namespaces.get(*ns, segments[k]);
+                    }
+
+                    if (ns != nullptr && !payload.collector.functions.declared_overloads(name, *ns, payload.reach()).empty()) {
+                        found = ns;
+                        lookup.law_name = name;
+                    }
+                }
+            }
+
+            // a law an interface states, applied by the interface's name: `contract::comparable::transitive`
+            for (const AST::Namespace *from = payload.context.current_namespace;
+                 found == nullptr && segments.size() >= 2 && from != nullptr; from = from->parent()) {
+                const AST::Namespace *ns = from;
+
+                for (size_t k = 0; ns != nullptr && k + 1 < segments.size(); k++) {
+                    ns = payload.collector.namespaces.get(*ns, segments[k]);
+                }
+
+                const std::string name = AST::law_function_name(segments.back());
+
+                if (ns == nullptr) {
+                    continue;
+                }
+
+                for (const AST::FunctionDeclNode *stated : payload.collector.functions.declared_overloads(name, *ns, payload.reach())) {
+                    if (stated->law_owner != nullptr && stated->law_owner->is_interface_kind()) {
+                        found = ns;
+                        lookup.law_name = name;
+                    }
+                }
+            }
+
+            if (found == nullptr) {
+                return nullptr;
+            }
+
+            lookup.law_namespace = found;
+        }
     }
 
     // parse_funccall reads the last segment and its arguments

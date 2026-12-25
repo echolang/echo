@@ -1,0 +1,64 @@
+// a method hands its field out on every way out, or on none: its caller owes one teardown or the other
+struct item
+{
+    public int32 $id;
+    public array<int32> $data;
+
+    public constructor(int32 $id)
+    {
+        $this->id = $id;
+        $this->data = [$id, $id, $id];
+    }
+
+    destructor()
+    {
+        echo "end {$this->id}";
+    }
+}
+
+function eat(mv item $i) : int32
+{
+    return $i->data[1];
+}
+
+struct holder
+{
+    public item $i;
+
+    public constructor(int32 $id)
+    {
+        $this->i = item($id);
+    }
+
+    public function early(bool $go) : int32
+    {
+        if ($go) {
+            return eat(mv $this->i);
+        }
+
+        return 0;
+    }
+
+    public function in_a_loop(int32 $n) : int32
+    {
+        for (int32 $k = 0; $k < $n; $k++) {
+            if ($k == 2) {
+                return eat(mv $this->i);
+            }
+        }
+
+        return 0;
+    }
+
+    public function late(bool $go) : int32
+    {
+        if ($go) {
+            return 0;
+        }
+
+        return eat(mv $this->i);
+    }
+}
+
+holder $h = holder(1);
+echo $h->early(true) + $h->in_a_loop(3) + $h->late(false);

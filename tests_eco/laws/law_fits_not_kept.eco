@@ -1,0 +1,20 @@
+// a type whose answer may be too long owes the constraint's law, and the generic one is not read there
+interface Digest<S>
+{
+    const function digest() : string;
+
+    law digest_fits(const S& $s) => law::fits($s->digest());
+}
+
+struct Both : Digest<Both>
+{
+    public string $a;
+    public string $b;
+
+    public const function digest() : string
+    {
+        return $this->a->concat($this->b);
+    }
+}
+
+law kept<D: Digest<D>>(D $d) => law::fits($d->digest());

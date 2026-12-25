@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/loop_round_reads_a_callee_law.eco::totals
+1 test passed

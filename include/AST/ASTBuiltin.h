@@ -278,11 +278,20 @@ namespace AST
         // `law::same`: two values are one value. a claim's equality, read by the prover and never run
         t_law_same,
 
+        // `law::defined`: evaluating its argument reaches no stop. read by the prover and never run
+        t_law_defined,
+
+        // `law::fits`: every sequence its argument holds is one a program can hold. read by the prover and never run
+        t_law_fits,
+
         // `law::decreases`: a proof's induction is on this measure, or a loop's. never run
         t_law_decreases,
 
         // `law::invariant`: what holds each time a loop's condition is tested. run as an `assert`
         t_law_invariant,
+
+        // `law::assert`: a fact the prover shows where it stands and uses after it. never run
+        t_law_assert,
     };
 
     // **can this builtin be answered before codegen, and if not, why not?**
@@ -366,6 +375,10 @@ namespace AST
     // `mem::ref_count` and `mem::weak_count` - which take a plain `T&` - laundered a raw address into a
     // trusted borrow with nothing asked of the author
     bool builtin_owns_raw_storage(BuiltinKind kind);
+
+    // does this builtin write through the borrow or pointer it is handed: `take`, `init`, the atomic verbs
+    // that store and `simd::store`. a `const` type argument there is a write to storage declared const
+    bool builtin_writes_through(BuiltinKind kind);
 
     // the bits `T::min()` / `T::max()` fold to. signed values are sign-extended to 64 bits.
     // IntegerSize is the one extrema table: a literal's range check already reads it

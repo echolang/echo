@@ -5,6 +5,7 @@
 #include "Compiler/LLVM/Codegen/ReturnAbi.h"
 #include "Compiler/LLVM/Codegen/SimdCodegen.h"
 #include "Compiler/LLVM/Codegen/StaticStorageCodegen.h"
+#include "Compiler/LLVM/Codegen/StmtCodegen.h"
 #include "Compiler/LLVM/Codegen/ProfileCodegen.h"
 #include "Compiler/LLVM/Codegen/TypeLowering.h"
 #include "Compiler/LLVM/CodegenContext.h"
@@ -12,6 +13,7 @@
 
 #include "AST/ExprNode.h"
 #include "AST/MemberAccessNode.h"
+#include "AST/TemporaryBindExprNode.h"
 #include "AST/VarDeclNode.h"
 #include "AST/VarNode.h"
 #include "AST/VarRefNode.h"
@@ -28,6 +30,75 @@
 
 namespace Compiler::LLVM
 {
+
+namespace
+{
+    // what a call that answers an address says of the storage behind it
+    Provenance answered_provenance(const AST::ExprNode &answer)
+    {
+        if (answer.result_type().is_nullable()) {
+            return Provenance::t_raw;
+        }
+
+        const auto *call = answer.get_node_type() == AST::NodeType::n_expr_call
+            ? static_cast<const AST::FunctionCallExprNode *>(&answer)
+            : nullptr;
+
+        if (call == nullptr || call->decl == nullptr) {
+            return Provenance::t_borrowed;
+        }
+
+        const AST::FunctionDeclNode *written =
+            call->decl->template_or_self();
+
+        return written->hands_out_element ? Provenance::t_typed : Provenance::t_borrowed;
+    }
+}
+
+bool LValueCodegen::addresses_a_buffers_block(AST::ExprNode &address) const
+{
+    if (address.get_node_type() != AST::NodeType::n_member_access) {
+        return false;
+    }
+
+    AST::Node *base = static_cast<AST::MemberAccessNode &>(address).get_base_node().node();
+    if (base == nullptr || !AST::make_ref(base).is_expression_node()) {
+        return false;
+    }
+
+    AST::ValueType owner = static_cast<AST::ExprNode *>(base)->result_type();
+    while (owner.is_pointer()) {
+        owner = AST::value_type_of(owner);
+    }
+
+    const AST::ComplexType *buffer = _ctx.core_types().declared_template(AST::CoreTypeKind::t_buffer);
+
+    return buffer != nullptr && owner.is_struct() && owner.get_complex_type()->template_or_self() == buffer;
+}
+
+LValue LValueCodegen::gen_lent_place(AST::ExprNode &borrow)
+{
+    const AST::ValueType storage = AST::value_type_of(borrow.result_type());
+
+    if (borrow.get_node_type() == AST::NodeType::n_expr_addrof
+        && !static_cast<AST::AddrOfExprNode &>(borrow).denotes_weak_reference()) {
+        AST::ExprNode &operand = *static_cast<AST::AddrOfExprNode &>(borrow).operand;
+        const AST::ValueType operand_type = operand.result_type();
+
+        LValue place = operand_type.is_pointer() && !operand_type.is_nullable()
+            ? gen_place(operand)
+            : gen_lvalue(operand);
+
+        // a `T&` was formed of it, which is a promise a raw place does not make
+        if (place.provenance == Provenance::t_raw) {
+            place.provenance = Provenance::t_borrowed;
+        }
+
+        return LValue{ place.address, storage, place.provenance };
+    }
+
+    return LValue{ _ctx.gen_scalar(borrow), storage, Provenance::t_borrowed };
+}
 
 LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
 {
@@ -83,18 +154,13 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
             // that one equivalence is why reading, writing, `&` and `->` all work at once: they
             // already route through here, and none of them knows which arm answered
             if (index_expr.element_call != nullptr) {
-                index_expr.element_call->accept(*_ctx.visitor);
-                llvm::Value *address = _ctx.pop_scalar();
+                llvm::Value *address = _ctx.gen_scalar(*index_expr.element_call);
 
-                // **typed.** the container handed back a borrow of one of its own elements, and
-                // what that element *is* is the element type - the only way to make that false is a
-                // reinterpretation, which now needs `unsafe`. this is the arm that matters: `$a[$i]`
-                // on an `array<int32>` is where a user program touches an element at all
-                return LValue{ address, index_expr.result_type(), Provenance::t_typed };
+                return LValue{
+                    address, index_expr.result_type(), answered_provenance(*index_expr.element_call) };
             }
 
-            index_expr.indices[0]->accept(*_ctx.visitor);
-            llvm::Value *offset = _ctx.pop_scalar();
+            llvm::Value *offset = _ctx.gen_scalar(*index_expr.indices[0]);
 
             const AST::ValueType base_type = index_expr.base->result_type();
             const AST::ValueType indexed = index_expr.indexed_base_type();
@@ -113,7 +179,7 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
                     provenance = array_place.provenance;
                 } else {
                     array_address = gen_address_value(*index_expr.base);
-                    provenance = Provenance::t_typed;
+                    provenance = Provenance::t_borrowed;
                 }
 
                 llvm::Value *zero = llvm::ConstantInt::get(
@@ -142,8 +208,13 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
             // **raw**, and this is the arm that keeps the whole scheme honest. `$p:$[3]` walks an
             // address the compiler is not accounting for - inside `mem::copy`, inside a container's
             // own body, through anything an FFI call handed back - so nothing about the storage's
-            // type is knowable and nothing is claimed
-            return LValue{ address, element_type, Provenance::t_raw };
+            // type is knowable and nothing is claimed. the one address it does account for is the block
+            // a buffer owns
+            return LValue{
+                address,
+                element_type,
+                addresses_a_buffers_block(*index_expr.base) ? Provenance::t_typed : Provenance::t_raw
+            };
         }
 
         case AST::NodeType::n_expr_deref:
@@ -152,6 +223,34 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
             // applied to the operand's own place
             auto &deref = static_cast<AST::DerefExprNode &>(expr);
             return gen_place(*deref.operand);
+        }
+
+        // a match arm that is an element whose key needed a slot. the address is the container's, so it
+        // outlives the key; one into a temporary itself would not, and stays refused below
+        case AST::NodeType::n_expr_temp_bind:
+        {
+            auto &bind = static_cast<AST::TemporaryBindExprNode &>(expr);
+
+            if (AST::place_names_one_of(*bind.body, bind.temporaries)) {
+                throw _ctx.error(fmt::format(
+                    "A place inside a temporary is not addressable {}", _ctx.function_context()));
+            }
+
+            for (AST::VarDeclNode *temp : bind.temporaries) {
+                temp->accept(*_ctx.visitor);
+            }
+
+            for (auto &stmt : bind.statements) {
+                _ctx.stmts->gen_statement(*stmt.node());
+            }
+
+            const LValue place = gen_lvalue(*bind.body);
+
+            for (auto &drop : bind.teardown) {
+                drop.node()->accept(*_ctx.visitor);
+            }
+
+            return place;
         }
 
         case AST::NodeType::n_expr_chain_base:
@@ -249,15 +348,17 @@ void LValueCodegen::gen_zero(const LValue &place)
 
 void LValueCodegen::tag_access(llvm::Instruction *access, const LValue &place)
 {
-    // **only a typed place is tagged.** a raw place went through a `ptr<T>`; an overlapping place
-    // is an enum payload that shares bytes with another case. both are left untagged, and an
-    // instruction with no `!tbaa` may alias anything - the conservative answer, said by omission
-    if (place.provenance != Provenance::t_typed || _ctx.tbaa == nullptr
-        || _ctx.options.no_tbaa) {
+    // **a raw place is never tagged.** it went through a `ptr<T>`, and an instruction with no `!tbaa` may
+    // alias anything - the conservative answer, said by omission
+    if (place.provenance == Provenance::t_raw || _ctx.tbaa == nullptr || _ctx.options.no_tbaa) {
         return;
     }
 
-    if (llvm::MDNode *tag = _ctx.tbaa->scalar_tag(place.storage_type)) {
+    const AST::AccessStorage storage = place.provenance == Provenance::t_typed
+        ? AST::AccessStorage::t_fixed
+        : AST::AccessStorage::t_reused;
+
+    if (llvm::MDNode *tag = _ctx.tbaa->scalar_tag(place.storage_type, storage)) {
         access->setMetadata(llvm::LLVMContext::MD_tbaa, tag);
     }
 }
@@ -279,14 +380,16 @@ LValue LValueCodegen::deref_once(const LValue &place)
         return place;
     }
 
-    // **a nullable `ptr<T>` loses the provenance; a borrow keeps it.**
+    // **a nullable `ptr<T>` is raw; a borrow is borrowed, or raw where it was read from a raw place.**
     //
     // the difference between the two is exactly one bit - whether null is allowed - and it happens to
     // be the bit that separates the two ways an address is obtained. a borrow comes from `&place` or
-    // from a checked narrowing of one, so what it points at is what it says. a `ptr<T>` is what a
+    // from a checked narrowing of one, so what it points at is what it says, for as long as it says it. a `ptr<T>` is what a
     // reinterpretation produces and what an FFI call hands back, and a program that writes `unsafe`
     // is a program where the pointee type is a claim rather than a fact
-    const Provenance through = place.storage_type.is_nullable() ? Provenance::t_raw : place.provenance;
+    const Provenance through = place.storage_type.is_nullable() || place.provenance == Provenance::t_raw
+        ? Provenance::t_raw
+        : Provenance::t_borrowed;
 
     // exactly one level: load the address out of the slot, and the result addresses the
     // pointee. `ptr<ptr<uint8>>` still lands on a `ptr<uint8>`, never on the uint8
@@ -313,12 +416,8 @@ LValue LValueCodegen::gen_place(AST::ExprNode &expr)
     // AST::is_place_expression stays as it is: a call is still not a place, so `&$o->get()` is still
     // refused in the parser. reading *through* the address a call returned is a different question
     if (!AST::is_place_expression(expr) && expr.result_type().is_pointer()) {
-        // a *borrow* a call returned is typed for the element arm's reason; a nullable `ptr<T>` it
-        // returned is not, and `mem::alloc` is exactly that
-        const Provenance from_call =
-            expr.result_type().is_nullable() ? Provenance::t_raw : Provenance::t_typed;
-
-        return LValue{ gen_address_value(expr), AST::value_type_of(expr.result_type()), from_call };
+        return LValue{
+            gen_address_value(expr), AST::value_type_of(expr.result_type()), answered_provenance(expr) };
     }
 
     return deref_once(gen_lvalue(expr));
@@ -368,6 +467,11 @@ LValue LValueCodegen::gen_member_lvalue(AST::ExprNode &expr)
 
         base_place.address = _ctx.builder->CreateStructGEP(
             layout.box, handle, ClassBox::payload_index, "payload");
+
+        // the block is this class's own until it is freed, wherever the handle to it was kept
+        if (base_place.provenance == Provenance::t_borrowed) {
+            base_place.provenance = Provenance::t_typed;
+        }
     }
 
     const auto &member_name = node.get_member_name().value();
@@ -439,13 +543,13 @@ LValue LValueCodegen::property_place(
 
     // **inherited from the base, never assumed.** a field of a local is typed; the same field
     // reached through a `ptr<Point>` that a reinterpretation produced is not. a packed enum
-    // payload overlays another case's field, so even a typed base becomes overlapping once
+    // payload overlays another case's field, so even a typed base becomes borrowed once
     // the access leaves `__tag`. `t_raw` stays `t_raw`
     Provenance provenance = base.provenance;
     if (provenance == Provenance::t_typed
         && structure.has_packed_payload()
         && property_index != AST::k_enum_tag_index) {
-        provenance = Provenance::t_overlapping;
+        provenance = Provenance::t_borrowed;
     }
 
     return LValue{ address, property_type, provenance };
@@ -487,8 +591,7 @@ llvm::Value *LValueCodegen::gen_address_value(AST::ExprNode &expr)
         return gen_load(expr, "addr").scalar();
     }
 
-    expr.accept(*_ctx.visitor);
-    return _ctx.pop_scalar();
+    return _ctx.gen_scalar(expr);
 }
 
 };

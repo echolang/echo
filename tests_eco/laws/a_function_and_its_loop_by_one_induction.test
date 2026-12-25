@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/a_function_and_its_loop_by_one_induction.eco::skips
+1 test passed

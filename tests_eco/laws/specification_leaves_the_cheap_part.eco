@@ -1,0 +1,24 @@
+// what an invariant says before its first call to a `law function` is still checked in a debug build
+
+law function all_letters(string::view $s) : bool
+{
+    if ($s->size == 0) {
+        return true;
+    }
+
+    return $s->byte($s->size - 1) >= 97 && all_letters($s->sub(0, $s->size - 1));
+}
+
+function count_letters(const string& $s) : usize
+{
+    usize $n = 0;
+
+    for (usize $i = 0; $i < $s->size(); $i = $i + 1) {
+        law::invariant($i < 2 && all_letters($s->sub(0, $i)));
+        $n = $n + 1;
+    }
+
+    return $n;
+}
+
+echo count_letters('abc');

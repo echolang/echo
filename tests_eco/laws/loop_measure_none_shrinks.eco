@@ -1,0 +1,14 @@
+// a round that steps nothing the condition compares has no measure that shrinks
+function stuck(string $data) : usize
+{
+    usize $at = 0;
+
+    while ($at + 64 <= $data->size()) {
+        law::invariant($at <= $data->size());
+        $at = $at + 0;
+    }
+
+    return $data->size() - $at;
+}
+
+law stuck::below(string $d) => stuck($d) < 64;

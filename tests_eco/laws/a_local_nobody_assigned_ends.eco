@@ -1,0 +1,32 @@
+// a local nobody assigned holds the zero of its type, and ends like any other value: here that runs a
+// destructor, which changes the static `f` was lent
+struct Shared { public static int32 $n = 1; }
+struct Noisy { public int32 $v = 0; destructor() { Shared::$n = 7; } }
+enum Held { case a(Noisy $n); case b; }
+enum Plain { case a(int32 $n); case b; }
+
+function in_a_case(const int32& $x) : int32 { { Held $e; } return $x; }
+law in_a_case::same(int32 $x) => in_a_case($x) == $x;
+
+function in_an_array(const int32& $x) : int32 { { Held[2] $e; } return $x; }
+law in_an_array::same(int32 $x) => in_an_array($x) == $x;
+
+function in_a_fixed_array(const int32& $x) : int32 { { fixed_array<Held, 2> $e; } return $x; }
+law in_a_fixed_array::same(int32 $x) => in_a_fixed_array($x) == $x;
+
+// what ends without running anything
+function quiet(const int32& $x) : int32
+{
+    {
+        Plain $a;
+        int32 $b;
+        float64 $c;
+        string? $d;
+        array<int32> $e;
+        ptr<int32> $f;
+    }
+
+    return $x;
+}
+
+law quiet::same(int32 $x) => quiet($x) == $x;

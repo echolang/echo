@@ -1,0 +1,63 @@
+// a function that calls itself from a loop of its own: one induction on what is left to read proves the
+// function's law and the loop's lemma together, the loop reading the law at the call it makes, which the
+// induction's hypothesis gives wherever less is left
+enum Why
+{
+    case truncated(usize $at);
+    case tooDeep(usize $at);
+}
+
+struct Reader
+{
+    public const string $data;
+    public usize $at;
+}
+
+function skip(Reader& $r, usize $depth) : status<Why>
+{
+    usize $start = $r->at;
+
+    if ($start >= $r->data->size()) {
+        return .error(.truncated($start));
+    }
+
+    usize $count = $r->data->byte($start) as usize;
+    $r->at = $start + 1;
+    usize $i = 0;
+
+    while ($i < $count) {
+        law::invariant($start < $r->at && $r->at <= $r->data->size() && $i <= $count);
+        law::decreases($count - $i);
+        try skip($r, $depth + 1);
+        $i++;
+    }
+
+    return .ok;
+}
+
+law function skipKeepsInside(Reader $r, usize $depth) : bool
+{
+    usize $from = $r->at;
+    bool $ok = match (skip($r, $depth)) {
+        .ok => true,
+        .error($e) => false,
+    };
+
+    return !$ok || ($from < $r->at && $r->at <= $r->data->size());
+}
+
+// a skip that succeeds moved forward and stopped inside the input
+law skip::advances(Reader $r, usize $depth) => skipKeepsInside($r, $depth)
+{
+    law::decreases($r->data->size() - $r->at);
+}
+
+test skips
+{
+    Reader $r = Reader("\x02\x00\x01\x00", 0);
+    bool $ok = match (skip($r, 0)) {
+        .ok => true,
+        .error($e) => false,
+    };
+    assert($ok && $r->at == 4);
+}

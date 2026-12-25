@@ -1,0 +1,8 @@
+// the local has no type, its initializer calling nothing: the call is what is reported
+function f() : void
+{
+    $x = missing(1);
+    $x = 3;
+}
+
+f();

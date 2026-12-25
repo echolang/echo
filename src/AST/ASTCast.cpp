@@ -35,7 +35,8 @@ namespace AST
                 no_value_reason(from_expr), to.get_type_desciption()));
         }
 
-        if (is_undetermined_type(from) || is_undetermined_type(to)) {
+        // a match or foreach binding is `unknown&` until its subject has a type
+        if (!type_is_determined_for_fit(from) || is_undetermined_type(to)) {
             return CastLookup::pending();
         }
 
@@ -172,6 +173,7 @@ namespace AST
             conversion_call.decl = conversion;
             conversion_call.static_owner = implicit_conversion_target(owner);
             conversion_call.settlement = CallSettlement::t_settled;
+            conversion_call.is_conversion = true;
 
             return &conversion_call;
         }
@@ -184,6 +186,7 @@ namespace AST
 
         conversion_call.decl = conversion;
         conversion_call.settlement = CallSettlement::t_settled;
+        conversion_call.is_conversion = true;
 
         return &conversion_call;
     }

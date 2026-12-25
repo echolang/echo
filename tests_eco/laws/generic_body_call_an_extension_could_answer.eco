@@ -1,0 +1,16 @@
+// a free function a generic body hands its type parameter to is chosen again at each type, and any
+// module's `extension` of a type may declare it for that type: the law cannot be read for every type
+
+namespace taglib;
+
+public function tag<T>(const T& $x) : int32
+{
+    return 1;
+}
+
+public function both<T: contract::comparable<T>>(T $a) : int32
+{
+    return taglib::tag($a);
+}
+
+law both::one<T: contract::comparable<T>>(T $a) => taglib::both($a) == 1;

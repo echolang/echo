@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_generic_law_over_storage_of_its_own.eco::store::keeps
+proven  main/a_generic_law_over_storage_of_its_own.eco::first::five
+2 laws proven

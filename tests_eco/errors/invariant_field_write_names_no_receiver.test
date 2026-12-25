@@ -1,0 +1,27 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InvariantFieldWrite  invariant_field_write_names_no_receiver.eco:17:18
+
+  'x' is a field of 'Pos', whose invariant 'nonneg' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  16 |         Pos $this = Pos();
+  17 |         $this->x = -5;
+     :                  ^
+  18 |         return $this;
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  invariant_field_write_names_no_receiver.eco:23:18
+
+  'x' is a field of 'Pos', whose invariant 'nonneg' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  22 |     {
+  23 |         $this->x = -5;
+     :                  ^
+  24 |     }
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+2 errors, nothing was compiled.

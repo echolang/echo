@@ -1,0 +1,16 @@
+struct P { int32 $x; bool[2] $on; }
+
+int8[3] $a;
+$a[0] = 1;
+$a[1] = 2;
+$a[2] = 3;
+dprint($a);
+
+P[2] $ps;
+$ps[1]->x = 4;
+dprint($ps);
+
+int32[20] $many;
+dprint($many);
+
+dprint(simd::splat<int32, 4>(7));

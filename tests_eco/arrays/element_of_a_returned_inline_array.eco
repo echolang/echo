@@ -1,0 +1,42 @@
+// an element of a `T[N]` a call answered is read out of a temporary that lives to the end of the statement
+struct C { public static int32 $n = 0; }
+struct P { public int32 $k; public string $t; destructor() { C::$n = C::$n + 1; } }
+class K { public int32 $n = 7; }
+struct H { public string[2] $two; }
+enum E { case a; case b(string[2] $s); }
+function ints() : int32[2] { return [1, 2]; }
+function strs() : string[2] { return ['a string that is longer than the inline part', 'b']; }
+function ks() : K[2] { return [K(), K()]; }
+function hs() : H { return H(['one', 'two']); }
+function nest() : int32[2][2] { return [[1, 2], [11, 12]]; }
+function big() : int64[20] { int64[20] $a; for (int32 $i = 0; $i < 20; $i++) { $a[$i] = $i as int64 + 21; } return $a; }
+function es() : E[2] { return [E::a, E::b(['x', 'copy '])]; }
+function ps() : P[2] { return [P(4, 'p'), P(5, 'q')]; }
+function len(const string& $s) : usize { return $s->size(); }
+function opt() : string[2]? { return ['yes', 'no']; }
+function gen<T>(T $x) : T[2] { return [$x, $x]; }
+function at(int32 $i) : string { return strs()[$i]; }
+function run() : void
+{
+    echo ints()[1];
+    echo strs()[1];
+    echo ks()[1]->n;
+    echo hs()->two[1];
+    echo nest()[1][1];
+    echo big()[ints()[1] * 10 - 1];
+}
+function run2() : void
+{
+    echo len(hs()->two[0]);
+    echo ps()[1]->k;
+    $es = es(); echo match ($es[1]) { .a => 'none', .b($s) => $s[1] };
+    echo ps()[0]->t == 'p';
+}
+run(); run2();
+echo C::$n;
+echo at(1) == 'b';
+echo (guard_it())[0];
+echo gen<int32>(6)[0];
+echo gen<string>('bb')[1];
+echo mem::live_allocations();
+function guard_it() : string[2] { $x = guard opt() else { return ['n', 'n']; }; return $x; }

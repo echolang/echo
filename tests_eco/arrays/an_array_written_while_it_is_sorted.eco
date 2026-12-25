@@ -1,0 +1,12 @@
+class Hub { public array<string> $list; }
+Hub $h = Hub([]);
+for (int32 $i = 0; $i < 12; $i++) { $h->list[] = "text number {$i} on the heap, far"; }
+bool $on = true;
+class Flag { public bool $on; }
+Flag $f = Flag(true);
+$h->list->sort(by: function(const string& $a, const string& $b) : ordering {
+  if ($f->on) { $f->on = false; for (int32 $i = 100; $i < 200; $i++) { $h->list[] = "text number {$i} on the heap, far"; } }
+  if ($a < $b) { return ordering::less; } if ($b < $a) { return ordering::greater; } return ordering::equal;
+});
+echo $h->list->count();
+foreach ($h->list as const &$s) { echo $s; }

@@ -1,0 +1,22 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  an_address_cast_beside_a_move.eco:22:44
+
+  'mv' cannot hand '$a' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  21 | unsafe {
+  22 |     write((&$a->sizes[1]) as uint32&, take(mv $a));
+     :                                            ^^
+  23 | }
+
+[error] UseAfterMove  an_address_cast_beside_a_move.eco:22:13
+
+  '$a' has been moved out of.
+
+  21 | unsafe {
+  22 |     write((&$a->sizes[1]) as uint32&, take(mv $a));
+     :             ^^
+  23 | }
+
+2 errors, nothing was compiled.

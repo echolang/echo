@@ -1,0 +1,6 @@
+flags: --track-allocations
+
+--- OUT --->
+((1+2)*x) = 15
+d/dx = ((0+0)*x)+((1+2)*1) = 3
+live 0

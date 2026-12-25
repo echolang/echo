@@ -1,0 +1,17 @@
+// a type may answer one interface twice, at two arguments: a law about the second is asked of the
+// second's answer, whether or not the program calls it there
+
+interface scaled<S, N> { operator (const S& $s) * (const N& $n) : int32; }
+
+struct Twice : scaled<Twice, int32>, scaled<Twice, int64> { public int32 $v; }
+
+operator (const Twice& $s) * (const int32& $n) : int32 { return 1; }
+operator (const Twice& $s) * (const int64& $n) : int32 { if ($n == 0) { die('no'); } return 1; }
+
+function narrow<T: scaled<T, int32>>(T $t, int32 $n) : int32 { return $t * $n; }
+function wide<T: scaled<T, int64>>(T $t, int64 $n) : int32 { return $t * $n; }
+
+law narrow::answers<T: scaled<T, int32>>(T $t, int32 $n) => law::defined(narrow<T>($t, $n));
+
+// false at Twice, by its second conformance
+law wide::answers<T: scaled<T, int64>>(T $t, int64 $n) => law::defined(wide<T>($t, $n));

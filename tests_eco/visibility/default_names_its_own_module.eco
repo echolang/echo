@@ -1,0 +1,8 @@
+// a default and an initializer name what the module that wrote them may, wherever they end up
+echo defaults::of() + defaults::read();
+$w = defaults::Whole();
+echo $w->x + $w->y + $w->z();
+echo defaults::Whole::$s;
+$g = defaults::Of<string>('t');
+echo $g->x + defaults::Of<string>::$s;
+echo match (defaults::Case::one()) { .one($n) => $n, .none => 0 };

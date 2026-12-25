@@ -1,0 +1,9 @@
+// a literal filled by an operator the program wrote, whose entry has a written copy
+struct Mark { public int32 $n; constructor(int32 $n) { $this->n = $n; } constructor(const Mark& $o) { $this->n = $o->n; echo "copied"; } }
+struct Fields { public array<Mark> $l = []; }
+operator (Fields& $f)[string $k] = (int32 $v) : void { $f->l[] = Mark($v); }
+class Log { public function warn(const string& $m, Fields $c) : void { $n = $c->l->count(); echo "{$m} {$n} {$c->l[0]->n}"; } }
+function warn(const string& $m, Fields $c) : void { $n = $c->l->count(); echo "{$m} {$n} {$c->l[0]->n}"; }
+class Tick { public Log? $log; constructor(Log? $l) { $this->log = $l; }
+ public function go() : int32 { $this->log?->warn('failed', ['error' => 5]); return 1; } }
+Tick $t = Tick(Log()); echo $t->go(); warn('failed', ['error' => 5]);

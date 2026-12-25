@@ -524,7 +524,8 @@ void MatchResolution::resolve(MatchExprNode &node)
             continue;
         }
 
-        if (arm.value == nullptr || !is_place_expression(*arm.value)) {
+        // a place inside a value the arm made ends with the arm, so its address is no answer
+        if (arm.value == nullptr || !is_place_expression(*arm.value) || place_is_in_a_temporary(arm.value)) {
             all_places = false;
         }
 

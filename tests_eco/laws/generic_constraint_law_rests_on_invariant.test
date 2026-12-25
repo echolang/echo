@@ -1,0 +1,51 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/generic_constraint_law_rests_on_invariant.eco::Bad::positive
+unproven  main/generic_constraint_law_rests_on_invariant.eco::w::positive
+proven  main/generic_constraint_law_rests_on_invariant.eco::Bad::constructor::natural
+refuted  main/generic_constraint_law_rests_on_invariant.eco::Bad::spoil::natural
+refuted  main/generic_constraint_law_rests_on_invariant.eco::Bad::$zero::natural
+1 law proven, 4 not proven
+[error] InvariantBroken  generic_constraint_law_rests_on_invariant.eco:10:8
+
+  The zero value a declaration with no initializer holds breaks the invariant 'natural' of 'Bad'.
+
+   9 | 
+  10 | struct Bad : Sized<Bad>
+     :        ^^^
+  11 | {
+
+[error] InvariantBroken  generic_constraint_law_rests_on_invariant.eco:21:14
+
+  The method 'Bad::spoil()' breaks the invariant 'natural' of 'Bad'.
+
+  20 | 
+  21 |     function spoil() : void
+     :              ^^^^^
+  22 |     {
+
+  note: it does for $this = Bad(1)
+
+[error] LawRestsOnInvariant  generic_constraint_law_rests_on_invariant.eco:10:8
+
+  The law 'Bad::positive' holds where its 'Bad' keeps the invariant 'natural', which the method 'Bad::spoil()' is not shown to keep.
+
+   9 | 
+  10 | struct Bad : Sized<Bad>
+     :        ^^^
+  11 | {
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+[error] generic_constraint_law_rests_on_invariant.eco:37:5
+
+  The law 'w::positive' assumes 'positive' of every type its parameters stand for, and it is not proven of 'Bad', a type of this program in their range.
+
+  36 | 
+  37 | law w::positive<T: Sized<T>>(T $x) => w<T>($x) > 0;
+     :     ^
+  38 | 
+
+4 errors, nothing was compiled.

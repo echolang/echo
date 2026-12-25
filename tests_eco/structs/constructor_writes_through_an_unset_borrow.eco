@@ -1,0 +1,5 @@
+// `$this->r = $v` writes through the borrow, which names nothing until an address is put in it
+struct Unseated { public int32& $r; constructor(int32 $v) { $this->r = $v; } }
+
+$a = Unseated(6);
+echo $a->r;

@@ -1,0 +1,22 @@
+expect: fail
+
+--- OUT --->
+[error] UnknownFunction  assignment_to_a_local_without_a_type.eco:4:10
+
+  The function 'missing' could not be found
+
+  3 | {
+  4 |     $x = missing(1);
+    :          ^^^^^^^
+  5 |     $x = 3;
+
+[error] assignment_to_a_local_without_a_type.eco:4:20
+
+  cannot infer type of variable without an initializer
+
+  3 | {
+  4 |     $x = missing(1);
+    :                    ^
+  5 |     $x = 3;
+
+2 errors, nothing was compiled.

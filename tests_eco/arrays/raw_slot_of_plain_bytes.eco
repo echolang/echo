@@ -1,0 +1,24 @@
+// any bytes are a value of an integer or of a struct of them, and `unsafe` promises the rest
+enum Two : int32 { case a = 1; case b = 2; }
+struct Point { public int32 $x; public int32 $y; }
+
+array<Point> $points = arr::room<Point>(2);
+$points->slot()->x = 3;
+$points->commit(1);
+$points[0]->y = 4;
+echo $points[0]->x + $points[0]->y;
+echo mem::bit_cast<uint32, float32>(1.0);
+
+array<Two> $all = arr::room<Two>(1);
+
+unsafe {
+    Two& $slot = $all->slot();
+    $slot = Two::b;
+    $all->commit(1);
+}
+
+echo $all[0]->value();
+
+unsafe {
+    echo mem::bit_cast<Two, int32>(1)->value();
+}

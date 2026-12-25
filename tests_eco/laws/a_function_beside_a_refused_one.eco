@@ -1,0 +1,37 @@
+// `counting` writes a static, so no law reads it, nor `through` and `around`, read while it was
+struct Shared { public static int32 $n = 1; }
+
+function zero() : int32 { return 0; }
+
+function counting() : int32
+{
+    if (zero() > 0) { $p = back(); $q = through(1); }
+    Shared::$n = Shared::$n + 1;
+    return Shared::$n;
+}
+
+function back() : int32 { return counting(); }
+function through(int32 $n) : int32 { return back(); }
+
+function looping() : int32
+{
+    int32 $i = 0;
+
+    while ($i < 1) {
+        if (zero() > 0) { $p = around(1); }
+        Shared::$n = Shared::$n + 1;
+        $i = $i + 1;
+    }
+
+    return Shared::$n;
+}
+
+function around(int32 $n) : int32 { return looping(); }
+
+interface counter<T> { const function k() : int32; law steady(const T& $a) => $a->k() == $a->k(); }
+
+struct First : counter<First> { public int32 $z = 0; unsafe law steady 'it counts'; const function k() : int32 { return counting(); } }
+struct Second : counter<Second> { public int32 $z = 0; const function k() : int32 { return through(1); } }
+struct Third : counter<Third> { public int32 $z = 0; unsafe law steady 'it counts'; const function k() : int32 { return looping(); } }
+struct Fourth : counter<Fourth> { public int32 $z = 0; const function k() : int32 { return around(1); } }
+struct Fifth : counter<Fifth> { public int32 $z = 0; const function k() : int32 { return zero(); } }

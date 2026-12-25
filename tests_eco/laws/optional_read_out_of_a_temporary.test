@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/optional_read_out_of_a_temporary.eco::the_program_agrees
+1 test passed

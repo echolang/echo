@@ -52,6 +52,24 @@ AST::ValueType AST::StaticPropertyExprNode::result_type() const
     return decl->type();
 }
 
+void AST::bind_early_static_property(AST::StaticPropertyExprNode &node, AST::TypeRegistry &registry)
+{
+    if (node.decl != nullptr || !node.owner.has_complex_type()) {
+        return;
+    }
+
+    const auto found = node.owner.get_complex_type()->template_or_self()->find_static_property(
+        node.token_name.value());
+
+    if (!found.has_value()) {
+        return;
+    }
+
+    node.index = found->first;
+    node.decl = found->second;
+    node.resolved = AST::static_property_stored_type(node.owner, node.decl, registry);
+}
+
 const std::string AST::StaticPropertyExprNode::node_description()
 {
     return fmt::format(

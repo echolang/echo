@@ -1,0 +1,20 @@
+// each arm hands its own over, or copies it
+enum Side { case left; case right; }
+struct Row { public string $s; public array<string> $l; }
+function a1(Side $a, Side $b, string $name) : string { return match ($a) { .left => match ($b) { .left => $name, .right => $name, }, .right => $name, }; }
+function a2(Side $a, Side $b, string $name, string $o) : string { return match ($a) { .left => match ($b) { .left => $name, .right => $o, }, .right => $name, }; }
+function a3(Side $a, Side $b, Row $name, Row $o) : Row? { return match ($a) { .left => match ($b) { .left => $name, .right => match ($a) { .left => $o, .right => $name, }, }, .right => $o, }; }
+function a4(Side $a, Side $b, array<string> $name) : array<string> { $k = "a {$name[0]}"; return match ($a) { .left => match ($b) { .left => $name, .right => [$k], }, .right => $name, }; }
+function a5(Side $a, Side $b, Row $name, Row $o) : string { return match ($a) { .left => match ($b) { .left => $name->s, .right => $o->s, }, .right => $name->s, }; }
+function id(string $s) : string { return $s; }
+function a6(Side $a, Side $b, string $name) : string { return id(match ($a) { .left => match ($b) { .left => $name, .right => $name, }, .right => $name, }); }
+function a7(Side $a, Side $b, string $name, string? $q) : string { return $q ?? match ($a) { .left => match ($b) { .left => $name, .right => $name, }, .right => $name, }; }
+function all() : void {
+    foreach ([Side::left, Side::right] as $a) { foreach ([Side::left, Side::right] as $b) {
+        $t = "one text on the heap"; $u = "two texts on the heap";
+        $r = Row("row {$t}", ["x {$t}"]); $q = Row("raw {$t}", ["y {$t}"]);
+        echo a1($a, $b, "{$t}!"); echo a2($a, $b, "{$t}!", "{$u}!"); echo (a3($a, $b, $r, $q)?->s ?? 'none'); echo a4($a, $b, ["z {$t}"])[0]; echo a5($a, $b, $r, $q);
+        echo a6($a, $b, "{$t}?"); echo a7($a, $b, $t, null); echo a7($a, $b, $t, $u);
+    } }
+}
+all(); echo mem::live_allocations();

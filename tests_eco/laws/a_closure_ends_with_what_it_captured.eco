@@ -1,0 +1,49 @@
+// a closure lends out what it captured, and is replaced. the next array may lie where that one did
+struct Kept
+{
+    private array<int32> $a;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor()
+    {
+        $this->a = [1, 1];
+    }
+
+    function set(mv array<int32> $x) : void
+    {
+        if ($x->count() > 0) {
+            $x[0] = 1;
+        }
+
+        $this->a = mv $x;
+    }
+
+    const function first() : int32
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law kept_first(Kept $k) => $k->first() > 0;
+
+function lender(int32 $n) : function<int32&()>
+{
+    array<int32> $x = [$n, 2];
+
+    return function() : int32& {
+        return $x[0];
+    };
+}
+
+$f = lender(1);
+int32& $e = $f();
+$f = lender(4);
+
+Kept $kept = Kept();
+$e = -7;
+echo $kept->first() > -8;

@@ -1,0 +1,22 @@
+// a law over a type of which no value can exist would hold of nothing. it is refused, and no other law with it
+enum Nothing
+{
+}
+
+struct Around
+{
+    public Around& $itself;
+}
+
+function same(int32 $x) : int32
+{
+    return $x;
+}
+
+law nothing(Nothing $n, int32 $x) => $x == $x + 1;
+
+law maybe_nothing(Nothing? $n, int32 $x) => $x == $x;
+
+law around(Around $a, int32 $x) => $x == $x;
+
+law same::same(int32 $x) => same($x) == $x;

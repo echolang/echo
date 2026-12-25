@@ -1,7 +1,7 @@
 #include "Parser/ConditionalFilter.h"
 
 #include "Parser/DroppedDeclaration.h"
-#include "Parser/ParserCursor.h"
+#include "Parser/TokenScan.h"
 
 #include <fmt/core.h>
 
@@ -13,27 +13,6 @@
 namespace
 {
     typedef Compiler::TargetFacts TargetFacts;
-
-    void locate(
-        const TokenCollection &tokens,
-        size_t index,
-        const std::string &message,
-        AST::TokenFilterRefusal &out)
-    {
-        out.message = message;
-        if (index >= tokens.size()) {
-            return;
-        }
-
-        out.line = tokens.tokens[index].line;
-        out.column = tokens.tokens[index].char_offset;
-        if (out.column == 0) {
-            out.column = 1;
-        }
-
-        const std::string &text = tokens.token_values[index];
-        out.width = text.empty() ? 1u : static_cast<uint32_t>(text.size());
-    }
 
     // a doc names the token after it. a dropped token takes its doc. see `step_over` for directives
     class DocCursor
@@ -101,63 +80,6 @@ namespace
         size_t at = 0;
     };
 
-    // the *name* of a `#[...]` at `index`, or "" when there is no attribute there at all.
-    //
-    // two token types, because `if` and `else` are keywords - the reason this reads a value rather than
-    // matching a type
-    std::string attribute_name_at(const TokenCollection &tokens, size_t index)
-    {
-        if (index + 2 >= tokens.size()) {
-            return "";
-        }
-
-        if (!tokens.tokens[index].is_a(Token::Type::t_hash)
-            || !tokens.tokens[index + 1].is_a(Token::Type::t_open_bracket)) {
-            return "";
-        }
-
-        const Token &name = tokens.tokens[index + 2];
-
-        if (!name.is_one_of({ Token::Type::t_identifier, Token::Type::t_if, Token::Type::t_else })) {
-            return "";
-        }
-
-        return tokens.token_values[index + 2];
-    }
-
-    // the index one past the token closing the balanced `open ... close` group that starts at `index`, or
-    // npos when it is never closed.
-    //
-    // **Parser::Cursor::skip_balanced_group does the counting**, which is the one place in this compiler
-    // that knows how - a Cursor is constructible straight over a TokenCollection, so it is reachable from
-    // here with no parse payload to build. It lands *past* the closing token or at the end of the
-    // collection, and only the first of those is a group, which is what the token check below asks
-    size_t balanced_group_end(
-        const TokenCollection &tokens, size_t index, Token::Type open, Token::Type close)
-    {
-        Parser::Cursor cursor(tokens, index);
-        cursor.skip_balanced_group(open, close);
-
-        const size_t after = cursor.snapshot().index;
-
-        if (after <= index || !tokens.tokens[after - 1].is_a(close)) {
-            return std::string::npos;
-        }
-
-        return after;
-    }
-
-    // the index one past the `]` closing the `#[...]` at `index`, or npos when it is never closed.
-    //
-    // brackets are **counted**, where read_directive below scans to the first `]`. Both are right: a
-    // condition's grammar has no bracket in it, and a general attribute's value may be a list, so
-    // `#[sources: ["a", "b"]]` closes three of them
-    size_t attribute_end(const TokenCollection &tokens, size_t index)
-    {
-        return balanced_group_end(
-            tokens, index + 1, Token::Type::t_open_bracket, Token::Type::t_close_bracket);
-    }
-
     // reads the directive at `index`, which the caller has already established is one.
     //
     // the condition runs to the first `]`, which is safe because a condition cannot contain one: the
@@ -168,7 +90,7 @@ namespace
         Directive &out,
         AST::TokenFilterRefusal &refusal)
     {
-        out.name = attribute_name_at(tokens, index);
+        out.name = Parser::attribute_name_at(tokens, index);
         out.line = tokens.tokens[index].line;
         out.at = index;
 
@@ -187,7 +109,7 @@ namespace
         }
 
         if (cursor >= tokens.size()) {
-            locate(
+            Parser::locate(
                 tokens,
                 out.at,
                 fmt::format("'#[{}' is missing its closing ']'", out.name),
@@ -237,7 +159,7 @@ namespace
 
         bool fail_at(size_t at, const std::string &message) {
             if (error.empty()) {
-                locate(tokens, at, message, out);
+                Parser::locate(tokens, at, message, out);
                 error = message;
             }
             return false;
@@ -393,7 +315,7 @@ namespace
         AST::TokenFilterRefusal &out)
     {
         if (directive.condition_start >= directive.condition_end) {
-            locate(
+            Parser::locate(
                 tokens,
                 directive.at,
                 fmt::format("'#[{}: ...]' needs a condition", directive.name),
@@ -412,7 +334,7 @@ namespace
         // `os == darwin || os == linux`. reported, because a condition read halfway is a condition whose
         // answer is not the one written
         if (!evaluator.at_end()) {
-            locate(
+            Parser::locate(
                 tokens,
                 evaluator.cursor,
                 fmt::format("unexpected '{}' after the condition", tokens.token_values[evaluator.cursor]),
@@ -434,6 +356,113 @@ namespace
         uint32_t column = 1;
         uint32_t width = 1;
     };
+
+    // **compacted in place, behind the read cursor.** an erase per dropped token is quadratic over a file,
+    // and a rebuild into side vectors copies every token of every file - including the overwhelming
+    // majority that carry no directive at all and come out byte for byte identical. a write cursor is
+    // neither: it is one self-assignment per kept token until something is dropped, and the two parallel
+    // vectors still advance at one site, which is what kept a rebuild honest
+    struct Compactor
+    {
+        TokenCollection &tokens;
+        size_t write;
+        DocCursor docs;
+
+        Compactor(TokenCollection &tokens, size_t from) :
+            tokens(tokens), write(from), docs(tokens.doc_comments, from)
+        {};
+
+        // `write <= from` always, so this only ever reads tokens the walk has passed
+        void keep(size_t from, size_t to)
+        {
+            for (size_t at = from; at < to; at++) {
+                if (write != at) {
+                    tokens.tokens[write] = tokens.tokens[at];
+                    tokens.token_values[write] = std::move(tokens.token_values[at]);
+                }
+
+                docs.keep(at, write);
+                write++;
+            }
+        }
+
+        // `erase` rather than `resize`: Token has no default constructor, so a resize that could grow does
+        // not compile - and this only ever shrinks
+        void finish()
+        {
+            docs.finish();
+            tokens.tokens.erase(tokens.tokens.begin() + static_cast<std::ptrdiff_t>(write), tokens.tokens.end());
+            tokens.token_values.erase(
+                tokens.token_values.begin() + static_cast<std::ptrdiff_t>(write), tokens.token_values.end());
+        }
+    };
+
+    // **an attribute is one step, interior included.** its tokens are compile-time data rather than
+    // statements, so nothing may read one as a keyword: `#[target: test]` in a manifest holds a `t_test`
+    // that is a word naming a target kind. one whose `]` is missing is a single token, for the parser to
+    // report rather than swallowing the rest of the file here
+    size_t step_after(const TokenCollection &tokens, size_t index)
+    {
+        if (Parser::attribute_name_at(tokens, index).empty()) {
+            return index + 1;
+        }
+
+        const size_t after = Parser::attribute_end(tokens, index);
+        return after != std::string::npos ? after : index + 1;
+    }
+
+    // could a file holding this token declare a test or a law at all
+    bool names_a_dropped_declaration(const TokenCollection &tokens, size_t index)
+    {
+        return tokens.tokens[index].is_a(Token::Type::t_test)
+            || (tokens.tokens[index].is_a(Token::Type::t_identifier) && tokens.token_values[index] == "law");
+    }
+
+    // **the tests and laws this build does not compile, dropped once every `#[if:]` is settled**: where one
+    // ends is a question about the tokens the parser would read, and no others
+    bool drop_declarations(
+        TokenCollection &tokens,
+        size_t from,
+        const TargetFacts &facts,
+        AST::TokenFilterRefusal &out
+    )
+    {
+        Compactor kept(tokens, from);
+        Parser::DroppedDeclarationScanner dropped(from);
+        size_t index = from;
+
+        while (index < tokens.size()) {
+            size_t next = step_after(tokens, index);
+
+            if (dropped.may_start(tokens, index, facts)) {
+                size_t after = 0;
+
+                switch (dropped.locate(tokens, index, facts, kept.write, after, out)) {
+                case Parser::DroppedScan::t_malformed:
+                    return false;
+
+                case Parser::DroppedScan::t_located:
+                    index = after;
+                    continue;
+
+                // one step through its head, so its attributes and visibility word stay with it rather
+                // than with the declaration after it
+                case Parser::DroppedScan::t_kept:
+                    next = after;
+                    break;
+
+                case Parser::DroppedScan::t_absent:
+                    break;
+                }
+            }
+
+            kept.keep(index, next);
+            index = next;
+        }
+
+        kept.finish();
+        return true;
+    }
 };
 
 bool Parser::ConditionalDirective::is_directive(const std::string &name)
@@ -450,14 +479,8 @@ bool Parser::filter_conditional_tokens(
 {
     std::vector<Frame> frames;
 
-    // **compacted in place, behind the read cursor.** an erase per dropped token is quadratic over a file,
-    // and a rebuild into side vectors copies every token of every file - including the overwhelming
-    // majority that carry no directive at all and come out byte for byte identical. a write cursor is
-    // neither: it is one self-assignment per kept token until something is dropped, and the two parallel
-    // vectors still advance at one site, which is what kept a rebuild honest
-    size_t write = from;
-    DocCursor docs(tokens.doc_comments, from);
-    DroppedDeclarationScanner dropped(from);
+    Compactor kept(tokens, from);
+    bool declares = false;
 
     // emitting when every open frame is. one predicate rather than a running flag, because an `#[elif]`
     // deep in a nest changes only its own frame and the answer has to be recomputed from all of them
@@ -473,72 +496,14 @@ bool Parser::filter_conditional_tokens(
     size_t index = from;
 
     while (index < tokens.size()) {
-        const std::string name = attribute_name_at(tokens, index);
+        const std::string name = Parser::attribute_name_at(tokens, index);
 
         if (!ConditionalDirective::is_directive(name)) {
-            // **a test block or a law this build does not compile never reaches pass 1.** Asked only while
-            // emitting, so one inside a region another platform owns is dropped by that region and the
-            // conditions inside it are still evaluated, which is what keeps a typo in one reportable.
-            //
-            // the cheap questions first, and the token one is why: this branch is every token of every file,
-            // and a dropped declaration starts with one of a handful of tokens. `emitting()` walks the frame
-            // stack, so asking it per token for a scan that could not have matched is the one cost this loop
-            // cannot afford
-            size_t kept_through = 0;
-
-            if ((!facts.tests || !facts.laws) && dropped.may_start(tokens, index, facts) && emitting()) {
-                size_t after = 0;
-
-                switch (dropped.locate(tokens, index, facts, write, after, out)) {
-                case DroppedScan::t_malformed:
-                    return false;
-
-                case DroppedScan::t_located:
-                    index = after;
-                    continue;
-
-                case DroppedScan::t_kept:
-                    kept_through = after;
-                    break;
-
-                case DroppedScan::t_absent:
-                    break;
-                }
-            }
-
-            // **an attribute is one step, interior included.** Its tokens are compile-time data rather than
-            // statements, so nothing in this loop may read one as a keyword: `#[target: test]` in a manifest
-            // holds a `t_test` that is a word naming a target kind, and examining it token by token had this
-            // filter refuse every manifest declaring one.
-            //
-            // an attribute whose `]` is missing falls back to a single token, so a malformed one is still
-            // reported by the parser rather than swallowing the rest of the file here. a declaration kept
-            // for the parser to refuse is one step through its head, so its attributes and visibility word
-            // stay with it rather than with the declaration after it
-            size_t next = index + 1;
-
-            if (kept_through != 0) {
-                next = kept_through;
-            }
-            else if (!name.empty()) {
-                const size_t after = attribute_end(tokens, index);
-
-                if (after != std::string::npos) {
-                    next = after;
-                }
-            }
+            const size_t next = step_after(tokens, index);
 
             if (emitting()) {
-                // `write <= index` always, so this only ever reads tokens the walk has passed
-                for (size_t at = index; at < next; at++) {
-                    if (write != at) {
-                        tokens.tokens[write] = tokens.tokens[at];
-                        tokens.token_values[write] = std::move(tokens.token_values[at]);
-                    }
-
-                    docs.keep(at, write);
-                    write++;
-                }
+                declares = declares || names_a_dropped_declaration(tokens, index);
+                kept.keep(index, next);
             }
 
             index = next;
@@ -550,7 +515,7 @@ bool Parser::filter_conditional_tokens(
             return false;
         }
 
-        docs.step_over(index, directive.after);
+        kept.docs.step_over(index, directive.after);
 
         if (name == ConditionalDirective::k_if) {
             Frame frame;
@@ -582,7 +547,7 @@ bool Parser::filter_conditional_tokens(
         }
 
         if (frames.empty()) {
-            locate(
+            Parser::locate(
                 tokens,
                 directive.at,
                 fmt::format("'#[{}]' has no open '#[if: ...]'", name),
@@ -599,7 +564,7 @@ bool Parser::filter_conditional_tokens(
         }
 
         if (frame.seen_else) {
-            locate(
+            Parser::locate(
                 tokens,
                 directive.at,
                 fmt::format(
@@ -640,13 +605,7 @@ bool Parser::filter_conditional_tokens(
         return false;
     }
 
-    docs.finish();
+    kept.finish();
 
-    // `erase` rather than `resize`: Token has no default constructor, so a resize that could grow does not
-    // compile - and this only ever shrinks, which is what makes erase-to-the-end the honest spelling
-    tokens.tokens.erase(tokens.tokens.begin() + static_cast<std::ptrdiff_t>(write), tokens.tokens.end());
-    tokens.token_values.erase(
-        tokens.token_values.begin() + static_cast<std::ptrdiff_t>(write), tokens.token_values.end());
-
-    return true;
+    return !declares || (facts.tests && facts.laws) || drop_declarations(tokens, from, facts, out);
 }

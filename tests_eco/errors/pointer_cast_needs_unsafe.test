@@ -1,0 +1,26 @@
+expect: fail
+
+--- OUT --->
+[error] UnsafePointerCast  pointer_cast_needs_unsafe.eco:17:22
+
+  cannot read a 'ptr<const int32>' as a 'ptr<int32>' outside an 'unsafe' block. What it points at is declared const, and a write through it would change that.
+
+  16 | ptr<const int32> $p = $r:$;
+  17 | ptr<int32> $q = $p:$ as ptr<int32>;
+     :                      ^^
+  18 | 
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_needs_unsafe.eco:21:27
+
+  cannot read a 'ptr<Pair>' as a 'ptr<int32>' outside an 'unsafe' block. A 'Pair' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  20 | ptr<Pair> $pp = &$pair;
+  21 | ptr<int32> $first = $pp:$ as ptr<int32>;
+     :                           ^^
+  22 | 
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+2 errors, nothing was compiled.

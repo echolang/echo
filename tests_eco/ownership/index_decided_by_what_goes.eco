@@ -1,0 +1,16 @@
+enum En { case a(string $s, int32 $n); case b; }
+class Ob { public En $e; public string $s; public string? $o; public Ob? $p; public array<int32> $l; }
+struct St { public En $e; public string $s; public string? $o; public int32? $n; public array<int32> $l; }
+function ob() : Ob { return Ob(En::a("a string that is long enough", 1), "another that is long enough", "third that is long enough", null, [1, 0]); }
+function st() : St { return St(En::a("a string that is long enough", 1), "another that is long enough", "third that is long enough", 1, [1, 0]); }
+
+// an index that is worked out by a match, a default or an element of the value that is moved in
+function a() : void { $x = st(); $z = [st(), st()]; $z[(match ($x->e) { .a($s, $i) => $i, else => 0 }) as usize] = mv $x; echo $z[1]->s; }
+function b() : void { $x = st(); $z = [st(), st()]; $z[(($x->o ?? "")->size() - 24) as usize] = mv $x; echo $z[1]->s; }
+function c() : void { $x = st(); $z = [st(), st()]; $z[($x->n ?? 0) as usize] = mv $x; echo $z[1]->s; }
+function d() : void { $x = st(); $z = [st(), st()]; $z[$x->l[0] as usize] = mv $x; echo $z[1]->s; }
+function e() : void { $x = ob(); $z = [ob(), ob()]; $z[(match ($x->e) { .a($s, $i) => $i, else => 0 }) as usize] = mv $x; echo $z[1]->s; }
+function f() : void { $x = ob(); $z = [ob(), ob()]; $z[($x->p?->l[0] ?? 1) as usize] = mv $x; echo $z[1]->s; }
+function h() : void { $x = st(); map<string, St> $m = []; $m[match ($x->e) { .a($s, $i) => $s, else => "n" }] = mv $x; echo $m["a string that is long enough"]->s; }
+function i() : void { $x = st(); map<string, St> $m = []; $m[$x->o ?? "n"] = mv $x; echo $m["third that is long enough"]->s; }
+a(); b(); c(); d(); e(); f(); h(); i(); echo mem::live_allocations();

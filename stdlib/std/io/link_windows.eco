@@ -94,7 +94,13 @@ internal function readlink_of(const std::fs::path& $path) : result<string, ioerr
         return .error(ioerror(EINVAL));
     }
 
-    ptr<uint32> $tagp = ptr<uint32>($buf:$);
+    ptr<uint32> $tagp = ptr<uint32>(null);
+
+    // the reparse buffer's words, at their offsets in it
+    unsafe {
+        $tagp:$ = ptr<uint32>($buf:$);
+    }
+
     uint32 $tag = $tagp:$[0];
 
     if ($tag != IO_REPARSE_TAG_SYMLINK && $tag != IO_REPARSE_TAG_MOUNT_POINT) {
@@ -109,7 +115,12 @@ internal function readlink_of(const std::fs::path& $path) : result<string, ioerr
         $path_off = REPARSE_SYMLINK_PATH;
     }
 
-    ptr<uint16> $hdr = ptr<uint16>($buf:$ + $name_base);
+    ptr<uint16> $hdr = ptr<uint16>(null);
+
+    unsafe {
+        $hdr:$ = ptr<uint16>($buf:$ + $name_base);
+    }
+
     uint16 $print_off = $hdr:$[2];
     uint16 $print_len = $hdr:$[3];
     uint16 $sub_off = $hdr:$[0];
@@ -123,7 +134,12 @@ internal function readlink_of(const std::fs::path& $path) : result<string, ioerr
     }
 
     int32 $chars = ($use_len as int32) / 2;
-    ptr<uint16> $wname = ptr<uint16>($buf:$ + $path_off + ($use_off as usize));
+    ptr<uint16> $wname = ptr<uint16>(null);
+
+    unsafe {
+        $wname:$ = ptr<uint16>($buf:$ + $path_off + ($use_off as usize));
+    }
+
     string $name = guard std::env::wide_to_utf8($wname, $chars) else {
         return .error(wide_error());
     };

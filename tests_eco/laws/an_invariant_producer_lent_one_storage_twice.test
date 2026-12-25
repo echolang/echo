@@ -1,0 +1,32 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/an_invariant_producer_lent_one_storage_twice.eco::consistent::always
+proven  main/an_invariant_producer_lent_one_storage_twice.eco::Acc::constructor::counted
+unprovable  main/an_invariant_producer_lent_one_storage_twice.eco::Acc::set2::counted
+proven  main/an_invariant_producer_lent_one_storage_twice.eco::Acc::$zero::counted
+2 laws proven, 2 not proven
+[error] InvariantObligationUnchecked  an_invariant_producer_lent_one_storage_twice.eco:16:14
+
+  The method 'Acc::set2(string&, const string&)' cannot be checked against the invariant 'counted' of 'Acc': a write to '$a' while '$this', which names its storage, is read after it, which a law would read as what it named before in 'set2'.
+
+  15 | 
+  16 |     function set2(string& $a, const string& $b) : void
+     :              ^^^^
+  17 |     {
+
+  note: no law handed a 'Acc' is proven while one of its producers is not checked
+
+[error] LawRestsOnInvariant  an_invariant_producer_lent_one_storage_twice.eco:38:5
+
+  The law 'consistent::always' holds where its 'Acc' keeps the invariant 'counted', which the method 'Acc::set2(string&, const string&)' is not shown to keep.
+
+  37 | 
+  38 | law consistent::always(Acc $a) => consistent($a);
+     :     ^^^^^^^^^^
+  39 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+2 errors, nothing was compiled.

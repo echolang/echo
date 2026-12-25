@@ -1,0 +1,51 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_borrow_waits_beside_a_later_argument.eco::lent_first::one
+unprovable  main/a_borrow_waits_beside_a_later_argument.eco::viewed_first::a
+unprovable  main/a_borrow_waits_beside_a_later_argument.eco::receiver_first::a
+0 laws proven, 3 not proven
+[error] LawReachesUnprovable  a_borrow_waits_beside_a_later_argument.eco:20:5
+
+  The law 'lent_first::one' cannot be checked: it reaches a write to '$n' while an argument of 'first2' waiting for the call names its storage, which a law would read as what it named before in 'lent_first'.
+
+  19 | 
+  20 | law lent_first::one() => lent_first() == 1;
+     :     ^^^^^^^^^^
+  21 | 
+
+  16 |     int32 $n = 1;
+  17 |     return first2($n, bump($n));
+     :                       ---- reached here
+  18 | }
+
+[error] LawReachesUnprovable  a_borrow_waits_beside_a_later_argument.eco:42:5
+
+  The law 'viewed_first::a' cannot be checked: it reaches a write to '$s' while an argument of 'first' waiting for the call names its storage, which a law would read as what it named before in 'viewed_first'.
+
+  41 | 
+  42 | law viewed_first::a() => viewed_first() == 97;
+     :     ^^^^^^^^^^^^
+  43 | 
+
+  38 |     $s->push(98);
+  39 |     return first($s->view(), mutate($s));
+     :                              ------ reached here
+  40 | }
+
+[error] LawReachesUnprovable  a_borrow_waits_beside_a_later_argument.eco:52:5
+
+  The law 'receiver_first::a' cannot be checked: it reaches a write to '$s' while an argument of 'byte' waiting for the call names its storage, which a law would read as what it named before in 'receiver_first'.
+
+  51 | 
+  52 | law receiver_first::a() => receiver_first() == 97;
+     :     ^^^^^^^^^^^^^^
+  53 | 
+
+  48 |     $s->push(98);
+  49 |     return $s->view()->byte(mutate($s) as usize);
+     :                             ------ reached here
+  50 | }
+
+3 errors, nothing was compiled.

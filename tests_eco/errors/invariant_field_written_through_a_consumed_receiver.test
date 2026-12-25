@@ -1,0 +1,16 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InvariantFieldWrite  invariant_field_written_through_a_consumed_receiver.eco:15:18
+
+  'n' is a field of 'Pos', whose invariant 'natural' every value keeps: a method that takes '$this' by value owes it nothing, so only one that borrows '$this' writes a field.
+
+  14 |     {
+  15 |         $this->n = -5;
+     :                  ^
+  16 |         return $this;
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+1 error, nothing was compiled.

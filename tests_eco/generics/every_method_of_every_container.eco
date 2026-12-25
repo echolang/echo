@@ -1,0 +1,372 @@
+/*
+ * every public method of every container, compiled and run over a string, a struct with a destructor, a
+ * class, an optional and an enum with an indirect case. a generic body nobody instantiates is checked by nobody.
+ */
+
+namespace every_method;
+
+struct Held
+{
+    static int32 $live = 0;
+
+    public int32 $n;
+    public string $text;
+
+    constructor(int32 $n)
+    {
+        $this->n = $n;
+        $this->text = "held {$n}, and a tail";
+        Held::$live = Held::$live + 1;
+    }
+
+    constructor(const Held& $o)
+    {
+        $this->n = $o->n;
+        $this->text = $o->text;
+        Held::$live = Held::$live + 1;
+    }
+
+    destructor()
+    {
+        assert($this->text == "held {$this->n}, and a tail");
+        Held::$live = Held::$live - 1;
+    }
+}
+
+class Shared
+{
+    public Held $held;
+}
+
+enum Tree
+{
+    case leaf(Held $held);
+    indirect case above(Tree $below);
+}
+
+function depth(const Tree& $t) : int32
+{
+    return match ($t) {
+        .leaf($held) => $held->n,
+        .above($below) => 10 + depth($below),
+    };
+}
+
+function rank(const string& $v) : int32
+{
+    return $v->size() as int32;
+}
+
+function rank(const Held& $v) : int32
+{
+    return $v->n;
+}
+
+function rank(const Shared& $v) : int32
+{
+    return $v->held->n;
+}
+
+function rank(const Held?& $v) : int32
+{
+    return $v?->n ?? 0;
+}
+
+function rank(const Tree& $v) : int32
+{
+    return depth($v);
+}
+
+struct By<T> : contract::comparator<T>
+{
+    const function compare(const T& $a, const T& $b) : ordering
+    {
+        return rank($a) <=> rank($b);
+    }
+}
+
+function put<T>(T& $place, const T& $v) : void
+{
+    $place = $v;
+}
+
+// $a, $b and $c have the ranks 1, 2 and 3
+function an_array<T>(T $a, T $b, T $c) : void
+{
+    $l = array<T>();
+    assert($l->empty());
+    $l->reserve(1);
+    $l->fit(2);
+    $l->push($a);
+    $l[] = $b;
+    $l->push($c);
+    // for elements that are bytes alone, so compiled and never run
+    if ($l->empty()) {
+        unsafe {
+            $l->slot();
+            $l->commit(0);
+            $l->spare();
+        }
+    }
+    assert($l->count() == 3 && $l->room() + 3 == $l->capacity());
+    assert(rank($l->get(0)) == 1 && rank($l->at(1)) == 2 && rank($l[2]) == 3);
+
+    const array<T> $fixed = $l;
+    assert(rank($fixed->at(2)) == 3 && rank($fixed[1]) == 2);
+    assert(rank($fixed->sub()->get(0)) == 1 && rank($fixed->sub(1, 2)->get(1)) == 3);
+    assert($fixed->data() != null && $l->data() != null);
+    int32 $sum = 0;
+    foreach ($fixed as const &$v) { $sum = $sum + rank($v); }
+    foreach ($l as &$v) { $sum = $sum + rank($v); }
+    assert($sum == 12);
+
+    $l->extend($fixed);
+    $l->extend(0, 2);
+    assert($l->count() == 8);
+    assert(rank($l->remove(0)) == 1 && rank($l->pluck(0)) == 2 && rank($l->pop()) == 1);
+    $l->shrink();
+    $l[0] = $a;
+    put($l->at(1), $b);
+    array<T> $other = $l->clone();
+    $l->take_from($other);
+    assert($other->empty() && $l->count() == 10);
+    $l->truncate(2);
+    assert(rank($l->sub()->at(0)) == 1 && rank($l->sub(1, 1)->at(0)) == 2);
+    assert(arr::merge($l, $fixed)->count() == 5 && arr::room<T>(4)->empty());
+
+    $l = [$c, $a, $b];
+    $l->sort(by: By<T>());
+    assert(rank($l[0]) == 1 && rank($l[2]) == 3);
+    $l = [$c, $a, $b];
+    $l->sort_unstable(by: By<T>());
+    assert(rank($l[0]) == 1 && rank($l[2]) == 3);
+    $l = [$c, $a, $b];
+    $l->sort(by: (const T& $x, const T& $y) => rank($x) <=> rank($y));
+    assert(rank($l[0]) == 1 && rank($l[2]) == 3);
+    $l = [$c, $a, $b];
+    $l->sort_unstable(by: (const T& $x, const T& $y) => rank($x) <=> rank($y));
+    assert(rank($l[0]) == 1 && rank($l[2]) == 3);
+    $l = [$c, $a, $b];
+    $l->sort(key: (const T& $x): int32 => rank($x));
+    assert(rank($l[0]) == 1 && rank($l[2]) == 3);
+    $l = [$c, $a, $b];
+    $l->sort_unstable(key: (const T& $x): int32 => rank($x));
+    assert(rank($l[0]) == 1 && rank($l[2]) == 3);
+    $l->clear();
+    assert($l->empty());
+}
+
+function a_slice<T>(T $a, T $b, T $c) : void
+{
+    array<T> $l = [$c, $a, $b, $a];
+    slice<T> $s = $l->sub(0, 3);
+    assert($s->count() == 3 && !$s->empty());
+    assert(rank($s->get(0)) == 3 && rank($s->at(1)) == 1 && rank($s[2]) == 2);
+    $s[0] = $b;
+    put($s->at(0), $c);
+    const array<T>& $fixed = $l;
+    slice<const T> $r = $fixed->sub();
+    assert(rank($r->get(3)) == 1 && rank($r->at(0)) == 3 && rank($r[1]) == 1 && rank($r->sub(1, 2)->get(1)) == 2);
+    int32 $sum = 0;
+    foreach ($s as $k => &$v) { $sum = $sum + rank($v) + $k as int32; }
+    foreach ($r as const &$v) { $sum = $sum + rank($v); }
+    assert($sum == 16);
+    $s->sort(by: By<T>());
+    $s->sort_unstable(by: By<T>());
+    $s->sort(by: (const T& $x, const T& $y) => rank($x) <=> rank($y));
+    $s->sort_unstable(by: (const T& $x, const T& $y) => rank($x) <=> rank($y));
+    $s->sort(key: (const T& $x): int32 => rank($x));
+    $s->sort_unstable(key: (const T& $x): int32 => rank($x));
+    assert(rank($s->sub(1, 2)->get(1)) == 3 && rank($l[3]) == 1);
+}
+
+function a_fixed_array<T>(T $a, T $b, T $c) : void
+{
+    fixed_array<T, 3> $l = [$c, $a, $b];
+    assert($l->count() == 3 && !$l->empty());
+    $l[0] = $a;
+    put($l->at(0), $c);
+    const fixed_array<T, 3> $fixed = $l->clone();
+    assert(rank($l->get(0)) == 3 && rank($fixed->at(1)) == 1 && rank($fixed[2]) == 2);
+    int32 $sum = 0;
+    foreach ($l as &$v) { $sum = $sum + rank($v); }
+    foreach ($fixed as const &$v) { $sum = $sum + rank($v); }
+    assert($sum == 12 && rank($l->sub()->get(0)) == 3 && rank($l->sub(1, 1)->get(0)) == 1);
+    assert(rank($fixed->sub()->get(0)) == 3 && rank($fixed->sub(1, 1)->get(0)) == 1);
+    $l->sort(by: By<T>());
+    $l->sort_unstable(by: By<T>());
+    $l->sort(by: (const T& $x, const T& $y) => rank($x) <=> rank($y));
+    $l->sort_unstable(by: (const T& $x, const T& $y) => rank($x) <=> rank($y));
+    $l->sort(key: (const T& $x): int32 => rank($x));
+    $l->sort_unstable(key: (const T& $x): int32 => rank($x));
+    assert(rank($l[0]) == 1 && rank($l[2]) == 3);
+}
+
+function a_stable_array<T>(T $a, T $b, T $c) : void
+{
+    $l = stable_array<T>();
+    assert($l->empty());
+    $l->reserve(1);
+    $l->push($a);
+    $l[] = $b;
+    $l->push($c);
+    if ($l->empty()) {
+        unsafe {
+            $l->slot();
+        }
+    }
+    assert($l->count() == 3 && $l->room() + 3 == $l->capacity());
+    const stable_array<T> $fixed = $l->clone();
+    assert(rank($l->get(0)) == 1 && rank($fixed->at(1)) == 2 && rank($fixed[2]) == 3);
+    int32 $sum = 0;
+    foreach ($l as &$v) { $sum = $sum + rank($v); }
+    foreach ($fixed as const &$v) { $sum = $sum + rank($v); }
+    assert($sum == 12);
+    array<T> $more = [$c, $b];
+    $l->extend($fixed);
+    $l->extend($more);
+    assert($l->count() == 8 && rank($l->pop()) == 2);
+    $l[0] = $c;
+    put($l->at(0), $a);
+    $l->truncate(1);
+    $l->shrink();
+    assert(rank($l[0]) == 1);
+    $l->clear();
+    assert($l->empty());
+}
+
+function a_map<T>(T $a, T $b, T $c) : void
+{
+    $m = map<int32, T>();
+    assert($m->empty());
+    $m->reserve(2);
+    $m[1] = $b;
+    $m[1] = $a;
+    $m->set(2, $b);
+    $m->set(2, $c);
+    put($m->at(2), $b);
+    $m[3] = $c;
+    assert($m->count() == 3 && $m->capacity() >= 3 && $m->has(3) && !$m->has(4));
+    const map<int32, T> $fixed = $m->clone();
+    assert(rank($m->get(1)) == 1 && rank($fixed->at(2)) == 2 && rank($fixed[3]) == 3);
+    int32 $sum = 0;
+    foreach ($m as $k => &$v) { $sum = $sum + rank($v) + $k; }
+    foreach ($fixed as $k => const &$v) { $sum = $sum + rank($v) + $k; }
+    assert($sum == 24 && $m->keys()->count() == 3 && $m->values()->count() == 3);
+    assert($m->remove(1) && !$m->remove(1) && rank($m->take(2)) == 2);
+    $m->extend($fixed);
+    $m->shrink();
+    assert($m->count() == 3 && rank($m[3]) == 3);
+    int32 $i = 10;
+    while ($i < 60) { $m[$i] = $a; $i = $i + 1; }
+    assert($m->count() == 53 && rank($m[59]) == 1);
+    $m->clear();
+    assert($m->empty());
+}
+
+function an_ordered_map<T>(T $a, T $b, T $c) : void
+{
+    $m = ordered_map<int32, T>();
+    assert($m->empty());
+    $m->reserve(2);
+    $m[1] = $b;
+    $m[1] = $a;
+    $m->set(2, $b);
+    $m->set(2, $c);
+    put($m->at(2), $b);
+    $m[3] = $c;
+    assert($m->count() == 3 && $m->capacity() >= 3 && $m->has(3) && !$m->has(4));
+    const ordered_map<int32, T> $fixed = $m->clone();
+    assert(rank($m->get(1)) == 1 && rank($fixed->at(2)) == 2 && rank($fixed[3]) == 3);
+    int32 $sum = 0;
+    foreach ($m as $k => &$v) { $sum = $sum + rank($v) + $k; }
+    foreach ($fixed as $k => const &$v) { $sum = $sum + rank($v) + $k; }
+    assert($sum == 24 && $m->keys()->count() == 3 && rank($m->values()->get(2)) == 3);
+    assert($m->remove(1) && !$m->remove(1) && rank($m->take(2)) == 2);
+    $m->extend($fixed);
+    assert($m->count() == 3 && rank($m[1]) == 1);
+    int32 $i = 10;
+    while ($i < 60) { $m[$i] = $a; $i = $i + 1; }
+    assert($m->count() == 53 && rank($m[59]) == 1);
+    $m->clear();
+    assert($m->empty());
+}
+
+function the_owners<T>(T $a, T $b, T $c) : void
+{
+    $x = box<T>($a);
+    assert(rank($x->get()) == 1);
+    put($x->get(), $b);
+    assert(rank($x->take()) == 2);
+
+    $r = rc<T>($a);
+    $q = $r;
+    $q->value = $c;
+    assert(rank($r->value) == 3);
+
+    result<T, int32> $u = .ok($a);
+    assert($u->has_value() && !$u->failed() && rank($u->unwrap()) == 1 && rank($u->or($b)) == 1);
+    $u = .error(4);
+    assert($u->failed() && $u->failure() == 4 && rank($u->or($b)) == 2);
+    result<int32, T> $w = .error($c);
+    assert(rank($w->failure()) == 3 && $w->or(7) == 7);
+
+    T? $t = $a;
+    $t = $b;
+    assert($t != null);
+    $t = null;
+    assert($t == null);
+}
+
+function every<T>(T $a, T $b, T $c) : void
+{
+    an_array($a, $b, $c);
+    a_slice($a, $b, $c);
+    a_fixed_array($a, $b, $c);
+    a_stable_array($a, $b, $c);
+    a_map($a, $b, $c);
+    an_ordered_map($a, $b, $c);
+    the_owners($a, $b, $c);
+}
+
+test every_method_over_a_string
+{
+    every('a', 'bb', 'ccc');
+}
+
+test every_method_over_a_struct_with_a_destructor
+{
+    every(Held(1), Held(2), Held(3));
+}
+
+test every_method_over_a_class
+{
+    every(Shared(Held(1)), Shared(Held(2)), Shared(Held(3)));
+}
+
+test every_method_over_an_optional
+{
+    Held? $a = Held(1);
+    Held? $b = Held(2);
+    Held? $c = Held(3);
+    every($a, $b, $c);
+}
+
+test every_method_over_an_enum_with_an_indirect_case
+{
+    every(Tree::leaf(Held(1)), Tree::leaf(Held(2)), Tree::leaf(Held(3)));
+
+    array<Tree> $l = [.above(.above(.leaf(Held(1)))), .leaf(Held(5))];
+    $l->sort(key: (const Tree& $t): int32 => depth($t));
+    $l->pluck(0);
+    assert(depth($l[0]) == 21);
+}
+
+test every_method_ends_what_it_made_once
+{
+    int32 $before = Held::$live;
+    {
+        every(Held(1), Held(2), Held(3));
+    }
+    assert(Held::$live == $before);
+}

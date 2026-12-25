@@ -1,0 +1,35 @@
+// a type's invariant is stated once, shown by every constructor, and assumed wherever a law is
+// handed a value: here `later` cannot wrap, and `hours` stays inside a day
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+
+    constructor(int32 $m)
+    {
+        int32 $r = $m % 1440;
+
+        if ($r < 0) {
+            $r = $r + 1440;
+        }
+
+        $this->minutes = $r;
+    }
+}
+
+// a field keeps it as well
+struct Shift
+{
+    public Clock $start;
+    public int32 $length;
+}
+
+law later(Clock $c) => $c->minutes + 1 > $c->minutes;
+
+law hours(Clock $c) => $c->minutes / 60 < 24;
+
+law starts_in_a_day(Shift $s) => $s->start->minutes < 1440;
+
+// what a constructor makes keeps it, so a law about a call reads it there
+law built(int32 $m) => Clock($m)->minutes / 60 < 24;

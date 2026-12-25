@@ -70,7 +70,7 @@ std::optional<AST::FrameworkVersion> AST::framework_version_of(std::string_view 
 
 const AST::FrameworkVersion &AST::available_since_of(const FunctionDeclNode &fn)
 {
-    const FunctionDeclNode &declared = fn.template_ref != nullptr ? *fn.template_ref : fn;
+    const FunctionDeclNode &declared = *fn.template_or_self();
     const ComplexType *owner = enclosing_type_of(declared);
 
     if (owner == nullptr || owner->template_or_self()->available_since.empty()) {
@@ -178,8 +178,14 @@ namespace
 
         void visitFunctionCallExpr(AST::FunctionCallExprNode &node) override
         {
-            check(node);
+            check(node.decl, node.token_function_name);
             AST::RecursiveVisitor::visitFunctionCallExpr(node);
+        }
+
+        void visit_function_ref_expr(AST::FunctionRefExprNode &node) override
+        {
+            check(node.decl, node.token_name);
+            AST::RecursiveVisitor::visit_function_ref_expr(node);
         }
 
         // naming a system type is using the system interface. only the identifiers: the node's own
@@ -244,13 +250,16 @@ namespace
         void visit_type_decl(AST::TypeDeclNode &) override {}
 
     private:
-        void check(AST::FunctionCallExprNode &node)
+        void check(const AST::FunctionDeclNode *callee, const TokenReference &at)
         {
-            const AST::FunctionDeclNode *callee = node.decl;
-            const AST::Module *home = callee != nullptr ? callee->declared_in.module : nullptr;
+            if (callee == nullptr) {
+                return;
+            }
+
+            const AST::Module *home = callee->declared_in.module;
 
             if (_shipped != nullptr) {
-                check_shipped(node, home);
+                check_shipped(*callee, at, home);
                 return;
             }
 
@@ -263,8 +272,8 @@ namespace
             // a program cannot spell those, and the compiler calls them wherever a value is dropped
             if (home->is_interface && !home->spi_allowed && AST::is_spi(*callee) && !callee->func_name().starts_with('$')) {
                 _collector.collect_issue<AST::Issue::GenericError>(
-                    AST::CodeRef{ &_module, node.token_function_name.make_slice() },
-                    spi_refusal(std::string(node.token_function_name.value()), home->framework)
+                    AST::CodeRef{ &_module, at.make_slice() },
+                    spi_refusal(std::string(at.value()), home->framework)
                 );
                 return;
             }
@@ -282,24 +291,24 @@ namespace
             }
 
             _collector.collect_issue<AST::Issue::GenericError>(
-                AST::CodeRef{ &_module, node.token_function_name.make_slice() },
+                AST::CodeRef{ &_module, at.make_slice() },
                 fmt::format(
                     "'{}' is in '{}' since {}, and this program runs on '{}' {} as well. Call it inside "
                     "'if (std::framework::available('{}', '{}')) {{ ... }}'.",
-                    node.token_function_name.value(), home->framework, since.text, home->framework,
+                    at.value(), home->framework, since.text, home->framework,
                     home->framework_minimum.text, home->framework, since.text
                 )
             );
         }
 
         // the program that compiles the body in may run on a version older than the callee
-        void check_shipped(AST::FunctionCallExprNode &node, const AST::Module *home)
+        void check_shipped(const AST::FunctionDeclNode &callee, const TokenReference &at, const AST::Module *home)
         {
             if (home == nullptr || !home->shares_framework_with(_module)) {
                 return;
             }
 
-            const AST::FrameworkVersion &since = AST::available_since_of(*node.decl);
+            const AST::FrameworkVersion &since = AST::available_since_of(callee);
 
             if (since.empty() || (_shipped->floor != nullptr && since.packed <= _shipped->floor->packed)) {
                 return;
@@ -317,12 +326,12 @@ namespace
                 : fmt::format("any version of '{}'", home->framework);
 
             _collector.collect_issue<AST::Issue::GenericError>(
-                AST::CodeRef{ &_module, node.token_function_name.make_slice() },
+                AST::CodeRef{ &_module, at.make_slice() },
                 fmt::format(
                     "'{}' is in '{}' since {}, and '{}' is compiled into each program that calls it, which may "
                     "run on {}. Call it inside 'if (std::framework::available('{}', '{}')) {{ ... }}', or mark "
                     "'{}' '#[available: \"{}\"]'.",
-                    node.token_function_name.value(), home->framework, since.text, body, runs_on,
+                    at.value(), home->framework, since.text, body, runs_on,
                     home->framework, since.text, body, since.text
                 )
             );

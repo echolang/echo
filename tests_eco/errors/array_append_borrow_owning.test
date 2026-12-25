@@ -1,5 +1,15 @@
 expect: fail
 
 --- OUT --->
-fatal error: &$a[] needs elements that are just bytes - writing through T& would destroy leftover storage
-  at core/array.eco:977
+[error] UnsafeRawValue  array_append_borrow_owning.eco:5:21
+
+  'operator []' hands out a 'string' from bytes nothing made into one, which is 'unsafe': a 'string' keeps its length and its storage consistent, and arbitrary bytes are not that.
+
+  4 | array<string> $words = [];
+  5 | string& $s = &$words[];
+    :                     ^^^
+  6 | 
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+1 error, nothing was compiled.

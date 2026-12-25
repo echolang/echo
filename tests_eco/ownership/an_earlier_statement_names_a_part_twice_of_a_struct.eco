@@ -1,0 +1,15 @@
+// the same with a struct
+struct Bag { public array<int32> $xs; public string $s; }
+
+function size(Bag $b) : int32 { return $b->xs->count() as int32; }
+function twice(int32 $n) : int32 { return $n * 2; }
+function lend(const string& $a, int32 $n) : string { return "{$a} {$n}"; }
+
+function total(Bag $b) : string
+{
+    $b->s = "{$b->s}, a longer text on the heap by now";
+    return lend($b->s, twice(size($b)));
+}
+
+echo total(Bag([1], "one"));
+echo mem::live_allocations();

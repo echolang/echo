@@ -2,12 +2,13 @@ mode: prove
 expect: fail
 
 --- OUT --->
-[error] law_visibility.eco:1:1
+[error] law_visibility.eco:4:5
 
-  'public' cannot be written here. A law is not named by any other declaration - only a proof applies one - so there is nobody for a visibility modifier to describe.
+  'public' cannot be written here. A law in a type's body is reached through that type - an interface's by the types that conform, a proof or a waiver by nobody - so there is nothing for a modifier to narrow.
 
-  1 | public law shown(int32 $a) => $a == $a;
-    : ^^^^^^
-  2 | 
+  3 | {
+  4 |     public law total(int32 $a) => $a == $a;
+    :     ^^^^^^
+  5 | }
 
 1 error, nothing was compiled.

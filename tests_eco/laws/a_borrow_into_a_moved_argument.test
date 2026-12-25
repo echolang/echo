@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_borrow_into_a_moved_argument.eco::clear::keeps
+1 law proven

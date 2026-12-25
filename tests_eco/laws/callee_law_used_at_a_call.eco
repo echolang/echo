@@ -1,0 +1,83 @@
+// a callee's proven law is what a caller's law reads at the call, before its body: `signature` is
+// proven from what `integer`'s laws say, the second call starting where the first ended, which a law
+// keeps inside the input. read through `integer`'s body instead, the search runs out of depth
+
+// the INTEGER at `$at`, appended to `$out` as 32 bytes, and where the next element starts. null when
+// it is not minimal, not positive, or longer than 32 bytes
+function integer(const string& $der, usize $at, string& $out) : usize?
+{
+    if ($at + 2 > $der->size() || $der->byte($at) != 2) {
+        return null;
+    }
+
+    usize $len = $der->byte($at + 1) as usize;
+    usize $start = $at + 2;
+
+    if ($len == 0 || $start + $len > $der->size()) {
+        return null;
+    }
+
+    uint8 $first = $der->byte($start);
+
+    if ($first >= 128) {
+        return null;
+    }
+
+    if ($first == 0 && ($len == 1 || $der->byte($start + 1) < 128)) {
+        return null;
+    }
+
+    usize $end = $start + $len;
+
+    if ($first == 0) {
+        $start = $start + 1;
+    }
+    if ($end - $start > 32) {
+        return null;
+    }
+
+    $out->append(str::lpad($der->sub($start, $end - $start), 32, 0));
+    return $end;
+}
+
+// what `integer` did to `$out`, for a law to read
+function grew(const string& $der, usize $at, string $out) : bool
+{
+    usize $before = $out->size();
+    usize? $next = integer($der, $at, $out);
+    return $next == null || $out->size() == $before + 32;
+}
+
+law integer::appends(string $der, usize $at, string $out) where $at <= $der->size() => grew($der, $at, $out);
+law integer::ends_inside(string $der, usize $at, string $out) where $at <= $der->size()
+    => (integer($der, $at, $out) ?? 0) <= $der->size();
+
+// a SEQUENCE of two INTEGERs, as the 64 bytes r || s
+function signature(const string& $der) : string?
+{
+    if ($der->size() < 8 || $der->byte(0) != 48 || ($der->byte(1) as usize) != $der->size() - 2) {
+        return null;
+    }
+
+    string $rs = '';
+    usize $afterR = guard integer($der, 2, $rs) else {
+        return null;
+    }
+    usize $end = guard integer($der, $afterR, $rs) else {
+        return null;
+    }
+
+    if ($end != $der->size()) {
+        return null;
+    }
+
+    return $rs;
+}
+
+law signature::size(string $der) => signature($der) == null || (signature($der) ?? '')->size() == 64;
+
+test signatures
+{
+    assert((signature("\x30\x06\x02\x01\x07\x02\x01\x09") ?? '')->size() == 64);
+    assert(signature("\x30\x06\x02\x01\x00\x02\x01\x09") == null);
+}

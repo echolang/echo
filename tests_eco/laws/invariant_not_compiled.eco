@@ -1,0 +1,17 @@
+// outside `prove` and `test --prove` a struct's invariant is dropped with every other law, so it
+// changes nothing about a program, the writes it would refuse included
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+}
+
+function midnight(Clock& $c) : void
+{
+    $c->minutes = 1440;
+}
+
+Clock $c = Clock(5);
+midnight(&$c);
+echo $c->minutes;

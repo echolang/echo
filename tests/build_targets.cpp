@@ -248,6 +248,70 @@ TEST_CASE("run takes exactly one program, and says which there were", "[targets]
     REQUIRE(named.output.find("CLOCK") == std::string::npos);
 }
 
+TEST_CASE("running one target after the other runs the one that was named", "[targets]")
+{
+    ScopedProject project("run_alternates");
+    write_two_target_project(project);
+
+    // both name one object file, and `run` keeps the binary it linked last
+    for (const char *name : { "clock", "serve", "clock", "serve", "serve" }) {
+        const bool clock = std::string(name) == "clock";
+        const ProcessResult ran = project.echoc(std::string("run --target ") + name);
+
+        INFO(name << ": " << ran.output);
+        REQUIRE(ran.exit_code == 0);
+        REQUIRE((ran.output.find("CLOCK") != std::string::npos) == clock);
+        REQUIRE((ran.output.find("SERVE") != std::string::npos) == !clock);
+    }
+}
+
+TEST_CASE("an application lays out a cached library's enum as the library did", "[targets][cache]")
+{
+    ScopedProject project("cached_enum_layout");
+
+    write_file(project.root() / "lib/module.eco", "#[module: \"lib\"]\n#[sources: \"*.eco\"]\n");
+    write_file(project.root() / "lib/body.eco",
+        "public enum Body { case none; indirect case list(int8 $s, Body? $rest, int64 $line); }\n"
+        "public function lines(const Body& $b) : int64\n"
+        "{\n"
+        "    return match ($b) { .none => 0 as int64, .list($s, $rest, $line) => $line + others($rest) };\n"
+        "}\n"
+        "public function others(Body? $b) : int64\n"
+        "{\n"
+        "    $x = guard $b else { return 0; };\n"
+        "    return lines($x);\n"
+        "}\n");
+    write_file(project.root() / "module.eco",
+        "#[module: \"app\"]\n"
+        "#[depends: \"lib\"]\n"
+        "#[sources: \"src/*.eco\"]\n"
+        "#[target: exe { name: \"app\", entry: \"src/main.eco\" }]\n");
+
+    // `Body?` is the first thing this unit lays out once the library comes from the cache
+    const std::string source =
+        "function first(Body? $b) : int8\n"
+        "{\n"
+        "    $x = guard $b else { return 0; };\n"
+        "    return match ($x) { .none => 1 as int8, .list($s, $r, $l) => $s };\n"
+        "}\n"
+        "Body $b = .list(3, Body::list(4, null, 20), 10);\n"
+        "echo lines($b);\n"
+        "echo first($b);\n";
+
+    for (const std::string &edit : { std::string(), std::string("echo 5;\n") }) {
+        write_file(project.root() / "src/main.eco", source + edit);
+
+        const ProcessResult built = project.echoc("build");
+        INFO(built.output);
+        REQUIRE(built.exit_code == 0);
+
+        const ProcessResult ran = EchoTests::run_binary(project.root() / "ecobuild/app");
+        INFO(ran.output);
+        REQUIRE(ran.exit_code == 0);
+        REQUIRE(ran.output == (edit.empty() ? "30\n3\n" : "30\n3\n5\n"));
+    }
+}
+
 TEST_CASE("a target that was never declared is refused with the ones that were", "[targets]")
 {
     ScopedProject project("unknown_target");

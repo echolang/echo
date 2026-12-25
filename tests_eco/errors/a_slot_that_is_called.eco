@@ -1,0 +1,11 @@
+// what a slot holds may be called, and it is still the compiler's
+enum Act { case run(function<int32(int32)> $f); case say(int32 $n); }
+
+$act = Act::say(7);
+echo $act->__c0_f(1);
+
+function<int32()>? $may = null;
+echo $may->__value();
+
+$all = [$act];
+echo $all[0]->__c0_f(1);

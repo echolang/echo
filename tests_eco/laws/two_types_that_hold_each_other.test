@@ -1,0 +1,32 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/two_types_that_hold_each_other.eco::idle::one
+unprovable  main/two_types_that_hold_each_other.eco::kind::always
+proven  main/two_types_that_hold_each_other.eco::size::some
+proven  main/two_types_that_hold_each_other.eco::Meter::constructor::kept
+unprovable  main/two_types_that_hold_each_other.eco::Meter::measure::kept
+proven  main/two_types_that_hold_each_other.eco::Meter::$zero::kept
+4 laws proven, 2 not proven
+[error] LawReachesUnprovable  two_types_that_hold_each_other.eco:20:5
+
+  The law 'kind::always' cannot be checked: it reaches the type 'Expr', whose field 'item' is the type 'Item', whose field 'weight' is the type 'float32'.
+
+  19 | function kind<T>(const Expr& $e, const T& $x) : int32 { return match ($e) { .leaf => 5, .node($item) => 1 }; }
+  20 | law kind::always<T>(const Expr& $e, T $x) => kind($e, $x) == 5;
+     :     ^^^^
+  21 | 
+
+[error] InvariantObligationUnchecked  two_types_that_hold_each_other.eco:13:14
+
+  The method 'Meter::measure(const Tree&)' cannot be checked against the invariant 'kept' of 'Meter': the type 'Tree', whose field 'leaves' is the type 'Leaf', whose field 'weight' is the type 'float32'.
+
+  12 |     constructor() { }
+  13 |     function measure(const Tree& $t) : void { if (!$t->leaves->empty()) { $this->n = 500; } }
+     :              ^^^^^^^
+  14 | }
+
+  note: no law handed a 'Meter' is proven while one of its producers is not checked
+
+2 errors, nothing was compiled.

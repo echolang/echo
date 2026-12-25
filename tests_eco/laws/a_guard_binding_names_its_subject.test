@@ -1,0 +1,36 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_guard_binding_names_its_subject.eco::via_optional::first
+unprovable  main/a_guard_binding_names_its_subject.eco::via_protocol::first
+0 laws proven, 2 not proven
+[error] LawReachesUnprovable  a_guard_binding_names_its_subject.eco:21:5
+
+  The law 'via_optional::first' cannot be checked: it reaches a write to '$s' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'via_optional'.
+
+  20 | 
+  21 | law via_optional::first() => via_optional() == 97;
+     :     ^^^^^^^^^^^^
+  22 | 
+
+  15 |     }
+  16 |     $s->clear();
+     :         ----- reached here
+  17 |     $s->push(120);
+
+[error] LawReachesUnprovable  a_guard_binding_names_its_subject.eco:41:5
+
+  The law 'via_protocol::first' cannot be checked: it reaches a write to '$s' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'via_protocol'.
+
+  40 | 
+  41 | law via_protocol::first() => via_protocol() == 97;
+     :     ^^^^^^^^^^^^
+  42 | 
+
+  35 |     }
+  36 |     $s->clear();
+     :         ----- reached here
+  37 |     $s->push(120);
+
+2 errors, nothing was compiled.

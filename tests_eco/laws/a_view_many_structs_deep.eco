@@ -1,0 +1,35 @@
+// a view twenty structs deep still names its string
+struct S0 { public string::view $v; }
+struct S1 { public S0 $a; }
+struct S2 { public S1 $a; }
+struct S3 { public S2 $a; }
+struct S4 { public S3 $a; }
+struct S5 { public S4 $a; }
+struct S6 { public S5 $a; }
+struct S7 { public S6 $a; }
+struct S8 { public S7 $a; }
+struct S9 { public S8 $a; }
+struct S10 { public S9 $a; }
+struct S11 { public S10 $a; }
+struct S12 { public S11 $a; }
+struct S13 { public S12 $a; }
+struct S14 { public S13 $a; }
+struct S15 { public S14 $a; }
+struct S16 { public S15 $a; }
+struct S17 { public S16 $a; }
+struct S18 { public S17 $a; }
+struct S19 { public S18 $a; }
+struct S20 { public S19 $a; }
+
+function stale() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    S20 $x = S20(S19(S18(S17(S16(S15(S14(S13(S12(S11(S10(S9(S8(S7(S6(S5(S4(S3(S2(S1(S0($s->view())))))))))))))))))))));
+    $s->clear();
+    $s->push(120);
+    return $x->a->a->a->a->a->a->a->a->a->a->a->a->a->a->a->a->a->a->a->a->v->byte(0);
+}
+
+law stale::first() => stale() == 97;

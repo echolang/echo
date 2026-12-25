@@ -1,2 +1,10 @@
-law generic<T>(T $a) : true;
+interface measured<T>
+{
+    const function weight() : int32;
+
+    law heavier<U>(const T& $a, U $u) => $a->weight() >= 0;
+}
+
+law generic<T>(T $a) => true;
+
 echo 1;

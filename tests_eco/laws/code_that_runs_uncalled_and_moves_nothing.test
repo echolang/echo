@@ -1,0 +1,9 @@
+mode: prove
+
+--- OUT --->
+proven  main/code_that_runs_uncalled_and_moves_nothing.eco::kept_first
+proven  main/code_that_runs_uncalled_and_moves_nothing.eco::bump::keeps
+proven  main/code_that_runs_uncalled_and_moves_nothing.eco::Kept::constructor::positive
+proven  main/code_that_runs_uncalled_and_moves_nothing.eco::Kept::set::positive
+proven  main/code_that_runs_uncalled_and_moves_nothing.eco::Kept::$zero::positive
+5 laws proven

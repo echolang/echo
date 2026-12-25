@@ -1,0 +1,25 @@
+class Ob { public string $s; public array<int32> $l; const function text() : const string& { return $this->s; } }
+struct In { public array<string> $t; public int32 $n; }
+function txt(const string& $i) : int32 { return $i->size() as int32; }
+function pick2(const string& $a, const string& $b) : const string& { return $b; }
+function show(const string& $a) : string { return "{$a}"; }
+function mk() : Ob { return Ob("a string that is long enough", [1, 2]); }
+
+// an index with a text and a literal made for it, all of it read ahead of the move
+function at_a_number() : void {
+    $x = mk();
+    array<Ob> $z = [mk(), mk()];
+    $z[(txt(pick2("{$x->text()}-", In(["a", "b"], 4)->t[0])) & 1) as usize] = mv $x;
+    echo $z[1]->l[1];
+}
+
+function at_a_text() : void {
+    $x = mk();
+    map<string, Ob> $m = [];
+    $m[pick2("{$x->text()}-", In([$x->s, "b"], 4)->t[0])] = mv $x;
+    echo $m['a string that is long enough']->l[0];
+}
+
+at_a_number();
+at_a_text();
+echo mem::live_allocations();

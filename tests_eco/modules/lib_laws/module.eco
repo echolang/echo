@@ -1,0 +1,9 @@
+/*
+ * A library stating laws about its own functions: one public, which a proof in another module applies
+ * by name, and one its own, which no other module can name.
+ */
+
+#[module: "lawlib"]
+#[version: "0.1.0"]
+
+#[sources: "src/*.eco"]

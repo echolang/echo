@@ -1,0 +1,96 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_match_over_variables_lent_beside_a_write.eco::pick::is_two
+unprovable  main/a_match_over_variables_lent_beside_a_write.eco::pick::never
+unprovable  main/a_match_over_variables_lent_beside_a_write.eco::held::nine_is_lost
+unprovable  main/a_match_over_variables_lent_beside_a_write.eco::loop::six
+unprovable  main/a_match_over_variables_lent_beside_a_write.eco::put::two
+unprovable  main/a_match_over_variables_lent_beside_a_write.eco::element::is
+0 laws proven, 6 not proven
+[error] LawReachesUnprovable  a_match_over_variables_lent_beside_a_write.eco:12:5
+
+  The law 'pick::is_two' cannot be checked: it reaches a call to 'add', which writes through '$q' and is handed something else that names it in 'pick'.
+
+  11 | }
+  12 | law pick::is_two() => pick(1) == 2;
+     :     ^^^^
+  13 | law pick::never(int32 $a) where $a != 0 => pick($a) == 2;
+
+   9 |     int32 $q = 2;
+  10 |     return add(match (kind($a)) { .a => $r, .b => $q, }, $q);
+     :            --- reached here
+  11 | }
+
+[error] LawReachesUnprovable  a_match_over_variables_lent_beside_a_write.eco:13:5
+
+  The law 'pick::never' cannot be checked: it reaches a call to 'add', which writes through '$q' and is handed something else that names it in 'pick'.
+
+  12 | law pick::is_two() => pick(1) == 2;
+  13 | law pick::never(int32 $a) where $a != 0 => pick($a) == 2;
+     :     ^^^^
+  14 | 
+
+   9 |     int32 $q = 2;
+  10 |     return add(match (kind($a)) { .a => $r, .b => $q, }, $q);
+     :            --- reached here
+  11 | }
+
+[error] LawReachesUnprovable  a_match_over_variables_lent_beside_a_write.eco:23:5
+
+  The law 'held::nine_is_lost' cannot be checked: it reaches a write to '$q' while '$b', which names its storage, is read after it, which a law would read as what it named before in 'held'.
+
+  22 | }
+  23 | law held::nine_is_lost() => held(1) == 2;
+     :     ^^^^
+  24 | 
+
+  19 |     const int32& $b = match (kind($a)) { .a => $r, .b => $q, };
+  20 |     $q = 9;
+     :        - reached here
+  21 |     return $b;
+
+[error] LawReachesUnprovable  a_match_over_variables_lent_beside_a_write.eco:33:5
+
+  The law 'loop::six' cannot be checked: it reaches a write to '$u' while a 'foreach' over it runs, which a law would read as what it held before in 'loop'.
+
+  32 | }
+  33 | law loop::six() => loop(1) == 6;
+     :     ^^^^
+  34 | 
+
+  29 |     int32 $n = 0;
+  30 |     foreach (match (kind($a)) { .a => $v, .b => $u, } as $x) { $u[2] = 96; $n = $n + $x; }
+     :                                                                      - reached here
+  31 |     return $n;
+
+[error] LawReachesUnprovable  a_match_over_variables_lent_beside_a_write.eco:46:5
+
+  The law 'put::two' cannot be checked: it reaches a call to 'put', which writes through '$q' and is handed something else that names it.
+
+  45 | }
+  46 | law put::two() => put(1) == 2;
+     :     ^^^
+  47 | 
+
+  43 |     R $q = R(2);
+  44 |     return $q->put(match (kind($a)) { .a => $r, .b => $q, });
+     :                --- reached here
+  45 | }
+
+[error] LawReachesUnprovable  a_match_over_variables_lent_beside_a_write.eco:55:5
+
+  The law 'element::is' cannot be checked: it reaches a call to 'add', which writes through '$v' and is handed something else that names it in 'element'.
+
+  54 | }
+  55 | law element::is() => element(1) == 123;
+     :     ^^^^^^^
+  56 | 
+
+  51 |     K $k = kind($a);
+  52 |     int32 $n = add(match ($k) { .a => $v[0], .b => $v[1], }, $v[1]);
+     :                --- reached here
+  53 |     return $n * 10 + $v[0] + $v[1];
+
+6 errors, nothing was compiled.

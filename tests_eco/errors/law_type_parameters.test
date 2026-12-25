@@ -2,14 +2,15 @@ mode: prove
 expect: fail
 
 --- OUT --->
-[error] LawTypeParameters  law_type_parameters.eco:1:5
+[error] LawTypeParameters  law_type_parameters.eco:5:9
 
-  The law 'generic' cannot have type parameters of its own.
+  The law 'heavier' cannot have type parameters of its own.
 
-  1 | law generic<T>(T $a) : true;
-    :     ^^^^^^^
-  2 | echo 1;
+  4 | 
+  5 |     law heavier<U>(const T& $a, U $u) => $a->weight() >= 0;
+    :         ^^^^^^^
+  6 | }
 
-  note: a law is proven against resolved code, and a generic body is resolved only once something instantiates it
+  note: a law in a type's body is about that type's own parameters; a law about every type of its own belongs at file scope, `law name<T>(...) => ...;`
 
 1 error, nothing was compiled.

@@ -19,4 +19,13 @@ expect: fail
      :     ^^^^^^^^^^^
   17 |     {
 
-2 errors, nothing was compiled.
+[error] NoValueToStartWith  ctor_helper_nested_call.eco:18:16
+
+  '$child' is read before it is assigned: a 'Inner' has no value to start with, as a 'Inner' always holds an object, and zeroes hold none.
+
+  17 |     {
+  18 |         $this->child->seat();
+     :                ^^^^^
+  19 |     }
+
+3 errors, nothing was compiled.

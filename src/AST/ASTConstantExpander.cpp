@@ -461,6 +461,11 @@ void ConstantExpander::visit_type_decl(TypeDeclNode &node)
 
     RecursiveVisitor::visit_type_decl(node);
 
+    // a static is on the layout and not among the properties, and its initializer waits here for its body
+    for (VarDeclNode *decl : node.complex_type().static_properties()) {
+        statement_edge(decl);
+    }
+
     _current_self = previous_self;
 }
 

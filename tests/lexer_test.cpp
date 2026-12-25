@@ -4,6 +4,7 @@
 
 #include <Lexer.h>
 #include <Parser/ConditionalFilter.h>
+#include <Parser/DroppedDeclaration.h>
 #include <Compiler/TargetFacts.h>
 
 
@@ -558,6 +559,49 @@ TEST_CASE("a dropped law whose end cannot be found is refused where it starts", 
     REQUIRE(law_refusal("struct S { unsafe law p 'why' }\n").message == "a waiver ends with ';'");
     REQUIRE(law_refusal("law {\n    open(int32 $a) => true;\n").message
         == "this block of laws is never closed - add '}'");
+}
+
+TEST_CASE("a word that names something owes a claim no brace", "[lexer][conditional]")
+{
+    REQUIRE(kept_without_laws(
+        "law named(const M& $k) => $k->match == $k->function { law::assert(true); }\n"
+        "echo 1;\n") == "echo 1 ;");
+
+    REQUIRE(kept_without_laws(
+        "law typed(int32 $k) => of<function<int32()>>($k) { law::assert(true); }\n"
+        "echo 1;\n") == "echo 1 ;");
+}
+
+TEST_CASE("where a law or a test ends is asked of the tokens its conditions keep", "[lexer][conditional]")
+{
+    const std::string cut =
+        "law w(int32 $k) => $k == $k\n"
+        "#[if: nowhere]\n{\n#[end]\n;\n"
+        "echo 1;\n"
+        "#[if: nowhere]\n}\n#[end]\n";
+
+    REQUIRE(kept_without_laws(cut) == "echo 1 ;");
+    REQUIRE(kept_without_laws("test t {\n#[if: nowhere]\n{\n#[end]\n}\necho 1;\n") == "echo 1 ;");
+}
+
+TEST_CASE("a law or a test read otherwise than it would be dropped is named", "[lexer][conditional]")
+{
+    Lexer lexer;
+    TokenCollection tokens;
+    lexer.tokenize(tokens, "#[inline] public law w(int32 $a) => $a == $a;\ntest t { }\necho 1;\n");
+
+    const size_t law = 5;
+    const size_t test = 16;
+    REQUIRE(tokens.token_values[law] == "law");
+    REQUIRE(tokens.token_values[test] == "test");
+
+    const size_t all = tokens.size();
+    REQUIRE(Parser::misread_declarations(tokens, all, { { law, test }, { test, test + 4 } }).empty());
+
+    // one that ends elsewhere, one the parser never read, and one the scan never sees
+    REQUIRE(Parser::misread_declarations(tokens, all, { { law, test + 4 }, { test, test + 4 } }) == std::vector<size_t> { law });
+    REQUIRE(Parser::misread_declarations(tokens, all, { { law, test } }) == std::vector<size_t> { test });
+    REQUIRE(Parser::misread_declarations(tokens, all, { { law, test }, { test, test + 4 }, { all - 3, all } }) == std::vector<size_t> { all - 3 });
 }
 
 TEST_CASE("a build that checks laws keeps every token of one", "[lexer][conditional]")

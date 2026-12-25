@@ -1,0 +1,6 @@
+mode: prove
+timeout: 120000
+
+--- OUT --->
+proven  main/loop_early_return_on_either_call.eco::unhex::half
+1 law proven

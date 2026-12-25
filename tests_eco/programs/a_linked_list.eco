@@ -1,0 +1,9 @@
+class Cell { public int32 $v; public Cell? $next; }
+class List { public Cell? $head; function push(int32 $v) : List { $this->head = Cell($v, $this->head); return $this; }
+  const function text() : string { array<string> $o = []; Cell? $c = $this->head; while ($c != null) { Cell $x = guard $c else { break; } $o[] = str::from($x->v); $c = $x->next; } return str::join($o, " "); }
+  function reverse() : void { Cell? $prev = null; Cell? $at = $this->head; while (true) { Cell $c = guard $at else { break; } $at = $c->next; $c->next = $prev; $prev = $c; } $this->head = $prev; }
+  function drop(int32 $v) : void { Cell? $prev = null; Cell? $at = $this->head; while (true) { Cell $c = guard $at else { return; } if ($c->v == $v) { Cell $p = guard $prev else { $this->head = $c->next; return; } $p->next = $c->next; return; } $prev = $c; $at = $c->next; } } }
+function run() : void { $l = List(null)->push(1)->push(2)->push(3)->push(4)->push(5); echo $l->text(); $l->reverse(); echo $l->text(); $l->drop(3); $l->drop(9); echo $l->text(); }
+run();
+int64 $n0 = mem::live_allocations();
+echo "live {$n0}";

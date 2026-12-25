@@ -1,0 +1,42 @@
+// an operation that stops, run as a statement with its container never read again: the program stops all
+// the same, so no law may drop it
+
+struct Stack
+{
+    public array<int64> $items;
+
+    public function drop() : void { $this->items->pop(); }
+}
+
+function shorten(array<int64>& $a) : void { $a->pop(); }
+
+function popped(array<int64> $a) : int32 { $a->pop(); return 1; }
+function popped_once(array<int64> $a, bool $b) : int32 { if ($b) { $a->pop(); } return 1; }
+function popped_past(array<int64> $a, bool $b) : int32 { if ($b) { return 1; } $a->pop(); return 1; }
+function popped_twice(array<int64> $a) : int32 { $a->pop(); $a->pop(); return 1; }
+function popped_and_cleared(array<int64> $a) : int32 { $a->pop(); $a->clear(); return 1; }
+function popped_by(array<int64> $a) : int32 { shorten($a); return 1; }
+function popped_field(array<int64> $a) : int32 { $s = Stack($a); $s->drop(); return 1; }
+function written(array<int64> $a, usize $i) : int32 { $a[$i] = 5; return 1; }
+function cut(string $s, usize $i) : int32 { $s->sub($i, 1); return 1; }
+function pushed(string $s, usize $i) : int32 { $s->push($s->byte($i)); return 1; }
+
+// false of an empty array, or past an end
+law popped::one(array<int64> $a) => popped($a) == 1;
+law popped_once::one(array<int64> $a, bool $b) => popped_once($a, $b) == 1;
+law popped_past::one(array<int64> $a, bool $b) => popped_past($a, $b) == 1;
+law popped_twice::one(array<int64> $a) where !$a->empty() => popped_twice($a) == 1;
+law popped_and_cleared::one(array<int64> $a) => popped_and_cleared($a) == 1;
+law popped_by::one(array<int64> $a) => popped_by($a) == 1;
+law popped_field::one(array<int64> $a) => popped_field($a) == 1;
+law written::one(array<int64> $a, usize $i) => written($a, $i) == 1;
+law cut::one(string $s, usize $i) => cut($s, $i) == 1;
+law pushed::one(string $s, usize $i) => pushed($s, $i) == 1;
+
+// and with what each asks for in the premises, each holds
+law popped::one_of_some(array<int64> $a) where !$a->empty() => popped($a) == 1;
+law popped_past::one_of_some(array<int64> $a, bool $b) where !$a->empty() => popped_past($a, $b) == 1;
+law popped_by::one_of_some(array<int64> $a) where $a->count() > 3 => popped_by($a) == 1;
+law popped_field::one_of_some(array<int64> $a) where !$a->empty() => popped_field($a) == 1;
+law written::one_inside(array<int64> $a, usize $i) where $i < $a->count() => written($a, $i) == 1;
+law cut::one_inside(string $s, usize $i) where $i < $s->size() => cut($s, $i) == 1;

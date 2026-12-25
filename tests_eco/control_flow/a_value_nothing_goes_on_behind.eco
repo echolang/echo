@@ -1,0 +1,57 @@
+// a match whose every arm returns stands where a value would, and nothing behind it is reached
+
+enum Way { case left; case right; }
+
+function in_an_arrow(Way $w) : int32
+{
+    $f = (int32 $n) : int32 => match ($w) { .left => { return $n; }, .right => { return 2; }, };
+    return $f(1);
+}
+
+function assigned(Way $w) : int32
+{
+    int32 $x = 9;
+    $x = match ($w) { .left => { return 1; }, .right => { return 2; }, };
+    return $x;
+}
+
+function declared(Way $w, int32 $n) : int32
+{
+    string $s = "ended on the way out {$n}";
+    int32 $x = match ($w) { .left => { return $s->size() as int32; }, .right => { return 2; }, };
+    return $x;
+}
+
+function behind_nothing(Way $w, int32? $n) : int32
+{
+    return $n ?? match ($w) { .left => { return 1; }, .right => { return 2; }, };
+}
+
+function guarded(Way $w, int32? $n) : int32
+{
+    $y = guard $n else { return match ($w) { .left => { return 1; }, .right => { return 2; }, }; };
+    return $y;
+}
+
+function nested(Way $w, Way $o, int32 $n) : int32
+{
+    string $s = "ended on every way out {$n}";
+
+    return match ($w) {
+        .left => match ($o) { .left => { return $n; }, .right => { return $s->size() as int32; }, },
+        .right => match ($o) { .left => { return 0 - $n; }, .right => { return 40; }, },
+    };
+}
+
+echo in_an_arrow(.left);
+echo assigned(.right);
+echo declared(.left, 5);
+echo behind_nothing(.right, null);
+echo behind_nothing(.right, 7);
+echo guarded(.left, null);
+echo guarded(.left, 8);
+echo nested(.left, .left, 1);
+echo nested(.left, .right, 2);
+echo nested(.right, .left, 1);
+echo nested(.right, .right, 4);
+echo mem::live_allocations();

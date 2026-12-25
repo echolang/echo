@@ -2,6 +2,8 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/verifies_unreached_target.eco::thrice::doubled
+0 laws proven, 1 not proven
 [error] LawTargetNotReached  verifies_unreached_target.eco:12:5
 
   The law 'thrice::doubled' verifies 'thrice', which its statement never calls.

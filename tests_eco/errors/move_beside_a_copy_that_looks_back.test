@@ -1,0 +1,22 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  move_beside_a_copy_that_looks_back.eco:16:73
+
+  'mv' cannot hand '$x' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  15 | 
+  16 | function by_hand() : string { $x = Kept("a"); $w = $x; return both(eats(mv $x), str::from($w->of)); }
+     :                                                                         ^^
+  17 | function of_itself() : string { $x = Self("a", "b"->view()); $x->of = $x->text->view(); $w = $x; return both(eats(mv $x), str::from($w->of)); }
+
+[error] PartialMove  move_beside_a_copy_that_looks_back.eco:17:115
+
+  'mv' cannot hand '$x' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  16 | function by_hand() : string { $x = Kept("a"); $w = $x; return both(eats(mv $x), str::from($w->of)); }
+  17 | function of_itself() : string { $x = Self("a", "b"->view()); $x->of = $x->text->view(); $w = $x; return both(eats(mv $x), str::from($w->of)); }
+     :                                                                                                                   ^^
+  18 | 
+
+2 errors, nothing was compiled.

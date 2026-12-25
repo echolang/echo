@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_truth_cast_to_an_integer.eco::as_number::is_one_or_zero
+proven  main/a_truth_cast_to_an_integer.eco::counted::at_most_one
+2 laws proven

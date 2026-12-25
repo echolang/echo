@@ -50,7 +50,7 @@ namespace AST
     // and none of them can pick up only half of it
     DeclarationOrigin origin_at(const Context &context);
 
-    // the origin of the file a token was read from. unknown for a token the compiler minted
+    // the origin of the file a token was read from, or minted beside. `written_origin_of` tells the two apart
     DeclarationOrigin origin_of(const TokenReference &token);
 };
 

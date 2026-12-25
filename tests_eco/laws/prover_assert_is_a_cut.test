@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/prover_assert_is_a_cut.eco::runs_without_it
+1 test passed

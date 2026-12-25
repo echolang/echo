@@ -1,0 +1,27 @@
+// the same shape as arguments_that_are_one_storage, called only with storage of its own: two locals, two
+// fields of one value, and a parameter taken by value, which is a copy
+struct Pair { public int32 $left; public int32 $right; }
+
+function clear(int32& $a, const int32& $b) : int32
+{
+    $a = 0;
+    return $b;
+}
+
+law clear::keeps(int32 $a, int32 $b) => clear($a, $b) == $b;
+
+function reset(int32& $a, int32 $b) : int32
+{
+    $a = 0;
+    return $b;
+}
+
+law reset::keeps(int32 $a, int32 $b) => reset($a, $b) == $b;
+
+int32 $x = 5;
+int32 $y = $x;
+echo clear($x, $y);
+
+Pair $pair = Pair(1, 2);
+echo clear($pair->left, $pair->right);
+echo reset($x, $x);

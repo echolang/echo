@@ -744,7 +744,7 @@ namespace AST
     {
     public:
         DestinationLiteralTyping(Module &module, Collector &collector)
-            : _module(module), _collector(collector)
+            : RecursiveVisitor(WrittenTypes::t_passed_over), _module(module), _collector(collector)
         {}
 
         File *file = nullptr;
@@ -924,6 +924,11 @@ namespace AST
             // a shorthand chain has no type of its own; the destination names `.of()`'s owner.
             // `Queue::into(...)` names the template; dest `Queue<int32>` is L
             if (bind_shorthand_to(slot, destination)) {
+                changed = true;
+            }
+
+            // `$list[0] = &$a` over weak elements
+            if (bind_weak_reference_to(slot, destination)) {
                 changed = true;
             }
 

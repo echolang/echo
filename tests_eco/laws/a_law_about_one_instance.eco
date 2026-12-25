@@ -1,0 +1,14 @@
+// a law about one instance of a generic function is filed under the function, and is about the
+// instance its claim calls: here `first<int32>`, which its statement reaches where the template is not
+
+function first<T>(T $a, T $b) : T
+{
+    return $a;
+}
+
+law first::picks_int(int32 $x, int32 $y) => first($x, $y) == $x;
+
+test picks
+{
+    assert(first(1, 2) == 1);
+}

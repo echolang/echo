@@ -1,0 +1,19 @@
+// a sequence a loop grows by `push` still fits after every round, so the loop's lemma says so where it
+// ends without an invariant about its size: what the theory says of `sub` over it then applies
+
+function digits(const string& $s) : string
+{
+    string $out = '';
+
+    for (usize $i = 0; $i < $s->size(); $i = $i + 1) {
+        law::invariant($i <= $s->size());
+
+        if ($s->byte($i) >= 48 && $s->byte($i) <= 57) {
+            $out->push($s->byte($i));
+        }
+    }
+
+    return $out;
+}
+
+law digits::whole(string $s) => digits($s)->sub(0, digits($s)->size()) == digits($s);

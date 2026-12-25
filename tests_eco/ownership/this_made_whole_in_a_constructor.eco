@@ -1,0 +1,55 @@
+// a field written after `$this = ...` replaces what that put there
+class Tex
+{
+    public int32 $n;
+
+    destructor()
+    {
+        echo "end {$this->n}";
+    }
+}
+
+struct Request
+{
+    public Tex? $tex = null;
+    public string $name = '';
+    public array<Tex> $list = [];
+
+    constructor(int32 $n)
+    {
+        $this->tex = Tex($n);
+        $this->name = "a{$n}";
+        $this->list = [Tex(100 + $n)];
+    }
+
+    constructor(int32 $n, bool $first)
+    {
+        if ($first) {
+            $this = Request($n);
+        }
+
+        $this->tex = Tex($n + 1);
+        $this->list = [Tex(200 + $n)];
+    }
+
+    constructor(string $name, int32 $n)
+    {
+        $this->tex = Tex($n);
+        $this = Request($n + 1);
+        $this->tex = null;
+        $this->list = [];
+        $this->name = "{$name}{$n}";
+    }
+}
+
+function run() : void
+{
+    $a = Request(1, true);
+    echo $a->name;
+    $b = Request(20, false);
+    $c = Request('k', 30);
+    echo $c->name;
+}
+
+run();
+echo mem::live_allocations();

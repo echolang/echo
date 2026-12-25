@@ -1,0 +1,4 @@
+// an entry that was lent the slot of another replaces the zeroes it holds
+struct Gate { public int32 $n; destructor() { echo "end {$this->n}\n"; } }
+function go() : int32 { Gate[2] $h = [Gate(1), Gate($h[0]->n + 1)]; return $h[1]->n; }
+$r = go(); echo "{$r}\n";

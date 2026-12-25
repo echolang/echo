@@ -1,0 +1,52 @@
+// an operand that is worked out ahead of a move takes the ones before it along
+struct X
+{
+    public int32 $k;
+    public array<int32> $a;
+    public string $s;
+
+    function next() : int32 { $this->k = $this->k + 1; return $this->k; }
+    const function text() : const string& { return $this->s; }
+}
+
+class Total { public int32 $n; }
+
+function say(int32 $n) : int32 { echo "say{$n}"; return $n; }
+function word(int32 $n) : string { echo "word{$n}"; return "w{$n}"; }
+function eat(X $x) : int32 { return 5; }
+function add(int32& $n, int32 $by) : int32 { $n = $n + $by; return $n; }
+function f3(int32 $a, int32 $b, int32 $c) : void { echo "{$a} {$b} {$c}"; }
+function f4(string $a, int32 $b, const string& $c, int32 $d) : void { echo "{$a} {$b} {$c} {$d}"; }
+function sum(int32 $a, int32 $b) : int32 { return $a * 10 + $b; }
+function mk() : X { return X(1, [7], "s"); }
+
+function go() : void
+{
+    $x = mk();
+    f3(say(1), say($x->a[0]), eat(mv $x));
+
+    $n = 1; $y = mk();
+    f3($n, add($n, $y->a[0]), eat(mv $y));
+
+    $n = 1; $z = mk();
+    f3(add($n, 1), add($n, $z->a[0]), eat(mv $z));
+
+    $t = Total(1); $w = mk();
+    f3($t->n, add($t->n, $w->a[0]), eat(mv $w));
+
+    $v = mk();
+    f3($v->k, $v->next(), eat(mv $v));
+
+    $u = mk();
+    f4(word(1), say(2), $u->text(), eat(mv $u));
+
+    $r = mk();
+    f3(say(3), sum(say(4), sum(say($r->a[0]), eat(mv $r))), say(6));
+
+    $q = mk();
+    $f = (int32 $a, int32 $b, int32 $c) : int32 => sum(sum($a, $b), $c);
+    echo $f(say(8), say($q->a[0]), eat(mv $q));
+}
+
+go();
+echo mem::live_allocations();

@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/grown_read_back.eco::read_back_at_run_time
+1 test passed

@@ -1,0 +1,30 @@
+// a static may read one of a type written below it, a namesake of its own included
+class first
+{
+    public static int32 $x = second::$y;
+    public static int32 $sum = second::$y + wide<int32>::$k;
+    public static string $name = second::$name;
+    public int32 $own = second::$y + 1;
+}
+
+function start(int32 $at = second::$y) : int32
+{
+    return $at;
+}
+
+class second
+{
+    public static int32 $y = 4;
+    public static string $name = 'second';
+}
+
+struct wide<T>
+{
+    public static int32 $k = second::$y * 2;
+}
+
+echo first::$x;
+echo first::$sum;
+echo first::$name;
+echo first()->own;
+echo start();

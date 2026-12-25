@@ -1,0 +1,61 @@
+// a match whose arms all name storage hands back an address. a field or an element of a value the arm made is
+// storage that ends with the arm, so that arm answers a copy and the match a value
+
+enum Which
+{
+    case made;
+    case held(array<int32> $a);
+}
+
+struct Holder
+{
+    public array<int32> $b;
+    public array<array<int32>> $rows;
+
+    public function borrowed() : Holder&
+    {
+        return $this;
+    }
+}
+
+function holder() : Holder
+{
+    return Holder([1, 2], [[3], [4, 5, 6]]);
+}
+
+function field(const Which& $w) : usize
+{
+    array<int32> $x = [1];
+    $x = match ($w) { .made => holder()->b, .held($a) => $a, };
+    return $x->count();
+}
+
+function element(const Which& $w) : usize
+{
+    array<int32> $x = match ($w) { .made => holder()->rows[1], .held($a) => $a, };
+    return $x->count();
+}
+
+function through_a_borrow(const Which& $w) : usize
+{
+    array<int32> $x = match ($w) { .made => holder()->borrowed()->b, .held($a) => $a, };
+    return $x->count();
+}
+
+// a field behind a borrow of something that lives is still an address
+function living(const Which& $w, Holder& $h) : array<int32>&
+{
+    return match ($w) { .made => $h->borrowed()->b, .held($a) => $h->b, };
+}
+
+$made = Which::made;
+$held = Which::held([7]);
+
+echo field($made); echo field($held);
+echo element($made); echo element($held);
+echo through_a_borrow($made); echo through_a_borrow($held);
+
+$h = holder();
+living($made, $h)[] = 9;
+living($held, $h)[] = 9;
+echo $h->b->count();

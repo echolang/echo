@@ -128,7 +128,7 @@ void TypeLowering::create_cmp_units(
         // every module carries the host layout and triple from the moment it exists, so any
         // question about type sizes during codegen gets the real target's answer, the optimizer
         // has a layout to reason with, and the JIT and object paths cannot disagree
-        cmp_unit->llvm_module->setDataLayout(_ctx.layout());
+        cmp_unit->llvm_module->setDataLayout(_ctx.layout().module_layout());
 #if LLVM_VERSION_MAJOR >= 21
         cmp_unit->llvm_module->setTargetTriple(llvm::Triple(_ctx.target_triple));
 #else
@@ -478,15 +478,13 @@ void TypeLowering::apply_function_attributes(
 
         const AST::ValueType pointee = AST::value_type_of(type);
 
-        // **`dereferenceable` and `align` want a size, and a size wants the pointee lowered - which this
-        // must not do.** get_llvm_type answers a bare `ptr` for every pointer level precisely so that a
-        // pointer never drags its pointee's layout into a unit that has not declared it, and asking it
-        // here for the pointee anyway minted a *second* `%"array<int32>"` in the module. so only a
-        // primitive gets the two size-dependent attributes: those lower to LLVM's own interned integer and
-        // float types and create nothing at module level, which is what makes them safe to ask about.
+        // an alignment wants the pointee lowered, which this must not do: get_llvm_type answers a bare `ptr`
+        // for every pointer level so that a pointer never drags its pointee's layout into a unit that has not
+        // declared it. a primitive lowers to LLVM's own interned type and creates nothing, so it alone is asked
         //
-        // a struct or class borrow keeps `nonnull` alone. that is the attribute that carries the type
-        // system's actual claim; the other two only let a load be speculated
+        // **and no `dereferenceable`.** LLVM reads it as holding for the whole body, and lets a load it is not
+        // going to need run early. a function may free what one borrow names through another argument and
+        // never read the borrow again, and that load is then of a page the allocator gave back
         if (!pointee.is_primitive() || pointee.is_void()) {
             continue;
         }
@@ -498,7 +496,6 @@ void TypeLowering::apply_function_attributes(
         }
 
         param->addAttrs(llvm::AttrBuilder(*_ctx.llvm_context)
-            .addDereferenceableAttr(_ctx.layout().getTypeAllocSize(lowered))
             .addAlignmentAttr(_ctx.layout().getABITypeAlign(lowered)));
     }
 }
@@ -834,16 +831,7 @@ llvm::StructType *TypeLowering::create_llvm_struct_decl(const AST::TypeDeclNode 
     llvm::StructType *llvm_struct_type = intern_struct_type(complex, type_name);
     auto struct_id = cmp_unit.structure_table->push_structure(node, llvm_struct_type);
 
-    fill_structure_body(
-        struct_id,
-        node->complex_type(),
-        *cmp_unit.structure_table,
-        *_ctx.llvm_context,
-        _ctx.layout(),
-        _ctx,
-        [&](const AST::ValueType &field) {
-            return get_llvm_type(field, cmp_unit);
-        });
+    fill_interned_body(struct_id, node->complex_type(), cmp_unit);
 
     // a class needs the block around that payload before anything can allocate one. built eagerly
     // here, alongside the payload, so the unit that declares the class always has it
@@ -868,16 +856,7 @@ llvm::StructType *TypeLowering::create_llvm_struct_for_instance(const AST::Compl
     llvm::StructType *llvm_struct_type = intern_struct_type(type, type_name);
     auto struct_id = cmp_unit.structure_table->push_structure(type, llvm_struct_type);
 
-    fill_structure_body(
-        struct_id,
-        *type,
-        *cmp_unit.structure_table,
-        *_ctx.llvm_context,
-        _ctx.layout(),
-        _ctx,
-        [&](const AST::ValueType &field) {
-            return get_llvm_type(field, cmp_unit);
-        });
+    fill_interned_body(struct_id, *type, cmp_unit);
 
     // the block, once the payload is complete - it is a member of the block, so it has to be
     if (type->is_class_kind()) {
@@ -885,6 +864,24 @@ llvm::StructType *TypeLowering::create_llvm_struct_for_instance(const AST::Compl
     }
 
     return llvm_struct_type;
+}
+
+void TypeLowering::fill_interned_body(
+    structure_id_t struct_id,
+    const AST::ComplexType &type,
+    const Compiler::LLVM::CmpUnit &cmp_unit
+)
+{
+    fill_structure_body(
+        struct_id,
+        type,
+        *cmp_unit.structure_table,
+        *_ctx.llvm_context,
+        _ctx.layout(),
+        _ctx,
+        [&](const AST::ValueType &field) {
+            return get_llvm_type(field, cmp_unit);
+        });
 }
 
 void TypeLowering::build_class_box(
@@ -1511,16 +1508,11 @@ llvm::StructType *TypeLowering::optional_llvm_type(
     // opaque first and registered before the payload is lowered, exactly as create_llvm_struct_for_instance
     // does and for its reason: a payload that mentions this same optional resolves to the in-progress type
     llvm::StructType *minted = intern_struct_type(layout, name);
-    cmp_unit.structure_table->push_structure(layout, minted);
+    const structure_id_t struct_id = cmp_unit.structure_table->push_structure(layout, minted);
 
-    std::vector<llvm::Type *> members(2);
-    members[AST::k_optional_has_index] = get_llvm_type(layout->get_property_type(AST::k_optional_has_index), cmp_unit);
-    members[AST::k_optional_value_index] = get_llvm_type(payload, cmp_unit);
-
-    // by slot index rather than in written order, the rule every shape in Codegen/ClassLayout.h follows
-    if (minted->isOpaque()) {
-        minted->setBody(members);
-    }
+    // property order is slot order, so the pair is filled like every struct. a body of its own here was not
+    // counted, and an indirect cell holding this pair was measured while it had none
+    fill_interned_body(struct_id, *layout, cmp_unit);
 
     return minted;
 }
@@ -1893,9 +1885,11 @@ llvm::Value *TypeLowering::coerce_ssa(llvm::Value *value, const AST::ValueType &
 
     else if (target.is_integer_type()) {
         if (source_is_float) {
-            return target.is_signed_integer()
-                ? _ctx.builder->CreateFPToSI(value, target_llvm)
-                : _ctx.builder->CreateFPToUI(value, target_llvm);
+            // the saturating pair: a plain fptosi / fptoui is poison outside the integer's range
+            return _ctx.builder->CreateIntrinsic(
+                target.is_signed_integer() ? llvm::Intrinsic::fptosi_sat : llvm::Intrinsic::fptoui_sat,
+                { target_llvm, value->getType() },
+                { value });
         }
         // a bool is one bit that means 0 or 1, so it always widens *unsigned*. it needs its own
         // row because is_integer_type() deliberately excludes bool, so the cast below never saw
@@ -1936,6 +1930,12 @@ CodegenValue TypeLowering::coerce_value(
 {
     if (from == to) {
         return value;
+    }
+
+    // read where nothing gets to, so there is no value to convert
+    if (value.is_unreached) {
+        llvm::Type *wanted = get_llvm_type(to, cmp_unit);
+        return CodegenValue::unreached(wanted, aggregate_lives_in_memory(wanted, _ctx.layout()));
     }
 
     // wrap `T` -> `T?`. a large payload is stored fieldwise into a slot; a small one is

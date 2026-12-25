@@ -1,0 +1,32 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/an_attribute_table_runs_no_constructor.eco::of::bounded
+proven  main/an_attribute_table_runs_no_constructor.eco::digit::bounded
+unproven  main/an_attribute_table_runs_no_constructor.eco::Percent::constructor::kept
+unproven  main/an_attribute_table_runs_no_constructor.eco::Percent::$zero::kept
+proven  main/an_attribute_table_runs_no_constructor.eco::Digit::constructor::kept
+proven  main/an_attribute_table_runs_no_constructor.eco::Digit::$zero::kept
+3 laws proven, 3 not proven
+[error] an_attribute_table_runs_no_constructor.eco:8:9
+
+  The invariant 'kept' of 'Percent' is not shown of the rows of 'app::job': 'attr::of' fills each field from what the tag says, and runs no constructor.
+
+  7 | 
+  8 |     law kept() => 0 <= $this->n && $this->n <= 100;
+    :         ^^^^^^^^
+  9 | 
+
+[error] LawRestsOnInvariant  an_attribute_table_runs_no_constructor.eco:31:5
+
+  The law 'of::bounded' holds where its 'Percent' keeps the invariant 'kept', which the table of 'app::job', which 'attr::of' fills with no constructor, is not shown to keep.
+
+  30 | 
+  31 | law of::bounded(Percent $p) => of($p) <= 100;
+     :     ^^
+  32 | law digit::bounded(Digit $d) => digit($d) <= 9;
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+2 errors, nothing was compiled.

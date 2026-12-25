@@ -1,0 +1,11 @@
+// elements of no size take no room, and still no count goes that far
+struct Nil { }
+struct Wide<T, const usize N> { public fixed_array<T, N> $f; }
+
+function made<const usize N>() : usize { fixed_array<Nil, N> $f; return $f->count(); }
+
+fixed_array<Nil, 9223372036854775807> $most;
+echo $most->count();
+echo made<9223372036854775808>();
+Wide<Nil, 9223372036854775809> $w;
+echo fixed_array<Nil, 9223372036854775810>()->count();

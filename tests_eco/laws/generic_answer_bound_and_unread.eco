@@ -1,0 +1,31 @@
+// a carrier's answer bound and never read is still evaluated: the law owes it a value at every type in
+// range, and at one where it stops the law is not proven
+interface Sized<S>
+{
+    const function width() : int32;
+}
+
+struct Bad : Sized<Bad>
+{
+    public int32 $z;
+
+    public const function width() : int32
+    {
+        if ($this->z == 0) {
+            die('no width');
+        }
+
+        return 1;
+    }
+}
+
+function w<T: Sized<T>>(const T& $x) : int32
+{
+    int32 $u = $x->width();
+    return 5;
+}
+
+law w::five<T: Sized<T>>(T $x) => w<T>($x) == 5;
+law w::returns<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+
+echo w<Bad>(Bad(0));

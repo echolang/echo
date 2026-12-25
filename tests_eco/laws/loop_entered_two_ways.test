@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/loop_entered_two_ways.eco::parse::unsigned_is_not_negative
+proven  main/loop_entered_two_ways.eco::parse::minus_is_not_positive
+2 laws proven

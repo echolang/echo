@@ -28,7 +28,7 @@ namespace AST
 {
 
 PointerAdjuster::PointerAdjuster(Bundle &bundle)
-    : _bundle(bundle), _collector(bundle.collector)
+    : RecursiveVisitor(WrittenTypes::t_passed_over), _bundle(bundle), _collector(bundle.collector)
 {
 }
 
@@ -349,6 +349,47 @@ void PointerAdjuster::visitBinaryExpr(BinaryExprNode &node)
     // are in place
     bind_null_operand(node.lhs, node.rhs);
     bind_null_operand(node.rhs, node.lhs);
+}
+
+bool PointerAdjuster::cast_keeps_address(const TypeCastNode &node) const
+{
+    if (node.is_implcit || node.expr == nullptr
+        || !(node.cast_to.is_pointer() || node.cast_to.is_c_function())) {
+        return false;
+    }
+
+    const ValueType from = node.expr->result_type();
+
+    if (!from.is_pointer()) {
+        return false;
+    }
+
+    // a place one level deeper than the target is still read once, as as_value_for reads it
+    const ValueType pointee = from.pointee();
+
+    return !(pointee.is_pointer() || pointee.is_c_function())
+        || (from.is_nullable() && !is_implicitly_convertible(pointee, node.cast_to));
+}
+
+void PointerAdjuster::visitTypeCast(TypeCastNode &node)
+{
+    if (!cast_keeps_address(node)) {
+        RecursiveVisitor::visitTypeCast(node);
+        return;
+    }
+
+    type_edge(node.written_to);
+    node.expr = adjust_place(node.expr);
+}
+
+void PointerAdjuster::visit_optional_chain(OptionalChainExprNode &node)
+{
+    // a captured const owner became a value of the closure's own after the last rewriting round
+    if (node.chain_base != nullptr && node.base != nullptr) {
+        node.chain_base->type = chain_base_type_of(*node.base);
+    }
+
+    RecursiveVisitor::visit_optional_chain(node);
 }
 
 void PointerAdjuster::visit_release(ReleaseNode &node)

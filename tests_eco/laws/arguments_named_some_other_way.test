@@ -1,0 +1,227 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/arguments_named_some_other_way.eco::in_a_container::keeps
+unproven  main/arguments_named_some_other_way.eco::rebound::keeps
+unproven  main/arguments_named_some_other_way.eco::over_elements::keeps
+unproven  main/arguments_named_some_other_way.eco::reseated::keeps
+unproven  main/arguments_named_some_other_way.eco::held::keeps
+unproven  main/arguments_named_some_other_way.eco::stored::keeps
+unproven  main/arguments_named_some_other_way.eco::answered::keeps
+unproven  main/arguments_named_some_other_way.eco::kept::keeps
+unproven  main/arguments_named_some_other_way.eco::through_handles::keeps
+unproven  main/arguments_named_some_other_way.eco::by_closure::keeps
+unproven  main/arguments_named_some_other_way.eco::local_holder::keeps
+unproven  main/arguments_named_some_other_way.eco::viewed::keeps
+unproven  main/arguments_named_some_other_way.eco::received::keeps
+0 laws proven, 13 not proven
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:11:5
+
+  The law 'in_a_container::keeps' reads the arguments of 'in_a_container' as storage of their own, and this program calls it where two of them may be one.
+
+  10 | function in_a_container(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  11 | law in_a_container::keeps(S $s, int32 $x) => in_a_container($s, $x) == $x;
+     :     ^^^^^^^^^^^^^^
+  12 | 
+
+  95 | array<Cell> $cs = [$c];
+  96 | echo in_a_container($cs[0]->s, $c->s->a);
+     :      -------------- called here
+  97 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:15:5
+
+  The law 'rebound::keeps' reads the arguments of 'rebound' as storage of their own, and this program calls it where two of them may be one.
+
+  14 | function rebound(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  15 | law rebound::keeps(S $s, int32 $x) => rebound($s, $x) == $x;
+     :     ^^^^^^^
+  16 | 
+
+   98 | S $r = S(1, 2);
+   99 | echo forward($r, $r->a);
+      :      ------- called here
+  100 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:25:5
+
+  The law 'over_elements::keeps' reads the arguments of 'over_elements' as storage of their own, and this program calls it where two of them may be one.
+
+  24 | function over_elements(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  25 | law over_elements::keeps(S $s, int32 $x) => over_elements($s, $x) == $x;
+     :     ^^^^^^^^^^^^^
+  26 | 
+
+  102 | foreach ($all as &$e) {
+  103 |     echo over_elements($e, $all[0]->a);
+      :          ------------- called here
+  104 | }
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:29:5
+
+  The law 'reseated::keeps' reads the arguments of 'reseated' as storage of their own, and this program calls it where two of them may be one.
+
+  28 | function reseated(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  29 | law reseated::keeps(S $s, int32 $x) => reseated($s, $x) == $x;
+     :     ^^^^^^^^
+  30 | 
+
+  109 | $q:$ = &$a;
+  110 | echo reseated($q, $a->a);
+      :      -------- called here
+  111 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:33:5
+
+  The law 'held::keeps' reads the arguments of 'held' as storage of their own, and this program calls it where two of them may be one.
+
+  32 | function held(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  33 | law held::keeps(S $s, int32 $x) => held($s, $x) == $x;
+     :     ^^^^
+  34 | 
+
+  113 | Holder $h = Holder(&$h1);
+  114 | echo held($h->of, $h1->a);
+      :      ---- called here
+  115 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:37:5
+
+  The law 'stored::keeps' reads the arguments of 'stored' as storage of their own, and this program calls it where two of them may be one.
+
+  36 | function stored(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  37 | law stored::keeps(S $s, int32 $x) => stored($s, $x) == $x;
+     :     ^^^^^^
+  38 | 
+
+  119 | put($p, $p1);
+  120 | echo stored($p->of, $p1->a);
+      :      ------ called here
+  121 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:46:5
+
+  The law 'answered::keeps' reads the arguments of 'answered' as storage of their own, and this program calls it where two of them may be one.
+
+  45 | function answered(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  46 | law answered::keeps(S $s, int32 $x) => answered($s, $x) == $x;
+     :     ^^^^^^^^
+  47 | 
+
+  122 | Cell $k = Cell(S(1, 2));
+  123 | echo answered(pick($k), $k->s->a);
+      :      -------- called here
+  124 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:55:5
+
+  The law 'kept::keeps' reads the arguments of 'kept' as storage of their own, and this program calls it where two of them may be one.
+
+  54 | function kept(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  55 | law kept::keeps(S $s, int32 $x) => kept($s, $x) == $x;
+     :     ^^^^
+  56 | 
+
+  126 | Keeper $keeper = Keeper($s1);
+  127 | echo kept($keeper->get(), $s1->a);
+      :      ---- called here
+  128 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:67:5
+
+  The law 'through_handles::keeps' reads the arguments of 'through_handles' as storage of their own, and this program calls it where two of them may be one.
+
+  66 | function through_handles(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  67 | law through_handles::keeps(S $s, int32 $x) => through_handles($s, $x) == $x;
+     :     ^^^^^^^^^^^^^^^
+  68 | 
+
+  70 | {
+  71 |     return through_handles($o->cell->s, $c->s->b);
+     :            --------------- called here
+  72 | }
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:76:5
+
+  The law 'by_closure::keeps' reads the arguments of 'by_closure' as storage of their own, and this program calls it where two of them may be one.
+
+  75 | function by_closure(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  76 | law by_closure::keeps(S $s, int32 $x) => by_closure($s, $x) == $x;
+     :     ^^^^^^^^^^
+  77 | 
+
+  131 | 
+  132 | function<int32(S&, int32&)> $q1 = function(S& $s, int32& $x) : int32 { return by_closure($s, $x); };
+      :                                                                               ---------- called here
+  133 | S $s2 = S(1, 2);
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:80:5
+
+  The law 'local_holder::keeps' reads the arguments of 'local_holder' as storage of their own, and this program calls it where two of them may be one.
+
+  79 | function local_holder(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  80 | law local_holder::keeps(S $s, int32 $x) => local_holder($s, $x) == $x;
+     :     ^^^^^^^^^^^^
+  81 | 
+
+  86 |     Two $t = Two(&$s, &$x);
+  87 |     return local_holder($t->s, $t->x);
+     :            ------------ called here
+  88 | }
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:92:5
+
+  The law 'viewed::keeps' reads the arguments of 'viewed' as storage of their own, and this program calls it where two of them may be one.
+
+  91 | function viewed(S& $s, const View& $v) : int32 { $s = S(9, 8); return $v->of; }
+  92 | law viewed::keeps(S $s, View $v) => viewed($s, $v) == $v->of;
+     :     ^^^^^^
+  93 | 
+
+  140 | Cell $v2 = $v1;
+  141 | echo viewed($v1->s, View(&$v2->s->a));
+      :      ------ called here
+  142 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_named_some_other_way.eco:145:5
+
+  The law 'received::keeps' reads the arguments of 'received' as storage of their own, and this program calls it where two of them may be one.
+
+  144 | function received(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+  145 | law received::keeps(S $s, int32 $x) => received($s, $x) == $x;
+      :     ^^^^^^^^
+  146 | 
+
+  154 | $got = $rx->recv() ?? $got;
+  155 | echo received($got->of, $m1->a);
+      :      -------- called here
+  156 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+13 errors, nothing was compiled.

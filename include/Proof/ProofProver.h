@@ -35,6 +35,9 @@ namespace Proof
     {
         size_t enumeration = 1 << 16;
         size_t samples = 20000;
+
+        // what a sample may cost in all, in steps of the evaluator: a loop run at a large value is most of it
+        size_t steps = 2000000;
     };
 
     class Prover
@@ -82,6 +85,9 @@ namespace Proof
 
         TermStore *_store;
         Limits _limits;
+
+        // the steps the sample being walked has cost so far
+        size_t _spent = 0;
     };
 };
 

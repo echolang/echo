@@ -359,6 +359,18 @@ bool Parser::parse_parameter_list(
     return true;
 }
 
+size_t Parser::function_modifier_length(const Parser::Cursor &cursor)
+{
+    size_t offset = cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "law" ? 1 : 0;
+
+    while (cursor.peek_is_type(offset, Token::Type::t_static)
+        || cursor.peek_is_type(offset, Token::Type::t_const)) {
+        offset++;
+    }
+
+    return offset;
+}
+
 bool Parser::starts_funcdecl(Parser::Cursor &cursor)
 {
     // the member modifier prefix, one keyword of each kind. it is *optional* here rather than a
@@ -371,12 +383,7 @@ bool Parser::starts_funcdecl(Parser::Cursor &cursor)
     // though `const static` is refused there, and deliberately: a predicate that did not recognise it
     // would send the declaration to the *property* scanner, and the refusal a reader gets would be
     // about a type name rather than about the two modifiers they wrote
-    size_t offset = 0;
-
-    while (cursor.peek_is_type(offset, Token::Type::t_static)
-        || cursor.peek_is_type(offset, Token::Type::t_const)) {
-        offset++;
-    }
+    const size_t offset = function_modifier_length(cursor);
 
     if (!cursor.peek_is_type(offset, Token::Type::t_function)) {
         return false;
@@ -612,6 +619,11 @@ static void inherit_enclosing_type_params(Parser::Payload &payload, AST::Functio
         decl.type_parameters = enclosing->type_parameters;
         decl.inherited_type_param_count = decl.type_parameters.size();
         decl.enclosing_function = enclosing;
+    }
+    else if (AST::TypeDeclNode *owner = payload.context.self_struct_ptr) {
+        // where a property of a generic type starts: a template too, cloned with each instance's value
+        decl.type_parameters = owner->type_parameters();
+        decl.inherited_type_param_count = decl.type_parameters.size();
     }
 }
 
@@ -931,6 +943,8 @@ void Parser::publish_declaration_markers(
     // it ever looks at this flag, so the combination costs nothing and refusing it would break that file
     funcdecl->is_inline = funcdecl->attributes.get_first("inline") != nullptr;
     funcdecl->is_cold = funcdecl->attributes.get_first(std::string(AST::compiler_attribute::cold)) != nullptr;
+    funcdecl->hands_out_raw = funcdecl->attributes.get_first(std::string(AST::compiler_attribute::raw)) != nullptr;
+    funcdecl->hands_out_element = funcdecl->attributes.get_first(std::string(AST::compiler_attribute::element)) != nullptr;
     funcdecl->tracks_caller = funcdecl->attributes.get_first("caller") != nullptr;
 
     if (funcdecl->tracks_caller) {
@@ -1217,7 +1231,12 @@ std::optional<Parser::MemberModifiers> Parser::take_funcdecl_keyword(
 )
 {
     auto &cursor = payload.cursor;
-    MemberModifiers modifiers { visibility, std::nullopt, std::nullopt };
+    MemberModifiers modifiers { visibility, std::nullopt, std::nullopt, std::nullopt };
+
+    if (cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "law") {
+        modifiers.law_token.emplace(cursor.current());
+        cursor.skip();
+    }
 
     // both orders, because starts_funcdecl accepts both - a refusal about the pair is worth more than
     // one about whichever of them happened to be second
@@ -1361,6 +1380,7 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
     // first already recorded - the same standing every other field reconciled on a declaration site has
     funcdecl->visibility = modifiers.visibility.value;
     funcdecl->declared_in = AST::origin_at(payload.context);
+    funcdecl->is_specification = modifiers.law_token.has_value();
 
     // a `function` written inside a `{ }` block is a scoped declaration - the lexical namespace above
     // is the block's - and it has no access to the enclosing frame. an enclosing *type parameter* is

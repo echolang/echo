@@ -93,8 +93,8 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * by hand is one this array cannot copy, which is that author's decision arriving here rather than
      * a limitation of this file.
      *
-     * **Written through `extend`**, the way the destructor is written through `clear()` and `push`
-     * through `$a[] =`: appending every element of another array *is* what a copy does, so the
+     * **Written through `extend`**, the way the destructor is written through `clear()` and
+     * `->clone()` through this one: appending every element of another array *is* what a copy does, so the
      * `const if`, the bulk `mem::copy` and the element loop have one implementation rather than two
      * that have to agree about the hardest rule in this file.
      */
@@ -117,7 +117,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * Destroys every element, then releases the buffer. Runs at the end of the scope that owns the
      * array, once.
      *
-     * Written *through* `clear()`, the way `push` is written through `$a[] =` and `iterate` through
+     * Written *through* `clear()`, the way `iterate` is written through
      * `sub()`: what it means to destroy the elements is one implementation rather than two that could
      * drift.
      *
@@ -308,7 +308,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             return null;
         }
 
-        return &$this[0];
+        return $this->storage->at(0);
     }
 
     /**
@@ -326,7 +326,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             return null;
         }
 
-        return &$this[0];
+        return $this->storage->at(0);
     }
 
     /**
@@ -370,6 +370,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * that owns something has no honest C constructor, so this dies rather than
      * invent one.
      */
+    #[echoc::raw]
     function commit(usize $n) : void
     {
         const if (mem::is_trivially_copyable<T>()) {
@@ -385,12 +386,13 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     /**
      * Appends one element. Exactly what `$a[] = $value` means, written as a call.
      *
-     * The body *is* `$a[] = mv $value`: the parameter is already an owner. The growth, the
-     * fresh-slot rule and the append itself have one implementation rather than two that could drift.
+     * The body is the append operator's own, `bump` and `put`, and not `$this[] = mv $value`: an operator
+     * is a free declaration, so another module may write one for its own element type, and what `push` does
+     * must not depend on that. No method of this type goes through an operator, for the same reason.
      */
     function push(T $value) : void
     {
-        $this[] = mv $value;
+        $this->storage->put($this->bump(), mv $value);
     }
 
     /**
@@ -458,11 +460,14 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         else {
             usize $i = 0;
 
-            while ($i < $n) {
-                // `$this[]` and not an indexed write, for the reason the copy constructor gives: the
-                // append is the one element-write the compiler reads as an *initialization*, so the
-                // uninitialized slot it just grew is not torn down before being written
-                $this[] = $other[$i];
+            // a copy may run code that takes elements out of `$other`, or looks at `$this`: the end is asked
+            // for each time, and a slot is counted once its value stands
+            while ($i < $n && $i < $other->len) {
+                T $value = $other->storage->at($i);
+
+                // `put` and not an indexed write: it is an *initialization*, so the uninitialized slot
+                // `bump` just grew is not torn down before being written
+                $this->storage->put($this->bump(), mv $value);
 
                 $i = $i + 1;
             }
@@ -518,11 +523,12 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         else {
             usize $i = 0;
 
-            while ($i < $count) {
-                // reading `$this[$start + $i]` while appending to `$this` is safe for exactly one
+            while ($i < $count && $start + $i < $this->len) {
+                // reading the slot at `$start + $i` while appending to `$this` is safe for exactly one
                 // reason, and it is the reserve above: the read is of a slot below `$old_len`, the
                 // write is of a fresh slot above it, and no reallocation can move either
-                $this[] = $this[$start + $i];
+                T $value = $this->storage->at($start + $i);
+                $this->storage->put($this->bump(), mv $value);
 
                 $i = $i + 1;
             }
@@ -551,6 +557,11 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             return;
         }
 
+        // two handles of one object may lend the same array twice, and then nothing has to move
+        if ($this:$ == $other:$) {
+            return;
+        }
+
         if ($this->len == 0) {
             // dest has no live slots, so swapping the unique buffers is the whole transfer.
             // `$other` keeps dest's old spare (often null) and `len` of zero
@@ -572,15 +583,27 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
             usize $i = 0;
 
             while ($i < $n) {
-                // `$this[]` is a fresh slot, `take` leaves the source slot dead. `len = 0` below
+                // `bump` is a fresh slot, `take` leaves the source slot dead. `len = 0` below
                 // is what says those slots are no longer live, so the source destructor skips them
-                $this[] = $other->storage->take($i);
+                $this->storage->put($this->bump(), $other->storage->take($i));
 
                 $i = $i + 1;
             }
 
             $other->len = 0;
         }
+    }
+
+    /**
+     * Exchanges two arrays, each with its buffer.
+     */
+    internal function swap(inout array<T>& $other) : void
+    {
+        usize $len = $this->len;
+
+        $this->storage->swap($other->storage);
+        $this->len = $other->len;
+        $other->len = $len;
     }
 
     /**
@@ -594,10 +617,12 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      * through `T&` is a reassignment, and after a `pop()` that would destroy leftover storage.
      * `$a[] = $v` is the owning fill.
      */
+    #[echoc::raw]
+    #[echoc::element]
     function slot() : T&
     {
         const if (mem::is_trivially_copyable<T>()) {
-            return &$this[];
+            return $this->storage->at($this->bump());
         }
         else {
             die('slot() needs elements that are just bytes - writing through T& would destroy leftover storage');
@@ -706,19 +731,22 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function get(usize $index) : T
     {
-        return $this[$index];
+        assert($index < $this->len, "array index out of range");
+
+        return $this->storage->at($index);
     }
 
     /**
      * A borrow of the element at `$index`. The method form of `$a[$index]`.
      *
-     * Written *through* the element operator, the way `push()` is written through the append one:
-     * the bounds rule and its message then have one implementation rather than two that could drift
-     * apart, and `$a->at($i)` cannot come to mean something `$a[$i]` does not.
+     * The element operator's own body, and not a call of it, for the reason `push` gives.
      */
+    #[echoc::element]
     function at(usize $index) : T&
     {
-        return &$this[$index];
+        assert($index < $this->len, "array index out of range");
+
+        return $this->storage->at($index);
     }
 
     /**
@@ -726,12 +754,13 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      *
      * The two are one overload set told apart by the receiver: `$a->at($i)` on a mutable array picks
      * the borrow above because its receiver matches exactly, and on a `const` one only this reaches.
-     * Written through the const element operator for the reason the mutable form is written through
-     * the mutable one.
      */
+    #[echoc::element]
     const function at(usize $index) : const T&
     {
-        return &$this[$index];
+        assert($index < $this->len, "array index out of range");
+
+        return $this->storage->at($index);
     }
 
     /**
@@ -773,8 +802,8 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         // loop behind it. `array<int32>::truncate` is the one store `count()` promises, and so is `clear`
         const if (mem::needs_destruction<T>()) {
             // counting down and shortening as it goes, so `len` always says exactly which slots are
-            // still live. that matters if a `T`'s destructor ever reaches back into this array: it sees
-            // a shorter, consistent array rather than one whose elements have already been taken
+            // still live. a `T`'s destructor that reaches back into this array finds a shorter, consistent one
+            // and may write it: `len` and the block are read again on every turn, and never stored from before
             //
             // `mem::take` and not a read: a read *copies*, which would leave the slot holding a second
             // owner nothing will ever release. this hands the element over and leaves the storage dead,
@@ -788,8 +817,9 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
                 T $doomed = $this->storage->take($this->len);
             }
         }
-
-        $this->len = $count;
+        else {
+            $this->len = $count;
+        }
     }
 
     /**
@@ -804,45 +834,79 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
         return $this->sub(0, $this->len);
     }
 
-    // sort / sort_unstable: the window does the work, see slice
+    // sort / sort_unstable: the window does the work, see slice. it is one over the elements of `$held`, since
+    // a comparison is code of the program: this array is empty for as long, and what it does to it moves nothing
+    private function hand_back(inout array<T>& $held) : void
+    {
+        if ($this->len != 0) {
+            mem::cold_die('an array was written while it was sorted');
+        }
+
+        $this->swap($held);
+    }
+
     public function sort_unstable() : void where T : contract::comparable<T>
     {
-        $this->sub()->sort_unstable();
+        array<T> $held = array<T>();
+        $this->swap($held);
+        $held->sub()->sort_unstable();
+        $this->hand_back($held);
     }
 
     public function sort_unstable<C : contract::comparator<T>>(by: C $c) : void
     {
-        $this->sub()->sort_unstable(by: $c);
+        array<T> $held = array<T>();
+        $this->swap($held);
+        $held->sub()->sort_unstable(by: $c);
+        $this->hand_back($held);
     }
 
     public function sort_unstable(by: function<ordering(const T&, const T&)> $c) : void
     {
-        $this->sub()->sort_unstable(by: $c);
+        array<T> $held = array<T>();
+        $this->swap($held);
+        $held->sub()->sort_unstable(by: $c);
+        $this->hand_back($held);
     }
 
     public function sort_unstable<K : contract::comparable<K>>(key: function<K(const T&)> $k) : void
     {
-        $this->sub()->sort_unstable(key: $k);
+        array<T> $held = array<T>();
+        $this->swap($held);
+        $held->sub()->sort_unstable(key: $k);
+        $this->hand_back($held);
     }
 
     public function sort() : void where T : contract::comparable<T>
     {
-        $this->sub()->sort();
+        array<T> $held = array<T>();
+        $this->swap($held);
+        $held->sub()->sort();
+        $this->hand_back($held);
     }
 
     public function sort<C : contract::comparator<T>>(by: C $c) : void
     {
-        $this->sub()->sort(by: $c);
+        array<T> $held = array<T>();
+        $this->swap($held);
+        $held->sub()->sort(by: $c);
+        $this->hand_back($held);
     }
 
     public function sort(by: function<ordering(const T&, const T&)> $c) : void
     {
-        $this->sub()->sort(by: $c);
+        array<T> $held = array<T>();
+        $this->swap($held);
+        $held->sub()->sort(by: $c);
+        $this->hand_back($held);
     }
 
     public function sort<K : contract::comparable<K>>(key: function<K(const T&)> $k) : void
     {
-        $this->sub()->sort(key: $k);
+        array<T> $held = array<T>();
+        $this->swap($held);
+        $held->sub()->sort(key: $k);
+        $this->hand_back($held);
     }
 
     /**
@@ -918,6 +982,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
  * Bounds-checked with `assert`, so a debug build catches the mistake and a release build pays
  * nothing - the same bargain `->at()` and `string::view::byte` make.
  */
+#[echoc::element]
 operator<T> (array<T>& $a)[usize $index] : T&
 {
     assert($index < $a->len, "array index out of range");
@@ -935,6 +1000,7 @@ operator<T> (array<T>& $a)[usize $index] : T&
  * `const T&` is what makes it read-only all the way through: `$c[$i] = v` is then a write through a
  * const pointee, which the compiler refuses by naming exactly that.
  */
+#[echoc::element]
 operator<T> (const array<T>& $a)[usize $index] : const T&
 {
     assert($index < $a->len, "array index out of range");
@@ -968,6 +1034,8 @@ operator<T> (array<T>& $a)[] = (T $value) : void
  * arm is a `die` at this line: `is_trivially_copyable` is not a `where` constraint.
  */
 #[inline]
+#[echoc::raw]
+#[echoc::element]
 operator<T> (array<T>& $a)[] : T&
 {
     const if (mem::is_trivially_copyable<T>()) {

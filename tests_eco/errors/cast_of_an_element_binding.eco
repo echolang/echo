@@ -1,0 +1,4 @@
+// a cast of a match binding is refused in the type the binding turns out to have
+enum E { case a(int32 $x); case b; }
+$l = [E::a(4)];
+match ($l[0]) { .a($x) => { echo $x as string; }, .b => { } }

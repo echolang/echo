@@ -89,17 +89,13 @@ internal function c_pthread_create(
         return ENOMEM;
     }
 
-    usize $bits = 0;
-    mem::copy<uint8>(ptr<uint8>(&$bits), ptr<uint8>(&$handle), mem::size<ptr<uint8>>());
-    $thread:$[0] = $bits;
+    $thread:$[0] = mem::bit_cast<usize, ptr<uint8>>($handle);
     return 0;
 }
 
 internal function c_pthread_join(usize $thread, ptr<ptr<uint8>> $retval) : int32
 {
-    usize $bits = $thread;
-    ptr<uint8> $handle = ptr<uint8>(null);
-    mem::copy<uint8>(ptr<uint8>(&$handle), ptr<uint8>(&$bits), mem::size<ptr<uint8>>());
+    ptr<uint8> $handle = mem::bit_cast<ptr<uint8>, usize>($thread);
     c_WaitForSingleObject($handle, WIN_INFINITE);
     c_CloseHandle($handle);
     return 0;
@@ -107,9 +103,7 @@ internal function c_pthread_join(usize $thread, ptr<ptr<uint8>> $retval) : int32
 
 internal function c_pthread_detach(usize $thread) : int32
 {
-    usize $bits = $thread;
-    ptr<uint8> $handle = ptr<uint8>(null);
-    mem::copy<uint8>(ptr<uint8>(&$handle), ptr<uint8>(&$bits), mem::size<ptr<uint8>>());
+    ptr<uint8> $handle = mem::bit_cast<ptr<uint8>, usize>($thread);
     c_CloseHandle($handle);
     return 0;
 }

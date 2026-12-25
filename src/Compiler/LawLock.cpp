@@ -24,7 +24,8 @@ namespace
         std::string out =
             "# the approved specification of every law of this module. written by `echoc prove --approve-spec`,\n"
             "# never by a build: a law whose specification differs from its line here fails\n"
-            "# law <name> <identity> <statement> <definitions> <targets> <axioms>\n";
+            "# law <name> <identity> <statement> <definitions> <targets> <axioms>\n"
+            "# waive <name> <reason> <statement>\n";
 
         for (const auto &[name, entry] : lock.laws) {
             out += fmt::format(
@@ -33,8 +34,8 @@ namespace
             );
         }
 
-        for (const auto &[name, reason] : lock.waivers) {
-            out += fmt::format("waive {} {}\n", name, reason);
+        for (const auto &[name, waiver] : lock.waivers) {
+            out += fmt::format("waive {} {} {}\n", name, waiver.reason, waiver.statement);
         }
 
         return out;
@@ -89,14 +90,15 @@ std::optional<Compiler::LawLock> Compiler::read_law_lock(const std::filesystem::
         words >> kind >> name;
 
         if (kind == "waive") {
-            std::string reason;
+            LawLock::Waiver waiver;
 
-            if (!(words >> reason)) {
+            if (!(words >> waiver.reason)) {
                 error = fmt::format("line {} names a waiver without its reason", number);
                 return std::nullopt;
             }
 
-            lock.waivers[name] = reason;
+            words >> waiver.statement;
+            lock.waivers[name] = waiver;
             continue;
         }
 
@@ -144,6 +146,17 @@ namespace
         return "semantics version";
     }
 
+    Compiler::LawLock::Waiver waiver_line(
+        const Compiler::LawResult &result,
+        size_t index,
+        const std::unordered_map<size_t, std::string> &waived
+    )
+    {
+        const auto stated = waived.find(index);
+
+        return { Compiler::blake3_hex(result.detail), Compiler::blake3_hex(stated != waived.end() ? stated->second : "") };
+    }
+
     // the names two or more of one module's locked results share, each after its first reported. a lock
     // keeps one line per name, so neither could be approved
     std::set<std::string> refuse_shared_names(
@@ -181,7 +194,9 @@ void Compiler::check_law_locks(
     const std::vector<const AST::Module *> &modules,
     const std::vector<std::optional<AST::CodeRef>> &sites,
     const std::unordered_map<size_t, Compiler::KernelStatement::SpecificationParts> &parts,
-    bool approve
+    const std::unordered_map<size_t, std::string> &waived,
+    bool approve,
+    Compiler::LawLockLedger &ledger
 )
 {
     std::vector<const AST::Module *> seen;
@@ -230,26 +245,33 @@ void Compiler::check_law_locks(
         }
 
         const std::set<std::string> shared = refuse_shared_names(bundle, results, locked, sites, lock_name);
+        Compiler::LawLockLedger::Module &kept = ledger.modules[path];
+        kept.refused = kept.refused || !shared.empty();
 
-        if (approve) {
-            if (!shared.empty()) {
+        for (size_t i = 0; i < results.size(); i++) {
+            if (modules[i] == module) {
+                kept.names.insert(results[i].name);
+            }
+        }
+
+        for (size_t i : locked) {
+            const std::string &name = results[i].name;
+
+            if (results[i].verdict == LawVerdict::t_waived) {
+                kept.now.waivers[name] = waiver_line(results[i], i, waived);
                 continue;
             }
 
-            Compiler::LawLock written;
+            const auto &now = parts.at(i);
+            const auto [known, fresh] = kept.now.laws.try_emplace(
+                name, Compiler::LawLockEntry { now.identity, now.statement, now.definitions, now.targets, now.axioms });
 
-            for (size_t i : locked) {
-                if (const auto found = parts.find(i); found != parts.end()) {
-                    const auto &now = found->second;
-                    written.laws[results[i].name] = Compiler::LawLockEntry {
-                        now.identity, now.statement, now.definitions, now.targets, now.axioms };
-                }
-                else {
-                    written.waivers[results[i].name] = Compiler::blake3_hex(results[i].detail);
-                }
+            if (!fresh && known->second.identity != now.identity) {
+                kept.disagreeing.push_back(name);
             }
+        }
 
-            Compiler::write_law_lock(path, written);
+        if (approve) {
             continue;
         }
 
@@ -263,24 +285,29 @@ void Compiler::check_law_locks(
             std::optional<std::string> moved;
             bool approved = true;
 
-            if (const auto found = parts.find(i); found != parts.end()) {
+            if (result.verdict == LawVerdict::t_waived) {
+                const auto waiver = lock->waivers.find(result.name);
+                const Compiler::LawLock::Waiver now = waiver_line(result, i, waived);
+
+                if (waiver == lock->waivers.end()) {
+                    approved = false;
+                }
+                else if (waiver->second.reason != now.reason) {
+                    moved = "waiver";
+                }
+                else if (waiver->second.statement != now.statement) {
+                    moved = waiver->second.statement.empty() ? "statement, which its line does not hold yet," : "statement";
+                }
+            }
+            else {
+                const Compiler::KernelStatement::SpecificationParts &now = parts.at(i);
                 const auto entry = lock->laws.find(result.name);
 
                 if (entry == lock->laws.end()) {
                     approved = false;
                 }
-                else if (entry->second.identity != found->second.identity) {
-                    moved = moved_part(entry->second, found->second);
-                }
-            }
-            else {
-                const auto waiver = lock->waivers.find(result.name);
-
-                if (waiver == lock->waivers.end()) {
-                    approved = false;
-                }
-                else if (waiver->second != Compiler::blake3_hex(result.detail)) {
-                    moved = "waiver";
+                else if (entry->second.identity != now.identity) {
+                    moved = moved_part(entry->second, now);
                 }
             }
 
@@ -302,4 +329,55 @@ void Compiler::check_law_locks(
             result.verdict = LawVerdict::t_unapproved;
         }
     }
+}
+
+std::vector<std::string> Compiler::settle_law_locks(const Compiler::LawLockLedger &ledger, bool approve)
+{
+    std::vector<std::string> problems;
+
+    for (const auto &[path, module] : ledger.modules) {
+        for (const std::string &name : module.disagreeing) {
+            problems.push_back(fmt::format(
+                "the law '{}' states one thing in one program of the module and another in a second, and a line of '{}' "
+                "approves one specification. Declare what it calls once for both.",
+                name, path.string()
+            ));
+        }
+
+        if (approve) {
+            if (!module.refused && module.disagreeing.empty()) {
+                Compiler::write_law_lock(path, module.now);
+            }
+
+            continue;
+        }
+
+        std::string error;
+        const std::optional<Compiler::LawLock> lock = Compiler::read_law_lock(path, error);
+
+        if (!lock.has_value()) {
+            continue;
+        }
+
+        // a law under its new kind, waived or no longer waived, is reported at the law
+        const auto gone = [&](const std::string &name, const char *kind) {
+            if (!module.names.contains(name)) {
+                problems.push_back(fmt::format(
+                    "'{}' approves the {} '{}', and the module declares no such law any more. Restore it, or approve that "
+                    "it is gone with `echoc prove --approve-spec`.",
+                    path.string(), kind, name
+                ));
+            }
+        };
+
+        for (const auto &[name, entry] : lock->laws) {
+            gone(name, "law");
+        }
+
+        for (const auto &[name, waiver] : lock->waivers) {
+            gone(name, "waiver of");
+        }
+    }
+
+    return problems;
 }

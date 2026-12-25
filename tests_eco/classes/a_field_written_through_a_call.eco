@@ -1,0 +1,16 @@
+// an object a call answered is held by somebody else too
+class S { public int32 $n; public string $t; public S? $next = null; }
+class O { public S $s; public int32 $n; public array<S> $l; public S? $m = null;
+  function me() : O { echo "me "; return $this; } function find(int32 $i) : S { return $this->l[$i]; } function maybe() : S? { return $this->m; } }
+function v(O $o) : int32 { echo "v "; $o->s = S(50, "new one on the heap"); return 7; }
+O $o = O(S(1, "one on the heap"), 0, [S(3, "three"), S(4, "four")]); 
+$o->me()->n = 5;
+$o->me()->s->n = v($o);
+$o->me()->s->t = "changed on the heap";
+$o->find(1)->t = "found one, on the heap";
+$o->me()->n++;
+$o->find(0)->n--;
+$o->me()->l[1]->n = 44;
+$o->me()->l[] = S(9, "nine");
+$o->find(1)->next = S(8, "eight");
+echo "{$o->n} {$o->s->n} {$o->s->t} {$o->l[1]->t} {$o->l[0]->n} {$o->l[1]->n} {$o->l[2]->n} {$o->l[1]->next?->n ?? 0}";

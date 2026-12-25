@@ -6,14 +6,17 @@
 
 **A language for people who want speed without the ceremony.**
 
-Echo reads like PHP, compiles through LLVM to one native binary, and keeps up with Rust in my benchmarks. I wanted code that organises like a C#/Java/PHP project and runs like C++, without the bookkeeping of C++ or the ceremony of Rust:
-
+- Performance on the same level as Rust.
 - One native binary, no garbage collector, no runtime to ship: reference counting and allocation are compiled in
 - Fully type safe: every value has one static type, nothing is guessed at runtime
+- Laws: claims about your code that the compiler proves for every input
 - Structs are values, classes are reference counted for you
 - Generics compile to a real function per type, no dispatch
 - Explicit error handling, no exceptions, no stack unwinding
-- Laws: claims about your code that the compiler proves for every input
+- One owner per value. `mv` hands it over
+- Operators are declarations you write, suffix ones too, so `1m + 50cm` can mean something
+- Tests and laws live next to the code: `run` and `build` never compile them
+- Calls into C (interop) with `extern { }`
 
 ## A program
 
@@ -189,7 +192,7 @@ More on [Laws](https://echoc.dev/language/laws).
 
 The types, ownership and memory model are a different language, so a PHP file isn't a head start, it's a list of things to rewrite.
 
-It runs in production today, and it's still young. What's missing is [listed](https://echoc.dev/reference/limitations).
+It runs in production today, but it's still young. 
 
 ## Install
 
@@ -270,11 +273,10 @@ echoc prove    # the laws
 - `echoc build -g` and lldb steps through your `.eco` source
 - `echoc run --profile` says which functions took the time
 - `--target-os wasi` builds WebAssembly, and `extern { }` calls straight into C
-- `epm` pulls dependencies from git
 
 ## Read more
 
-The manual is at [echoc.dev](https://echoc.dev). Start with [what Echo is](https://echoc.dev/guide/what-is-echo), [your first program](https://echoc.dev/guide/first-program), [a tour](https://echoc.dev/guide/tour), or [coming from PHP](https://echoc.dev/guide/coming-from-php).
+The manual is at [echoc.dev](https://echoc.dev). Start with [what Echo is](https://echoc.dev/guide/what-is-echo), [your first program](https://echoc.dev/guide/first-program), or [a tour](https://echoc.dev/guide/tour).
 
 ## Try it
 

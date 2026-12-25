@@ -1,0 +1,33 @@
+// a call of a requirement outside the domain its interface states is owed like a division by zero
+interface Stepper<S>
+{
+    function step(usize $n) : void;
+    const function width() : usize;
+
+    law steps(S $s, usize $n) where $n > 1 => law::defined($s->step($n));
+}
+
+function stepped<C: Stepper<C>>(C $s) : usize
+{
+    $s->step(1);
+    return $s->width();
+}
+
+law stepped::width<C: Stepper<C>>(C $s) => stepped($s) == $s->width();
+
+struct Plain : Stepper<Plain>
+{
+    public uint8 $x;
+
+    public function step(usize $n) : void
+    {
+        $this->x = $this->x + 1;
+    }
+
+    public const function width() : usize
+    {
+        return 2;
+    }
+}
+
+echo stepped(Plain(1));

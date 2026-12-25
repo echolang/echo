@@ -1,0 +1,11 @@
+// a `match` that may not run leaves out of the right side of `??`
+struct Gate { public int32 $id; destructor() { echo "end {$this->id}"; } }
+enum E { case none; case some(Gate $g); }
+function open(int32 $n) : E { if ($n == 0) { return .none; } return .some(Gate($n)); }
+function find(int32 $n) : Gate? { if ($n == 0) { return null; } return Gate($n); }
+function go(int32 $n) : int32
+{
+    Gate $gate = find($n) ?? match (open($n + 1)) { .none => { return -1; }, .some($g) => Gate($g->id), };
+    return $gate->id;
+}
+echo go(1); echo go(0);

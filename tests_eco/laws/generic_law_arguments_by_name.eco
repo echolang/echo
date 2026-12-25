@@ -1,0 +1,39 @@
+// a call that names its arguments, or leaves one out, may choose an overload whose parameters stand elsewhere
+struct Tag<T> { }
+
+struct Named
+{
+    static function by<T>(Tag<T> $t, int32 $k) : int32 { return 1; }
+    static function by(int32 $k, Tag<int64> $t) : int32 { return 2; }
+}
+
+struct Labelled
+{
+    static function by<T>(as: Tag<T> $t, of: int32 $k) : int32 { return 1; }
+    static function by(of: int32 $a, as: Tag<int64> $b) : int32 { return 2; }
+}
+
+struct Shorter
+{
+    static function by<T>(Tag<T> $t, int32 $k = 0) : int32 { return 1; }
+    static function by(Tag<int64> $t, string $k = '') : int32 { return 2; }
+}
+
+struct Apart
+{
+    static function by<T>(Tag<T> $t, int32 $k = 0) : int32 { return 1; }
+    static function by(string $t, int32 $k = 0) : int32 { return 2; }
+}
+
+function named<T>(const T& $x) : int32 { return Named::by($t: Tag<T>(), $k: 1); }
+law named::one<T>(T $x) => named($x) == 1;
+
+function labelled<T>(const T& $x) : int32 { return Labelled::by(of: 1, as: Tag<T>()); }
+law labelled::one<T>(T $x) => labelled($x) == 1;
+
+function shorter<T>(const T& $x) : int32 { return Shorter::by(Tag<T>()); }
+law shorter::one<T>(T $x) => shorter($x) == 1;
+
+// no type makes a text a tag
+function apart<T>(const T& $x) : int32 { return Apart::by(Tag<T>()); }
+law apart::one<T>(T $x) => apart($x) == 1;

@@ -1,0 +1,76 @@
+// a borrow ends where it is read for the last time: a write after that, a write to a sibling of what it
+// names, and a write on a branch that never made it are all the program's own
+struct Bag
+{
+    public array<int32> $items;
+    public int32 $sum;
+}
+
+function total(Bag $b) : int32
+{
+    foreach ($b->items as $x) {
+        $b->sum = $b->sum + $x;
+    }
+
+    return $b->sum;
+}
+
+law total::empty(Bag $b) where $b->items->count() == 0 && $b->sum == 0 => total($b) == 0;
+
+function sum_then_push(array<int32> $a) : usize
+{
+    int32 $s = 0;
+
+    foreach ($a as $x) {
+        $s = $s + $x;
+    }
+
+    $a->push($s);
+    return $a->count();
+}
+
+law sum_then_push::grows(array<int32> $a) where $a->count() == 0 => sum_then_push($a) == 1;
+
+function size_then_push(string $s) : usize
+{
+    string::view $v = $s->view();
+    usize $n = $v->size;
+    $s->push(1);
+    return $n;
+}
+
+law size_then_push::before(string $s) where $s->size() == 0 => size_then_push($s) == 0;
+
+function scoped(string $s) : usize
+{
+    {
+        string::view $v = $s->view();
+    }
+
+    $s->push(1);
+    return $s->size();
+}
+
+law scoped::one(string $s) where $s->size() == 0 => scoped($s) == 1;
+
+function one_branch(string $s, bool $look) : uint8
+{
+    uint8 $c = 0;
+
+    if ($look) {
+        string::view $v = $s->view();
+        $c = $v->byte(0);
+    }
+    else {
+        $s->push(7);
+        $c = $s->byte(0);
+    }
+
+    return $c;
+}
+
+law one_branch::pushed(string $s) where $s->size() == 0 => one_branch($s, false) == 7;
+
+array<int32> $none;
+echo total(Bag($none, 0)); echo ' '; echo sum_then_push($none); echo ' '; echo size_then_push('');
+echo ' '; echo scoped(''); echo ' '; echo one_branch('', false);

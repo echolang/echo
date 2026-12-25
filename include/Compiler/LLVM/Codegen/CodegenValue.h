@@ -5,6 +5,8 @@
 
 #include "AST/ASTValueType.h"
 
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/DerivedTypes.h>
 #include <llvm/Support/ErrorHandling.h>
 
 namespace llvm
@@ -15,26 +17,24 @@ namespace llvm
 
 namespace Compiler::LLVM
 {
-    // **where an address came from, which decides whether an access through it may be tagged.**
+    // **where an address came from, which decides what an access through it may promise.**
     //
-    // a *typed* place was reached without ever leaving the compiler's own accounting: a local, a
-    // field of one, an element a container handed back. its storage is the type it says it is,
-    // because the only way to make that false is a reinterpretation, and that now needs `unsafe`.
+    // a *typed* place was reached without leaving the compiler's own accounting, and its bytes hold one
+    // family until their allocation ends: a local, a field of one, a field of a class, an element of a
+    // container's own buffer. making that false is a reinterpretation, which needs `unsafe`.
+    //
+    // a *borrowed* place went through a `T&`, or is a payload field of an enum. it holds a `T` now, but
+    // another case may overwrite the same bytes with something else while the borrow is about, and nothing
+    // in a `T&` says whether it names a payload. AST::AccessStorage::t_reused.
     //
     // a *raw* place went through a `ptr<T>` - the pointer that a reinterpretation produces, the one
     // `mem::copy` walks bytes through, the one an FFI call hands back. an access through it is
-    // emitted with no `!tbaa` at all, and an untagged instruction may alias anything: the
-    // conservative answer, said by omission
-    //
-    // an *overlapping* place is an enum payload field (or a member reached through one). the bytes
-    // are typed for the live case, but another case's field sits at the same offset, so a per-type
-    // `!tbaa` tag would be C's union lie. omission again, and not `t_raw`: the address never left
-    // the compiler's accounting
+    // emitted with no `!tbaa` at all, and an untagged instruction may alias anything
     enum class Provenance
     {
         t_typed,
+        t_borrowed,
         t_raw,
-        t_overlapping,
     };
 
     // an addressable location: where the storage lives, and what it holds
@@ -71,6 +71,18 @@ namespace Compiler::LLVM
         llvm::Value *value = nullptr;
         llvm::Type *aggregate_type = nullptr;
         Provenance provenance = Provenance::t_typed;
+
+        // a poison nothing gets to, which a reader may take for any type
+        bool is_unreached = false;
+
+        static CodegenValue unreached(llvm::Type *type, bool in_memory)
+        {
+            CodegenValue result = in_memory
+                ? aggregate(llvm::PoisonValue::get(llvm::PointerType::get(type->getContext(), 0)), type, Provenance::t_typed)
+                : scalar(llvm::PoisonValue::get(type));
+            result.is_unreached = true;
+            return result;
+        }
 
         static CodegenValue scalar(llvm::Value *ssa)
         {

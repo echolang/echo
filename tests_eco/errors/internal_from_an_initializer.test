@@ -1,0 +1,42 @@
+modules: visibility/lib_defaults
+expect: fail
+
+--- OUT --->
+[error] InaccessibleDeclaration  internal_from_an_initializer.eco:5:33
+
+  'defaults::hidden()' is internal to the module 'defaults', so the module 'main' cannot name it. Write 'public' on the declaration to make it part of what 'defaults' offers.
+
+  4 |     public static int32 $a = defaults::hidden();
+  5 |     public int32 $b = defaults::hidden();
+    :                                 ^^^^^^
+  6 |     private int32 $c = defaults::Inner()->n;
+
+  2 | 
+  3 | function hidden() : int32 { return 42; }
+    :          ------ declared here
+  4 | 
+
+[error] InaccessibleDeclaration  internal_from_an_initializer.eco:6:43
+
+  'defaults::Inner::n' is internal to the module 'defaults', so the module 'main' cannot name it. Write 'public' on the declaration to make it part of what 'defaults' offers.
+
+  5 |     public int32 $b = defaults::hidden();
+  6 |     private int32 $c = defaults::Inner()->n;
+    :                                           ^
+  7 | }
+
+[error] InaccessibleDeclaration  internal_from_an_initializer.eco:4:40
+
+  'defaults::hidden()' is internal to the module 'defaults', so the module 'main' cannot name it. Write 'public' on the declaration to make it part of what 'defaults' offers.
+
+  3 | {
+  4 |     public static int32 $a = defaults::hidden();
+    :                                        ^^^^^^
+  5 |     public int32 $b = defaults::hidden();
+
+  2 | 
+  3 | function hidden() : int32 { return 42; }
+    :          ------ declared here
+  4 | 
+
+3 errors, nothing was compiled.

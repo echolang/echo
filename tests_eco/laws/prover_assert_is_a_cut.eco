@@ -1,0 +1,32 @@
+// `law::assert` states a fact where it stands: shown there from what holds, known after it, and never
+// run, so it costs a loop nothing a debug `assert` would
+
+function halfway(usize $lo, usize $hi) : usize
+{
+    usize $m = $lo + ($hi - $lo) / 2;
+    law::assert($lo <= $m && $m <= $hi);
+
+    return $m;
+}
+
+function count_down(uint32 $n) : uint32
+{
+    uint32 $left = $n;
+
+    while ($left > 0) {
+        law::invariant($left <= $n);
+        law::assert($left - 1 < $n);
+        $left = $left - 1;
+    }
+
+    return $left;
+}
+
+law halfway::between(usize $lo, usize $hi) where $lo <= $hi => halfway($lo, $hi) >= $lo && halfway($lo, $hi) <= $hi;
+law count_down::to_zero(uint32 $n) => count_down($n) == 0;
+
+test runs_without_it
+{
+    assert(halfway(2, 9) == 5);
+    assert(count_down(3) == 0);
+}

@@ -1,0 +1,90 @@
+// a method keeps the invariant and hands out a way to break it, through what it was lent rather than its answer
+struct Window
+{
+    public slice_iterator<int32> $at;
+}
+
+struct Lends
+{
+    private array<int32> $a;
+    private int32 $n;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor()
+    {
+        $this->a = [1];
+        $this->n = 0;
+    }
+
+    function leave(Window& $out) : void
+    {
+        open($this->a, $out);
+        $this->n = 4;
+    }
+
+    const function first() : int32
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+function open(array<int32>& $a, Window& $out) : void
+{
+    $out->at = $a->iterate();
+}
+
+law lends_first(Lends $l) => $l->first() > 0;
+
+struct Walks
+{
+    private array<int64> $a;
+    private int32 $n;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor()
+    {
+        $this->a = [1];
+        $this->n = 0;
+    }
+
+    function leave(slice_iterator<int64>& $out) : void
+    {
+        $out = $this->a->iterate();
+        $this->n = 4;
+    }
+
+    const function first() : int64
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law walks_first(Walks $w) => $w->first() > 0;
+
+array<int32> $q = [1, 2];
+Window $out = Window($q->iterate());
+Lends $l = Lends();
+$l->leave($out);
+$out->at->advance();
+int32& $first = $out->at->current();
+$first = -7;
+echo $l->first();
+
+array<int64> $r = [1, 2];
+slice_iterator<int64> $it = $r->iterate();
+Walks $w = Walks();
+$w->leave($it);
+$it->advance();
+int64& $e = $it->current();
+$e = -8;
+echo $w->first();

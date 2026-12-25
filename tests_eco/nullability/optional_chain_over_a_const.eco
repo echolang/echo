@@ -1,0 +1,42 @@
+// a const optional is read through `?->`, and what it answers is a value of its own
+
+struct Item
+{
+    public int32 $n;
+    public array<int32> $l;
+
+    function set(int32 $v) : void { $this->n = $v; }
+    const function get() : int32 { return $this->n; }
+}
+
+struct Shelf
+{
+    public Item? $item;
+
+    const function read() : int32 { return $this->item?->get() ?? 0; }
+}
+
+function of(const Shelf& $s) : usize
+{
+    $list = $s->item?->l;
+    $n = $s->item?->n ?? 0;
+    $n = $n + 1;
+    array<int32> $copy = $list ?? [0];
+    $copy->push($n);
+    return $copy->count();
+}
+
+function kept(const Shelf& $s) : int32
+{
+    // a closure over a const value that owns something holds a copy of its own
+    $f = function() : int32 { $s->item?->set(9); return $s->item?->get() ?? 0; };
+    return $f();
+}
+
+Shelf $s = Shelf(Item(4, [1, 2]));
+echo $s->read();
+echo of($s);
+echo kept($s);
+$s->item?->set(5);
+echo $s->read();
+echo Shelf(null)->read();

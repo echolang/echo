@@ -1,0 +1,13 @@
+// a static without `const` is shared state any function may write, so a law cannot read it
+
+struct Counter
+{
+    internal static uint32 $count = 0;
+}
+
+function current() : uint32
+{
+    return Counter::$count;
+}
+
+law current::starts() => current() == 0;

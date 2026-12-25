@@ -164,10 +164,13 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
             mem::copy<map_slot<K, V>>($this->entries, $other->entries, $other->cap);
         }
         else {
+            const ptr<const uint8> $ctrl = $other->ctrl:$;
             usize $i = 0;
 
-            while ($i < $other->cap) {
-                if ($other->slot_is_live($i)) {
+            while ($i < $this->cap) {
+                if ($this->slot_is_live($i)) {
+                    $other->must_stand($ctrl, $this->cap, $i);
+
                     // **`mem::init` and not `$this->entries:$[$i]->key = ...`**, and the difference is
                     // the whole reason this loop is correct. These slots are raw storage out of
                     // `mem::alloc`, so an indexed write is a *re*-assignment and the ownership pass
@@ -200,6 +203,12 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
 
         mem::free<uint8>($this->ctrl);
         mem::free<map_slot<K, V>>($this->entries);
+
+        // what is written to a map that is gone goes into a new block, never into this one
+        $this->ctrl:$ = null;
+        $this->entries:$ = null;
+        $this->tombs = 0;
+        $this->cap = 0;
     }
 
     /**
@@ -259,6 +268,7 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
      * Written *through* the element operator, the way `array<T>::at` is: the probe and the stop have one
      * implementation. `$m->at($k)` and `&$m[$k]` are the same thing.
      */
+    #[echoc::element]
     function at(const K& $key) : V&
     {
         return &$this[$key];
@@ -267,6 +277,7 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
     /**
      * The same over a `const` map. One overload set, told apart by the receiver's constness.
      */
+    #[echoc::element]
     const function at(const K& $key) : const V&
     {
         return &$this[$key];
@@ -298,11 +309,8 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
             return false;
         }
 
-        $this->vacate($at);
-
-        const if (mem::needs_destruction<V>()) {
-            V $dead_value = mem::take<V>($this->entries:$[$at]->value);
-        }
+        // out of the table before it ends, and what its end runs finds the map without it
+        V $dead_value = $this->take_slot($at);
 
         return true;
     }
@@ -318,11 +326,7 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
     {
         usize $at = $this->find_held($key);
 
-        $this->vacate($at);
-
-        // taken rather than read: a read would *copy*, and the slot this map no longer counts would keep
-        // the claim it always had
-        return mem::take<V>($this->entries:$[$at]->value);
+        return $this->take_slot($at);
     }
 
     /**
@@ -341,13 +345,22 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
         // reserved once, so a long extend is one rehash rather than a run of them
         $this->reserve($this->len + $other->len);
 
+        const ptr<const uint8> $ctrl = $other->ctrl:$;
+        usize $cap = $other->cap;
         usize $i = 0;
 
-        while ($i < $other->cap) {
+        while ($i < $cap) {
+            // the last turn ended an old value, which may have written `$other`
+            $other->must_stay($ctrl, $cap);
+
             if ($other->slot_is_live($i)) {
-                // discharged by the test above it: a live slot holds a whole `K` and a whole `V`
+                // both by value, since the hash of the write may change `$other`. discharged by the two tests: a
+                // live slot holds a whole `K` and a whole `V`
                 unsafe {
-                    $this[$other->entries:$[$i]->key] = $other->entries:$[$i]->value;
+                    K $key = $other->entries:$[$i]->key;
+                    $other->must_stand($ctrl, $cap, $i);
+                    V $value = $other->entries:$[$i]->value;
+                    $this[$key] = mv $value;
                 }
             }
 
@@ -373,33 +386,26 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
         //
         // `||` folds, so this is one question rather than a nest
         const if (mem::needs_destruction<K>() || mem::needs_destruction<V>()) {
-            usize $i = 0;
+            // **until nothing is left**: what ends here may write this map, behind the walk or into a new block
+            while ($this->len > 0) {
+                usize $i = 0;
 
-            while ($i < $this->cap) {
-                if ($this->slot_is_live($i)) {
-                    // marked dead **first**, so `$ctrl` and `$len` already agree that nothing lives here
-                    // before either destructor can run. That matters if a `K`'s or a `V`'s destructor ever
-                    // reaches back into this map: it sees a shorter, consistent one. `array<T>::truncate`
-                    // makes the same argument one slot at a time
-                    $this->set_ctrl($i, 0x80 as uint8);
-                    $this->len = $this->len - 1;
-
-                    // `mem::take` and not a read: a read *copies*, which would leave the slot holding a
-                    // second owner nothing will ever release. This hands the value over and leaves the
-                    // storage dead, which is exactly what the store above has just claimed
-                    //
-                    // each local belongs to its own `const if` arm, so the ordinary scope rule destroys it
-                    // at the end of that arm. There is no drop written here and none to keep in step
-                    const if (mem::needs_destruction<K>()) {
-                        K $dead_key = mem::take<K>($this->entries:$[$i]->key);
-                    }
-
-                    const if (mem::needs_destruction<V>()) {
+                while ($i < $this->cap) {
+                    if ($this->slot_is_live($i)) {
+                        // `mem::take` and not a read: a read *copies*, which would leave the slot holding a
+                        // second owner nothing will ever release
                         V $dead_value = mem::take<V>($this->entries:$[$i]->value);
-                    }
-                }
+                        K $dead_key = mem::take<K>($this->entries:$[$i]->key);
 
-                $i = $i + 1;
+                        // a tombstone and not an empty slot, so that what the ends below look up is still found.
+                        // both end with this arm, and everything is read again after them
+                        $this->set_ctrl($i, 0xFE as uint8);
+                        $this->tombs = $this->tombs + 1;
+                        $this->len = $this->len - 1;
+                    }
+
+                    $i = $i + 1;
+                }
             }
         }
 
@@ -427,7 +433,7 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
         usize $slots = $this->slots_for($count);
 
         if ($slots > $this->cap) {
-            $this->rehash($slots);
+            mem::free<map_slot<K, V>>($this->rehash($slots));
         }
     }
 
@@ -455,7 +461,7 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
         usize $slots = $this->slots_for($this->len);
 
         if ($slots < $this->cap) {
-            $this->rehash($slots);
+            mem::free<map_slot<K, V>>($this->rehash($slots));
         }
     }
 
@@ -529,10 +535,13 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
      */
     const function iterate() : map_iterator<K, const V>
     {
-        return map_iterator<K, const V>(
-            $this->ctrl:$,
-            $this->entries:$ as ptr<map_slot<K, const V>>,
-            $this->cap);
+        // the same slots with their values read as const: adding const, below a type argument
+        unsafe {
+            return map_iterator<K, const V>(
+                $this->ctrl:$,
+                $this->entries:$ as ptr<map_slot<K, const V>>,
+                $this->cap);
+        }
     }
 
     /**
@@ -571,6 +580,29 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
         }
 
         return false;
+    }
+
+    /**
+     * Stops the program where the table is not the one a walk over it began with. A copy of a value is code of
+     * the program, and it may have written this map.
+     */
+    #[inline]
+    private const function must_stay(ptr<const uint8> $ctrl, usize $cap) : void
+    {
+        if ($this->ctrl:$ != $ctrl:$ || $this->cap != $cap) {
+            mem::cold_die('a map was written while it was copied');
+        }
+    }
+
+    /**
+     * The same, and the entry at `$at` is still there.
+     */
+    #[inline]
+    private const function must_stand(ptr<const uint8> $ctrl, usize $cap, usize $at) : void
+    {
+        if ($this->ctrl:$ != $ctrl:$ || $this->cap != $cap || !$this->slot_is_live($at)) {
+            mem::cold_die('a map was written while it was copied');
+        }
     }
 
     /**
@@ -821,12 +853,75 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
         return $this->cap;
     }
 
+    // what `ordered_map` does with a slot of its table
+
+    #[inline]
+    internal function fill_slot(usize $at, V $value) : void
+    {
+        mem::init<V>($this->entries:$[$at]->value, mv $value);
+    }
+
+    // hands the old value over, for its end to be the last thing that happens
+    #[inline]
+    internal function replace_slot(usize $at, V $value) : V
+    {
+        V $old = mem::take<V>($this->entries:$[$at]->value);
+
+        mem::init<V>($this->entries:$[$at]->value, mv $value);
+
+        return $old;
+    }
+
+    #[inline]
+    internal const function key_at(usize $at) : K
+    {
+        // the slot `seat` answered holds a whole key
+        unsafe {
+            return $this->entries:$[$at]->key;
+        }
+    }
+
+    // the entry leaves the table, and its key ends when nothing of the table is read any more
+    internal function take_slot(usize $at) : V
+    {
+        // taken rather than read: a read would *copy*, and the slot this map no longer counts would keep
+        // the claim it always had
+        V $out = mem::take<V>($this->entries:$[$at]->value);
+        K $dead_key = mem::take<K>($this->entries:$[$at]->key);
+
+        $this->vacate($at);
+
+        return $out;
+    }
+
     /**
-     * Marks the slot at `$at` dead: empty or a tombstone, one fewer entry, and the key destroyed.
+     * Exchanges two maps, each with its buffers.
+     */
+    internal function swap(inout map<K, V>& $other) : void
+    {
+        ptr<uint8> $ctrl = $this->ctrl:$;
+        ptr<map_slot<K, V>> $entries = $this->entries:$;
+        usize $len = $this->len;
+        usize $tombs = $this->tombs;
+        usize $cap = $this->cap;
+
+        $this->ctrl:$ = $other->ctrl:$;
+        $this->entries:$ = $other->entries:$;
+        $this->len = $other->len;
+        $this->tombs = $other->tombs;
+        $this->cap = $other->cap;
+
+        $other->ctrl:$ = $ctrl;
+        $other->entries:$ = $entries;
+        $other->len = $len;
+        $other->tombs = $tombs;
+        $other->cap = $cap;
+    }
+
+    /**
+     * Marks the slot at `$at` dead: empty or a tombstone, one fewer entry.
      *
-     * Shared by `remove` and `take`, which differ only in what they do with the *value* - so the accounting
-     * and the key's teardown have one implementation. Marks dead before destroying anything, for
-     * `clear()`'s reason.
+     * Shared by `remove` and `take`, which took the key and the value out of it. Neither ends before this ran.
      *
      * **Empty when a 16-byte window through this slot already has an empty, tombstone otherwise.** A probe
      * stops at empty, so writing empty into a run of 16 full-or-deleted bytes would hide a live entry
@@ -854,36 +949,21 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
         }
 
         $this->len = $this->len - 1;
-
-        const if (mem::needs_destruction<K>()) {
-            K $dead_key = mem::take<K>($this->entries:$[$at]->key);
-        }
     }
 
     /**
      * The slot `$key` belongs in, ready to be written.
      *
-     * Grows the table if it has to, inserts the key if it is not there yet, and - **this is the part that
-     * is not like `array<T>`'s append** - destroys the value the slot was already holding if there was one.
-     * So on every path the value slot it names is *dead storage*: uninitialized after an insert, freshly
-     * emptied after a replace.
-     *
-     * Which is what makes it usable only from the element-*write* operator: what that call hands the slot to
-     * is `mem::init`, and `mem::init` fills storage rather than replacing a value. The replaced value's end
-     * is owed here, and here is the one place that owes it.
+     * Grows the table if it has to and inserts the key if it is not there yet, which is what makes `count()`
+     * go up. The value slot is then uninitialized. Where the key was there, **the slot still holds the old
+     * value**, and whoever fills it owes that one its end, after the slot holds the new one.
      */
-    function seat(const K& $key) : usize
+    internal function seat(const K& $key) : usize
     {
         // grown **before** the probe, so the slot handed back is a slot in the table the entry will
-        // actually live in. probing first and growing after would return an index into a block `rehash` has
-        // already freed
-        //
-        // **`$this->cap == 0` is stated rather than derived.** it is already implied by the load test beside
-        // it - the left operand is at least 1, so `over_load(>=1, 0)` is `8 > 0` and an empty table always
-        // grows - but that is an accident of the threshold rather than something this function says, and it
-        // is `first_slot`'s precondition that rests on it. This is where `seat` establishes it
+        // actually live in. `$this->cap == 0` is stated and not left to the threshold: `first_slot` needs it
         if ($this->cap == 0 || $this->over_load($this->len + $this->tombs + 1, $this->cap)) {
-            $this->grow();
+            return $this->seat_grown($key);
         }
 
         uint64 $h = $this->slot_hash($key);
@@ -914,16 +994,6 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
                         // a **replace**. the stored key stays: it compares equal to the one handed
                         // in, so swapping it is work with no observable result and one more copy
                         // of a `K`
-                        //
-                        // and the value is destroyed *here*, because nothing else will: the write
-                        // is one call, so there is no assignment behind it for the compiler to
-                        // push a teardown onto. `$doomed` is a local of this `const if` arm, so
-                        // the ordinary scope rule destroys it at the end of the arm - which is
-                        // before this function returns, and therefore before `mem::init` fills it
-                        const if (mem::needs_destruction<V>()) {
-                            V $doomed = mem::take<V>($this->entries:$[$at]->value);
-                        }
-
                         return $at;
                     }
                 }
@@ -941,6 +1011,9 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
             if ($empties != 0) {
                 usize $at = $reuse;
 
+                // the entry's own key, made before anything says the slot is live: a copy may look at the map
+                K $own = $key;
+
                 if ($this->ctrl:$[$at] == (0xFE as uint8)) {
                     $this->tombs = $this->tombs - 1;
                 }
@@ -951,10 +1024,7 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
                 // the fresh-slot write. see the copy constructor's element loop for why this cannot be
                 // `$this->entries:$[$at]->key = $key` - the slot holds allocator bytes, so an assignment
                 // would run a destructor over them
-                //
-                // the by-value parameter is what copies the key: the map's entry is its own, and the
-                // caller's `$key` is still theirs afterwards
-                mem::init<K>($this->entries:$[$at]->key, $key);
+                mem::init<K>($this->entries:$[$at]->key, mv $own);
 
                 return $at;
             }
@@ -969,7 +1039,22 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
     }
 
     /**
-     * Makes room for one more entry.
+     * `seat` where the table has to grow first. The old entries stay until the key stands in the new table, since
+     * `$key` may be one of them, or a field of one: `$m[$m[1]] = 5`.
+     */
+    #[echoc::cold]
+    private function seat_grown(const K& $key) : usize
+    {
+        ptr<map_slot<K, V>> $old = $this->grow();
+        usize $at = $this->seat($key);
+
+        mem::free<map_slot<K, V>>($old);
+
+        return $at;
+    }
+
+    /**
+     * Makes room for one more entry, and answers the block the entries were in, for the caller to free.
      *
      * **Tombstones are reclaimed at the same capacity when live entries are sparse.** A table
      * churned by insert-and-remove of a handful of keys reaches the load factor on dead slots, and
@@ -978,7 +1063,7 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
      * cheaper than reseating into a still-tight 7/8: groups keep EMPTY, `vacate` writes EMPTY, tombs
      * accrue slower.
      */
-    private function grow() : void
+    private function grow() : ptr<map_slot<K, V>>
     {
         usize $slots = $this->cap;
 
@@ -991,21 +1076,21 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
             }
         }
 
-        $this->rehash($slots);
+        return $this->rehash($slots);
     }
 
     /**
      * Re-seats every live entry into a fresh table of `$slots` slots.
      *
      * **The entries are relocated, not copied.** Each live key and value is moved bytewise into its new
-     * slot and the old blocks are freed - nothing is duplicated, the count of owners is unchanged, so there
+     * slot, and the old entries are answered to be freed - nothing is duplicated, the count of owners is unchanged, so there
      * is no copy to run and none to skip. That makes it correct for an owning `K` and an owning `V` with no
      * branch on either, and it is `array<T>::reserve`'s argument at the scale of a table.
      *
      * **It calls `hash::of` on each live key**, because the hash is not stored. Two live entries can
      * never be equal, so the walk below only has to find an *empty* slot, and `==` stays out of it.
      */
-    private function rehash(usize $slots) : void
+    private function rehash(usize $slots) : ptr<map_slot<K, V>>
     {
         ptr<uint8> $old_ctrl = $this->ctrl;
         ptr<map_slot<K, V>> $old_entries = $this->entries;
@@ -1051,10 +1136,11 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
         }
 
         // the blocks, and only the blocks. every live entry above was moved out of them, and every dead
-        // slot in them was already dead - so there is nothing here to destroy, which is exactly what makes
-        // this two calls rather than a teardown walk
+        // slot in them was already dead - so there is nothing here to destroy. the entries are the caller's to free, once a
+        // key borrowed out of them has been read
         mem::free<uint8>($old_ctrl);
-        mem::free<map_slot<K, V>>($old_entries);
+
+        return $old_entries;
     }
 
     /**
@@ -1089,7 +1175,8 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
 }
 
 /**
- * The **write** contract. `$m[$key] = $value` inserts if the key is new and replaces if it is not.
+ * The **write** contract. `$m[$key] = $value` inserts if the key is new and replaces if it is not. A
+ * replaced value ends last, when the map holds the new one, so its destructor may read and write the map.
  *
  * A declaration of its own rather than a marker on the borrowing bracket below, and that is the answer to
  * a declaration of its own. One bracket cannot promise both jobs: an assignment needs the value the slot
@@ -1099,10 +1186,9 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
  *
  * What that buys is that there is nothing left to promise the compiler. This call *is* the whole write, so
  * there is no assignment behind it for a teardown to be pushed onto and no bargain for a library to keep by
- * hand. The replaced value's end is `seat`'s, as it always was, but now for a reason nothing has to be told.
+ * hand. The replaced value ends out of a local here.
  *
- * `mem::init` and not an ordinary write, for the reason `seat` documents: on every path the slot it names
- * holds nothing, so an assignment there would run a destructor over allocator bytes. `mv` because the value
+ * `mem::init` and not an ordinary write: the slot holds nothing by then, so an assignment there would run a destructor over allocator bytes. `mv` because the value
  * arrived here by value already - the caller's copy has happened, and this hands that owner over rather
  * than duplicating it a second time.
  *
@@ -1110,11 +1196,26 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
  * append to, so `$m[] = $v` stays an ordinary "no overload accepts these arguments", with no rule anywhere
  * saying which types may append.
  */
+#[inline]
 operator<K, V> (map<K, V>& $m)[const K& $key] = (V $value) : void
 {
-    usize $at = $m->seat($key);
+    const if (mem::needs_destruction<V>()) {
+        usize $before = $m->count();
+        usize $at = $m->seat($key);
 
-    mem::init<V>($m->entries:$[$at]->value, mv $value);
+        if ($m->count() == $before) {
+            // ends with this arm, and nothing of the map is read after it
+            V $old = $m->replace_slot($at, mv $value);
+        }
+        else {
+            mem::init<V>($m->entries:$[$at]->value, mv $value);
+        }
+    }
+    else {
+        usize $at = $m->seat($key);
+
+        mem::init<V>($m->entries:$[$at]->value, mv $value);
+    }
 }
 
 /**
@@ -1124,6 +1225,7 @@ operator<K, V> (map<K, V>& $m)[const K& $key] = (V $value) : void
  * Exactly `array<T>`'s bargain, keyed. Which is what lets `at()` and `get()` be written through it, the way
  * `array<T>`'s are, and what makes `echo $m[$k]` and `&$m[$k]` ordinary.
  */
+#[echoc::element]
 operator<K, V> (map<K, V>& $m)[const K& $key] : V&
 {
     usize $at = $m->find_held($key);
@@ -1140,6 +1242,7 @@ operator<K, V> (map<K, V>& $m)[const K& $key] : V&
  * Not a method, so there is no receiver here to declare `const` - the operand says it, which is what makes
  * this an ordinary overload rather than anything new.
  */
+#[echoc::element]
 operator<K, V> (const map<K, V>& $m)[const K& $key] : const V&
 {
     usize $at = $m->find_held($key);
@@ -1214,6 +1317,7 @@ public struct map_iterator<K, V> : contract::iterator<V>, contract::keyed<K>
      * Indexed **unchecked**, on purpose: `advance()` already established that this slot is live, and that
      * is the entire content of "valid after a true advance".
      */
+    #[echoc::raw]
     function current() : V&
     {
         // discharged by the protocol: `advance()` has already walked to a live slot and left `$pos`
@@ -1227,6 +1331,7 @@ public struct map_iterator<K, V> : contract::iterator<V>, contract::keyed<K>
      * **By value**, which is what `contract::keyed<K>` asks for - so a `string` key costs one retain per
      * step. The alternative would be changing the protocol's shape, and a cursor is not the place for that.
      */
+    #[echoc::raw]
     function key() : K
     {
         unsafe {

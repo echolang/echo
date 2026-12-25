@@ -71,14 +71,25 @@ ExprNode *RecursiveVisitor::rewrite_place_edge(ExprNode *expr)
     return rewrite_value_edge(expr);
 }
 
+namespace
+{
+    // written only where it changed: two walks that only read may be in one body at a time
+    void seat(ExprNode *&edge, ExprNode *walked)
+    {
+        if (walked != edge) {
+            edge = walked;
+        }
+    }
+}
+
 void RecursiveVisitor::value_edge(ExprNode *&edge)
 {
-    edge = rewrite_value_edge(edge);
+    seat(edge, rewrite_value_edge(edge));
 }
 
 void RecursiveVisitor::place_edge(ExprNode *&edge)
 {
-    edge = rewrite_place_edge(edge);
+    seat(edge, rewrite_place_edge(edge));
 }
 
 void RecursiveVisitor::value_edges(std::vector<ExprNode *> &edges)
@@ -138,11 +149,17 @@ void RecursiveVisitor::statement_edges(NodeReferenceList &edges)
 
 void RecursiveVisitor::type_edge(TypeNode *node)
 {
-    statement_edge(node);
+    if (_written_types == WrittenTypes::t_visited) {
+        statement_edge(node);
+    }
 }
 
 void RecursiveVisitor::type_edges(std::vector<TypeNode *> &edges)
 {
+    if (_written_types == WrittenTypes::t_passed_over) {
+        return;
+    }
+
     for (TypeNode *node : edges) {
         type_edge(node);
     }
@@ -404,11 +421,6 @@ void RecursiveVisitor::visit_guard(GuardNode &node)
     // a value edge, because it is read as a bool
     value_edge(node.presence_test);
 
-    // the copy the binding is given, when the payload needed one. a value edge: it produces the value the
-    // binding is initialized from, and every pass that rewrites one - the adjuster's deref, the checker's
-    // cast - has to reach it exactly as it reaches an initializer
-    value_edge(node.bound_value);
-
     // **one edge for the else arm and not two.** the `failure` declaration is that scope's own first
     // child, so walking the scope walks it - descending into it here as well would visit it twice, and a
     // rewriter that inserts a deref per visit would insert two
@@ -419,11 +431,6 @@ void RecursiveVisitor::visit_null_coalesce(NullCoalesceExprNode &node)
 {
     value_edge(node.lhs);
     value_edge(node.rhs);
-
-    // the copy the present arm is given, when the payload needed one. a value edge: it produces
-    // the value the `??` yields on that path, and every pass that rewrites one - the adjuster's
-    // deref, the checker's cast - has to reach it exactly as it reaches an initializer
-    value_edge(node.present_value);
 }
 
 void RecursiveVisitor::visit_optional_chain(OptionalChainExprNode &node)
@@ -432,6 +439,7 @@ void RecursiveVisitor::visit_optional_chain(OptionalChainExprNode &node)
     // base marker, which is a leaf, so the base is not walked twice
     value_edge(node.base);
     value_edge(node.continuation);
+    statement_edges(node.ended_if_absent);
 }
 
 void RecursiveVisitor::visit_chain_base(ChainBaseNode &node)

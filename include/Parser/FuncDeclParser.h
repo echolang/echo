@@ -130,6 +130,9 @@ namespace Parser
     // declaration so the member walk does not recover as if `function` had not been seen
     bool starts_funcdecl(Parser::Cursor &cursor);
 
+    // how many tokens stand ahead of `function` here: a contextual `law`, then `static` and `const` in any order
+    size_t function_modifier_length(const Parser::Cursor &cursor);
+
     // does a closure literal start here? `function (` or `function [` - the third of the three things
     // the keyword introduces, and the only one that is an expression. `[` is the optional capture
     // list (`function[mv $x]()` / `function[$x]()` / `function[]()`), unambiguous against
@@ -280,6 +283,9 @@ namespace Parser
         // the receiver may do and a static has none, so `const static function` asks a question about
         // a parameter that is not there
         std::optional<TokenReference> static_token;
+
+        // where the `law` was written: only a law calls the function, and no program holds it
+        std::optional<TokenReference> law_token;
 
         // `const function get() : int32` - the method only reads, so its `$this` is `const Foo&`.
         // it goes no further than picking that TypeNode: from there the receiver's *type* is the

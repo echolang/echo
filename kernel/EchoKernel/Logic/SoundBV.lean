@@ -326,6 +326,19 @@ theorem bvLe_sound {w : Nat} {s : Bool} {A B : BVExpr w} {assign : BVExpr.Assign
   rw [this]
   cases s <;> simp [Bits.le, Bits.lt, bv_ofNat_toNat, BitVec.ule_eq_not_ult, BitVec.sle_eq_not_slt]
 
+-- a truth packed as 0 or 1 reads back as its lowest bit
+theorem bvBool_sound {Γ : Ctx} {ρ : Env} {assign : BVExpr.Assignment} {i : Nat}
+    (hρ : Env.typed P Γ ρ) (ha : AssignOk Γ ρ assign) (hΓ : Γ i = some .bool) :
+    ρ i = .bool ((bvBool i).eval assign) := by
+  have hty := hρ i _ hΓ
+  cases hvi : ρ i <;> rw [hvi] at hty <;> simp [Value.hasTy] at hty
+  rename_i b
+  have hg : BVExpr.Assignment.get assign i = pack (.bool b) := by rw [← hvi]; exact ha i _ hΓ
+  simp only [bvBool, BVLogicalExpr.eval, BoolExpr.eval, BVPred.eval, BVExpr.eval_var]
+  generalize BVExpr.Assignment.get assign i = p at hg ⊢
+  subst hg
+  cases b <;> rfl
+
 mutual
   theorem bvForm_sound {Γ : Ctx} {ρ : Env} {assign : BVExpr.Assignment}
       (hρ : Env.typed P Γ ρ) (ha : AssignOk Γ ρ assign) :
@@ -427,7 +440,15 @@ mutual
           · cases h
         · cases h
       · cases h
-    | .var .., _, h, _, _, _ | .field .., _, h, _, _, _ | .int .., _, h, _, _, _ | .ctor .., _, h, _, _, _
+    | .var i ty, F, h, stk, v, hv => by
+      cases ty <;> simp only [bvForm] at h <;> try contradiction
+      split at h
+      · rename_i hΓ
+        cases h
+        cases hv
+        exact bvBool_sound hρ ha hΓ
+      · cases h
+    | .field .., _, h, _, _, _ | .int .., _, h, _, _, _ | .ctor .., _, h, _, _, _
     | .app .., _, h, _, _, _ | .stop _, _, h, _, _, _ => by simp [bvForm] at h
 
   -- the arm the index chooses is the one evaluation took

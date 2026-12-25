@@ -1,0 +1,37 @@
+class Hub { public array<Row> $rows; public bool $on; }
+
+struct Part { public Gate $gate; public int32 $n; }
+
+struct Row { public array<Part> $parts; }
+
+struct Gate
+{
+    public int32 $n;
+    public Hub $hub;
+
+    constructor(int32 $n, Hub $hub) { $this->n = $n; $this->hub = $hub; }
+
+    constructor(const Gate& $other)
+    {
+        $this->n = $other->n;
+        $this->hub = $other->hub;
+
+        if ($this->hub->on) {
+            $this->hub->on = false;
+
+            for (int32 $i = 0; $i < 40; $i++) {
+                $this->hub->rows[] = Row([]);
+            }
+        }
+    }
+}
+
+Hub $hub = Hub([Row([])], false);
+Gate $gate = Gate(7, $hub);
+
+$hub->on = true;
+$hub->rows[0]->parts[] = Part($gate, 1);
+
+echo $hub->rows[0]->parts->count();
+echo $hub->rows[0]->parts[0]->gate->n;
+$hub->rows = [];

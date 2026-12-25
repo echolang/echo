@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] UseAfterMove  field_moved_out_by_a_later_method.eco:28:21
+
+  '$h->i' has been moved out of.
+
+  27 |     int32 $a = eat($h->take());
+  28 |     return $a + $h->i->id;
+     :                     ^
+  29 | }
+
+1 error, nothing was compiled.

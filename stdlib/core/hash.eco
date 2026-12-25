@@ -242,9 +242,8 @@ public function combine(uint64 $seed, uint64 $value) : uint64
  */
 public function bits<T>(const T& $value) : uint64
 {
-    // a `ptr<const uint8>` over the value's bytes, walked by value. no borrow is formed, so nothing
-    // is promised and no `unsafe` is owed - the doc above is the whole of the argument about when
-    // this is the wrong thing to do, and it stays advice rather than a compiler rule
+    // a `ptr<const uint8>` over the value's bytes, walked by value and never written - the doc above
+    // is the whole of the argument about when this is the wrong thing to do
     return mix(bytes(ptr<const uint8>($value:$), mem::size<T>(), OFFSET_BASIS ^ process_seed()));
 }
 

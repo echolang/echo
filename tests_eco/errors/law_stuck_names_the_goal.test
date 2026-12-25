@@ -2,16 +2,18 @@ mode: prove
 expect: fail
 
 --- OUT --->
-[error] LawNotProven  law_stuck_names_the_goal.eco:19:5
+unproven  main/law_stuck_names_the_goal.eco::add_comm
+0 laws proven, 1 not proven
+[error] LawNotProven  law_stuck_names_the_goal.eco:12:5
 
-  The law 'one_or_other' could not be proven.
+  The law 'add_comm' could not be proven.
 
-  18 | 
-  19 | law one_or_other(const Nat& $n) => even($n) != odd($n);
-     :     ^^^^^^^^^^^^
-  20 | 
+  11 | // true, but its induction needs `add($m, succ($p)) == succ(add($m, $p))`, which nothing here states
+  12 | law add_comm(const Nat& $n, const Nat& $m) => add($n, $m) === add($m, $n);
+     :     ^^^^^^^^
+  13 | 
 
-  note: stuck on: !(even($n) == odd($n))
+  note: stuck on: (add($n, $m) == add($m, $n))
   help: a proof body can split the cases this is stuck on, or apply another law
 
 1 error, nothing was compiled.

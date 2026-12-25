@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+abcdef
+abXdef
+abcdef
+abcdefgh
+
+live 0

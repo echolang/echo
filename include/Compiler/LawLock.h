@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -34,8 +35,33 @@ namespace Compiler
     {
         std::map<std::string, LawLockEntry> laws;
 
-        // an inherited law waived, and a hash of the reason
-        std::map<std::string, std::string> waivers;
+        // an inherited law waived: a hash of the reason, and one of what the law states, which a line
+        // written before locks kept it has not
+        struct Waiver
+        {
+            std::string reason;
+            std::string statement;
+        };
+
+        std::map<std::string, Waiver> waivers;
+    };
+
+    // what every program of one run says of a lock: a module's laws are read once per program, and the
+    // lock answers for all of them
+    struct LawLockLedger
+    {
+        struct Module
+        {
+            // every law and waiver this run would write, and every name a law of the module has
+            LawLock now;
+            std::set<std::string> names;
+
+            // two laws share a name, or one states different things in two programs: nothing is written
+            bool refused = false;
+            std::vector<std::string> disagreeing;
+        };
+
+        std::map<std::filesystem::path, Module> modules;
     };
 
     // `laws.lock` where a pointer is 8 bytes, `laws.ptr32.lock` where it is 4. a law about `usize` or
@@ -50,16 +76,23 @@ namespace Compiler
 
     bool write_law_lock(const std::filesystem::path &path, const LawLock &lock);
 
-    // each checked module's lock, at the width this run reads `usize` at: written under --approve-spec,
-    // compared otherwise
+    // each checked module's lock, at the width this run reads `usize` at: compared, unless `approve`.
+    // `ledger` takes what settle_law_locks writes or holds against it. `waived` is what each result's
+    // waived law states, empty for the others
     void check_law_locks(
         AST::Bundle &bundle,
         std::vector<LawResult> &results,
         const std::vector<const AST::Module *> &modules,
         const std::vector<std::optional<AST::CodeRef>> &sites,
         const std::unordered_map<size_t, KernelStatement::SpecificationParts> &parts,
-        bool approve
+        const std::unordered_map<size_t, std::string> &waived,
+        bool approve,
+        LawLockLedger &ledger
     );
+
+    // after a run's last program: writes each lock under `approve`, else a sentence for every line that no
+    // law of the module answers any more
+    std::vector<std::string> settle_law_locks(const LawLockLedger &ledger, bool approve);
 };
 
 #endif

@@ -1,0 +1,54 @@
+// an argument already evaluated waits for its call: a later argument that writes the storage it names is
+// refused, as the callee reads it after the write while a law would read it as it was
+function bump(int32& $x) : int32
+{
+    $x = 5;
+    return 0;
+}
+
+function first2(const int32& $a, int32 $k) : int32
+{
+    return $a;
+}
+
+function lent_first() : int32
+{
+    int32 $n = 1;
+    return first2($n, bump($n));
+}
+
+law lent_first::one() => lent_first() == 1;
+
+function mutate(string& $s) : int32
+{
+    $s->clear();
+    $s->push(120);
+    return 0;
+}
+
+function first(string::view $v, int32 $k) : uint8
+{
+    return $v->byte(0);
+}
+
+function viewed_first() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    return first($s->view(), mutate($s));
+}
+
+law viewed_first::a() => viewed_first() == 97;
+
+function receiver_first() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    return $s->view()->byte(mutate($s) as usize);
+}
+
+law receiver_first::a() => receiver_first() == 97;
+
+echo lent_first(); echo ' '; echo viewed_first(); echo ' '; echo receiver_first();

@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/stdlib_law_applied_by_name.eco::framed::padded
+1 law proven

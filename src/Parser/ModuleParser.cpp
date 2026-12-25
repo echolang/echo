@@ -1,19 +1,26 @@
 #include "Parser/ModuleParser.h"
 
+#include "Compiler/JobCount.h"
 #include "Compiler/PhaseTimings.h"
 #include "Compiler/ProgressReporter.h"
 
 #include "eco.h"
 #include "Parser/ConditionalFilter.h"
+#include "Parser/DroppedDeclaration.h"
 #include "Parser/EnumMapParser.h"
 #include "Parser/ScopeParser.h"
 #include "Parser/TypeAliasParser.h"
 #include "Parser/SymbolParser.h"
 
+#include "AST/ASTCFunction.h"
 #include "AST/ASTConstructor.h"
 #include "AST/ASTContext.h"
 #include "AST/ASTImport.h"
+#include "AST/StaticPropertyExprNode.h"
 
+#include <algorithm>
+#include <cassert>
+#include <exception>
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -80,32 +87,57 @@ Parser::Payload Parser::ModuleParser::make_parser_payload(
     };
 }
 
-void Parser::ModuleParser::read_input_file(const InputFile &input, AST::Module &module) const
+namespace
 {
-    auto &file = module.add_file(input.path);
-    file.tests_only = input.tests_only;
+    // so many files are worth a thread
+    constexpr size_t k_files_a_share = 8;
 
-    if (input.content.has_value()) {
-        file.set_content(input.content.value());
-    } else {
-        file.read_from_disk();
+    // and so many are lexed before their tokens are put away, since what a file's take is held twice until then
+    constexpr size_t k_files_at_once = 32;
+    constexpr size_t k_lexed_files_a_share = 4;
+
+    // about what a token and the space around it take in a source
+    constexpr size_t k_bytes_a_token = 4;
+}
+
+void Parser::ModuleParser::read_input_files(const std::vector<InputFile> &inputs, AST::Module &module) const
+{
+    std::vector<AST::File *> unread;
+
+    for (const InputFile &input : inputs) {
+        AST::File &file = module.add_file(input.path);
+        file.tests_only = input.tests_only;
+
+        if (input.content.has_value()) {
+            file.set_content(input.content.value());
+        }
+        else {
+            unread.push_back(&file);
+        }
     }
 
-    assert(file.content.has_value());
+    Compiler::run_shares(
+        unread.size(),
+        Compiler::share_count(unread.size(), k_files_a_share),
+        [&](size_t, size_t first, size_t last) {
+            for (size_t i = first; i < last; i++) {
+                unread[i]->read_from_disk();
+                assert(unread[i]->content.has_value());
+            }
+        }
+    );
+}
+
+AST::Module::TokenFilter Parser::ModuleParser::filter_for(const AST::Module &module) const
+{
+    return [facts = facts_for(module)](TokenCollection &tokens, size_t from, AST::TokenFilterRefusal &out) {
+        return Parser::filter_conditional_tokens(tokens, from, facts, out);
+    };
 }
 
 AST::TokenizedFile Parser::ModuleParser::make_tokenized_file(AST::Module &module, AST::File &file) const
 {
-    // the conditional filter is handed *in* rather than called by Module::tokenize, so that AST knows only
-    // that something may shorten the range before the slice is taken - see AST::Module::TokenFilter
-    const Compiler::TargetFacts facts = facts_for(module);
-
-    return module.tokenize(
-        *_lexer.get(),
-        file,
-        [&facts](TokenCollection &tokens, size_t from, AST::TokenFilterRefusal &out) {
-            return Parser::filter_conditional_tokens(tokens, from, facts, out);
-        });
+    return module.tokenize(*_lexer, file, filter_for(module));
 }
 
 void Parser::ModuleParser::parse_module(AST::Module &module, AST::Collector &collector) const
@@ -114,22 +146,93 @@ void Parser::ModuleParser::parse_module(AST::Module &module, AST::Collector &col
     std::vector<std::tuple<AST::File *, AST::TokenizedFile>> file_payloads;
     {
     Compiler::ScopedPhase phase("lex");
-    for (auto &file : module.files()) {
-        // **the one loop that visits each file exactly once**, which is why "which file are we on" is
-        // answerable here and nowhere else in this function: the three passes below each walk the whole
-        // list again, so a tick in one of them would describe a file already read. It reaches a
-        // process-wide reporter from the parser exactly as the ScopedPhase above it does
-        Compiler::ProgressReporter::instance().tick(file.get_path().filename().string());
 
-        // **caught whatever ECO_DONT_CATCH_EXCEPTIONS says**, matching TokenFilterException in
-        // ParsePipeline. that macro exists to let a *compiler bug* crash with a stack trace, and a
-        // character the lexer has no rule for is a mistake in the source being compiled
-        try {
-            auto tfile = make_tokenized_file(module, file);
-            file_payloads.push_back(std::make_tuple(&file, tfile));
-        }
-        catch (const Lexer::TokenException &e) {
-            throw TokenizationException(e, &file);
+    struct LexedFile
+    {
+        AST::File *file = nullptr;
+
+        // into the tokens of its share
+        size_t start = 0;
+        size_t end = 0;
+        std::exception_ptr refused;
+    };
+
+    std::vector<LexedFile> lexed_files;
+    size_t source_bytes = 0;
+
+    for (AST::File &file : module.files()) {
+        lexed_files.push_back({ .file = &file });
+        source_bytes += file.content.has_value() ? file.content->size() : 0;
+    }
+
+    module.tokens.reserve(module.tokens.size() + source_bytes / k_bytes_a_token);
+
+    struct Share
+    {
+        TokenCollection tokens;
+        size_t first = 0;
+        size_t last = 0;
+    };
+
+    // used again by every round
+    std::vector<Share> shares;
+    const AST::Module::TokenFilter filter = filter_for(module);
+
+    for (size_t begin = 0; begin < lexed_files.size(); begin += k_files_at_once) {
+        const size_t count = std::min(k_files_at_once, lexed_files.size() - begin);
+        shares.resize(Compiler::share_count(count, k_lexed_files_a_share));
+
+        // a share's tokens are its own until they are put behind the others', so the shares are lexed side by side
+        Compiler::run_shares(count, shares.size(), [&](size_t at, size_t first, size_t last) {
+            Share &share = shares[at];
+            share.tokens.clear();
+            share.first = begin + first;
+            share.last = begin + last;
+
+            for (size_t i = share.first; i < share.last; i++) {
+                LexedFile &lexed = lexed_files[i];
+                lexed.start = share.tokens.size();
+
+                // **caught whatever ECO_DONT_CATCH_EXCEPTIONS says**, matching TokenFilterException in
+                // ParsePipeline. that macro exists to let a *compiler bug* crash with a stack trace, and a
+                // character the lexer has no rule for is a mistake in the source being compiled
+                try {
+                    AST::Module::lex(*_lexer, *lexed.file, share.tokens, filter);
+                }
+                catch (const Lexer::TokenException &e) {
+                    lexed.refused = std::make_exception_ptr(TokenizationException(e, lexed.file));
+                }
+                catch (const AST::Module::TokenFilterException &) {
+                    lexed.refused = std::current_exception();
+                }
+
+                lexed.end = share.tokens.size();
+            }
+        });
+
+        for (Share &share : shares) {
+            const size_t offset = module.tokens.size();
+            module.tokens.append(share.tokens);
+
+            for (size_t i = share.first; i < share.last; i++) {
+                const LexedFile &lexed = lexed_files[i];
+
+                // **the one loop that visits each file exactly once and in order**, which is why "which file are
+                // we on" is answerable here and nowhere else in this function: the three passes below each walk
+                // the whole list again, so a tick in one of them would describe a file already read. It reaches a
+                // process-wide reporter from the parser exactly as the ScopedPhase above it does
+                Compiler::ProgressReporter::instance().tick(lexed.file->get_path().filename().string());
+
+                // the first file refused is the one reported, by its lexing or by its conditions
+                if (lexed.refused != nullptr) {
+                    std::rethrow_exception(lexed.refused);
+                }
+
+                file_payloads.push_back(std::make_tuple(
+                    lexed.file,
+                    module.add_tokenized(*lexed.file, offset + lexed.start, offset + lexed.end)
+                ));
+            }
         }
     }
     }
@@ -182,6 +285,15 @@ void Parser::ModuleParser::parse_module(AST::Module &module, AST::Collector &col
     // look() holds that pointer; refresh fills the conformance the default lives on
     collector.type_registry.refresh_stale_instantiations();
 
+    // a property's default and a static's initializer keep the tree this pass read
+    for (AST::StaticPropertyExprNode *access : module.nodes.of_type<AST::StaticPropertyExprNode>()) {
+        AST::bind_early_static_property(*access, collector.type_registry);
+    }
+
+    for (AST::FunctionRefExprNode *ref : module.nodes.of_type<AST::FunctionRefExprNode>()) {
+        AST::settle_function_ref(*ref, collector, AST::Reach::of(&module));
+    }
+
     // lookups classify a `use` on demand. this sweep is only the refuse: after pass 2 every
     // function and constant of this module exists, so a path that is still unknown is an error
     // at the `use`, not at every call
@@ -214,6 +326,22 @@ void Parser::ModuleParser::parse_module(AST::Module &module, AST::Collector &col
     }
     }
 
+    // what this run kept and another build drops has to end at one place for both
+    if (!file_payloads.empty() && !collector.has_critical_issues()) {
+        const Compiler::TargetFacts facts = facts_for(module);
+        const size_t until = std::get<1>(file_payloads.back()).token_slice.end_index;
+
+        for (const size_t at : facts.tests || facts.laws
+                ? Parser::misread_declarations(module.tokens, until, module.droppable_read)
+                : std::vector<size_t>{}) {
+            collector.collect_issue<AST::Issue::GenericError>(
+                AST::CodeRef { &module, module.tokens[at].make_slice() },
+                "A build that drops this declaration would drop other tokens than were read here, and be another "
+                "program. Put a law's claim in parentheses."
+            );
+        }
+    }
+
     // derived fields are known now, so memberwise arity is stable. construction calls were left
     // unresolved in pass 3 so they cannot settle against a list this sweep still rewrites
     AST::finalize_module_construction(module, collector);
@@ -224,9 +352,7 @@ void Parser::ModuleParser::parse_input(const InputPayload &payload) const
     {
         Compiler::ScopedPhase read_phase("read sources");
 
-        for (const auto &input_file : payload.files) {
-            read_input_file(input_file, payload.module);
-        }
+        read_input_files(payload.files, payload.module);
     }
 
 

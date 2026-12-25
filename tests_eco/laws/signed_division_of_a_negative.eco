@@ -1,0 +1,38 @@
+// a signed division truncates toward zero, so a remainder takes the dividend's sign. the linear rule
+// reads both parts once the search has split on that sign: the remainder folded into [0, 1000) and
+// the whole kept, for a dividend of either sign
+
+function folded(int64 $n) : int64
+{
+    int64 $r = $n % 1000;
+
+    if ($r < 0) {
+        $r = $r + 1000;
+    }
+
+    return $r;
+}
+
+function carried(int64 $n) : int64
+{
+    int64 $q = $n / 1000;
+
+    if ($n % 1000 < 0) {
+        $q = $q - 1;
+    }
+
+    return $q;
+}
+
+law folded::in_range(int64 $n) => folded($n) >= 0 && folded($n) < 1000;
+law carried::keeps_the_whole(int64 $n) where $n > -9000000000000000000 => carried($n) * 1000 + folded($n) == $n;
+law truncates(int64 $n) where $n < 0 => $n / 1000 <= 0 && $n % 1000 <= 0 && $n % 1000 > -1000;
+
+test negatives_round_down
+{
+    assert(folded(-1) == 999);
+    assert(carried(-1) == -1);
+    assert(folded(-2000) == 0);
+    assert(carried(-2000) == -2);
+    assert(carried(1999) * 1000 + folded(1999) == 1999);
+}

@@ -111,6 +111,9 @@ namespace Parser
 
         // a type with no requirements: proves and waives the laws it inherits
         bool owner_proves_laws = false;
+
+        // who may apply a law stated here by name: written at file scope, else the type's, reached through it
+        AST::Visibility visibility = AST::Visibility::t_public;
     };
 
     // a law is a function returning `bool` whose body is the planted `return <claim>;`, and its `{ }` the

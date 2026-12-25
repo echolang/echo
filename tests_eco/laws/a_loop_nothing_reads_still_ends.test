@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_loop_nothing_reads_still_ends.eco::counted::five
+1 law proven

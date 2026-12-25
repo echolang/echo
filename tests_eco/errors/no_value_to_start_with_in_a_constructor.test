@@ -1,0 +1,40 @@
+expect: fail
+
+--- OUT --->
+[error] NoValueToStartWith  no_value_to_start_with_in_a_constructor.eco:56:23
+
+  '$t' needs an initializer: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  55 | {
+  56 |     public static Two $t;
+     :                       ^^
+  57 | }
+
+[error] NoValueToStartWith  no_value_to_start_with_in_a_constructor.eco:21:32
+
+  '$t' is read before it is assigned: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  20 |     {
+  21 |         $this->n = code($this->t);
+     :                                ^
+  22 |         $this->t = .one;
+
+[error] NoValueToStartWith  no_value_to_start_with_in_a_constructor.eco:33:25
+
+  '$this' is handed on before '$t' is assigned: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  32 |     {
+  33 |         $this->n = look($this);
+     :                         ^^^^^
+  34 |         $this->t = .one;
+
+[error] NoValueToStartWith  no_value_to_start_with_in_a_constructor.eco:48:5
+
+  '$t' is not assigned on all paths of this constructor: a 'Two[2]' has no value to start with, as no case of 'Two' is 0.
+
+  47 | 
+  48 |     constructor()
+     :     ^^^^^^^^^^^
+  49 |     {
+
+4 errors, nothing was compiled.

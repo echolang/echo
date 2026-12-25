@@ -3,6 +3,10 @@ mode: prove
 expect: fail
 
 --- OUT --->
+assumed  main/law_intrinsic_unproven.eco::smallest_picks_b
+unproven  main/law_intrinsic_unproven.eco::smallest_commutes
+unprovable  main/law_intrinsic_unproven.eco::largest_commutes
+0 laws proven, 1 assumed, 2 not proven
 [error] LawReachesUnprovable  law_intrinsic_unproven.eco:13:5
 
   The law 'largest_commutes' cannot be checked: it reaches 'largest', which has no body to read.

@@ -12,6 +12,7 @@
 #include "AST/ExprNode.h"
 #include "AST/ForeachNode.h"
 #include "AST/FunctionDeclNode.h"
+#include "AST/GuardNode.h"
 #include "AST/ReturnNode.h"
 #include "AST/VarDeclNode.h"
 
@@ -118,6 +119,16 @@ namespace
         {}
 
         bool found() const { return _written; }
+
+        // `D& $r = $el` hands out a way to write it
+        void visitVarDecl(AST::VarDeclNode &node) override
+        {
+            if (node.has_type() && node.type().is_pointer() && !node.type().pointee().is_const()) {
+                note(node.init_expr);
+            }
+
+            AST::RecursiveVisitor::visitVarDecl(node);
+        }
 
         void visit_assign(AST::AssignNode &node) override
         {
@@ -244,6 +255,16 @@ namespace
             // a nested loop over it takes its address, exactly as case (a) of the lowering does
             note(node.source);
             AST::RecursiveVisitor::visit_foreach(node);
+        }
+
+        void visit_guard(AST::GuardNode &node) override
+        {
+            // what takes the value or the reason out of it is no `const` method
+            if (!node.plan_decided) {
+                note(node.tested());
+            }
+
+            AST::RecursiveVisitor::visit_guard(node);
         }
 
     private:

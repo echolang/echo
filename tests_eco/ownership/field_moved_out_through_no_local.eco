@@ -1,0 +1,65 @@
+// a method that hands a field out leaves its owner partly gone, and only a local can record that
+struct item
+{
+    public int32 $id;
+    public array<int32> $data;
+
+    public constructor(int32 $id)
+    {
+        $this->id = $id;
+        $this->data = [$id, $id, $id];
+    }
+
+    destructor()
+    {
+        echo "end {$this->id}";
+    }
+}
+
+function eat(mv item $i) : int32
+{
+    return $i->data[1];
+}
+
+struct holder
+{
+    public item $i;
+
+    public constructor(int32 $id)
+    {
+        $this->i = item($id);
+    }
+
+    public function take() : item
+    {
+        return mv $this->i;
+    }
+}
+
+struct shelf
+{
+    public static holder $kept = holder(3);
+}
+
+function make() : holder
+{
+    return holder(4);
+}
+
+function from_an_element(array<holder>& $all) : int32
+{
+    return eat($all[0]->take());
+}
+
+function from_a_static() : int32
+{
+    return eat(shelf::$kept->take());
+}
+
+function from_a_call() : int32
+{
+    return eat(make()->take());
+}
+
+array<holder> $all = [holder(1), holder(2)];
+echo from_an_element(&$all) + from_a_static() + from_a_call();

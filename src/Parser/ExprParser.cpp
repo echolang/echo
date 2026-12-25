@@ -1233,8 +1233,11 @@ static AST::StaticPropertyExprNode *finish_static_property(
     auto found = owner_type->find_static_property(name_token.value());
 
     // `static int32 $x = A::$x + 1`: pass 3 has already added `$x`, so the lookup would find
-    // the one being declared. only statics strictly before it are named
-    if (found.has_value() && !payload.hiding_static_property.empty()) {
+    // the one being declared. only statics strictly before it are named, and only of its own type
+    AST::ComplexType *enclosing = Parser::enclosing_type_at(payload);
+
+    if (found.has_value() && !payload.hiding_static_property.empty()
+        && enclosing != nullptr && enclosing->template_or_self() == owner_type) {
         const auto &props = owner_type->static_properties();
         size_t cutoff = props.size();
 
@@ -1271,8 +1274,6 @@ static AST::StaticPropertyExprNode *finish_static_property(
     // **a `private` static is reachable only from inside its own type**, which is the same rule and the
     // same question an instance property answers - AST::can_reach_private_member, off the enclosing
     // declaration rather than off the file. `internal` is the module axis, AST::refuse_invisible_property
-    AST::ComplexType *enclosing = Parser::enclosing_type_at(payload);
-
     if (found->second->is_private()
         && !AST::can_reach_private_member(enclosing, owner_type)) {
         payload.collector.collect_issue<AST::Issue::PrivateMember>(
@@ -1542,6 +1543,13 @@ const AST::NodeReference Parser::parse_postfix_chain(Parser::Payload &payload, A
         auto member_token = cursor.current();
         cursor.skip(); // skip the member name
 
+        // a method may have such a name. a slot that is called is no callable property (callable_property_of)
+        const std::string refusal = cursor.is_type(Token::Type::t_open_paren) ? std::string {} : AST::compiler_slot_refusal(member_token.value());
+
+        if (!refusal.empty()) {
+            payload.collector.collect_issue<AST::Issue::GenericError>(payload.context.code_ref(member_token), refusal);
+        }
+
         // `->name(` where `name` is a *property* of callable type is a call through that value, not a
         // method call: `$h->op(21)` on a `function<int32(int32)> $op`.
         //
@@ -1756,15 +1764,13 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
         return AST::make_ref(ref);
     }
 
-    // bind a unique candidate even when it cannot be addressed: TypeChecker reports the
-    // refusal against a chosen name rather than an empty set
-    if (candidates.size() == 1) {
-        ref.decl = candidates[0];
-        ref.resolved = true;
+    if (expected_type != nullptr) {
+        ref.destination = expected_type->type;
     }
 
-    if (expected_type != nullptr) {
-        AST::bind_function_ref_to(&ref, expected_type->type, payload.collector, payload.reach());
+    // before the bodies a name's set is still being collected, so it is settled after the last file
+    if (payload.pass == Parser::Pass::t_bodies) {
+        AST::settle_function_ref(ref, payload.collector, payload.reach());
     }
 
     auto chained = Parser::parse_postfix_chain(payload, AST::make_ref(ref));
@@ -1772,6 +1778,11 @@ const AST::NodeReference parse_function_ref(Parser::Payload &payload, AST::TypeN
     // `&add(41)` is the function-ref plus a postfix call, the same `$f(...)` shape a
     // variable of callable type already has. parse_postfix_chain does not consume `(`
     if (cursor.is_type(Token::Type::t_open_paren) && chained.is_expression_node()) {
+        // called right here, it never is a C function pointer: it takes and answers what the function does
+        if (chained.node() == &ref) {
+            ref.as_callable = true;
+        }
+
         if (auto *call = Parser::parse_indirect_call(
                 payload, chained.unsafe_ptr<AST::ExprNode>(), amp)) {
             return Parser::parse_postfix_chain(payload, AST::make_ref(*call));

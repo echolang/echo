@@ -1,0 +1,24 @@
+mode: prove
+expect: fail
+timeout: 120000
+
+--- OUT --->
+unproven  main/law_invariant_stage_reversed.eco::links::counts_gaps
+0 laws proven, 1 not proven
+[error] LawInvariantStageNotShown  law_invariant_stage_reversed.eco:39:5
+
+  The law 'links::counts_gaps' reaches a loop in 'links' with a loop invariant no round is shown to keep.
+
+  38 | 
+  39 | law links::counts_gaps(string $raw) => links($raw) == between($raw->view());
+     :     ^^^^^
+  40 | 
+
+   9 |     while ($i != $raw->size()) {
+  10 |         law::invariant($c == between($raw->sub(0, $i)));
+     :                        ------------------------------- not shown to hold where the next round starts
+  11 |         law::invariant($i <= $raw->size());
+
+  help: an invariant this one needs goes above it: a round knows the ones above where it starts and where it ends, and none below
+
+1 error, nothing was compiled.

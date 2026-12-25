@@ -1,0 +1,76 @@
+// a requirement answered only in its domain, proven at the carriers and read at a type stopping outside it
+interface Stepper<S>
+{
+    function step(usize $n) : void;
+    const function width() : usize;
+    const function out() : string;
+
+    law sized(const S& $s) => $s->out()->size() == $s->width();
+    law same_width(const S& $s, const S& $t) => $s->width() == $t->width();
+    law steps(S $s, usize $n) where $n > 0 => law::defined($s->step($n));
+}
+
+struct Acc<C: Stepper<C>>
+{
+    private C $fresh;
+    private C $state;
+
+    public constructor(C $s)
+    {
+        $this->fresh = $s;
+        $this->state = $s;
+    }
+
+    public function go(usize $n) : void
+    {
+        $this->state->step($n % 8 + 1);
+    }
+
+    public const function width() : usize
+    {
+        return $this->fresh->width();
+    }
+
+    public function finish() : string
+    {
+        $this->state->step(1);
+        return $this->state->out();
+    }
+}
+
+law Acc::finish::size<C: Stepper<C>>(Acc<C> $a) => $a->finish()->size() == $a->width();
+
+// stops on a zero step, and on no other
+struct Tenths : Stepper<Tenths>
+{
+    public uint8 $x;
+
+    public function step(usize $n) : void
+    {
+        $this->x = $this->x + ((10 / $n) as uint8);
+    }
+
+    public const function width() : usize
+    {
+        return 2;
+    }
+
+    public const function out() : string
+    {
+        $s = '';
+        $s->push($this->x);
+        $s->push($this->x);
+        return $s;
+    }
+}
+
+function twice(uint8 $x, usize $n) : string
+{
+    $a = Acc<Tenths>(Tenths($x));
+    $a->go($n);
+    return $a->finish();
+}
+
+law twice::size(uint8 $x, usize $n) => twice($x, $n)->size() == 2;
+
+echo twice(5, 3)->size();

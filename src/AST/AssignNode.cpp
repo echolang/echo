@@ -20,6 +20,10 @@ const std::string AST::AssignNode::node_description()
             + DD::tabbify("binds target: " + target_bind->node_description(), 4);
     }
 
+    if (replaced != nullptr) {
+        desc += "\n" + DD::tabbify("moves old into: " + replaced->name_full(), 4);
+    }
+
     if (teardown_old != nullptr) {
         desc += "\n"
             + DD::tabbify("destroys old:\n" + DD::tabbify(teardown_old->node_description_inner(), 4), 4);

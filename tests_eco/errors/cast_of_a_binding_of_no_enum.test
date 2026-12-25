@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] cast_of_a_binding_of_no_enum.eco:3:1
+
+  'match' reads which case an enum is holding, and 'int32' is not an enum.
+
+  2 | $l = [4];
+  3 | match ($l[0]) { .a($x) => { echo $x as int64; }, .b => { } }
+    : ^^^^^
+  4 | 
+
+1 error, nothing was compiled.

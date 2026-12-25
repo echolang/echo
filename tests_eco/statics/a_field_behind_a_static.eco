@@ -1,0 +1,9 @@
+// a field behind a static is written like one behind a local, an owner included
+struct Conf { public string $name; public int32 $n; }
+class Log { public string $last = ""; public static Log $main = Log(); public static Conf $conf = Conf("a", 1); }
+Log::$conf->n = 2;
+Log $log = Log::$main;
+$log->last = "one";
+Log::$main->last = "two";
+Log::$conf->name = "b";
+echo Log::$main->last; echo Log::$conf->name;

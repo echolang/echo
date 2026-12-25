@@ -1,5 +1,6 @@
 #include "AST/ASTConstness.h"
 
+#include "AST/ASTTypeInvariant.h"
 #include "AST/FunctionDeclNode.h"
 
 #include <fmt/core.h>
@@ -73,6 +74,10 @@ AST::ComplexType *AST::enclosing_type_of(const AST::FunctionDeclNode &decl)
         }
         else if (fn->owner_type != nullptr && fn->extension_of == nullptr) {
             return fn->owner_type;
+        }
+        // an invariant is the struct's statement about `$this`, a field of which it may read
+        else if (AST::law_is_invariant(*fn)) {
+            return fn->law_owner;
         }
 
         fn = fn->is_closure ? fn->enclosing_function : nullptr;

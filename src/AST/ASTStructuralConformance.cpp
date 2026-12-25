@@ -8,18 +8,6 @@
 
 namespace
 {
-    AST::TypeSubstitution interface_parameter_substitution(const AST::ValueType &interface)
-    {
-        const AST::ComplexType *applied = interface.get_complex_type();
-        const AST::ComplexType *tmpl = applied->template_or_self();
-
-        if (!applied->is_instantiated() || tmpl->type_parameters.size() != applied->instantiation_args.size()) {
-            return AST::TypeSubstitution {};
-        }
-
-        return AST::TypeSubstitution::positional(tmpl->type_parameters, applied->instantiation_args);
-    }
-
     // intern-free substitution for operator requirements: a `const T&` is pointers and a
     // type parameter. first_constraint_violation substitutes generic applications before
     // it asks conforms_to, so this walk never has to intern
@@ -159,7 +147,7 @@ namespace
             return false;
         }
 
-        const AST::TypeSubstitution subst = interface_parameter_substitution(interface);
+        const AST::TypeSubstitution subst = AST::interface_parameter_substitution(interface);
 
         for (const AST::FunctionDeclNode *requirement : requirements) {
             if (requirement == nullptr || !requirement->is_operator()) {

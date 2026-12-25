@@ -60,4 +60,14 @@ def oneArm : Term := .match nat (v 0) [zero]
 #eval checkLaws program [] [law [0] (same oneArm oneArm)]
   [.close (.eqRefl .bool nat (.matchDefined nat (v 0) [zero] (.leaf (v 0)) [.ctorDefined 0 0 [] []]))]
 
+-- 11. an answer of a type with no value: `never` has no reading, and every law would hold of each
+def never : Program :=
+  { datatypes := [{ name := "Never", ctors := [{ name := "more", fields := [.data 0] }] }]
+    functions := [{ name := "never", params := [], result := .data 0, body := none }] }
+#eval never.checkable
+#eval checkLaws never [] [law [] (.bool true)] [.close (.refl (.bool true))]
+
+-- 12. a function that names a parameter twice
+#eval { program with functions := [{ name := "twice", params := [(0, .bool), (0, .bool)], result := .bool, body := some (v 0) }] }.checkable
+
 end EchoKernel.Examples.Adversarial

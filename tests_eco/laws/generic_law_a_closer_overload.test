@@ -1,0 +1,126 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_a_closer_overload.eco::by_constraint::one
+unprovable  main/generic_law_a_closer_overload.eco::by_where::one
+unprovable  main/generic_law_a_closer_overload.eco::by_method::one
+unprovable  main/generic_law_a_closer_overload.eco::by_repeat::one
+unprovable  main/generic_law_a_closer_overload.eco::by_pointer::one
+0 laws proven, 5 not proven
+[error] LawReachesUnprovable  generic_law_a_closer_overload.eco:20:5
+
+  The law 'by_constraint::one' cannot be checked: it reaches a call to 'constrained', which has another overload of its arity another type in the law's parameter's place could choose in 'by_constraint'.
+
+  19 | function by_constraint<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return constrained($b); }
+  20 | law by_constraint::one<T>(T $x) => by_constraint<T>($x) == 1;
+     :     ^^^^^^^^^^^^^
+  21 | 
+
+  18 | function constrained<U: special<U>>(Box<U>& $b) : int32 { return 2; }
+  19 | function by_constraint<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return constrained($b); }
+     :                                                                          ----------- reached here
+  20 | law by_constraint::one<T>(T $x) => by_constraint<T>($x) == 1;
+
+[error] generic_law_a_closer_overload.eco:20:5
+
+  The law 'by_constraint::one' is about every type its parameters stand for, and it cannot be read that way: 'Foo' is outside its range: the body the program runs is not the one the law was read from: the call of 'constrained' in 'by_constraint' chooses another declaration there.
+
+  19 | function by_constraint<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return constrained($b); }
+  20 | law by_constraint::one<T>(T $x) => by_constraint<T>($x) == 1;
+     :     ^^^^^^^^^^^^^
+  21 | 
+
+[error] LawReachesUnprovable  generic_law_a_closer_overload.eco:25:5
+
+  The law 'by_where::one' cannot be checked: it reaches a call to 'wanted', which has another overload of its arity another type in the law's parameter's place could choose in 'by_where'.
+
+  24 | function by_where<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return wanted($b); }
+  25 | law by_where::one<T>(T $x) => by_where<T>($x) == 1;
+     :     ^^^^^^^^
+  26 | 
+
+  23 | function wanted<U>(Box<U>& $b) : int32 where U: special<U> { return 2; }
+  24 | function by_where<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return wanted($b); }
+     :                                                                     ------ reached here
+  25 | law by_where::one<T>(T $x) => by_where<T>($x) == 1;
+
+[error] generic_law_a_closer_overload.eco:25:5
+
+  The law 'by_where::one' is about every type its parameters stand for, and it cannot be read that way: 'Foo' is outside its range: the body the program runs is not the one the law was read from: the call of 'wanted' in 'by_where' chooses another declaration there.
+
+  24 | function by_where<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return wanted($b); }
+  25 | law by_where::one<T>(T $x) => by_where<T>($x) == 1;
+     :     ^^^^^^^^
+  26 | 
+
+[error] LawReachesUnprovable  generic_law_a_closer_overload.eco:28:5
+
+  The law 'by_method::one' cannot be checked: it reaches a call to 'pick', which has another overload of its arity another type in the law's parameter's place could choose in 'by_method'.
+
+  27 | function by_method<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return $b->pick($x); }
+  28 | law by_method::one<T>(T $x) => by_method<T>($x) == 1;
+     :     ^^^^^^^^^
+  29 | 
+
+  26 | 
+  27 | function by_method<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return $b->pick($x); }
+     :                                                                          ---- reached here
+  28 | law by_method::one<T>(T $x) => by_method<T>($x) == 1;
+
+[error] generic_law_a_closer_overload.eco:28:5
+
+  The law 'by_method::one' is about every type its parameters stand for, and it cannot be read that way: 'Foo' is outside its range: the body the program runs is not the one the law was read from: the call of 'pick' in 'by_method' chooses another declaration there.
+
+  27 | function by_method<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return $b->pick($x); }
+  28 | law by_method::one<T>(T $x) => by_method<T>($x) == 1;
+     :     ^^^^^^^^^
+  29 | 
+
+[error] LawReachesUnprovable  generic_law_a_closer_overload.eco:33:5
+
+  The law 'by_repeat::one' cannot be checked: it reaches a call to 'same', which has another overload of its arity another type in the law's parameter's place could choose in 'by_repeat'.
+
+  32 | function by_repeat<T, U>(T $x, U $u) : int32 { Pair<T, U> $p = Pair<T, U>($x, $u); return same($p); }
+  33 | law by_repeat::one<T, U>(T $x, U $u) => by_repeat<T, U>($x, $u) == 1;
+     :     ^^^^^^^^^
+  34 | 
+
+  31 | function same<T>(Pair<T, T>& $p) : int32 { return 2; }
+  32 | function by_repeat<T, U>(T $x, U $u) : int32 { Pair<T, U> $p = Pair<T, U>($x, $u); return same($p); }
+     :                                                                                           ---- reached here
+  33 | law by_repeat::one<T, U>(T $x, U $u) => by_repeat<T, U>($x, $u) == 1;
+
+[error] generic_law_a_closer_overload.eco:33:5
+
+  The law 'by_repeat::one' is about every type its parameters stand for, and it cannot be read that way: 'int32, int32' is outside its range: the body the program runs is not the one the law was read from: the call of 'same' in 'by_repeat' chooses another declaration there.
+
+  32 | function by_repeat<T, U>(T $x, U $u) : int32 { Pair<T, U> $p = Pair<T, U>($x, $u); return same($p); }
+  33 | law by_repeat::one<T, U>(T $x, U $u) => by_repeat<T, U>($x, $u) == 1;
+     :     ^^^^^^^^^
+  34 | 
+
+[error] LawReachesUnprovable  generic_law_a_closer_overload.eco:38:5
+
+  The law 'by_pointer::one' cannot be checked: it reaches a call to 'nested', which has another overload of its arity another type in the law's parameter's place could choose in 'by_pointer'.
+
+  37 | function by_pointer<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return nested($b); }
+  38 | law by_pointer::one<T>(T $x) => by_pointer<T>($x) == 1;
+     :     ^^^^^^^^^^
+  39 | 
+
+  36 | function nested<T>(Box<ptr<T>>& $b) : int32 { return 2; }
+  37 | function by_pointer<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return nested($b); }
+     :                                                                       ------ reached here
+  38 | law by_pointer::one<T>(T $x) => by_pointer<T>($x) == 1;
+
+[error] generic_law_a_closer_overload.eco:38:5
+
+  The law 'by_pointer::one' is about every type its parameters stand for, and it cannot be read that way: 'ptr<int32>' is outside its range: a law cannot read it as a value, it being an address, which a generic body reads through, and 'by_pointer' holds one.
+
+  37 | function by_pointer<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return nested($b); }
+  38 | law by_pointer::one<T>(T $x) => by_pointer<T>($x) == 1;
+     :     ^^^^^^^^^^
+  39 | 
+
+10 errors, nothing was compiled.

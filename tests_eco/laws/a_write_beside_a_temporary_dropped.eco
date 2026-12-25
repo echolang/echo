@@ -1,0 +1,40 @@
+// each law says the write made beside a temporary of its expression never happened
+function bump(int32& $x, const string& $s) : int32
+{
+    $x = $x + ($s->size() as int32);
+    return $x;
+}
+
+function bumped(int32 $x) : int32
+{
+    int32 $r = bump($x, 'a'->concat('b'));
+    return $x;
+}
+
+function twice(string $s) : usize
+{
+    str::text $t;
+    $t->append($s);
+    return $t->take()->size() + $t->size();
+}
+
+function left() : int32
+{
+    array<string> $a = ['x', 'yy'];
+    int32 $n = $a->pop()->concat('z')->size() as int32;
+    return $n * 10 + ($a->count() as int32);
+}
+
+function chosen(int32 $x) : int32
+{
+    if (bump($x, 'a'->concat('b')) > 10) {
+        return $x;
+    }
+
+    return 0 - $x;
+}
+
+law bumped::is_old(int32 $x) => bumped($x) == $x;
+law twice::same(string $s) => twice($s) == $s->size() + $s->size();
+law left::kept() => left() == 32;
+law chosen::is_old() => chosen(3) == 0 - 3;

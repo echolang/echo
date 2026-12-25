@@ -1,0 +1,8 @@
+struct Lru { private ordered_map<string, int32> $m; private usize $cap; constructor(usize $cap) { $this->m = ordered_map<string, int32>(); $this->cap = $cap; }
+ function get(const string& $k) : int32? { if (!$this->m->has($k)) { return null; } $v = $this->m->take($k); $this->m[$k] = $v; return $v; }
+ function put(string $k, int32 $v) : string? { string? $gone = null; if (!$this->m->has($k) && $this->m->count() == $this->cap) { string $old = $this->m->keys()[0]; $this->m->remove($old); $gone = mv $old; } $this->m[$k] = $v; return $gone; }
+ const function text() : string { array<string> $o = []; foreach ($this->m as $k => $v) { $o[] = "{$k}={$v}"; } return str::join($o, " "); } }
+function run() : void { $c = Lru(2); $x = $c->put("a", 1); $x = $c->put("b", 2); if ($c->get("a") != null) { echo "hit a"; } $x = $c->put("c", 3); $g = $x ?? "nobody"; echo "evict {$g}"; echo $c->text(); }
+run();
+int64 $n0 = mem::live_allocations();
+echo "live {$n0}";

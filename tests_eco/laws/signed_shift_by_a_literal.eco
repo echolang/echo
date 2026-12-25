@@ -1,0 +1,17 @@
+// a signed `>>` by a literal rounds toward negative infinity, unlike a division: it is read as the
+// quotient's bounds and the dividend between `2^k` times it and `2^k - 1` more, which is linear
+
+function halved(int64 $x) : int64
+{
+    return $x >> 1;
+}
+
+function sixteenths(int32 $x) : int32
+{
+    return $x >> 4;
+}
+
+law halved::below(int64 $x) => halved($x) * 2 <= $x;
+law halved::above(int64 $x) => $x <= halved($x) * 2 + 1;
+law halved::keeps_the_sign(int64 $x) => ($x < 0) == (halved($x) < 0);
+law sixteenths::bounded(int32 $x) where $x >= -1000, $x <= 1000 => sixteenths($x) >= -63 && sixteenths($x) <= 62;

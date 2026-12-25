@@ -1,0 +1,37 @@
+// a callee's proven law is read at its call where the target's body makes it, not only where the
+// claim does: `wrap`'s body is a call of `pad`, whose loop `pad::block` already settled. while the
+// search holds contracted calls, one a body unfolds to stays as it is too, for its law to read
+
+function pad(const string& $k, uint8 $p) : string
+{
+    $out = '';
+    usize $i = 0;
+
+    while ($i < 64) {
+        law::invariant($i <= 64 && $out->size() == $i);
+        uint8 $b = 0;
+
+        if ($i < $k->size()) {
+            $b = $k->byte($i);
+        }
+
+        $out->push($b ^ $p);
+        $i = $i + 1;
+    }
+
+    return $out;
+}
+
+law pad::block(string $k, uint8 $p) => pad($k, $p)->size() == 64;
+
+function wrap(uint8 $x, const string& $k) : string
+{
+    return pad($k, $x);
+}
+
+law wrap::block(uint8 $x, string $k) => wrap($x, $k)->size() == 64;
+
+test wraps
+{
+    assert(wrap(1, 'ab')->size() == 64);
+}

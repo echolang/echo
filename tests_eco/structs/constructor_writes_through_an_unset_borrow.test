@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] NoValueToStartWith  constructor_writes_through_an_unset_borrow.eco:2:68
+
+  '$r' is read before it is assigned: a 'int32&' has no value to start with, as a 'int32&' always names a value, and zeroes name none.
+
+  1 | // `$this->r = $v` writes through the borrow, which names nothing until an address is put in it
+  2 | struct Unseated { public int32& $r; constructor(int32 $v) { $this->r = $v; } }
+    :                                                                    ^
+  3 | 
+
+1 error, nothing was compiled.

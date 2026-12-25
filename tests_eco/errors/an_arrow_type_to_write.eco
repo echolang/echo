@@ -1,0 +1,5 @@
+// the sentence names the type without the `const` of the place it was read from
+
+struct P { public string $name; }
+array<P> $a = [P("b"), P("a")];
+$a->sort(key: (const P& $p) => $p->name);

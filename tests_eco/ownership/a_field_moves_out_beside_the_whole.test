@@ -1,0 +1,13 @@
+flags: --track-allocations
+
+--- OUT --->
+82
+82
+52
+82
+s and more s to be on the heap2
+82
+82
+82
+163
+0

@@ -98,6 +98,32 @@ TEST_CASE("a specification function's body may not", "[law_lock]")
     REQUIRE(proven.output.find("its definitions moved") != std::string::npos);
 }
 
+TEST_CASE("what a generic law assumes of its constraint is approved with it", "[law_lock]")
+{
+    const auto written = [](const std::string &claim) {
+        return "public interface I<T>\n{\n    const function g() : int32;\n    law p(const T& $a) => " + claim + ";\n}\n"
+            "public function f<T : I<T>>(T $a) : int32 { return $a->g(); }\n"
+            "law f::p<T : I<T>>(T $a) => f($a) > 0 { I::p($a); }\n";
+    };
+
+    ScopedProject project("assumed");
+    write_project(project, k_halve, k_is_small);
+    write_file(project.root() / "src/more.eco", written("$a->g() > 0"));
+
+    const ProcessResult approved = project.echoc("prove --approve-spec --audit");
+    INFO(approved.output);
+    REQUIRE(approved.exit_code == 0);
+    REQUIRE(approved.output.find("more.eco::f::p  (I::p)") != std::string::npos);
+
+    // no type keeps it, and under it anything holds
+    write_file(project.root() / "src/more.eco", written("$a->g() > 0 && $a->g() < 0"));
+
+    const ProcessResult weakened = project.echoc("prove");
+    INFO(weakened.output);
+    REQUIRE(weakened.exit_code != 0);
+    REQUIRE(weakened.output.find("LawSpecificationChanged") != std::string::npos);
+}
+
 TEST_CASE("a law laws.lock does not list is not approved", "[law_lock]")
 {
     ScopedProject project("not_listed");
@@ -123,6 +149,42 @@ TEST_CASE("a record per law names its status and what it was checked against", "
     REQUIRE(proven.output.find("\"status\":\"proven\"") != std::string::npos);
     REQUIRE(proven.output.find("\"verifies\":[\"halve\"]") != std::string::npos);
     REQUIRE(proven.output.find("\"specification\":\"") != std::string::npos);
+}
+
+TEST_CASE("a law's record names the type in range that waived what it assumes", "[law_lock]")
+{
+    ScopedProject project("json_waived_in_range");
+    write_file(project.root() / "module.eco", "#[module: \"app\"]\n#[sources: [\"*.eco\"]]\n");
+    write_file(
+        project.root() / "nat.eco",
+        "interface joined<T>\n"
+        "{\n"
+        "    const function join(const T& $other) : T;\n"
+        "    const function size() : uint32;\n"
+        "    law either_way(const T& $a, const T& $b) => $a->join($b)->size() == $b->join($a)->size();\n"
+        "}\n"
+        "enum Nat : joined<Nat>\n"
+        "{\n"
+        "    case zero;\n"
+        "    indirect case succ(Nat $pred);\n"
+        "    unsafe law either_way 'two inductions';\n"
+        "    const function join(const Nat& $other) : Nat\n"
+        "    {\n"
+        "        return match ($this) { Nat::zero => $other, Nat::succ($p) => Nat::succ($p->join($other)), };\n"
+        "    }\n"
+        "    const function size() : uint32\n"
+        "    {\n"
+        "        return match ($this) { Nat::zero => 0, Nat::succ($p) => $p->size() + 1, };\n"
+        "    }\n"
+        "}\n"
+        "function both<T: joined<T>>(const T& $a, const T& $b) : uint32 { return $a->join($b)->size(); }\n"
+        "law both::either_way<T: joined<T>>(T $a, T $b) => both($a, $b) == both($b, $a);\n"
+    );
+
+    const ProcessResult proven = project.echoc("prove --diagnostics=json");
+    INFO(proven.output);
+    REQUIRE(proven.exit_code == 0);
+    REQUIRE(proven.output.find("\"status\":\"proven\",\"detail\":\"not of Nat, which waives 'either_way'; no type here is shown to keep what it assumes\"") != std::string::npos);
 }
 
 TEST_CASE("two laws of one name in two namespaces keep a lock line each", "[law_lock]")
@@ -243,4 +305,99 @@ TEST_CASE("a law about usize is approved at each width on its own", "[law_lock]"
     const ProcessResult wasi = project.echoc("prove --target-os wasi");
     INFO(wasi.output);
     REQUIRE(wasi.exit_code == 0);
+}
+
+namespace
+{
+
+// a waiver in `Odd` of an interface's law, `claim` its statement
+void write_waiver(const ScopedProject &project, const std::string &claim, const std::string &reason)
+{
+    write_file(
+        project.root() / "module.eco",
+        "#[module: \"locked\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+    write_file(
+        project.root() / "src/odd.eco",
+        "interface ordered<T>\n"
+        "{\n"
+        "    law irreflexive(const T& $a) => " + claim + ";\n"
+        "}\n\n"
+        "struct Odd : ordered<Odd>\n"
+        "{\n"
+        "    public ptr<int32> $n;\n"
+        "    unsafe law irreflexive '" + reason + "';\n"
+        "}\n\n"
+        "operator (const Odd& $a) < (const Odd& $b) : bool\n"
+        "{\n"
+        "    return $a->n < $b->n;\n"
+        "}\n");
+}
+
+};
+
+TEST_CASE("an approved law that is gone is reported until that is approved", "[law_lock]")
+{
+    ScopedProject project("law_removed");
+    write_project(project, k_halve, k_is_small);
+    write_file(project.root() / "src/more.eco", "law zero_halved() => halve(0) == 0;\n");
+    REQUIRE(project.echoc("prove --approve-spec").exit_code == 0);
+
+    write_file(project.root() / "src/more.eco", "\n");
+
+    const ProcessResult proven = project.echoc("prove");
+    INFO(proven.output);
+    REQUIRE(proven.exit_code != 0);
+    REQUIRE(proven.output.find("approves the law 'zero_halved'") != std::string::npos);
+
+    REQUIRE(project.echoc("prove --approve-spec").exit_code == 0);
+    REQUIRE(project.echoc("prove").exit_code == 0);
+}
+
+TEST_CASE("a waiver's line holds the reason and what the waived law states", "[law_lock]")
+{
+    ScopedProject project("waiver_statement");
+    write_waiver(project, "!($a < $a)", "compares addresses");
+
+    const ProcessResult approved = project.echoc("prove --approve-spec");
+    INFO(approved.output);
+    REQUIRE(approved.exit_code == 0);
+    REQUIRE(project.echoc("prove").exit_code == 0);
+
+    write_waiver(project, "!($a < $a) && $a == $a", "compares addresses");
+    const ProcessResult restated = project.echoc("prove");
+    INFO(restated.output);
+    REQUIRE(restated.exit_code != 0);
+
+    write_waiver(project, "!($a < $a)", "another reason");
+    const ProcessResult reasoned = project.echoc("prove");
+    INFO(reasoned.output);
+    REQUIRE(reasoned.exit_code != 0);
+    REQUIRE(reasoned.output.find("its waiver moved") != std::string::npos);
+}
+
+TEST_CASE("a certificate that does not read costs its own law", "[law_lock]")
+{
+    ScopedProject project("malformed_certificate");
+    write_project(project, k_halve, k_is_small);
+    write_file(project.root() / "src/more.eco", "law zero_halved() => halve(0) == 0;\nlaw one_halved() => halve(1) == 0;\n");
+
+    // an unbalanced one, one that closes early and goes on with a line of the statement, one holding a
+    // byte that is no text, and no certificate
+    for (const std::string offered : {
+        "(verification 00)\n(close (true)",
+        "(verification 00)\n(done)) (axiom \"all\" () () false)",
+        "(verification 00)\n(a \xff)",
+        "nothing",
+        "" }) {
+        write_file(project.root() / "proofs/zero_halved.cert", offered);
+
+        const ProcessResult proven = project.echoc("prove");
+        INFO(offered);
+        INFO(proven.output);
+        REQUIRE(proven.exit_code != 0);
+        REQUIRE(proven.output.find("'zero_halved.cert' offered for the law 'zero_halved' does not read") != std::string::npos);
+        REQUIRE(proven.output.find("LawCheckerUnavailable") == std::string::npos);
+        REQUIRE(proven.output.find("proven  locked/more.eco::one_halved") != std::string::npos);
+    }
 }

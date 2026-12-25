@@ -1,0 +1,43 @@
+// an invariant's producer is assumed to stop only where every build stops: past a `law::assert`, an
+// `assert` and a debug-only check of a division a release build goes on, so those are owed. a value
+// nothing reads is still owed one, so a release build that skips its division is not shown to keep it
+struct Pos
+{
+    public int32 $x;
+
+    law nonneg() => $this->x >= 0;
+
+    constructor()
+    {
+        $this->x = 1;
+    }
+
+    function set_spec(int32 $v) : void
+    {
+        $this->x = $v;
+        law::assert($this->x >= 0);
+    }
+
+    function set_assert(int32 $v) : void
+    {
+        $this->x = $v;
+        assert($this->x >= 0);
+    }
+
+    function set_divided(int32 $v) : void
+    {
+        $this->x = $v;
+        int32 $t = 1 / (($v >> 31) + 1);
+    }
+}
+
+function read(Pos $p) : int32
+{
+    return $p->x;
+}
+
+law read::nonneg(Pos $p) => read($p) >= 0;
+
+Pos $p = Pos();
+$p->set_spec(-3);
+echo read($p);

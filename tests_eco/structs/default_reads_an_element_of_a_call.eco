@@ -1,0 +1,13 @@
+function build(int32 $n) : array<int32> { return [1, 2, $n]; }
+
+struct S
+{
+    public int32 $c = build(3)[2];
+    public static int32 $k = build(9)[2];
+}
+
+function f(int32 $x = build(7)[2]) : int32 { return $x; }
+
+echo S()->c;
+echo S::$k;
+echo f();

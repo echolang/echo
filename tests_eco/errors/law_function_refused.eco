@@ -1,0 +1,27 @@
+// what runs cannot be a `law function`: a requirement, a function of C's, what an extension gives a type
+
+interface sized
+{
+    law function size() : usize;
+
+    function count() : usize;
+}
+
+extern {
+    law function abs(int32 $x) : int32;
+    function labs(int64 $x) : int64;
+}
+
+struct Meters
+{
+    public int32 $n;
+}
+
+extension Meters
+{
+    #[implicit]
+    law static function of(int32 $n) : Meters
+    {
+        return Meters($n);
+    }
+}

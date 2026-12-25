@@ -183,6 +183,13 @@ void AST::admit_instance_property(
     AST::Collector &collector
 )
 {
+    if (const std::string refusal = AST::compiler_slot_refusal(incoming.name()); !refusal.empty()) {
+        collector.collect_issue<AST::Issue::GenericError>(
+            AST::CodeRef { &module, incoming.token_varname.make_slice() },
+            refusal
+        );
+    }
+
     AST::VarDeclNode *existing = type.property_named(incoming.name());
     if (existing == nullptr) {
         type.add_property(&incoming);

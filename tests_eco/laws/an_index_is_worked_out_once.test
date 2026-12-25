@@ -1,0 +1,10 @@
+mode: prove
+
+--- OUT --->
+proven  main/an_index_is_worked_out_once.eco::lent::once
+proven  main/an_index_is_worked_out_once.eco::changed_by_the_call::there
+proven  main/an_index_is_worked_out_once.eco::changed_by_an_argument::there
+proven  main/an_index_is_worked_out_once.eco::receiver::there
+proven  main/an_index_is_worked_out_once.eco::field::there
+proven  main/an_index_is_worked_out_once.eco::assigned::after_the_value
+6 laws proven

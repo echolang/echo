@@ -14,15 +14,12 @@
  *     map<K, V> $table;
  *     array<K> $order;
  *
- * Two properties and no ownership code at all. Every `const if`, every `mem::take`, every fresh-slot write
+ * Two properties and hardly any ownership code. Every `const if`, every `mem::take`, every fresh-slot write
  * and the rehash relocation stay in `map.eco`, in one implementation - which is the 250 lines of this
  * feature that are actually hard.
  *
- * And it declares **neither a destructor nor a copy constructor**, yet gets both correctly: `map<K, V>` has
- * both and `array<K>` has both, so the compiler synthesizes this type's teardown from its two properties -
- * and, because no destructor is declared, synthesizes its copy too. That copy takes a `const&`, because both
- * properties accept a const source. So the type with the *most* ownership surface in the pair ends up with
- * the *least* ownership code. `struct string` makes the same argument for a different reason.
+ * What is written here is the order two properties need: an entry leaves both of them before its key or its
+ * value ends, since a destructor may read or write this very map.
  *
  * ## What it costs
  *
@@ -53,7 +50,19 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
         $this->order = array<K>();
     }
 
-    // no destructor and no copy constructor, deliberately - see the file header
+    constructor(const ordered_map<K, V>& $other)
+    {
+        $this->table = $other->table;
+        $this->order = $other->order;
+    }
+
+    /**
+     * Written out so that both properties are empty before either is gone: a value may write this map as it ends.
+     */
+    destructor()
+    {
+        $this->clear();
+    }
 
     const function count() : usize
     {
@@ -91,11 +100,13 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
      * call, so `V& $v = $this->table->at($key); return $v;` is refused - it reads as returning the local's
      * own slot. Handing the call's result back directly is the spelling.
      */
+    #[echoc::element]
     function at(const K& $key) : V&
     {
         return $this->table->at($key);
     }
 
+    #[echoc::element]
     const function at(const K& $key) : const V&
     {
         return $this->table->at($key);
@@ -117,14 +128,15 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
      */
     function remove(const K& $key) : bool
     {
-        // the table's own answer, not a `has` ahead of it: "was it there" is what `map<K, V>::remove`
-        // returns, so asking first is a second full hash and a second probe for a question already
-        // answered. `forget` only ever touches `$order`, so it is free to run after the entry is gone
-        if (!$this->table->remove($key)) {
+        // one probe for the slot, and both sides are without the entry before anything of it ends
+        usize $at = $this->table->find($key);
+
+        if ($at >= $this->table->capacity()) {
             return false;
         }
 
-        $this->forget($key);
+        K $dead = $this->forget($key);
+        V $dead_value = $this->table->take_slot($at);
 
         return true;
     }
@@ -134,18 +146,39 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
      */
     function take(const K& $key) : V
     {
-        // the assert is `map<K, V>::take`'s, for `remove`'s reason - one probe, and one wording
-        V $out = $this->table->take($key);
+        usize $at = $this->table->find_held($key);
+        K $dead = $this->forget($key);
 
-        $this->forget($key);
-
-        return mv $out;
+        return $this->table->take_slot($at);
     }
 
+    /**
+     * Destroys every entry and keeps the buffers. A destructor that runs here finds the map empty, and what it
+     * writes is destroyed as well.
+     */
     function clear() : void
     {
-        $this->table->clear();
-        $this->order->clear();
+        const if (mem::needs_destruction<K>() || mem::needs_destruction<V>()) {
+            while ($this->table->count() > 0) {
+                map<K, V> $table = map<K, V>();
+                array<K> $order = array<K>();
+
+                $table->swap($this->table);
+                $order->swap($this->order);
+
+                $table->clear();
+                $order->clear();
+
+                if ($this->table->capacity() == 0 && $this->order->capacity() == 0) {
+                    $table->swap($this->table);
+                    $order->swap($this->order);
+                }
+            }
+        }
+        else {
+            $this->table->clear();
+            $this->order->clear();
+        }
     }
 
     function reserve(usize $count) : void
@@ -170,7 +203,7 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
 
         usize $i = 0;
 
-        while ($i < $n) {
+        while ($i < $n && $i < $other->order->count()) {
             // by value, not `const K&`: reading a `const array<K>`'s element yields a `const K` rather
             // than a borrow of one, so there is nothing here for a borrow to bind to. a copy per entry is
             // what an extend was going to cost anyway
@@ -207,7 +240,7 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
 
         usize $i = 0;
 
-        while ($i < $n) {
+        while ($i < $n && $i < $this->order->count()) {
             $out[] = $this->table->get($this->order[$i]);
 
             $i = $i + 1;
@@ -247,58 +280,45 @@ public struct ordered_map<K, V> : contract::iterable<V>, contract::const_iterabl
     // ---- internals ------------------------------------------------------------------------------------
 
     /**
-     * Drops `$key` out of the order, keeping everything else in place. O(n).
-     *
-     * `private`: `remove` and `take` are the two things that owe it, and both are methods here. The two
-     * properties above cannot be, for `map<K, V>`'s reason - the three brackets below reach them, and an
-     * operator is a free declaration rather than a member of either operand.
+     * Takes `$key` out of the order, keeping everything else in place, and hands that copy of it over. O(n).
      */
-    private function forget(const K& $key) : void
+    private function forget(const K& $key) : K
     {
-        // read once: the loop returns on the removal, so nothing here outlives the count it was given
-        usize $n = $this->order->count();
-
         usize $i = 0;
 
-        while ($i < $n) {
-            if ($this->order[$i] == $key) {
-                K $dead = $this->order->remove($i);
-
-                return;
-            }
-
+        while (!($this->order[$i] == $key)) {
             $i = $i + 1;
         }
+
+        return $this->order->remove($i);
     }
 }
 
 /**
  * The **write** contract. `$m[$key] = $value` inserts or replaces, and records the key's place on the way.
  *
- * Written straight through `map<K, V>`'s own write bracket, which is what makes this three lines. That was
- * not expressible while the map's bracket was an initializing one that could only be *written*
- * to, so this had to reach past it into `seat` and hand the raw slot back itself. Now there is one write
- * contract to forward to, and `ordered_map` is back to owning no teardown of its own.
- *
  * **The key is appended when the table gained an entry**, which is the whole of "re-writing a key does not
- * move it to the back" - and reading that off `count()` is what makes this **one** probe. Asking `has` first
- * was the same question the write below already answers on its way through `seat`, at the price of a second
- * full hash and a second walk on the single most-used operation of the type.
+ * move it to the back", and `count()` says it without a second probe. It is copied out of the table and not
+ * from `$key`, which may have been borrowed out of the block the table just left. The replaced value ends last.
  */
 operator<K, V> (ordered_map<K, V>& $m)[const K& $key] = (V $value) : void
 {
     usize $before = $m->table->count();
-
-    $m->table[$key] = mv $value;
+    usize $at = $m->table->seat($key);
 
     if ($m->table->count() > $before) {
-        $m->order[] = $key;
+        $m->table->fill_slot($at, mv $value);
+        $m->order[] = $m->table->key_at($at);
+    }
+    else {
+        V $old = $m->table->replace_slot($at, mv $value);
     }
 }
 
 /**
  * The **borrowing** contract, over a mutable ordered map: the element that is there, asserted.
  */
+#[echoc::element]
 operator<K, V> (ordered_map<K, V>& $m)[const K& $key] : V&
 {
     return $m->table->at($key);
@@ -307,6 +327,7 @@ operator<K, V> (ordered_map<K, V>& $m)[const K& $key] : V&
 /**
  * The same over a `const` ordered map.
  */
+#[echoc::element]
 operator<K, V> (const ordered_map<K, V>& $m)[const K& $key] : const V&
 {
     // forwarded through the const `at`, which already hands back a borrow. reading `$m->table[$key]` here

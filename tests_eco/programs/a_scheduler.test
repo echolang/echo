@@ -1,0 +1,7 @@
+flags: --track-allocations
+
+--- OUT --->
+t0 r1 r2
+a:1 b:1 a:2 b:2 b:3
+done a b
+live 0

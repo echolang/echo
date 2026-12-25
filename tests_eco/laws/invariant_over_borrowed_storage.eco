@@ -1,0 +1,48 @@
+// an invariant is assumed of every value, so it may only read what the value itself keeps: the bytes of a
+// view, an element of a slice and what a T& names belong to somebody else, who may write them later
+struct Path
+{
+    private string::view $text;
+
+    constructor(string::view $text) { $this->text = $text; }
+
+    law rooted() => $this->text->size == 0 || $this->text->byte(0) == 47;
+}
+
+struct Window
+{
+    private slice<int32> $all;
+
+    constructor(slice<int32> $all) { $this->all = $all; }
+
+    const function head() : int32
+    {
+        if ($this->all->empty()) {
+            return 0;
+        }
+
+        return $this->all[0];
+    }
+
+    // through a method, as well
+    law counted() => $this->head() >= 0;
+}
+
+struct At
+{
+    private const int32& $place;
+
+    constructor(const int32& $place) { $this->place:$ = &$place; }
+
+    law positive() => $this->place > 0;
+}
+
+struct Outer
+{
+    private Window $window;
+
+    constructor(slice<int32> $all) { $this->window = Window($all); }
+
+    // and at any depth
+    law deep() => $this->window->head() >= 0;
+}

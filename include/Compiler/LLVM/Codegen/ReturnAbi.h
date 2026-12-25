@@ -3,8 +3,9 @@
 
 #pragma once
 
+#include "Compiler/LLVM/Codegen/SizedLayout.h"
+
 #include <llvm/IR/Attributes.h>
-#include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Type.h>
 
@@ -34,21 +35,17 @@ namespace Compiler::LLVM
             return ReturnAbi{};
         }
 
-        // unsized aggregates have no storage to hand the caller; LLVM asserts if we ask for a size
-        if (!lowered_return->isSized()) {
-            return ReturnAbi{};
-        }
-
-        return ReturnAbi{ lowered_return };
+        // answering "direct" for one still being filled would make the four sites disagree
+        return ReturnAbi{ SizedLayout::require_sized(lowered_return) };
     }
 
     // copies *inside* a function. 64 bytes is four pointers: `string`, a packed result, `Vec4`
     // stay SSA. `Vec4[512]` does not. do not fold this with return_abi_for
     constexpr uint64_t k_memory_aggregate_bytes = 64;
 
-    inline bool aggregate_lives_in_memory(llvm::Type *type, const llvm::DataLayout &layout)
+    inline bool aggregate_lives_in_memory(llvm::Type *type, const SizedLayout &layout)
     {
-        if (type == nullptr || !type->isAggregateType() || !type->isSized()) {
+        if (type == nullptr || !type->isAggregateType()) {
             return false;
         }
 
@@ -61,7 +58,7 @@ namespace Compiler::LLVM
     inline llvm::AttrBuilder indirect_return_attributes(
         llvm::LLVMContext &context,
         const ReturnAbi &abi,
-        const llvm::DataLayout &layout
+        const SizedLayout &layout
     )
     {
         llvm::AttrBuilder attributes(context);

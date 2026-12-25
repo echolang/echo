@@ -9,6 +9,7 @@
 #include "AST/ASTReach.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
+#include "AST/TemporaryBindExprNode.h"
 
 #include <fmt/core.h>
 
@@ -202,6 +203,11 @@ namespace AST
 
     OperandFacts parse_time_operand(const ExprNode *expr)
     {
+        // what was made for a value is around it, and the value is read inside
+        while (expr != nullptr && expr->get_node_type() == NodeType::n_expr_temp_bind) {
+            expr = static_cast<const TemporaryBindExprNode *>(expr)->body;
+        }
+
         if (expr == nullptr) {
             return {};
         }

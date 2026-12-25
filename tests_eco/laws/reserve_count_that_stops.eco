@@ -1,0 +1,16 @@
+// the count handed to `reserve` is run like any other value: a law may not drop what it does
+
+function room(int32 $n) : usize { if ($n == 77) { die('no room'); } return 4; }
+function spin(usize $n) : usize { if ($n == 3) { return spin($n); } return $n; }
+
+function stops(int32 $n) : int32 { array<int32> $a = [1]; $a->reserve(room($n)); return $a[0]; }
+function never_ends(usize $n) : int32 { array<int32> $a = [1]; $a->reserve(spin($n)); return $a[0]; }
+function past_the_end(array<int32> $b) : int32 { array<int32> $a = [1]; $a->reserve($b[0] as usize); return $a[0]; }
+
+// false at 77, at 3 and at an empty array
+law stops::one(int32 $n) => stops($n) == 1;
+law never_ends::one(usize $n) => never_ends($n) == 1;
+law past_the_end::one(array<int32> $b) => past_the_end($b) == 1;
+
+// and with the count shown to have a value, the room asked for is not part of the array
+law stops::one_elsewhere(int32 $n) where $n != 77 => stops($n) == 1;

@@ -1,0 +1,54 @@
+// zero-filled storage holds `__tag == 0`, the case whose discriminant is 0: `green` here, not the
+// first case. an enum with no such case has no zero value, so an invariant is owed of the zero value
+// of the one and not of the other
+
+enum Color : int32
+{
+    case red = 5;
+    case green = 0;
+    case blue = 7;
+}
+
+enum Month : int32
+{
+    case jan = 1;
+    case feb = 2;
+}
+
+struct Holder
+{
+    public Color $c;
+}
+
+struct Dated
+{
+    public Month $m;
+
+    law known() => $this->m->value() >= 1;
+
+    constructor(Month $m)
+    {
+        $this->m = $m;
+    }
+}
+
+function zero_value() : int32
+{
+    Holder $h;
+    return $h->c->value();
+}
+
+struct Painted
+{
+    public Color $c;
+
+    law never_green() => $this->c != Color::green;
+
+    constructor()
+    {
+        $this->c = Color::red;
+    }
+}
+
+law zero_value::is_red() => zero_value() == 5;
+law zero_value::is_green() => zero_value() == 0;

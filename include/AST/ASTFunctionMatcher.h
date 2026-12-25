@@ -32,7 +32,14 @@ namespace AST
         // dest that cannot fill). empty means none. match_function drops the candidate before
         // argument_fit, which would wait on the still-unknown type
         std::vector<bool> rejected;
+        // a template whose arguments still name a type parameter and that cannot be instantiated for
+        // them as they stand, though it may at a type in the parameter's place. never picked
+        bool may_match_later = false;
     };
+
+    // **could these two meet at some type in the place of `from`'s type parameters?** a shape question,
+    // answered yes wherever it is not certainly no. a pointer level, a `const` and a `?` never decide it
+    bool could_meet(const ValueType &from, const ValueType &to);
 
     struct FunctionMatch
     {
@@ -67,7 +74,9 @@ namespace AST
     // picks the candidate a call resolves to. CallResolver fills each candidate's bound list.
     //   1. arity matches the bound list exactly
     //   2. one survivor of arity wins without types, unless an argument still names a type parameter
-    //   3. drop a candidate any argument does not fit
+    //   3. drop a candidate any argument does not fit. an argument naming a type parameter fits as it
+    //      stands only where that answer is every type's; where a type could change it, the whole call
+    //      is t_undecidable and each instance chooses its own
     //   4. Pareto: no worse on every argument, better on at least one (wrap into `T?` is a second key)
     //   5. then concrete beats template
     //   6. undetermined arguments are excluded; leftover ties are t_undecidable, not t_ambiguous

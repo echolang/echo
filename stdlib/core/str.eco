@@ -117,7 +117,7 @@ public class buf
 
         // the one place const is dropped in this file. `mem::copy` names one `T` for both sides,
         // and the destination genuinely is writable - it is this buffer's own base
-        mem::copy<uint8>($this->bytes:$ + $this->used, ptr<uint8>($src:$), $count);
+        mem::copy<uint8>($this->bytes:$ + $this->used, $src:$, $count);
 
         $this->used = $this->used + $count;
         $this->bytes:$[$this->used] = 0;
@@ -177,7 +177,7 @@ private extern {
 // takes its type from where it lands - which is why they are `uint8` here and still fine on the
 // right of an `int32` subtraction.
 //
-// **Split by who reads them, not by what they spell.** TAB, PLUS, MINUS, UPPER_Z are `private`;
+// **Split by who reads them, not by what they spell.** TAB, PLUS, UPPER_Z are `private`;
 // LF and CR are `internal` because split.eco reads them; the rest are `internal` because format.eco
 // is written on them too - a spec's letters and its digits are the same table. Neither group is a
 // surface: a program spelling `str::CH_DOT` is reading this file's implementation, and `'.'->byte(0)`
@@ -186,7 +186,7 @@ private const uint8 CH_TAB = 9;
 internal const uint8 CH_LF = 10;
 internal const uint8 CH_CR = 13;
 private const uint8 CH_PLUS = 43;
-private const uint8 CH_MINUS = 45;
+internal const uint8 CH_MINUS = 45;
 
 internal const uint8 CH_SPACE = 32;
 internal const uint8 CH_DOT = 46;
@@ -276,6 +276,13 @@ private function hex_digit(uint8 $b) : int32
 
     return -1;
 }
+
+// a digit's value or the sentinel, and a value for exactly the hexadecimal digits
+law hex_digit::in_range(uint8 $b) => hex_digit($b) >= -1 && hex_digit($b) <= 15;
+law hex_digit::exactly_the_digits(uint8 $b)
+    => (hex_digit($b) >= 0) == (($b >= 48 && $b <= 57) || ($b >= 65 && $b <= 70) || ($b >= 97 && $b <= 102));
+law hex_digit::upper(uint8 $b) where $b >= 65, $b <= 70 => hex_digit($b) == ($b as int32) - 55;
+law hex_digit::lower(uint8 $b) where $b >= 97, $b <= 102 => hex_digit($b) == ($b as int32) - 87;
 
 /**
  * A window over a NUL-terminated C string, without copying it.
@@ -445,6 +452,11 @@ private function fold_ascii(uint8 $b) : int32
     return $wide;
 }
 
+// A-Z move to a-z and nothing else moves, so folding twice is folding once
+law fold_ascii::moves_letters(uint8 $b) where $b >= 65, $b <= 90 => fold_ascii($b) == ($b as int32) + 32;
+law fold_ascii::keeps_the_rest(uint8 $b) where $b < 65 || $b > 90 => fold_ascii($b) == ($b as int32);
+law fold_ascii::settles(uint8 $b) => fold_ascii(fold_ascii($b) as uint8) == fold_ascii($b);
+
 /**
  * Are these the same bytes, ignoring ASCII case?
  *
@@ -511,9 +523,8 @@ public struct parts_iterator : contract::iterator<string::view>, contract::keyed
         }
 
         part $s = $this->spans[$this->pos];
-        ptr<const uint8> $bytes = $this->source->data();
 
-        $this->current = string::view($bytes:$ + $s->off, $s->len);
+        $this->current = $this->source->view()->sub($s->off, $s->len);
         $this->pos = $this->pos + 1;
 
         return true;
@@ -542,8 +553,8 @@ public struct parts_iterator : contract::iterator<string::view>, contract::keyed
  */
 public struct parts : contract::iterable<string::view>, contract::const_iterable<string::view>
 {
-    private string $source;
-    private array<part> $spans;
+    internal string $source;
+    internal array<part> $spans;
 
     constructor(string $source, array<part> $spans)
     {
@@ -558,10 +569,9 @@ public struct parts : contract::iterable<string::view>, contract::const_iterable
 
     const function at(usize $index) : string::view
     {
-        part $s = $this->spans[$index];
-        ptr<const uint8> $bytes = $this->source->data();
+        part $s = span_at($this->spans, $index);
 
-        return string::view($bytes:$ + $s->off, $s->len);
+        return $this->source->view()->sub($s->off, $s->len);
     }
 
     /**
@@ -596,6 +606,15 @@ public struct parts : contract::iterable<string::view>, contract::const_iterable
 }
 
 /**
+ * One span of a `str::parts`. A function of its own so a law can say of it where it lies.
+ */
+#[inline]
+function span_at(const array<part>& $spans, usize $i) : part
+{
+    return $spans[$i];
+}
+
+/**
  * Every span of `$p` in order, with `$sep` between them.
  *
  * The inverse of `split`, and sized in one pass so a long list is one allocation rather than one
@@ -613,6 +632,9 @@ public function join(const parts& $p, const string& $sep) : string
     usize $i = 0;
 
     while ($i < $count) {
+        law::invariant($count == $p->spans->count() && $i <= $count);
+        law::invariant(parts_within($p->source->size(), $p->spans));
+
         $total = $total + $p->at($i)->size;
         $i = $i + 1;
     }
@@ -620,19 +642,18 @@ public function join(const parts& $p, const string& $sep) : string
     text $out = text();
     $out->reserve($total);
 
-    ptr<const uint8> $sep_bytes = $sep->data();
-    usize $sep_n = $sep->size();
-
     $i = 0;
 
     while ($i < $count) {
+        law::invariant($count == $p->spans->count() && $i <= $count);
+        law::invariant(parts_within($p->source->size(), $p->spans));
+        law::invariant($out->view() == glued($p->source, $sep, $p->spans, $i)->view());
+
         if ($i > 0) {
-            $out->append($sep_bytes, $sep_n);
+            $out->append($sep);
         }
 
-        string::view $span = $p->at($i);
-
-        $out->append($span->bytes, $span->size);
+        $out->append($p->at($i));
         $i = $i + 1;
     }
 
@@ -661,17 +682,14 @@ public function join(const array<string>& $parts, const string& $sep) : string
     text $out = text();
     $out->reserve($total);
 
-    ptr<const uint8> $sep_bytes = $sep->data();
-    usize $sep_n = $sep->size();
-
     $i = 0;
 
     while ($i < $count) {
         if ($i > 0) {
-            $out->append($sep_bytes, $sep_n);
+            $out->append($sep);
         }
 
-        $out->append($parts[$i]->data(), $parts[$i]->size());
+        $out->append($parts[$i]);
         $i = $i + 1;
     }
 
@@ -717,6 +735,7 @@ public function lpad(const string& $text, usize $width, uint8 $fill) : string
     usize $i = $size;
 
     while ($i < $width) {
+        law::invariant($size <= $i && $i <= $width && $out->size() == $i - $size);
         $out->push($fill);
         $i = $i + 1;
     }
@@ -744,6 +763,7 @@ public function rpad(const string& $text, usize $width, uint8 $fill) : string
     usize $i = $size;
 
     while ($i < $width) {
+        law::invariant($size <= $i && $i <= $width && $out->size() == $i);
         $out->push($fill);
         $i = $i + 1;
     }
@@ -751,14 +771,106 @@ public function rpad(const string& $text, usize $width, uint8 $fill) : string
     return $out;
 }
 
-// int64's minimum divided by ten, its last digit, and the minimum itself. at file scope because a
-// constant is its expression copied into each use site and so cannot be declared inside a body -
-// which is the whole difference between a constant and a `const` variable. `private`, since the one
-// thing that reads them is `int` below
-private const int64 PARSE_INT_FLOOR = -922337203685477580;
-private const int64 PARSE_INT_FLOOR_DIGIT = 8;
-private const int64 INT64_MIN = -9223372036854775808;
-private const uint64 PARSE_UINT_MAX = 18446744073709551615;
+// a pad reaches the width and leaves wider text as it is: what a caller's law reads at the call, and
+// applies by name
+public law lpad::widens(string $t, usize $w, uint8 $f) where $t->size() < $w, $w < std::math::MAX_USIZE
+    => lpad($t, $w, $f)->size() == $w;
+public law lpad::keeps_wide(string $t, usize $w, uint8 $f) where $t->size() >= $w => lpad($t, $w, $f)->size() == $t->size();
+public law rpad::widens(string $t, usize $w, uint8 $f) where $t->size() < $w, $w < std::math::MAX_USIZE
+    => rpad($t, $w, $f)->size() == $w;
+public law rpad::keeps_wide(string $t, usize $w, uint8 $f) where $t->size() >= $w => rpad($t, $w, $f)->size() == $t->size();
+
+// the most digits read so far may come to before one more passes `uint64`, and the last digit that
+// still fits after exactly that
+private const uint64 UINT_BY_TEN = std::math::MAX_UINT64 / 10;
+private const uint64 UINT_LAST_DIGIT = std::math::MAX_UINT64 % 10;
+private const uint64 UINT_BY_SIXTEEN = std::math::MAX_UINT64 / 16;
+
+// the magnitude of `int64`'s minimum, which has no positive counterpart
+internal const uint64 INT_MIN_MAGNITUDE = std::math::MAX_INT64 as uint64 + 1;
+
+// does the digit `$digit` after digits worth `$value` pass the largest `uint64`
+#[inline]
+internal function overflows(uint64 $value, uint64 $digit) : bool
+{
+    return $value > UINT_BY_TEN || ($value == UINT_BY_TEN && $digit > UINT_LAST_DIGIT);
+}
+
+// is `$b` a digit that may follow digits worth `$value`
+#[inline]
+internal function reads_on(uint64 $value, uint8 $b) : bool
+{
+    int32 $digit = digit($b);
+
+    return $digit >= 0 && !overflows($value, $digit as uint64);
+}
+
+/**
+ * The number the decimal digits of `$text` from `$from` on spell, or `null` when there is none, one of
+ * them is no digit, or it passes `uint64`.
+ */
+internal function decimal_from(const string& $text, usize $from) : uint64?
+{
+    usize $n = $text->size();
+
+    if ($from >= $n) {
+        return null;
+    }
+
+    usize $i = $from;
+    uint64 $value = 0;
+
+    while ($i < $n && reads_on($value, $text->byte($i))) {
+        law::invariant($from <= $i && $i <= $n);
+        law::invariant(reads_from($text, $n - $from, 0) == reads_from($text, $n - $i, $value)
+            && value_from($text, $n - $from, 0) == value_from($text, $n - $i, $value));
+        $value = $value * 10 + (digit($text->byte($i)) as uint64);
+        $i = $i + 1;
+    }
+
+    if ($i < $n) {
+        return null;
+    }
+
+    return $value;
+}
+
+private function hex_from(const string& $text, usize $from) : uint64?
+{
+    usize $n = $text->size();
+
+    // a lone prefix is not a number
+    if ($from >= $n) {
+        return null;
+    }
+
+    usize $i = $from;
+    uint64 $value = 0;
+
+    while ($i < $n) {
+        law::invariant($i <= $n);
+        int32 $digit = hex_digit($text->byte($i));
+
+        if ($digit < 0 || $value > UINT_BY_SIXTEEN) {
+            return null;
+        }
+
+        $value = $value * 16 + ($digit as uint64);
+        $i = $i + 1;
+    }
+
+    return $value;
+}
+
+// does `$text` start with `0x` or `0X`
+internal function has_hex_prefix(const string& $text) : bool
+{
+    if ($text->size() < 2 || $text->byte(0) != CH_ZERO) {
+        return false;
+    }
+
+    return $text->byte(1) == CH_X || $text->byte(1) == CH_UPPER_X;
+}
 
 /**
  * The integer `$text` spells, or `null` when it does not spell one.
@@ -766,67 +878,41 @@ private const uint64 PARSE_UINT_MAX = 18446744073709551615;
  * Base ten, an optional leading `+` or `-`, and nothing else - no whitespace, no separators, no
  * trailing characters. `str::trim` first if the text came from a line of input.
  *
- * **The digits accumulate negative**, which is not a stylistic choice: `-9223372036854775808` has
- * no positive counterpart, so accumulating positive and negating at the end cannot parse the one
- * value most likely to be tested. Overflow answers `null` rather than wrapping.
+ * **The digits are read as a magnitude in `uint64`**, which is not a stylistic choice:
+ * `-9223372036854775808` has no positive counterpart, so accumulating an `int64` and negating at the end
+ * cannot parse the one value most likely to be tested. Overflow answers `null` rather than wrapping.
  */
 public function int(const string& $text) : int64?
 {
-    usize $n = $text->size();
-
-    if ($n == 0) {
+    if ($text->size() == 0) {
         return null;
     }
-
-    usize $i = 0;
-    bool $negative = false;
 
     uint8 $first = $text->byte(0);
+    bool $negative = $first == CH_MINUS;
+    usize $from = 0;
 
-    if ($first == CH_MINUS) {
-        $negative = true;
-        $i = 1;
-    }
-    else if ($first == CH_PLUS) {
-        $i = 1;
+    if ($negative || $first == CH_PLUS) {
+        $from = 1;
     }
 
-    // a lone sign is not a number
-    if ($i >= $n) {
+    uint64 $magnitude = guard decimal_from($text, $from) else {
         return null;
-    }
-
-    int64 $value = 0;
-
-    while ($i < $n) {
-        int64 $digit = digit($text->byte($i));
-
-        if ($digit < 0) {
-            return null;
-        }
-
-        if ($value < PARSE_INT_FLOOR) {
-            return null;
-        }
-
-        if ($value == PARSE_INT_FLOOR && $digit > PARSE_INT_FLOOR_DIGIT) {
-            return null;
-        }
-
-        $value = $value * 10 - $digit;
-        $i = $i + 1;
     }
 
     if ($negative) {
-        return $value;
+        if ($magnitude > INT_MIN_MAGNITUDE) {
+            return null;
+        }
+
+        return (0 - $magnitude) as int64;
     }
 
-    // the one value with no positive counterpart, which negating would wrap straight back to
-    if ($value == INT64_MIN) {
+    if ($magnitude > std::math::MAX_INT64 as uint64) {
         return null;
     }
 
-    return -$value;
+    return $magnitude as int64;
 }
 
 /**
@@ -840,57 +926,174 @@ public function int(const string& $text) : int64?
  */
 public function uint(const string& $text) : uint64?
 {
-    usize $n = $text->size();
-
-    if ($n == 0) {
-        return null;
+    if (has_hex_prefix($text)) {
+        return hex_from($text, 2);
     }
 
-    usize $i = 0;
-    uint64 $base = 10;
-
-    if ($n >= 2 && $text->byte(0) == CH_ZERO) {
-        uint8 $second = $text->byte(1);
-
-        if ($second == CH_X || $second == CH_UPPER_X) {
-            $base = 16;
-            $i = 2;
-        }
-    }
-
-    // a lone prefix is not a number
-    if ($i >= $n) {
-        return null;
-    }
-
-    uint64 $value = 0;
-
-    while ($i < $n) {
-        int32 $raw = 0;
-
-        if ($base == 16) {
-            $raw = hex_digit($text->byte($i));
-        }
-        else {
-            $raw = digit($text->byte($i));
-        }
-
-        if ($raw < 0) {
-            return null;
-        }
-
-        uint64 $d = $raw;
-
-        if ($value > (PARSE_UINT_MAX - $d) / $base) {
-            return null;
-        }
-
-        $value = $value * $base + $d;
-        $i = $i + 1;
-    }
-
-    return $value;
+    return decimal_from($text, 0);
 }
+
+// what the last `$left` bytes of `$t` read as, digit by digit, after digits worth `$value`
+internal law function value_from(string::view $t, usize $left, uint64 $value) : uint64
+{
+    if ($left == 0) {
+        return $value;
+    }
+
+    if ($left > $t->size) {
+        return $value;
+    }
+
+    return value_from($t, $left - 1, $value * 10 + (digit($t->byte($t->size - $left)) as uint64));
+}
+
+// is each of them a digit that does not overflow
+internal law function reads_from(string::view $t, usize $left, uint64 $value) : bool
+{
+    if ($left == 0) {
+        return true;
+    }
+
+    if ($left > $t->size) {
+        return true;
+    }
+
+    if (!reads_on($value, $t->byte($t->size - $left))) {
+        return false;
+    }
+
+    return reads_from($t, $left - 1, $value * 10 + (digit($t->byte($t->size - $left)) as uint64));
+}
+
+// do the last `$left` bytes of `$t` spell `$value`
+internal law function tells(string $t, usize $left, uint64 $value) : bool
+{
+    return reads_from($t, $left, 0) && value_from($t, $left, 0) == $value;
+}
+
+// a digit is refused exactly when it would take the number past the largest `uint64`
+law room_for_a_digit(uint64 $d) where $d <= UINT_LAST_DIGIT => (std::math::MAX_UINT64 - $d) / 10 == UINT_BY_TEN;
+law no_room_for_a_digit(uint64 $d) where $d > UINT_LAST_DIGIT, $d < 10 => (std::math::MAX_UINT64 - $d) / 10 == UINT_BY_TEN - 1;
+law overflows::exactly(uint64 $v, uint64 $d) where $d < 10 => overflows($v, $d) == ($v > (std::math::MAX_UINT64 - $d) / 10)
+{
+    if ($d <= UINT_LAST_DIGIT) {
+        room_for_a_digit($d);
+    } else {
+        no_room_for_a_digit($d);
+    }
+}
+
+// decimal text reads exactly when it is not empty and each byte of it is a digit that does not overflow,
+// and then as the number those digits spell
+law decimal_from::empty(string $t, usize $from) where $from >= $t->size() => decimal_from($t, $from) == null;
+law decimal_from::rejects(string $t, usize $from) where !reads_from($t, $t->size() - $from, 0) => decimal_from($t, $from) == null;
+law decimal_from::refuses(string $t, usize $from) where decimal_from($t, $from) == null, $from < $t->size()
+    => !reads_from($t, $t->size() - $from, 0);
+law decimal_from::answers(string $t, usize $from)
+    => decimal_from($t, $from) == null || (decimal_from($t, $from) ?? 0) == value_from($t, $t->size() - $from, 0);
+law decimal_from::tells(string $t, usize $from, uint64 $v) where $from < $t->size(), tells($t, $t->size() - $from, $v)
+    => decimal_from($t, $from) != null && (decimal_from($t, $from) ?? 0) == $v
+{
+    decimal_from::answers($t, $from);
+
+    if (decimal_from($t, $from) == null) {
+        decimal_from::refuses($t, $from);
+    }
+}
+
+// one digit off the front of what is left
+law reads_from::next(string $t, usize $left, uint64 $v, uint64 $w)
+    where $left > 0, $left <= $t->size(), reads_from($t, $left, $v), $w == $v * 10 + (digit($t->byte($t->size() - $left)) as uint64)
+    => reads_on($v, $t->byte($t->size() - $left)) && reads_from($t, $left - 1, $w);
+law reads_from::first(string $t) where $t->size() > 0, reads_from($t, $t->size(), 0) => digit($t->byte(0)) >= 0
+{
+    reads_from::next($t, $t->size(), 0, digit($t->byte(0)) as uint64);
+}
+law reads_from::second(string $t) where $t->size() >= 2, reads_from($t, $t->size(), 0), $t->byte(0) == CH_ZERO
+    => digit($t->byte(1)) >= 0
+{
+    reads_from::next($t, $t->size(), 0, 0);
+    reads_from::next($t, $t->size() - 1, 0, digit($t->byte(1)) as uint64);
+}
+
+// every byte of text that reads is a digit
+law reads_from::digits(string $t, usize $left, uint64 $v, usize $i)
+    where $left <= $t->size(), reads_from($t, $left, $v), $i < $t->size(), $t->size() - $left <= $i
+    => digit($t->byte($i)) >= 0
+{
+    law::decreases($left);
+
+    if ($left > 0) {
+        reads_from::next($t, $left, $v, $v * 10 + (digit($t->byte($t->size() - $left)) as uint64));
+
+        if ($i > $t->size() - $left) {
+            reads_from::digits($t, $left - 1, $v * 10 + (digit($t->byte($t->size() - $left)) as uint64), $i);
+        }
+    }
+}
+
+law has_hex_prefix::not_digits(string $t) where reads_from($t, $t->size(), 0) => !has_hex_prefix($t)
+{
+    if ($t->size() >= 2) {
+        if ($t->byte(0) == CH_ZERO) {
+            reads_from::second($t);
+        }
+    }
+}
+
+// digits that spell a number are read as that number, signed or not
+law uint::tells(string $t, uint64 $v) where $t->size() > 0, tells($t, $t->size(), $v) => uint($t) === ($v as uint64?)
+{
+    has_hex_prefix::not_digits($t);
+    decimal_from::tells($t, 0, $v);
+}
+law int::tells(string $t, uint64 $v) where $t->size() > 0, tells($t, $t->size(), $v), $v <= std::math::MAX_INT64 as uint64
+    => int($t) === ($v as int64 as int64?)
+{
+    reads_from::first($t);
+    decimal_from::tells($t, 0, $v);
+}
+law int::tells_negative(string $t, uint64 $v)
+    where $t->size() > 1, $t->byte(0) == CH_MINUS, tells($t, $t->size() - 1, $v), $v <= INT_MIN_MAGNITUDE
+    => int($t) === ((0 - $v) as int64 as int64?)
+{
+    decimal_from::tells($t, 1, $v);
+}
+
+// nothing but digits is a number: one other byte anywhere, past a sign, and there is none
+public law uint::rejects(string $t, usize $i) where $i < $t->size(), !has_hex_prefix($t), digit($t->byte($i)) < 0 => uint($t) == null
+{
+    if (reads_from($t, $t->size(), 0)) {
+        reads_from::digits($t, $t->size(), 0, $i);
+    } else {
+        decimal_from::rejects($t, 0);
+    }
+}
+public law int::rejects(string $t, usize $i) where 0 < $i, $i < $t->size(), digit($t->byte($i)) < 0 => int($t) == null
+{
+    if (reads_from($t, $t->size(), 0)) {
+        reads_from::digits($t, $t->size(), 0, $i);
+    } else {
+        decimal_from::rejects($t, 0);
+    }
+
+    if (reads_from($t, $t->size() - 1, 0)) {
+        reads_from::digits($t, $t->size() - 1, 0, $i);
+    } else {
+        decimal_from::rejects($t, 1);
+    }
+}
+public law int::rejects_first(string $t) where $t->size() > 0, digit($t->byte(0)) < 0, $t->byte(0) != CH_MINUS, $t->byte(0) != CH_PLUS
+    => int($t) == null
+{
+    if (reads_from($t, $t->size(), 0)) {
+        reads_from::first($t);
+    } else {
+        decimal_from::rejects($t, 0);
+    }
+}
+public law uint::empty() => uint('') == null;
+public law int::empty() => int('') == null && int('-') == null && int('+') == null;
 
 /**
  * The number `$text` spells, or `null` when it does not spell one.
@@ -934,13 +1137,13 @@ public function float(const string& $text) : float64?
 /**
  * A block for `$capacity` text bytes and the NUL after them: the `+ 1` every `str::buf` counts.
  *
- * **Never smaller than asked.** A capacity with no room left for the NUL, or an allocator that says no,
- * stops the program rather than hand back a block the caller then records `$capacity` over.
+ * **Never smaller than asked.** A block of half the address space or more, or an allocator that says
+ * no, stops the program rather than hand back a block the caller then records `$capacity` over.
  */
 #[inline]
 internal function text_block(usize $capacity) : ptr<uint8>
 {
-    if ($capacity == ~(0 as usize)) {
+    if ($capacity >= ~(0 as usize) >> 1) {
         mem::out_of_memory();
     }
 
@@ -959,7 +1162,7 @@ internal function text_block(usize $capacity) : ptr<uint8>
 #[inline]
 internal function text_regrow(ptr<uint8> $block, usize $capacity) : ptr<uint8>
 {
-    if ($capacity == ~(0 as usize)) {
+    if ($capacity >= ~(0 as usize) >> 1) {
         mem::out_of_memory();
     }
 

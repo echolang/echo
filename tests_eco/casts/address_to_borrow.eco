@@ -1,0 +1,30 @@
+// the borrow names what the address named, not what was stored there read as an address
+struct point
+{
+    public int32 $x;
+    public int32 $y;
+}
+
+function read(ptr<int32> $p) : int32
+{
+    unsafe {
+        int32& $r = $p as int32&;
+        return $r;
+    }
+}
+
+function write(ptr<point> $p) : void
+{
+    unsafe {
+        point& $r = $p as point&;
+        $r->y = 7;
+    }
+}
+
+int32 $x = 9;
+echo read(&$x);
+
+point $at = point(1, 2);
+write(&$at);
+echo $at->x;
+echo $at->y;

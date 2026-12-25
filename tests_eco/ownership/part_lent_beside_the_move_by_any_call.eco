@@ -1,0 +1,75 @@
+// a part of a value lent ahead of the move of it names something for the whole call, whatever kind of call it is
+class Leaf
+{
+    public string $s;
+    public int32 $n;
+}
+
+struct Holder
+{
+    public array<int32> $l;
+    public Leaf $leaf;
+
+    const function head() : const int32& { return $this->l[0]; }
+}
+
+struct Handler
+{
+    public function<int32(Handler)> $run;
+}
+
+function make(int32 $n) : Holder { return Holder([$n, $n + 1], Leaf(str::from(1000000000000000000 + $n), $n)); }
+function ends(Holder $h) : void { }
+function gone(Holder $h) : int32 { ends(mv $h); return 1; }
+function named(Holder $h) : string { ends(mv $h); return str::from(2000000000000000000); }
+
+function first(const array<int32>& $l, Holder $h) : int32 { ends(mv $h); return $l[0] + $l[1]; }
+function one(const int32& $n, Holder $h) : int32 { ends(mv $h); return $n; }
+function text(const string& $s, Leaf $l) : string { { $gone = mv $l; } return $s; }
+function grown(string& $s, Leaf $l) : string { { $gone = mv $l; } $s->append('!'); return $s; }
+function later(const array<int32>& $l, int32 $k) : int32 { return $l[0] + $k; }
+function valued(int32 $n, const string& $s) : int32 { return $n; }
+
+function through_a_value() : int32
+{
+    function<int32(const array<int32>&, Holder)> $f = &first;
+    $h = make(4);
+    return $f($h->l, mv $h);
+}
+
+function through_a_closure() : int32
+{
+    $f = function(const array<int32>& $l, Holder $h) : int32 { ends(mv $h); return $l[0] + $l[1]; };
+    $h = make(4);
+    return $f($h->l, mv $h);
+}
+
+function on_the_spot() : int32 { $h = make(4); return &first($h->l, mv $h); }
+function an_element() : int32 { $h = make(4); return one($h->l[1], mv $h); }
+function a_borrow_it_answers() : int32 { $h = make(4); return one($h->head(), mv $h); }
+function in_an_object() : string { $l = Leaf(str::from(3000000000000000000), 1); return text($l->s, mv $l); }
+function written_in_an_object() : string { $l = Leaf(str::from(3000000000000000000), 1); return grown($l->s, mv $l); }
+function moved_further_down() : int32 { $h = make(4); return later($h->l, gone(mv $h)); }
+function read_ahead_of_a_slot() : int32 { $h = make(4); return valued($h->leaf->n, named(mv $h)); }
+function compared() : bool { $h = make(4); return $h->leaf->s == named(mv $h); }
+
+// the function that runs is a part of what it is handed
+function the_callee_itself() : int32
+{
+    $kept = [7, 8];
+    $h = Handler(function(Handler $me) : int32 { { $gone = mv $me; } return $kept[1]; });
+    return $h->run(mv $h);
+}
+
+echo through_a_value();
+echo through_a_closure();
+echo on_the_spot();
+echo an_element();
+echo a_borrow_it_answers();
+echo in_an_object();
+echo written_in_an_object();
+echo moved_further_down();
+echo read_ahead_of_a_slot();
+echo compared();
+echo the_callee_itself();
+echo mem::live_allocations();

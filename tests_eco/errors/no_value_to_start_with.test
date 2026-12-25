@@ -1,0 +1,67 @@
+expect: fail
+
+--- OUT --->
+[error] NoValueToStartWith  no_value_to_start_with.eco:43:11
+
+  '$a' is read before it is assigned: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  42 | Two $a;
+  43 | echo code($a);
+     :           ^^
+  44 | Two[4] $b;
+
+[error] NoValueToStartWith  no_value_to_start_with.eco:45:11
+
+  '$b' is read before it is assigned: a 'Two[4]' has no value to start with, as no case of 'Two' is 0.
+
+  44 | Two[4] $b;
+  45 | echo code($b[1]);
+     :           ^^
+  46 | fixed_array<Two, 4> $c;
+
+[error] NoValueToStartWith  no_value_to_start_with.eco:47:11
+
+  '$c' is read before it is assigned: a 'fixed_array<Two,4>' has no value to start with, as no case of 'Two' is 0.
+
+  46 | fixed_array<Two, 4> $c;
+  47 | echo code($c[1]);
+     :           ^^
+  48 | Holder $d;
+
+[error] NoValueToStartWith  no_value_to_start_with.eco:49:11
+
+  '$d' is read before it is assigned: a 'Holder' has no value to start with, as no case of 'Two' is 0.
+
+  48 | Holder $d;
+  49 | echo code($d->t);
+     :           ^^
+  50 | Message $e;
+
+[error] NoValueToStartWith  no_value_to_start_with.eco:51:13
+
+  '$e' is read before it is assigned: a 'Message' has no value to start with, as case 'text' of 'Message' keeps its payload in a cell of its own, and zeroes hold none.
+
+  50 | Message $e;
+  51 | echo match ($e) {
+     :             ^^
+  52 |     .text($x, $y) => $x,
+
+[error] NoValueToStartWith  no_value_to_start_with.eco:39:17
+
+  '$t' is read before it is assigned: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  38 |     }
+  39 |     return code($t);
+     :                 ^^
+  40 | }
+
+[error] NoValueToStartWith  no_value_to_start_with.eco:30:12
+
+  '$x' is read before it is assigned: a 'Two' has no value to start with, as no case of 'Two' is 0.
+
+  29 |     T $x;
+  30 |     return $x;
+     :            ^^
+  31 | }
+
+7 errors, nothing was compiled.

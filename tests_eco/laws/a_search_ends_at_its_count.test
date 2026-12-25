@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+expect: ok
+timeout: 120000
+
+--- OUT --->

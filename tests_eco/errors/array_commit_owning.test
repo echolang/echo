@@ -1,8 +1,17 @@
 expect: fail
 
-# die is baked into the method, so the location names array.eco. update the number if
-# the die moves; the claim is that an owning element is refused rather than committed
+# the bytes of a string are no string until something writes one, so the call itself is refused
 
 --- OUT --->
-fatal error: commit() needs elements that are just bytes - C cannot construct an owning T
-  at core/array.eco:381
+[error] UnsafeRawValue  array_commit_owning.eco:4:9
+
+  'commit' hands out a 'string' from bytes nothing made into one, which is 'unsafe': a 'string' keeps its length and its storage consistent, and arbitrary bytes are not that.
+
+  3 | array<string> $words = arr::room<string>(2);
+  4 | $words->commit(1);
+    :         ^^^^^^
+  5 | 
+
+  help: build the value and append or assign it; inside 'unsafe { }' you assert that the bytes are a value before anything reads them
+
+1 error, nothing was compiled.

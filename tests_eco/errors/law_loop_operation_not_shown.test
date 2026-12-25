@@ -2,6 +2,8 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_loop_operation_not_shown.eco::walked::all
+0 laws proven, 1 not proven
 [error] LawOperationNotShownInLoop  law_loop_operation_not_shown.eco:17:5
 
   The law 'walked::all' reaches a division by zero in 'walked', and the invariants of the loop it is in do not show that it cannot happen.

@@ -1,0 +1,61 @@
+// a variable that is empty where a loop starts is empty where each of its rounds starts
+struct S { public string $s; }
+
+function mk(int32 $n) : S { return S(str::from(1000000000000000000 + ($n as int64))); }
+function eat(S $s) : usize { $gone = mv $s; return $gone->s->size(); }
+
+function each_round(int32 $n) : void
+{
+    S $x = mk(0);
+    usize $sum = eat(mv $x);
+
+    for (int32 $i = 0; $i < $n; $i++) {
+        $x = mk($i);
+
+        if ($i == 2) {
+            $sum = $sum + eat(mv $x);
+            continue;
+        }
+
+        $sum = $sum + eat(mv $x);
+    }
+
+    echo $sum;
+}
+
+function on_the_way_out() : void
+{
+    S $x = mk(0);
+    $n = eat(mv $x);
+    int32 $i = 0;
+
+    while (true) {
+        $i = $i + 1;
+
+        if ($i == 3) {
+            $x = mk(7);
+            break;
+        }
+    }
+
+    echo $x->s;
+}
+
+function whole_all_along(int32 $n) : void
+{
+    S $x = mk(0);
+
+    for (int32 $i = 0; $i < $n; $i++) {
+        $y = mv $x;
+        $x = mk($y->s->size() as int32);
+    }
+
+    echo $x->s;
+}
+
+each_round(0);
+each_round(4);
+on_the_way_out();
+whole_all_along(0);
+whole_all_along(3);
+echo mem::live_allocations();

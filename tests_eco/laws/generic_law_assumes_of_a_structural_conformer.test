@@ -1,0 +1,27 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/generic_law_assumes_of_a_structural_conformer.eco::plus::above
+0 laws proven, 1 not proven
+[error] LawRefuted  generic_law_assumes_of_a_structural_conformer.eco:16:5
+
+  The law 'int32::grows' is false.
+
+  15 | 
+  16 | law plus::above<T: monotone<T>>(T $a, T $b) => $a < plus($a, $b);
+     :     ^^^^
+  17 | 
+
+  note: it fails for $a = 0, $b = 0
+
+[error] generic_law_assumes_of_a_structural_conformer.eco:16:5
+
+  The law 'plus::above' assumes 'grows' of every type its parameters stand for, and it is not proven of 'int32', a type of this program in their range.
+
+  15 | 
+  16 | law plus::above<T: monotone<T>>(T $a, T $b) => $a < plus($a, $b);
+     :     ^^^^
+  17 | 
+
+2 errors, nothing was compiled.

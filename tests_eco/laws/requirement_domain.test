@@ -1,0 +1,9 @@
+mode: prove
+
+--- OUT --->
+proven  main/requirement_domain.eco::twice::size
+proven  main/requirement_domain.eco::Tenths::sized
+proven  main/requirement_domain.eco::Tenths::same_width
+proven  main/requirement_domain.eco::Tenths::steps
+proven  main/requirement_domain.eco::Acc::finish::size
+5 laws proven

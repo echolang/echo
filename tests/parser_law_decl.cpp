@@ -11,6 +11,9 @@
 
 #include "helpers.h"
 
+#include <set>
+#include <string>
+
 using EchoTests::tests_make_parsed_bundle;
 
 namespace
@@ -73,6 +76,36 @@ TEST_CASE("a law is a function returning bool whose body is its claim", "[laws]"
     REQUIRE(statement.premises.size() == 2);
     REQUIRE(statement.claim != nullptr);
     REQUIRE(statement.claim->result_type().is_boolean_type());
+}
+
+TEST_CASE("'law' ahead of 'function' is a modifier, and a function's name anywhere else", "[laws]")
+{
+    auto bundle = tests_make_parsed_bundle(
+        "law function helper(int32 $a) : int32 { return $a; }\n"
+        "struct Box\n"
+        "{\n"
+        "    public int32 $v;\n"
+        "    law const function reads() : int32 { return $this->v; }\n"
+        "    private law static function makes() : int32 { return 1; }\n"
+        "}\n"
+        "function law(int32 $law) : int32 { return $law; }\n"
+        "law refl(int32 $a) => helper($a) == $a;\n"
+        "echo law(1);\n");
+
+    REQUIRE_FALSE(bundle->collector.has_critical_issues());
+    REQUIRE(functions_of(*bundle, AST::MemberKind::t_law).size() == 1);
+
+    std::set<std::string> specified;
+    std::set<std::string> ordinary;
+
+    for (auto &module : bundle->modules) {
+        for (auto *decl : module->nodes.of_type<AST::FunctionDeclNode>()) {
+            (AST::is_specification(decl) ? specified : ordinary).insert(decl->func_name());
+        }
+    }
+
+    REQUIRE(specified == std::set<std::string> { "helper", "reads", "makes" });
+    REQUIRE(ordinary.contains("law"));
 }
 
 TEST_CASE("a proof is a second function over the law's parameters", "[laws]")

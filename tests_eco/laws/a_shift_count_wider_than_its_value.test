@@ -1,0 +1,60 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_shift_count_wider_than_its_value.eco::up::anywhere
+unproven  main/a_shift_count_wider_than_its_value.eco::up::nothing_moved
+unproven  main/a_shift_count_wider_than_its_value.eco::down::below_zero
+proven  main/a_shift_count_wider_than_its_value.eco::up::in_range
+proven  main/a_shift_count_wider_than_its_value.eco::up::by_none
+proven  main/a_shift_count_wider_than_its_value.eco::down::in_range
+3 laws proven, 3 not proven
+[error] LawOperationNotShownDefined  a_shift_count_wider_than_its_value.eco:13:5
+
+  The law 'up::anywhere' reaches a shift by the width of the value or more in 'up', and nothing shows that it cannot happen.
+
+  12 | 
+  13 | law up::anywhere(uint8 $a, usize $n) where $n == 256 => law::defined(up($a, $n));
+     :     ^^
+  14 | law up::nothing_moved(uint8 $a, usize $n) where $n == 256 => up($a, $n) == $a;
+
+  4 | {
+  5 |     return $a << $n;
+    :               -- reached here
+  6 | }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_shift_count_wider_than_its_value.eco:14:5
+
+  The law 'up::nothing_moved' reaches a shift by the width of the value or more in 'up', and nothing shows that it cannot happen.
+
+  13 | law up::anywhere(uint8 $a, usize $n) where $n == 256 => law::defined(up($a, $n));
+  14 | law up::nothing_moved(uint8 $a, usize $n) where $n == 256 => up($a, $n) == $a;
+     :     ^^
+  15 | law down::below_zero(int16 $a, int64 $n) where $n == -65536 => down($a, $n) == $a;
+
+  4 | {
+  5 |     return $a << $n;
+    :               -- reached here
+  6 | }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_shift_count_wider_than_its_value.eco:15:5
+
+  The law 'down::below_zero' reaches a shift by the width of the value or more in 'down', and nothing shows that it cannot happen.
+
+  14 | law up::nothing_moved(uint8 $a, usize $n) where $n == 256 => up($a, $n) == $a;
+  15 | law down::below_zero(int16 $a, int64 $n) where $n == -65536 => down($a, $n) == $a;
+     :     ^^^^
+  16 | 
+
+   9 | {
+  10 |     return $a >> $n;
+     :               -- reached here
+  11 | }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+3 errors, nothing was compiled.

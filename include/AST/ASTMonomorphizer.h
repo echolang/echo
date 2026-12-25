@@ -184,6 +184,16 @@ namespace AST
 
         // AST::law_obligations names the (law, arguments) pairs a conformer owes; this mints them
         bool instantiate_law_obligations();
+
+        // each law a law at `carriers` assumed, minted at every type of the program they stand for
+        bool instantiate_range_laws(const std::vector<ValueType> &carriers, Module *module);
+
+        // each generic law of a checked module at its carriers, its proof beside it, and each law of a
+        // carrier's constraint it assumes
+        bool instantiate_generic_laws();
+
+        // a generic struct's invariant at each of its types, and every producer there, called or not
+        bool instantiate_invariants();
         bool rederive_stale_variable_types();
         bool rederive_stale_capture_types();
         bool settle_calls();

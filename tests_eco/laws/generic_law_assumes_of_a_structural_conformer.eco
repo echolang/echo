@@ -1,0 +1,21 @@
+// a type conforming by its operators owes the constraint's laws like any conformer: a generic law
+// assuming them is not proven while one fails at a type the program instantiates it at
+interface monotone<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+    operator (const T& $a) + (const T& $b) : T;
+
+    law grows(const T& $a, const T& $b) => $a < $a + $b;
+}
+
+function plus<T: monotone<T>>(T $a, T $b) : T
+{
+    return $a + $b;
+}
+
+law plus::above<T: monotone<T>>(T $a, T $b) => $a < plus($a, $b);
+
+int32 $x = plus(1, 0);
+echo $x;
+echo ' ';
+echo 1 < $x;

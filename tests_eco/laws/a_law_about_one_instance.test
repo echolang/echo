@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_law_about_one_instance.eco::first::picks_int
+1 law proven

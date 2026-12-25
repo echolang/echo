@@ -1,0 +1,49 @@
+expect: fail
+
+--- OUT --->
+[error] no_value_can_exist.eco:3:6
+
+  no value of 'Never' can exist: every case of it needs a value of 'Never' first. Add a case that needs none, or hold a 'Never?'.
+
+  2 | // the circle goes. an optional, a pointer, a container or an array of no elements ends one
+  3 | enum Never
+    :      ^^^^^
+  4 | {
+
+[error] no_value_can_exist.eco:9:6
+
+  no value of 'Ping' can exist: every case of it needs a value of 'Ping' first. Add a case that needs none, or hold a 'Ping?'.
+
+   8 | 
+   9 | enum Ping
+     :      ^^^^
+  10 | {
+
+[error] no_value_can_exist.eco:14:6
+
+  no value of 'Pong' can exist: every case of it needs a value of 'Pong' first. Add a case that needs none, or hold a 'Pong?'.
+
+  13 | 
+  14 | enum Pong
+     :      ^^^^
+  15 | {
+
+[error] no_value_can_exist.eco:19:6
+
+  no value of 'Chain' can exist: every case of it needs a value of 'Chain' first. Add a case that needs none, or hold a 'Chain?'.
+
+  18 | 
+  19 | enum Chain<T>
+     :      ^^^^^
+  20 | {
+
+[error] no_value_can_exist.eco:30:6
+
+  no value of 'Paired' can exist: every case of it needs a value of 'Paired' first. Add a case that needs none, or hold a 'Paired?'.
+
+  29 | 
+  30 | enum Paired
+     :      ^^^^^^
+  31 | {
+
+5 errors, nothing was compiled.

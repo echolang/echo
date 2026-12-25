@@ -1,0 +1,23 @@
+// `&$object` is a weak reference where a parameter asks for one, as it is in a declaration
+
+class Node
+{
+    public int32 $n;
+
+    public function on() : void
+    {
+        echo "on {$this->n}";
+    }
+}
+
+function watch(weak<Node> $w) : void
+{
+    $n = strong($w);
+    echo $n != null;
+}
+
+$n = Node(3);
+weak<Node> $w = &$n;
+watch(&$n);
+watch($w);
+strong($w)?->on();

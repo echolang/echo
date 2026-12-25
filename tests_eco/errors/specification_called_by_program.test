@@ -1,0 +1,31 @@
+expect: fail
+
+--- OUT --->
+[error] SpecificationCalledByProgram  specification_called_by_program.eco:11:12
+
+  'doubled' is a 'law function', which no program runs: only a law, a proof, another 'law function' or a 'law::' step's argument can call it.
+
+  10 | {
+  11 |     assert(doubled($x) > $x);
+     :            ^^^^^^^
+  12 |     return doubled($x);
+
+[error] SpecificationCalledByProgram  specification_called_by_program.eco:12:12
+
+  'doubled' is a 'law function', which no program runs: only a law, a proof, another 'law function' or a 'law::' step's argument can call it.
+
+  11 |     assert(doubled($x) > $x);
+  12 |     return doubled($x);
+     :            ^^^^^^^
+  13 | }
+
+[error] specification_called_by_program.eco:15:6
+
+  cannot take the address of 'doubled' - a 'law function' is written for laws and is never part of the program.
+
+  14 | 
+  15 | $f = &doubled;
+     :      ^
+  16 | echo uses(2);
+
+3 errors, nothing was compiled.

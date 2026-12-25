@@ -1,0 +1,8 @@
+struct Route { public array<string> $parts; public function<string(const array<string>&)> $run; }
+class Router { private array<Route> $routes; constructor() { $this->routes = []; }
+  function on(string $p, function<string(const array<string>&)> $f) : Router { $this->routes[] = Route(str::split($p, "/")->owned(), $f); return $this; }
+  const function go(string $p) : string { array<string> $in = str::split($p, "/")->owned(); foreach ($this->routes as const &$r) { if ($r->parts->count() != $in->count()) { continue; } array<string> $args = []; bool $ok = true; foreach ($r->parts as $i => const &$x) { if ($x == "*") { $args[] = $in[$i]; } else if ($x != $in[$i]) { $ok = false; break; } } if ($ok) { return $r->run($args); } } return "404 {$p}"; } }
+function run() : void { $n = "user"; $r = Router()->on("/", (const array<string>& $a) => "home")->on("/user/*", (const array<string>& $a) : string => "{$n} {$a[0]}")->on("/user/*/posts/*", (const array<string>& $a) : string => "{$n} {$a[0]} posts {$a[1]}"); foreach (["/", "/user/7", "/user/7/posts/12", "/nope", "/user"] as const &$p) { echo $r->go($p); } }
+run();
+int64 $n0 = mem::live_allocations();
+echo "live {$n0}";

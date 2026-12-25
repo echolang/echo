@@ -1,0 +1,17 @@
+// a copy names what its source names. one whose constructor kept a view of the source, or whose source looks
+// into itself, still names what the move takes
+struct Kept
+{
+    public string $text;
+    public string::view $of;
+    constructor(string $text) { $this->of = "none"->view(); $this->text = mv $text; }
+    constructor(const Kept& $other) { $this->text = "copy"; $this->of = $other->text->view(); }
+}
+
+struct Self { public string $text; public string::view $of; }
+
+function eats<T>(T $value) : string { return "e"; }
+function both(string $a, string $b) : string { return "{$a}{$b}"; }
+
+function by_hand() : string { $x = Kept("a"); $w = $x; return both(eats(mv $x), str::from($w->of)); }
+function of_itself() : string { $x = Self("a", "b"->view()); $x->of = $x->text->view(); $w = $x; return both(eats(mv $x), str::from($w->of)); }

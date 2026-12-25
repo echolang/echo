@@ -1,0 +1,40 @@
+// a producer's obligation takes the invariant of what it is lent for granted, so a `$this` a method has broken is lent
+// to none: not of its own type, not of another, and not through a function in between. only as the receiver it is
+struct Small
+{
+    private int32 $m = 0;
+
+    law small() => $this->m <= 100;
+
+    constructor(const Same& $g) { $this->m = $g->get(); }
+
+    const function get() : int32 { return $this->m; }
+}
+
+struct Same
+{
+    private int32 $n = 1;
+
+    law kept() => $this->n <= 100;
+
+    constructor() { }
+
+    const function get() : int32 { return $this->n; }
+
+    function from(const Same& $o) : void { $this->n = $o->get(); }
+
+    function to_its_own() : Same { $this->n = 500; $q = Same(); $q->from($this); $this->n = 1; return $q; }
+    function to_another() : Small { $this->n = 500; $q = Small($this); $this->n = 1; return $q; }
+    function through_one() : Small { $this->n = 500; $q = small_of($this); $this->n = 1; return $q; }
+    function through_a_generic() : Small { $this->n = 500; $q = made<int32>($this, 1); $this->n = 1; return $q; }
+
+    function while_whole() : Small { $q = Small($this); $this->n = 500; $this->n = 1; return $q; }
+    function as_receiver() : void { $this->n = 500; $this->reset(); }
+    function reset() : void { $this->n = 1; }
+}
+
+function small_of(const Same& $g) : Small { return Small($g); }
+function made<T>(const Same& $g, T $of) : Small { return Small($g); }
+
+function of(const Same& $g) : int32 { return $g->get(); }
+law of::bounded(const Same& $g) => of($g) <= 100;

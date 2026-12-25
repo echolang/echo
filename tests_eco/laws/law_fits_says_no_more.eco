@@ -1,0 +1,36 @@
+// it says how long a value's sequences are, never that the value keeps its type's invariant
+struct Low
+{
+    public uint8 $v;
+    public string $s;
+
+    law small() => $this->v < 10;
+
+    public constructor(uint8 $v, string $s)
+    {
+        $this->v = $v % 10;
+        $this->s = $s;
+    }
+}
+
+law below_nine(uint8 $v, string $s) where law::fits(Low($v, $s)) => Low($v, $s)->v < 9;
+
+// a value that may hold a sequence and may not is not read
+law maybe(string? $a) => law::fits($a);
+
+// nor is one whose elements hold sequences: only the outer length would be said
+law rows(array<string> $r) => law::fits($r);
+
+// nor a type parameter's value: every carrier's holds none, and 'Foo' makes one twice as long
+interface Make<S>
+{
+    const function make() : S;
+}
+
+struct Foo : Make<Foo>
+{
+    public string $a;
+    public const function make() : Foo { return Foo($this->a->concat($this->a)); }
+}
+
+law made<S: Make<S>>(S $s) => law::fits($s->make());

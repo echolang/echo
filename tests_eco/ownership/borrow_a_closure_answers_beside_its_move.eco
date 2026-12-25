@@ -1,0 +1,29 @@
+// what a closure captured goes where the closure goes, and a borrow of it is lent as a copy
+class Keep { public string $s; }
+struct Has { public function<const string&()> $f; }
+
+function churn() : usize { $a = [str::from(5000000000000000000), str::from(5000000000000000001)]; return $a->count(); }
+function show<O>(const string& $s, O $o) : string { { $gone = mv $o; } churn(); return "{$s}"; }
+function eat<O>(O $o) : usize { { $gone = mv $o; } return churn(); }
+function late(const string& $s, usize $n) : string { return "{$s} {$n}"; }
+
+function made() : function<const string&()>
+{
+    $k = Keep(str::from(1234567890123456789));
+    return function() : const string& { return $k->s; };
+}
+
+function go() : void
+{
+    $a = made();
+    echo show($a(), mv $a);
+    $b = made();
+    echo late($b(), eat(mv $b));
+    $h = Has(made());
+    echo show($h->f(), mv $h);
+    $i = Has(made());
+    echo late($i->f(), eat(mv $i));
+}
+
+go();
+echo mem::live_allocations();

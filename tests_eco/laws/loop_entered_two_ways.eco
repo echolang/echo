@@ -1,0 +1,73 @@
+// a loop entered from more than one path, its start state set by an `if` before it, and left by several
+// `return`s that answer the same: its lemma is read at each entry, and what every one of those
+// `return`s answers is one fact rather than one case per path
+
+function digit(uint8 $b) : int32
+{
+    int32 $d = ($b as int32) - 48;
+
+    if ($d < 0 || $d > 9) {
+        return -1;
+    }
+
+    return $d;
+}
+
+function parse(const string& $text) : int64?
+{
+    usize $n = $text->size();
+
+    if ($n == 0) {
+        return null;
+    }
+
+    usize $i = 0;
+    bool $negative = false;
+
+    if ($text->byte(0) == 45) {
+        $negative = true;
+        $i = 1;
+    }
+    else if ($text->byte(0) == 43) {
+        $i = 1;
+    }
+
+    if ($i >= $n) {
+        return null;
+    }
+
+    int64 $value = 0;
+
+    while ($i < $n) {
+        law::invariant($value <= 0);
+        int64 $d = digit($text->byte($i));
+
+        if ($d < 0) {
+            return null;
+        }
+
+        if ($value < -922337203685477580) {
+            return null;
+        }
+
+        if ($value == -922337203685477580 && $d > 8) {
+            return null;
+        }
+
+        $value = $value * 10 - $d;
+        $i = $i + 1;
+    }
+
+    if ($negative) {
+        return $value;
+    }
+
+    if ($value == -9223372036854775807 - 1) {
+        return null;
+    }
+
+    return -$value;
+}
+
+law parse::unsigned_is_not_negative(string $t) where $t->size() > 0, $t->byte(0) != 45 => (parse($t) ?? 0) >= 0;
+law parse::minus_is_not_positive(string $t) where $t->size() > 0, $t->byte(0) == 45 => (parse($t) ?? 0) <= 0;

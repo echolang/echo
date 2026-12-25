@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_temporary_ends_under_its_view.eco::go::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_temporary_ends_under_its_view.eco:25:5
+
+  The law 'go::first' cannot be checked: it reaches the end of '$__temp1' while the value it makes names its storage, which a law would read as what it named before in 'go'.
+
+  24 | 
+  25 | law go::first() => go() == 97;
+     :     ^^
+  26 | 
+
+  14 | {
+  15 |     string::view $v = mk()->view();
+     :                       ------- reached here
+  16 |     string $u;
+
+1 error, nothing was compiled.

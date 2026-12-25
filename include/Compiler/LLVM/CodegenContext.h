@@ -11,13 +11,13 @@
 #include "Compiler/LLVM/Codegen/CodegenValue.h"
 #include "Compiler/LLVM/Codegen/ProcessIdentity.h"
 #include "Compiler/LLVM/Codegen/ReturnAbi.h"
+#include "Compiler/LLVM/Codegen/SizedLayout.h"
 #include "Compiler/LLVM/Codegen/TbaaTree.h"
 #include "AST/ASTCoreTypes.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/ASTValueType.h"
 #include "AST/TypeDeclNode.h"
 
-#include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/IRBuilder.h>
@@ -200,10 +200,10 @@ namespace Compiler::LLVM
         // module is created so that every module carries them from the start. this is what makes
         // a compile-time `size_of<T>()` answer the same number the running program will see -
         // asking a layout-less module gives LLVM's defaults, which match no real target
-        std::optional<llvm::DataLayout> data_layout;
+        std::optional<SizedLayout> data_layout;
         std::string target_triple;
 
-        const llvm::DataLayout &layout() const {
+        const SizedLayout &layout() const {
             assert(data_layout.has_value() && "target not initialized - Backend::init_target must run before codegen");
             return data_layout.value();
         }
@@ -275,6 +275,9 @@ namespace Compiler::LLVM
         llvm::Type *sret_type = nullptr;
 
         std::stack<CodegenValue> value_stack;
+
+        // the block a statement goes on in behind an operand that never came back
+        llvm::BasicBlock *unreached_block = nullptr;
 
         // slots of the function body currently being emitted. StmtCodegen::gen_function_decl
         // clears it, so a hit is this function's alloca and not another body's
@@ -574,7 +577,7 @@ namespace Compiler::LLVM
             // insert point stranded in the entry block
             llvm::IRBuilder<> at_entry(&entry, entry.getFirstNonPHIOrDbgOrAlloca());
 
-            return at_entry.CreateAlloca(type, nullptr, name);
+            return at_entry.CreateAlloca(SizedLayout::require_sized(type), nullptr, name);
         }
 
         void push(CodegenValue value) {
@@ -602,6 +605,20 @@ namespace Compiler::LLVM
         llvm::Value *pop_scalar() {
             return pop_value().scalar();
         }
+
+        // **every operand is generated and claimed here.** one that leaves on every way (`return match` over arms
+        // that all return, `die() as T`) ends its block, and whoever reads it would go on behind the terminator.
+        // so the reader is given a block nothing reaches and a poison to read there, and asks nothing
+        CodegenValue gen_value(AST::ExprNode &expr);
+        llvm::Value *gen_scalar(AST::ExprNode &expr) {
+            return gen_value(expr).scalar();
+        }
+
+        // the same of what may answer nothing at all, as a void call does
+        std::optional<CodegenValue> try_gen_value(AST::ExprNode &expr);
+
+        // a statement read what never came, so nothing behind it runs either
+        void close_unreached_block();
 
         // an SSA value for a destination that cannot take an aggregate address: a phi, a
         // comparison, a C-ABI argument. Echo by-value aggregates go through

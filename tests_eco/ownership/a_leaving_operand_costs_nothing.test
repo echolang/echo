@@ -1,0 +1,10 @@
+flags: --optimize whole --release
+
+--- OUT --->
+136
+--- IR --->
+CHECK: define i32 @direct(
+CHECK-NOT: alloca
+CHECK-NOT: call
+CHECK-NOT: store
+CHECK: ret i32

@@ -1,4 +1,5 @@
 #include "AST/ASTConstFold.h"
+#include "AST/ASTLawCarrier.h"
 
 #include "AST/ASTAbi.h"
 #include "AST/ASTBuiltin.h"
@@ -486,7 +487,8 @@ namespace
             return ConstFoldResult::pending();
         }
 
-        if (AST::contains_type_param(subject)) {
+        // a law's carrier stands for every type, so what is asked of it has no one answer
+        if (AST::contains_type_param(subject) || AST::mentions_law_carrier(subject)) {
             return ConstFoldResult::pending();
         }
 

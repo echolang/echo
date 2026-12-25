@@ -1,0 +1,193 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_element::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_branch::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_call::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_twice::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_guard::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_coalesce::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_view::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_branch_view::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_held::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_question::keeps
+unproven  main/every_way_to_keep_a_borrow_past_a_move.eco::bump_closure::keeps
+0 laws proven, 11 not proven
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:9:5
+
+  The law 'bump_element::keeps' reads the arguments of 'bump_element' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+   8 | function bump_element(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+   9 | law bump_element::keeps(int32 $a, int32 $b) => bump_element($a, $b) == $b;
+     :     ^^^^^^^^^^^^
+  10 | function by_element(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:20:5
+
+  The law 'bump_branch::keeps' reads the arguments of 'bump_branch' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  19 | function bump_branch(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  20 | law bump_branch::keeps(int32 $a, int32 $b) => bump_branch($a, $b) == $b;
+     :     ^^^^^^^^^^^
+  21 | function by_branch(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:31:5
+
+  The law 'bump_call::keeps' reads the arguments of 'bump_call' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  30 | function bump_call(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  31 | law bump_call::keeps(int32 $a, int32 $b) => bump_call($a, $b) == $b;
+     :     ^^^^^^^^^
+  32 | function by_call(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:42:5
+
+  The law 'bump_twice::keeps' reads the arguments of 'bump_twice' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  41 | function bump_twice(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  42 | law bump_twice::keeps(int32 $a, int32 $b) => bump_twice($a, $b) == $b;
+     :     ^^^^^^^^^^
+  43 | function by_twice(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:53:5
+
+  The law 'bump_guard::keeps' reads the arguments of 'bump_guard' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  52 | function bump_guard(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  53 | law bump_guard::keeps(int32 $a, int32 $b) => bump_guard($a, $b) == $b;
+     :     ^^^^^^^^^^
+  54 | function by_guard(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:65:5
+
+  The law 'bump_coalesce::keeps' reads the arguments of 'bump_coalesce' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  64 | function bump_coalesce(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  65 | law bump_coalesce::keeps(int32 $a, int32 $b) => bump_coalesce($a, $b) == $b;
+     :     ^^^^^^^^^^^^^
+  66 | function by_coalesce(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:77:5
+
+  The law 'bump_view::keeps' reads the arguments of 'bump_view' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  76 | function bump_view(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  77 | law bump_view::keeps(int32 $a, int32 $b) => bump_view($a, $b) == $b;
+     :     ^^^^^^^^^
+  78 | function by_view(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:89:5
+
+  The law 'bump_branch_view::keeps' reads the arguments of 'bump_branch_view' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  88 | function bump_branch_view(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  89 | law bump_branch_view::keeps(int32 $a, int32 $b) => bump_branch_view($a, $b) == $b;
+     :     ^^^^^^^^^^^^^^^^
+  90 | function by_branch_view(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:101:5
+
+  The law 'bump_held::keeps' reads the arguments of 'bump_held' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  100 | function bump_held(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  101 | law bump_held::keeps(int32 $a, int32 $b) => bump_held($a, $b) == $b;
+      :     ^^^^^^^^^
+  102 | function by_held(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  every_way_to_keep_a_borrow_past_a_move.eco:113:5
+
+  The law 'bump_question::keeps' reads the arguments of 'bump_question' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  112 | function bump_question(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  113 | law bump_question::keeps(int32 $a, int32 $b) => bump_question($a, $b) == $b;
+      :     ^^^^^^^^^^^^^
+  114 | function by_question(K $k) : void
+
+  14 |     int32& $e = $a[0];
+  15 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  16 |     echo bump_element($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawArgumentsOverlap  every_way_to_keep_a_borrow_past_a_move.eco:126:5
+
+  The law 'bump_closure::keeps' reads the arguments of 'bump_closure' as storage of their own, and this program calls it where two of them may be one.
+
+  125 | function bump_closure(int32& $a, const int32& $b) : int32 { $a = $a + 1; return $b; }
+  126 | law bump_closure::keeps(int32 $a, int32 $b) => bump_closure($a, $b) == $b;
+      :     ^^^^^^^^^^^^
+  127 | function by_closure(K $k) : void
+
+  133 |     array<int32> $b = mv $a;
+  134 |     echo bump_closure($e, $b[0]);
+      :          ------------ called here
+  135 | }
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+11 errors, nothing was compiled.

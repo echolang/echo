@@ -1,0 +1,71 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/a_stop_a_build_leaves_out.eco::Asserted::constructor::kept
+unproven  main/a_stop_a_build_leaves_out.eco::Asserted::in_assert::kept
+unproven  main/a_stop_a_build_leaves_out.eco::Asserted::in_step::kept
+proven  main/a_stop_a_build_leaves_out.eco::Asserted::in_every_build::kept
+proven  main/a_stop_a_build_leaves_out.eco::Asserted::$zero::kept
+proven  main/a_stop_a_build_leaves_out.eco::Looped::constructor::kept
+refuted  main/a_stop_a_build_leaves_out.eco::Looped::in_measure::kept
+proven  main/a_stop_a_build_leaves_out.eco::Looped::$zero::kept
+5 laws proven, 3 not proven
+[error] InvariantNotEstablished  a_stop_a_build_leaves_out.eco:10:14
+
+  The method 'Asserted::in_assert(int32)' is not shown to keep the invariant 'kept' of 'Asserted'.
+
+   9 | 
+  10 |     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+     :              ^^^^^^^^^
+  11 |     function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+
+  note: stuck on: (((($k <= 0) ? unreachable() : true) ? ((0 < $k) ? in_assert$out(Asserted(1)) : in_assert$out(Asserted(500))) : unreachable())->$this->n <= 100)
+  help: every law handed a 'Asserted' assumes 'kept' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_a_build_leaves_out.eco:10:14
+
+  Where the search for 'Asserted::in_assert::kept' stopped, it still had to show (in_assert(Asserted(x2), $k)->$this->n <= 100).
+
+   9 | 
+  10 |     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+     :              ^^^^^^^^^
+  11 |     function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+
+  note: known there: (x2 <= 100)
+
+[error] InvariantNotEstablished  a_stop_a_build_leaves_out.eco:11:14
+
+  The method 'Asserted::in_step(int32)' is not shown to keep the invariant 'kept' of 'Asserted'.
+
+  10 |     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+  11 |     function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+     :              ^^^^^^^
+  12 |     function in_every_build(int32 $k) : void { $this->n = 500; if (positive($k) && $k > 0) { $this->n = 1; } }
+
+  note: stuck on: (((($k <= 0) ? unreachable() : true) ? ((0 < $k) ? in_step$out(Asserted(1)) : in_step$out(Asserted(500))) : unreachable())->$this->n <= 100)
+  help: every law handed a 'Asserted' assumes 'kept' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_a_build_leaves_out.eco:11:14
+
+  Where the search for 'Asserted::in_step::kept' stopped, it still had to show (in_step(Asserted(x2), $k)->$this->n <= 100).
+
+  10 |     function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+  11 |     function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+     :              ^^^^^^^
+  12 |     function in_every_build(int32 $k) : void { $this->n = 500; if (positive($k) && $k > 0) { $this->n = 1; } }
+
+  note: known there: (x2 <= 100)
+
+[error] InvariantBroken  a_stop_a_build_leaves_out.eco:23:14
+
+  The method 'Looped::in_measure(int32)' breaks the invariant 'kept' of 'Looped'.
+
+  22 | 
+  23 |     function in_measure(int32 $k) : void
+     :              ^^^^^^^^^^
+  24 |     {
+
+  note: it does for $this = Looped(0), $k = 0
+
+3 errors, nothing was compiled.

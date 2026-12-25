@@ -1,0 +1,7 @@
+flags: --track-allocations
+
+--- OUT --->
+string map true 15
+ordered true 15 50 and again long enough for a heap
+int map true 15
+struct map true 15

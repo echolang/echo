@@ -1,0 +1,20 @@
+// a shift or a mask by a literal is the division, remainder or product it computes
+
+function high(uint32 $x) : uint32
+{
+    return $x >> 4;
+}
+
+function low(uint32 $x) : uint32
+{
+    return $x & 15;
+}
+
+function scaled(uint64 $x) : uint64
+{
+    return $x << 3;
+}
+
+law high::with_low(uint32 $x) => high($x) * 16 + low($x) == $x;
+law low::below_sixteen(uint32 $x) => low($x) < 16;
+law scaled::by_eight(uint64 $x) where $x < 0x1000000000000000 => scaled($x) == $x * 8;

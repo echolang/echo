@@ -1,0 +1,20 @@
+// a container's length and storage are its own code's to keep: written from outside the standard
+// library they reach past the elements, and every law reads a container as no longer than they say
+function sz(string::view $v) : usize
+{
+    return $v->size;
+}
+
+string $s = 'abc';
+string::view $v = $s->view();
+$v->size = 9223372036854775900;
+echo sz($v);
+
+array<int32> $a = [1, 2];
+slice<int32> $w = $a->sub();
+$w->len = 9223372036854775900;
+echo $w->count();
+
+unsafe {
+    $w->len = 1;
+}

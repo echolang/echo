@@ -1,0 +1,16 @@
+// `$o->p->me(run())->next(run())`: the object a method answers is a value, and what stands in its own brackets
+// runs ahead of it. what is behind it is found once everything beside it ran
+struct Cell { public string $t; function set(string $s, int32 $n) : int32 { $this->t = $s; return $n; } const function get(int32 $n) : string { return "{$this->t} {$n}"; } }
+class Part { public Cell $c; public Part? $next = null; public array<Cell> $l;
+  constructor(string $t) { $this->c = Cell($t); $this->l = [Cell("{$t} a"), Cell("{$t} b")]; }
+  function me(int32 $n) : Part { $this->c->t = "{$this->c->t} me{$n}"; return $this; }
+  function other(string $s, int32 $n) : Part { return Part("{$s} {$n}"); } }
+class Hub { public Part $p; public array<Part> $ps; constructor() { $this->p = Part("first, on the heap"); $this->ps = [Part("p0 on the heap"), Part("p1 on the heap")]; }
+  function swap(int32 $n) : int32 { $this->p = Part("swapped {$n}, on the heap"); for (int32 $i = 0; $i < 30; $i++) { $this->ps[] = Part("grown {$i} on the heap"); } $this->ps[1] = Part("one again {$n}"); return $n; } }
+function f1() : void { $h = Hub(); echo $h->p->me($h->swap(1))->c->get($h->swap(2)); echo $h->p->c->t; }
+function f2() : void { $h = Hub(); echo $h->ps[1]->me($h->swap(1))->l[1]->get($h->swap(2)); }
+function f3() : void { $h = Hub(); echo $h->ps[1]->other($h->p->c->t, $h->swap(1))->c->get($h->swap(2)); }
+function f4() : void { $h = Hub(); $h->p->me($h->swap(1))->c->t = "written {$h->swap(3)}"; echo $h->p->c->t; $h->ps[1]->me($h->swap(4))->l[0]->t = "again"; echo $h->ps[1]->l[0]->t; }
+function f5() : void { $h = Hub(); echo $h->ps[0]->me($h->swap(1))->me($h->swap(2))->c->get(7); echo $h->ps[1]->me(1)->next?->c->get($h->swap(5)) ?? 'none'; }
+function f6() : void { $h = Hub(); $h->p->me($h->swap(1))->next = Part("next {$h->swap(8)}"); echo $h->p->next?->c->get(1) ?? 'none'; echo $h->p->me(2)->next?->c->get($h->swap(5)) ?? 'none'; }
+f1(); f2(); f3(); f4(); f5(); f6(); echo mem::live_allocations();

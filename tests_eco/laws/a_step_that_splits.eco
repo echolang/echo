@@ -1,0 +1,40 @@
+// a step of a proof, and a premise of a law it applies, is searched for as a goal of its own: it splits on
+// the tests it makes, where the facts alone decide none of them
+
+function width(uint8 $lead) : usize
+{
+    if ($lead < 128) {
+        return 1;
+    }
+    if ($lead < 224) {
+        return 2;
+    }
+    if ($lead < 240) {
+        return 3;
+    }
+    return 4;
+}
+
+law width::of_the_basic_plane(uint32 $cp) where $cp >= 2048, $cp < 65536 => width((224 | ($cp >> 12)) as uint8) <= 3
+{
+    assert(width((224 | ($cp >> 12)) as uint8) == 3);
+}
+
+law width::names_the_room(uint8 $lead, usize $room) where width($lead) <= 3, $room >= 3 => width($lead) <= $room;
+
+// the premise is shown at the lead byte, not written as a step
+law width::fits_three(uint32 $cp) where $cp >= 2048, $cp < 65536 => width((224 | ($cp >> 12)) as uint8) <= 3
+{
+    width::names_the_room((224 | ($cp >> 12)) as uint8, 3);
+}
+
+// one scalar past the plane has a wider lead
+law width::one_too_many(uint32 $cp) where $cp >= 2048, $cp <= 65536 => width((224 | ($cp >> 12)) as uint8) <= 4
+{
+    assert(width((224 | ($cp >> 12)) as uint8) == 3);
+}
+
+law width::premise_that_fails(uint32 $cp) where $cp >= 2048, $cp <= 65536 => width((224 | ($cp >> 12)) as uint8) <= 4
+{
+    width::names_the_room((224 | ($cp >> 12)) as uint8, 3);
+}

@@ -1,0 +1,58 @@
+// a law of the standard library is lent to a law that reaches the function it is about, and read at
+// the call: what `str::lpad`'s laws say of the width answers `integer::appends` at the end of its
+// longest path, where reading the pad's body and loop as well runs out of depth
+
+// the INTEGER at `$at`, appended to `$out` as 32 bytes, and where the next element starts. null when
+// it is not minimal, not positive, or longer than 32 bytes
+function integer(const string& $der, usize $at, string& $out) : usize?
+{
+    if ($at + 2 > $der->size() || $der->byte($at) != 2) {
+        return null;
+    }
+
+    usize $len = $der->byte($at + 1) as usize;
+    usize $start = $at + 2;
+
+    if ($len == 0 || $start + $len > $der->size()) {
+        return null;
+    }
+
+    uint8 $first = $der->byte($start);
+
+    if ($first >= 128) {
+        return null;
+    }
+
+    if ($first == 0 && ($len == 1 || $der->byte($start + 1) < 128)) {
+        return null;
+    }
+
+    usize $end = $start + $len;
+
+    if ($first == 0) {
+        $start = $start + 1;
+    }
+    if ($end - $start > 32) {
+        return null;
+    }
+
+    $out->append(str::lpad($der->sub($start, $end - $start), 32, 0));
+    return $end;
+}
+
+// what `integer` did to `$out`, for a law to read
+function grew(const string& $der, usize $at, string $out) : bool
+{
+    usize $before = $out->size();
+    usize? $next = integer($der, $at, $out);
+    return $next == null || $out->size() == $before + 32;
+}
+
+law integer::appends(string $der, usize $at, string $out) where $at <= $der->size() => grew($der, $at, $out);
+
+test integers
+{
+    string $out = 'r';
+    assert((integer("\x02\x01\x07", 0, $out) ?? 0) == 3);
+    assert($out->size() == 33);
+}

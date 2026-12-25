@@ -1,0 +1,11 @@
+// the same with the value moved in: it ends once, on either way
+struct Gate { public int32 $id; destructor() { echo "end {$this->id}"; } }
+enum E { case none; case at(usize $n); }
+function go(E $e, mv Gate $new) : int32
+{
+    array<Gate> $gates = array<Gate>();
+    $gates[] = Gate(1);
+    $gates[match ($e) { .none => { return 0; }, .at($n) => $n, }] = mv $new;
+    return $gates[0]->id;
+}
+echo go(.at(0), Gate(2)); echo go(.none, Gate(3));

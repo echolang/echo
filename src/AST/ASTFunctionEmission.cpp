@@ -1,4 +1,5 @@
 #include "AST/ASTFunctionEmission.h"
+#include "AST/ASTLawCarrier.h"
 #include "AST/ASTModule.h"
 #include "AST/FunctionDeclNode.h"
 
@@ -15,8 +16,14 @@ AST::FunctionEmission AST::function_emission_kind(const AST::FunctionDeclNode *d
         return FunctionEmission::t_no_symbol;
     }
 
-    // checked and never run, so ahead of every arm that could hand one a symbol
-    if (decl->is_law_or_proof()) {
+    // checked and never run, so ahead of every arm that could hand one a symbol. a `law function` is the
+    // same: only a law reads it, and an instance carries the flag its template had
+    if (decl->is_law_or_proof() || decl->is_specification) {
+        return FunctionEmission::t_no_symbol;
+    }
+
+    // what a generic law is proven of in a type parameter's place exists for that law alone
+    if (AST::is_over_law_carrier(*decl)) {
         return FunctionEmission::t_no_symbol;
     }
 
@@ -77,6 +84,11 @@ bool AST::declaration_owes_a_body(const AST::FunctionDeclNode *decl)
 
     // its parser plants the body, and has already reported one it could not read
     if (decl->is_law_or_proof()) {
+        return false;
+    }
+
+    // a law carrier's answer stands for whatever answers the requirement in the parameter's place
+    if (decl->answers_for_carrier) {
         return false;
     }
 

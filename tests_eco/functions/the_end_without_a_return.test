@@ -1,0 +1,8 @@
+expect: fail
+
+--- OUT --->
+11
+2
+3
+fatal error: the end of 'wide' was reached without a return
+  at the_end_without_a_return.eco:11

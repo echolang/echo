@@ -1,0 +1,52 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/law_fits.eco::keep::all
+proven  main/law_fits.eco::fill::some
+proven  main/law_fits.eco::tag
+proven  main/law_fits.eco::number
+unproven  main/law_fits.eco::fill::any
+unproven  main/law_fits.eco::joined
+proven  main/law_fits.eco::Two::digest_fits
+proven  main/law_fits.eco::kept
+6 laws proven, 2 not proven
+[error] LawSearchSpent  law_fits.eco:59:5
+
+  The law 'fill::any' is not proven: its search spent every step a search may take.
+
+  58 | // nothing shows any of these
+  59 | law fill::any(usize $n) => law::fits(fill($n));
+     :     ^^^^
+  60 | law joined(string $a, string $b) => law::fits($a->concat($b));
+
+  note: the bound is a count, so the answer is the same on every machine
+  help: a proof body that splits the cases or applies another law leaves less to search for
+
+[error] LawNotProven  law_fits.eco:60:5
+
+  The law 'joined' could not be proven.
+
+  59 | law fill::any(usize $n) => law::fits(fill($n));
+  60 | law joined(string $a, string $b) => law::fits($a->concat($b));
+     :     ^^^^^^
+  61 | 
+
+  note: stuck on: (fits<sequence<uint8>>(cat<sequence<uint8>>($a, $b)) && (count<sequence<uint8>>(cat<sequence<uint8>>($a, $b)) < 9223372036854775808))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[info] LawStoppedWith  law_fits.eco:60:5
+
+  Where the search for 'joined' stopped, it still had to show (count<sequence<uint8>>(cat<sequence<uint8>>($a, $b)) < 9223372036854775808).
+
+  59 | law fill::any(usize $n) => law::fits(fill($n));
+  60 | law joined(string $a, string $b) => law::fits($a->concat($b));
+     :     ^^^^^^
+  61 | 
+
+  note: known there: (count<sequence<uint8>>($b) < 9223372036854775808)
+  note: known there: fits<sequence<uint8>>($b)
+  note: known there: (count<sequence<uint8>>($a) < 9223372036854775808)
+  note: known there: fits<sequence<uint8>>($a)
+
+2 errors, nothing was compiled.

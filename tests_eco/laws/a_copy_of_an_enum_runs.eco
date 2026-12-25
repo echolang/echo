@@ -1,0 +1,51 @@
+// the same program, run: what the laws beside it say of a copy is what it prints
+enum List { case nil; indirect case cons(int64 $v, List? $next); }
+
+struct Hold { public Value $v; public Value? $o; public int32 $n; }
+
+enum Value
+{
+    case number(int64 $a, int64 $b);
+    case text(string $s);
+    case pair(fixed_array<int64, 2> $two);
+    indirect case far(fixed_array<int64, 2> $two, List? $rest);
+}
+
+function copied(const Value& $v) : Value { Value $c = $v; return $c; }
+law copied::same(const Value& $v) => copied($v) === $v;
+
+function key(const Value& $v) : int64
+{
+    return match ($v) {
+        .number($a, $b) => $a,
+        .text($s) => 1 as int64,
+        .pair($two) => $two[1],
+        .far($two, $rest) => $two[0] ^ front($rest),
+    };
+}
+
+function front(const List?& $l) : int64
+{
+    $k = guard $l else { return 0; };
+    return match ($k) { .nil => 0 as int64, .cons($v, $next) => $v };
+}
+
+law key::of_a_copy(const Value& $v) => key(copied($v)) == key($v);
+function only(int64 $x) : List? { return List::cons($x, null); }
+law front::of_one(int64 $x) => front(only($x)) == $x;
+
+function put(Hold $h, Value $v) : Hold { $h->o = $h->v; $h->v = $v; return $h; }
+law put::keeps(const Hold& $h, const Value& $v) => put($h, $v)->v === $v && put($h, $v)->n == $h->n;
+law put::remembers(const Hold& $h, const Value& $v) => key(put($h, $v)->o ?? $v) == key($h->v);
+
+function show(Value $a, Value $b) : void
+{
+    $h = put(Hold($a, null, 4), $b);
+    echo key($h->v) == key($b) && key($h->o ?? $b) == key($a) && $h->n == 4;
+    echo key(copied($a)) == key($a);
+}
+
+show(.number(5, 6), .far([1, 2], List::cons(8, null)));
+show(.far([1, 2], List::cons(8, List::nil)), .text('t'));
+show(.pair([3, 4]), .number(1, 2));
+show(.text('t'), .pair([3, 4]));

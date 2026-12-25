@@ -1,0 +1,89 @@
+// a write through an address of another type reaches the storage it was made from: no law reads what was
+// there before, in one function, across calls, in a holder, or in a container
+struct Holder
+{
+    public ptr<uint8> $at;
+}
+
+struct Pair
+{
+    public int32 $a;
+    public int32 $b;
+}
+
+function same() : uint32
+{
+    uint32 $v = 7;
+    ptr<uint8> $p = ptr<uint8>(&$v);
+    $p:$[0] = 1;
+    return $v;
+}
+
+function poke(ptr<uint8> $p) : int32
+{
+    $p:$[0] = 1;
+    return 5;
+}
+
+function poke_borrow(uint32& $v) : int32
+{
+    ptr<uint8> $p = ptr<uint8>(&$v);
+    $p:$[0] = 1;
+    return 5;
+}
+
+function called() : uint32
+{
+    uint32 $v = 7;
+    poke(ptr<uint8>(&$v));
+    return $v;
+}
+
+function lent() : uint32
+{
+    uint32 $v = 7;
+    int32 $answer = poke_borrow($v);
+    return $v;
+}
+
+function held() : uint32
+{
+    uint32 $v = 7;
+    Holder $h = Holder(ptr<uint8>(&$v));
+    $h->at:$[0] = 1;
+    return $v;
+}
+
+function element() : uint32
+{
+    array<uint32> $a = [7, 8];
+    ptr<uint8> $p = $a->data() as ptr<uint8>;
+    $p:$[0] = 1;
+    return $a[0];
+}
+
+function copied() : uint32
+{
+    uint32 $v = 7;
+    uint32 $w = 1;
+    mem::copy<uint8>(ptr<uint8>(&$v), ptr<uint8>(&$w), 4);
+    return $v;
+}
+
+// eight bytes read as one number are not the first field widened
+function wide() : int64
+{
+    Pair $pair = Pair(1, 1);
+    ptr<int64> $p = ptr<int64>(&$pair);
+    return $p:$[0];
+}
+
+law same::kept() => same() == 7;
+law called::kept() => called() == 7;
+law lent::kept() => lent() == 7;
+law held::kept() => held() == 7;
+law element::kept() => element() == 7;
+law copied::kept() => copied() == 7;
+law wide::one() => wide() == 1;
+
+echo same() + called() + lent() + held() + element() + copied();

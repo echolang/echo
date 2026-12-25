@@ -24,6 +24,7 @@ namespace AST
         void run();
 
         void visitFunctionCallExpr(FunctionCallExprNode &node) override;
+        void visit_indirect_call_expr(IndirectCallExprNode &node) override;
 
         // the *body* half of the rule. a `read` parameter promises the region it names is only read,
         // and until something checks that, the promise is a comment: `const` is a per-level flag, so
@@ -57,17 +58,18 @@ namespace AST
         const VarDeclNode *read_parameter_reached_by(ExprNode *expr) const;
 
         // does this argument hand a `read` region somewhere that could write it?
-        void check_read_escape(FunctionCallExprNode &node, size_t index);
+        void check_read_escape(ExprNode &node, size_t index);
 
-        // the pairwise check over one settled call. separate from the visit so the descent and the
-        // rule are not one function, and so a second asker - an indirect call, once a callable value
-        // can carry effects - has something to call
-        void check_call(FunctionCallExprNode &node);
+        // what the callee does to an argument, off its declaration or off the type it is called through
+        static AccessEffect effect_at(const ExprNode &call, size_t index);
+
+        // the pairwise check over one settled call of either kind
+        void check_call(ExprNode &node);
 
         // the sentence, the second location and the remedy for one refused pair. built here rather
         // than in the issue so that the issue stays a value with no knowledge of declarations
         void report_conflict(
-            FunctionCallExprNode &node,
+            ExprNode &node,
             size_t first,
             size_t second,
             AccessEffect first_effect,

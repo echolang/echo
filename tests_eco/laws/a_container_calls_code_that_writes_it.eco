@@ -1,0 +1,81 @@
+// what a container calls while it works may write the container. no law speaks of a type or a sort like that
+struct Loud
+{
+    static array<Loud> $all;
+    public int32 $n;
+
+    constructor(int32 $n) { $this->n = $n; }
+
+    constructor(const Loud& $other)
+    {
+        $this->n = $other->n;
+        Loud::$all->truncate(0);
+    }
+}
+
+struct Key
+{
+    static map<Key, int32> $by;
+    public int32 $n;
+}
+
+operator (const Key& $a) == (const Key& $b) : bool
+{
+    Key::$by->clear();
+    return $a->n == $b->n;
+}
+
+extension Key
+{
+    function hash::of(const Key& $key) : uint64
+    {
+        Key::$by->clear();
+        return hash::of($key->n);
+    }
+}
+
+struct Numbers { static array<int32> $all; }
+
+// a written copy
+function doubled(const array<Loud>& $list) : usize
+{
+    array<Loud> $twice = $list;
+    $twice->extend($list);
+    return $twice->count();
+}
+
+law doubled::counts_twice(array<Loud> $list) => doubled($list) == $list->count() * 2;
+
+// a written comparison and a written hash
+function seated(map<Key, int32>& $by, Key $key) : bool
+{
+    $by[$key] = 1;
+    return $by->has($key);
+}
+
+law seated::finds_it(map<Key, int32> $by, Key $key) => seated($by, $key);
+
+function found(const array<Key>& $list, Key $key) : bool
+{
+    foreach ($list as const &$one) {
+        if ($one == $key) {
+            return $list->count() > 0;
+        }
+    }
+
+    return true;
+}
+
+law found::is_held(array<Key> $list, Key $key) => found($list, $key);
+
+// a comparator
+function sorted(array<int32> $list) : usize
+{
+    $list->sort(by: function(const int32& $a, const int32& $b) : ordering { Numbers::$all->clear(); return $a <=> $b; });
+    return $list->count();
+}
+
+law sorted::keeps_the_count(array<int32> $list) => sorted($list) == $list->count();
+
+// and beside them one with none of it
+law a_copy_is_as_long(array<int32> $list) => $list->clone()->count() == $list->count();

@@ -13,12 +13,14 @@
 #include "AST/ASTMemberLookup.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTSourceToken.h"
 #include "AST/AssignNode.h"
 #include "AST/ConstantDataExprNode.h"
 #include "AST/ExprNode.h"
 #include "AST/LiteralValueNode.h"
 #include "AST/ScopeNode.h"
+#include "AST/StaticPropertyExprNode.h"
 #include "AST/TypeNode.h"
 #include "AST/VarDeclNode.h"
 #include "AST/VarNode.h"
@@ -31,6 +33,29 @@
 
 namespace AST
 {
+
+namespace
+{
+    // an element naming a variable, or calling something, may read the storage the literal is going to
+    class StorageReads : public RecursiveVisitor
+    {
+    public:
+        bool found = false;
+
+        void visitVarRef(VarRefNode &) override { found = true; }
+        void visitFunctionCallExpr(FunctionCallExprNode &) override { found = true; }
+        void visit_static_property(StaticPropertyExprNode &) override { found = true; }
+        void visitFunctionDecl(FunctionDeclNode &) override {}
+    };
+
+    bool literal_reads_storage(CollectionLiteralExprNode &literal)
+    {
+        StorageReads reads;
+        literal.accept(reads);
+
+        return reads.found;
+    }
+}
 
 CollectionLiteralExpansion::CollectionLiteralExpansion(
     Module &module,
@@ -153,7 +178,7 @@ bool CollectionLiteralExpansion::settle_destination_type(
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(destination.literal->token_bracket),
                     fmt::format(
-                        "nothing ever said what '{}' holds - a {} literal takes its type from "
+                        "nothing ever said what '{}' holds - its {} literal takes its type from "
                         "where it is going, and this destination never became concrete.",
                         destination.decl->token_varname.value(),
                         destination.literal->kind_spelling()));
@@ -267,6 +292,7 @@ void CollectionLiteralExpansion::emit_index_assign(
     auto &assign = _module.nodes.emplace_back<AssignNode>(
         &slot_expr, value, literal.token_bracket);
     assign.is_initialization = true;
+    assign.fills_literal = true;
 
     appends.push_back(make_ref(assign));
 }
@@ -335,6 +361,8 @@ bool CollectionLiteralExpansion::build_expansion(
                         array->elements.size(), type.get_type_desciption(), *fill.length));
                 return false;
             }
+
+            into.literal_fills = array->elements.size();
         }
 
         if (fill.kind == CollectionFill::Kind::t_append
@@ -542,7 +570,11 @@ bool CollectionLiteralExpansion::expand_statement(
         // a `T&` parameter is storage, but mint_constructor asks has_property_layout of
         // the dest type and a borrow has none - `$o = [3, 4]` then left the literal in
         // the tree with expansion_decided set. hoist fills an array and assigns through
-        const bool in_place = !destination_type.is_const()
+        // a variable holding a value already is filled in place only where no element could read it, and
+        // a `T[N]` never: it has no constructor to start again from
+        const bool in_place = (destination.declares
+                || (!destination_type.is_inline_array() && !literal_reads_storage(*destination.literal)))
+            && !destination_type.is_const()
             && !parameter_auto_borrows(destination_type)
             && destination.literal->bound_type.has_value()
             && *destination.literal->bound_type == implicit_conversion_target(destination_type);

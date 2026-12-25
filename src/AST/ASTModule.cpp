@@ -36,14 +36,17 @@ AST::TokenizedFile AST::Module::tokenize(
     const AST::Module::TokenFilter &filter
 )
 {
+    const size_t start = tokens.size();
+    lex(lexer, file, tokens, filter);
+
+    return add_tokenized(file, start, tokens.size());
+}
+
+void AST::Module::lex(Lexer &lexer, AST::File &file, TokenCollection &into, const AST::Module::TokenFilter &filter)
+{
     // throw an error if the file content is not available
     if (!file.content.has_value()) {
         throw std::runtime_error("Cannot tokenize a file without content");
-    }
-
-    // sanity check that the given file is actually allocated in this module
-    if (file.module != this) {
-        throw std::runtime_error("Cannot tokenize a file that is not in this module");
     }
 
     // the lexer knows nothing about custom operators, deliberately. a declared symbol is a
@@ -51,7 +54,7 @@ AST::TokenizedFile AST::Module::tokenize(
     // so there is nothing to pre-scan here and nothing to re-lex - which is also what lets a
     // symbol declared in one file be used in another, since the operator table is filled by the
     // module's first parse pass rather than per file at lex time
-    size_t startindex = tokens.size();
+    const size_t start = into.size();
 
     // the collection stamps this onto every push; a throw from the lexer must not leave it set
     struct AppendingFile
@@ -68,25 +71,31 @@ AST::TokenizedFile AST::Module::tokenize(
         }
     };
 
-    AppendingFile stamp(tokens, &file);
-    lexer.tokenize(tokens, file.content.value());
+    AppendingFile stamp(into, &file);
+    lexer.tokenize(into, file.content.value());
 
-    // **between lexing and the slice**, which is the whole of why the filter is a parameter here rather
+    // **before the file's slice is measured**, which is the whole of why the filter is a parameter here rather
     // than something a caller does afterwards: a slice measured first and filtered second would name
     // tokens that are no longer at those indices
     if (filter) {
         AST::TokenFilterRefusal refusal;
 
-        if (!filter(tokens, startindex, refusal)) {
+        if (!filter(into, start, refusal)) {
             throw TokenFilterException(std::move(refusal), &file);
         }
     }
+}
 
-    size_t endindex = tokens.size();
+AST::TokenizedFile AST::Module::add_tokenized(AST::File &file, size_t start, size_t end)
+{
+    // sanity check that the given file is actually allocated in this module
+    if (file.module != this) {
+        throw std::runtime_error("Cannot tokenize a file that is not in this module");
+    }
 
     _tokenized_files.push_back(TokenizedFile {
         .file = &file,
-        .token_slice = tokens.slice(startindex, endindex)
+        .token_slice = tokens.slice(start, end)
     });
 
     return _tokenized_files.back();

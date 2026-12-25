@@ -1,0 +1,17 @@
+// where a search ends without a proof, the facts its branch held there are named beside the stop
+
+enum Nat
+{
+    case zero;
+    indirect case succ(Nat $pred);
+}
+
+function add(const Nat& $a, const Nat& $b) : Nat
+{
+    return match ($a) {
+        Nat::zero => $b,
+        Nat::succ($p) => Nat::succ(add($p, $b)),
+    };
+}
+
+law commutes_past_zero(const Nat& $x, const Nat& $y) where $y !== Nat::zero => add($x, $y) === add($y, $x);

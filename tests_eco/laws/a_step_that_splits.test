@@ -1,0 +1,29 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/a_step_that_splits.eco::width::of_the_basic_plane
+proven  main/a_step_that_splits.eco::width::names_the_room
+proven  main/a_step_that_splits.eco::width::fits_three
+unproven  main/a_step_that_splits.eco::width::one_too_many
+unproven  main/a_step_that_splits.eco::width::premise_that_fails
+3 laws proven, 2 not proven
+[error] ProofStepNotShown  a_step_that_splits.eco:34:5
+
+  This does not follow from what is known here: (3 == ((((224 | ($cp >> 12)) as uint8) < 128) ? 1 : ((((224 | ($cp >> 12)) as uint8) < 224) ? 2 : ((((224 | ($cp >> 12)) as uint8) < 240) ? 3 : 4))))
+
+  33 | {
+  34 |     assert(width((224 | ($cp >> 12)) as uint8) == 3);
+     :     ^^^^^^
+  35 | }
+
+[error] LawPremiseNotShown  a_step_that_splits.eco:39:12
+
+  'width::names_the_room' is applied here, and its premise (((((224 | ($cp >> 12)) as uint8) < 128) ? 1 : ((((224 | ($cp >> 12)) as uint8) < 224) ? 2 : ((((224 | ($cp >> 12)) as uint8) < 240) ? 3 : 4))) <= 3) is not known to hold.
+
+  38 | {
+  39 |     width::names_the_room((224 | ($cp >> 12)) as uint8, 3);
+     :            ^^^^^^^^^^^^^^
+  40 | }
+
+2 errors, nothing was compiled.

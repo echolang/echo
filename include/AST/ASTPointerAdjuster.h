@@ -38,6 +38,8 @@ namespace AST
         // and the four that are not about a destination at all
         void visitFunctionDecl(FunctionDeclNode &node) override;
         void visitBinaryExpr(BinaryExprNode &node) override;
+        void visitTypeCast(TypeCastNode &node) override;
+        void visit_optional_chain(OptionalChainExprNode &node) override;
         void visit_release(ReleaseNode &node) override;
         void visit_const_if(ConstIfNode &node) override;
         void visit_const_expr(ConstExprNode &node) override;
@@ -83,6 +85,9 @@ namespace AST
         // callee's signature for an indirect one, which is the only difference between the two
         template <typename WantedAt>
         void adjust_call_arguments(std::vector<ExprNode *> &arguments, WantedAt wanted_at);
+
+        // a written cast from an address to an address converts the address itself
+        bool cast_keeps_address(const TypeCastNode &node) const;
 
         // erases a `:$` marker, leaving the operand as a place whose value is the pointer
         // reports here, where the type is finally concrete, when there is nothing to peel

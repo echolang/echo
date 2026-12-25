@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_temporary_nobody_else_names.eco::answered::holds
+proven  main/a_temporary_nobody_else_names.eco::element::holds
+2 laws proven

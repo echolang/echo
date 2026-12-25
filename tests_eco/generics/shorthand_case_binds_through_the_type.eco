@@ -1,0 +1,18 @@
+// a leading-dot case at a parameter of a generic type whose own type names the parameter: `<...>` or the other arguments bind it
+enum O<T> { case a; case b(T $t); }
+struct G<B> { public O<B> $r; }
+function g<T>(O<T> $o) : int32 { return 1; }
+function k<T>(T $x, O<T> $o) : T { return match ($o) { .a => $x, .b($t) => $t }; }
+echo k(5, .b(3));
+echo k('x', .a);
+int64 $big = 4; echo k($big, .b(9));
+function in<T>(T $x) : int32 { $q = G<T>(.b($x)); return match ($q->r) { .a => 0, .b($t) => 8 }; }
+echo in('s');
+echo in(3);
+$u = G(.b(3));
+echo match ($u->r) { .a => 0, .b($t) => $t };
+struct Row<T> { public T $a; public O<T> $c; }
+$row = Row<int8>(2, .a);
+echo $row->a;
+function f<B>(result<int32, B> $r) : int32 { return $r->unwrap(); }
+echo f<int32>(.ok(4));

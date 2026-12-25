@@ -1,0 +1,17 @@
+mode: test
+flags: --prove
+expect: fail
+
+--- OUT --->
+[error] LawRefuted  a_whole_write_keeps_no_field.eco:26:5
+
+  The law 'rewind::keeps_limit' is false.
+
+  25 | 
+  26 | law rewind::keeps_limit(Cursor $c, uint32 $n) => keepsLimit($c, $n);
+     :     ^^^^^^
+  27 | 
+
+  note: it fails for $c = Cursor(1, 0), $n = 0
+
+1 error, nothing was compiled.

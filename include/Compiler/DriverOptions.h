@@ -8,6 +8,7 @@
 #include "Compiler/CompilerOptions.h"
 #include "Compiler/TerminalCapabilities.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -125,6 +126,9 @@ namespace Compiler
         bool approve_specifications = false;
         bool audit = false;
         std::filesystem::path emit_obligations;
+
+        // `prove` and `test --prove`: the bytes the law checker may hold, 0 for its default
+        std::uint64_t checker_memory = 0;
 
         // `install` only, and stated only: empty means no `--dir`
         // Compiler::resolve_install_dir is the arm order

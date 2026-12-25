@@ -23,12 +23,13 @@ operator (const Named& $a) < (const Named& $b) : bool
 struct Box<T> : ordered<Box<T>>
 {
     public T $v;
+    public float64 $weight;
 
-    unsafe law irreflexive 'a generic conformer is not checked';
-    unsafe law transitive 'a generic conformer is not checked';
+    unsafe law irreflexive 'float fields are outside what a law can read';
+    unsafe law transitive 'float fields are outside what a law can read';
 }
 
 operator<T> (const Box<T>& $a) < (const Box<T>& $b) : bool
 {
-    return false;
+    return $a->weight < $b->weight;
 }

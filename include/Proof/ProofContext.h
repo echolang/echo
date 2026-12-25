@@ -58,6 +58,9 @@ namespace Proof
 
         bool out_of_fuel() const { return _fuel == 0 || _too_deep; }
 
+        // how many steps it has taken, what it cost to ask it
+        size_t steps() const { return _steps; }
+
     private:
         enum class Reach : uint8_t
         {
@@ -157,6 +160,7 @@ namespace Proof
         size_t _in_order = 0;
 
         // shared by a nested evaluation, which the order facts start, above the frames of the one it is inside
+        size_t _steps = 0;
         std::vector<Frame> _frames;
         std::vector<Entry> _entries;
 

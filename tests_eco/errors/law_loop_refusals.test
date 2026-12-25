@@ -2,6 +2,10 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unprovable  main/law_loop_refusals.eco::conditional
+unprovable  main/law_loop_refusals.eco::aliased
+unproven  main/law_loop_refusals.eco::count_up::counts
+0 laws proven, 3 not proven
 [error] LawReachesUnprovable  law_loop_refusals.eco:46:5
 
   The law 'conditional' cannot be checked: it reaches a call to 'bumped', which writes through an argument, where it may not run in 'sometimes'.
@@ -18,7 +22,7 @@ expect: fail
 
 [error] LawReachesUnprovable  law_loop_refusals.eco:47:5
 
-  The law 'aliased' cannot be checked: it reaches a call to 'swap', which writes through '$x' and is lent it again in 'swapped_with_itself'.
+  The law 'aliased' cannot be checked: it reaches a call to 'swap', which writes through '$x' and is handed something else that names it in 'swapped_with_itself'.
 
   46 | law conditional(uint32 $x) => sometimes($x) >= 0;
   47 | law aliased(uint32 $x) => swapped_with_itself($x) == $x;

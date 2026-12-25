@@ -1,0 +1,6 @@
+--- OUT --->
+abc
+--- IR --->
+CHECK-NOT: spelled_back
+CHECK: define i32 @main(
+CHECK-NOT: spelled_back

@@ -1,0 +1,10 @@
+// the first entry is a bracket, whose type a later round knows
+function f(const array<int32>& $a) : void
+{
+    foreach ([$a[0], $a[1]] as $x) {
+        echo $x;
+    }
+}
+
+f([1, 2]);
+echo mem::live_allocations();

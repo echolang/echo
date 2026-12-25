@@ -1,0 +1,22 @@
+// a match over elements beside an argument that grows the list they lie in
+struct Row { public int32 $id; public string $name; }
+enum Pick { case first; case second; }
+
+function grow(array<Row>& $rows) : int32
+{
+    for (int32 $i = 0; $i < 100; $i++) {
+        $rows[] = Row($i, "row {$i}, a text on the heap");
+    }
+
+    return 1;
+}
+
+function show(const Row& $r, int32 $n) : string { return "{$r->id} {$r->name} {$n}"; }
+
+array<Row> $rows = [Row(7, "seven, a text on the heap"), Row(8, "eight, a text on the heap")];
+Pick $p = .second;
+echo show($rows[1], grow($rows));
+
+$rows = [Row(7, "seven, a text on the heap"), Row(8, "eight, a text on the heap")];
+echo show(match ($p) { .first => $rows[0], .second => $rows[1], }, grow($rows));
+echo mem::live_allocations();

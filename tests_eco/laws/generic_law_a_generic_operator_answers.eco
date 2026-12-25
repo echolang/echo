@@ -1,0 +1,32 @@
+// a law at carriers reads a requirement as the type's own answer. where the type's operator loses to a
+// generic one, or it conforms twice, the program's instance is what counts
+
+interface special<S> { const function tag() : int32; }
+
+struct Foo : contract::comparable<Foo>, special<Foo>
+{
+    public int32 $v;
+    public const function tag() : int32 { return 1; }
+}
+
+operator (const Foo& $a) < (const Foo& $b) : bool { return $a->v < $b->v; }
+operator<U: special<U>>(U& $a) < (U& $b) : bool { return true; }
+
+function less<T: contract::comparable<T>>(T $a, T $b) : bool { return $a < $b; }
+
+// false at Foo, whose `<` is the generic one there
+law less::irreflexive<T: contract::comparable<T>>(T $a) => !less<T>($a, $a);
+
+interface scaled<S, N> { operator (const S& $s) * (const N& $n) : int32; }
+
+struct Twice : scaled<Twice, int32>, scaled<Twice, int64> { public int32 $v; }
+
+operator (const Twice& $s) * (const int32& $n) : int32 { return 1; }
+operator (const Twice& $s) * (const int64& $n) : int32 { if ($n == 0) { die('no'); } return 1; }
+
+function scale<T: scaled<T, int64>>(T $t, int64 $n) : int32 { return $t * $n; }
+
+// false at Twice, by its second conformance
+law scale::answers<T: scaled<T, int64>>(T $t, int64 $n) => law::defined(scale<T>($t, $n));
+
+echo less<Foo>(Foo(1), Foo(1));

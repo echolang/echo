@@ -1,0 +1,15 @@
+// a constructor that does not establish the invariant is reported at the constructor, with the
+// values that break it, and every law that assumed it is not proven
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+
+    constructor(int32 $m)
+    {
+        $this->minutes = $m % 1440;
+    }
+}
+
+law hours(Clock $c) => $c->minutes / 60 < 24;

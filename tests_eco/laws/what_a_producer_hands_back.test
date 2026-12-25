@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/what_a_producer_hands_back.eco::Tally::next::above
+proven  main/what_a_producer_hands_back.eco::Tally::next::of_a_string
+proven  main/what_a_producer_hands_back.eco::Tally::constructor::counted
+proven  main/what_a_producer_hands_back.eco::Tally::$zero::counted
+4 laws proven

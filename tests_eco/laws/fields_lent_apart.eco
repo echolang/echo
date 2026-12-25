@@ -1,0 +1,47 @@
+// a call that writes one field of a local and reads another is lent two values, not one twice, and a
+// statement over a temporary reads as the temporary bound, then the call it was made for
+
+struct Sum
+{
+    public uint32 $total = 0;
+
+    public function add(const string& $bytes) : void
+    {
+        for (usize $i = 0; $i < $bytes->size(); $i = $i + 1) {
+            $this->total = $this->total + ($bytes->byte($i) as uint32);
+        }
+    }
+}
+
+struct Feed
+{
+    public Sum $sum = Sum();
+    public string $pending = '';
+
+    public function flush() : void
+    {
+        $this->sum->add($this->pending);
+    }
+}
+
+function twice(const string& $s) : string
+{
+    return $s->concat($s);
+}
+
+function fed(const string& $s) : uint32
+{
+    $f = Feed();
+
+    $f->pending = $s;
+    $f->flush();
+    $f->sum->add(twice($s));
+    return $f->sum->total;
+}
+
+law fed::abc() => fed('abc') == 882;
+
+test agrees
+{
+    assert(fed('abc') == 882);
+}

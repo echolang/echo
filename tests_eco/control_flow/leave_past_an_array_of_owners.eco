@@ -1,0 +1,22 @@
+// the end of a `T[N]` of owners is a loop of its own, inside the `break` or `continue` that unwinds past it
+class Gone { public int32 $n; constructor(int32 $n) { $this->n = $n; } destructor() { echo "end {$this->n}"; } }
+
+while (true)
+{
+    string[2] $c;
+    break;
+}
+
+for (int32 $i = 0; $i < 3; $i++)
+{
+    Gone[2] $two = [Gone($i * 10), Gone($i * 10 + 1)];
+    foreach (0 .. 2 as $j) {
+        string[2] $names = ['a', 'a text that is longer than the inline part'];
+        if ($j == 0) { continue; }
+        break;
+    }
+    if ($i == 0) { continue; }
+    break;
+}
+
+echo mem::live_allocations();

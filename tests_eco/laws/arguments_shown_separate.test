@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/arguments_shown_separate.eco::over::keeps
+proven  main/arguments_shown_separate.eco::grow::keeps
+proven  main/arguments_shown_separate.eco::wipe::keeps
+3 laws proven

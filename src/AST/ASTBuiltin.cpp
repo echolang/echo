@@ -75,8 +75,11 @@ namespace
             { "embed_bytes", AST::BuiltinKind::t_embed_bytes },
             { "attr_of", AST::BuiltinKind::t_attr_of },
             { "law_same", AST::BuiltinKind::t_law_same },
+            { "law_defined", AST::BuiltinKind::t_law_defined },
+            { "law_fits", AST::BuiltinKind::t_law_fits },
             { "law_decreases", AST::BuiltinKind::t_law_decreases },
             { "law_invariant", AST::BuiltinKind::t_law_invariant },
+            { "law_assert", AST::BuiltinKind::t_law_assert },
             { "source_here", AST::BuiltinKind::t_source_here },
             { "source_caller", AST::BuiltinKind::t_source_caller },
             { "framework_available", AST::BuiltinKind::t_framework_available },
@@ -124,7 +127,8 @@ bool AST::arguments_may_not_run(const FunctionCallExprNode &node)
 {
     const std::optional<BuiltinKind> kind = builtin_kind_of(node.decl);
 
-    return is_assert_call(node) || kind == BuiltinKind::t_law_invariant || kind == BuiltinKind::t_law_decreases;
+    return is_assert_call(node) || kind == BuiltinKind::t_law_invariant || kind == BuiltinKind::t_law_decreases
+        || kind == BuiltinKind::t_law_assert;
 }
 
 AST::BuiltinFoldability AST::builtin_foldability(AST::BuiltinKind kind)
@@ -204,8 +208,11 @@ AST::BuiltinFoldability AST::builtin_foldability(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
         case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_defined:
+        case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
+        case AST::BuiltinKind::t_law_assert:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -283,8 +290,11 @@ bool AST::builtin_never_returns(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
         case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_defined:
+        case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
+        case AST::BuiltinKind::t_law_assert:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -364,8 +374,91 @@ bool AST::builtin_owns_raw_storage(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
         case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_defined:
+        case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
+        case AST::BuiltinKind::t_law_assert:
+        case AST::BuiltinKind::t_source_here:
+        case AST::BuiltinKind::t_source_caller:
+        case AST::BuiltinKind::t_framework_available:
+            return false;
+    }
+
+    return false;
+}
+
+bool AST::builtin_writes_through(AST::BuiltinKind kind)
+{
+    // no tail: a builtin added without an arm is a compile error rather than a write nobody checks
+    switch (kind) {
+        case AST::BuiltinKind::t_take:
+        case AST::BuiltinKind::t_init:
+        case AST::BuiltinKind::t_atomic_store:
+        case AST::BuiltinKind::t_atomic_add:
+        case AST::BuiltinKind::t_atomic_sub:
+        case AST::BuiltinKind::t_atomic_exchange:
+        case AST::BuiltinKind::t_atomic_compare_exchange:
+        case AST::BuiltinKind::t_simd_store:
+            return true;
+
+        case AST::BuiltinKind::t_ref_count:
+        case AST::BuiltinKind::t_weak_count:
+        case AST::BuiltinKind::t_dprint:
+        case AST::BuiltinKind::t_die:
+        case AST::BuiltinKind::t_unwrap_abort:
+        case AST::BuiltinKind::t_exit:
+        case AST::BuiltinKind::t_stdio_write_failed:
+        case AST::BuiltinKind::t_cold_die:
+        case AST::BuiltinKind::t_assert:
+        case AST::BuiltinKind::t_crash_set_hook:
+        case AST::BuiltinKind::t_crash_take_hook:
+        case AST::BuiltinKind::t_crash_default_hook:
+        case AST::BuiltinKind::t_size_of:
+        case AST::BuiltinKind::t_align_of:
+        case AST::BuiltinKind::t_is_trivially_copyable:
+        case AST::BuiltinKind::t_is_integer:
+        case AST::BuiltinKind::t_needs_destruction:
+        case AST::BuiltinKind::t_integer_min:
+        case AST::BuiltinKind::t_integer_max:
+        case AST::BuiltinKind::t_type_id:
+        case AST::BuiltinKind::t_erased_from:
+        case AST::BuiltinKind::t_erased_retain:
+        case AST::BuiltinKind::t_erased_release:
+        case AST::BuiltinKind::t_assume:
+        case AST::BuiltinKind::t_alloc_bytes:
+        case AST::BuiltinKind::t_realloc_bytes:
+        case AST::BuiltinKind::t_free_bytes:
+        case AST::BuiltinKind::t_enum_indirect_free:
+        case AST::BuiltinKind::t_enum_indirect_alloc:
+        case AST::BuiltinKind::t_live_allocations:
+        case AST::BuiltinKind::t_process_argc:
+        case AST::BuiltinKind::t_hash_seed:
+        case AST::BuiltinKind::t_process_argv:
+        case AST::BuiltinKind::t_process_envp:
+        case AST::BuiltinKind::t_atomic_load:
+        case AST::BuiltinKind::t_atomic_fence:
+        case AST::BuiltinKind::t_simd_splat:
+        case AST::BuiltinKind::t_simd_load:
+        case AST::BuiltinKind::t_simd_select:
+        case AST::BuiltinKind::t_simd_bitmask:
+        case AST::BuiltinKind::t_simd_from_array:
+        case AST::BuiltinKind::t_simd_to_array:
+        case AST::BuiltinKind::t_abi_version:
+        case AST::BuiltinKind::t_abi_fingerprint:
+        case AST::BuiltinKind::t_abi_slot_count:
+        case AST::BuiltinKind::t_abi_symbol:
+        case AST::BuiltinKind::t_abi_slot_symbol:
+        case AST::BuiltinKind::t_abi_bind_unchecked:
+        case AST::BuiltinKind::t_embed_text:
+        case AST::BuiltinKind::t_embed_bytes:
+        case AST::BuiltinKind::t_attr_of:
+        case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_defined:
+        case AST::BuiltinKind::t_law_fits:
+        case AST::BuiltinKind::t_law_decreases:
+        case AST::BuiltinKind::t_law_invariant:
+        case AST::BuiltinKind::t_law_assert:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -453,8 +546,11 @@ std::optional<size_t> AST::builtin_message_index(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
         case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_defined:
+        case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
+        case AST::BuiltinKind::t_law_assert:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
@@ -531,8 +627,11 @@ bool AST::builtin_message_must_be_literal(AST::BuiltinKind kind)
         case AST::BuiltinKind::t_embed_bytes:
         case AST::BuiltinKind::t_attr_of:
         case AST::BuiltinKind::t_law_same:
+        case AST::BuiltinKind::t_law_defined:
+        case AST::BuiltinKind::t_law_fits:
         case AST::BuiltinKind::t_law_decreases:
         case AST::BuiltinKind::t_law_invariant:
+        case AST::BuiltinKind::t_law_assert:
         case AST::BuiltinKind::t_source_here:
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:

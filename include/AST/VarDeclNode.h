@@ -121,6 +121,16 @@ namespace AST
         // the temp dies with the statement, so a by-value argument takes it rather than a copy
         bool statement_temp = false;
 
+        // how many of the statements after this one write the elements of the `T[N]` literal it was
+        // declared with. 0 for every other declaration
+        size_t literal_fills = 0;
+
+        // it was written with an initializer that did not parse, which has a diagnostic of its own
+        bool initializer_refused = false;
+
+        // `Node $n = Node(&$n);`: the initializer is handed the storage it fills, so that is zeroed first
+        bool lent_to_its_initializer = false;
+
         // a law's `given` premise, planted as a local ahead of the claim. AST::law_statement_of reads it
         bool law_premise = false;
 
@@ -128,6 +138,10 @@ namespace AST
         // parameters point at the function too; `is_function_local` still excludes them via args.
         // rebound on clone, same as FunctionDeclNode::enclosing_function
         FunctionDeclNode *declaring_function = nullptr;
+
+        // a `match` subject standing where the statement may not reach it: the `bool` local that is true
+        // once this one was made, and that its teardown asks. written by AST::OwnershipPass
+        VarDeclNode *made_flag = nullptr;
 
         // written `forEvent: string $name`: the call site must use `forEvent:`, not `$name:` and not
         // a positional. empty means the parameter may be positional or `$name:`.

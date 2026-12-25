@@ -11,7 +11,9 @@
 #include "AST/ASTMonomorphizer.h"
 #include "AST/ASTPointerAdjuster.h"
 #include "AST/ASTSourceToken.h"
+#include "AST/ASTStorageAudit.h"
 #include "AST/ASTTypeChecker.h"
+#include "AST/TypeDeclNode.h"
 #include "Compiler/ArtifactFile.h"
 #include "Compiler/BuildLayout.h"
 #include "Compiler/DependencyTrust.h"
@@ -22,6 +24,8 @@
 #include <fmt/core.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <optional>
@@ -364,6 +368,47 @@ namespace
     }
 };
 
+// a type each instance of which holds a larger one. asked once the parse is over, and again once all instances are made
+static bool refuses_growing_types(AST::Bundle &bundle)
+{
+    if (!bundle.collector.type_registry.has_growing_type()) {
+        return false;
+    }
+
+    for (auto &module : bundle.modules) {
+        for (AST::TypeDeclNode *node : module->nodes.of_type<AST::TypeDeclNode>()) {
+            const AST::ValueType type = node->value_type();
+
+            if (type.has_complex_type() && bundle.collector.type_registry.grows_without_end(type.get_complex_type())) {
+                const TokenReference &at = node->declaration_site_token();
+
+                bundle.collector.collect_issue<AST::Issue::GenericError>(
+                    AST::CodeRef{module.get(), at.make_slice()},
+                    fmt::format("each '{}' holds a larger one, and that one a larger one again, so there is no last type.", type.get_type_desciption())
+                );
+            }
+        }
+    }
+
+    return true;
+}
+
+namespace
+{
+    // the storage audit's estimate, for a run that checks laws and for the suite and the generators, which set the variable
+    AST::StorageDoubt storage_doubt(const AST::Bundle &bundle)
+    {
+        const char *asked = std::getenv("ECO_STORAGE_AUDIT");
+
+        if (asked != nullptr && std::strcmp(asked, "strict") == 0) {
+            return AST::StorageDoubt::t_fault;
+        }
+
+        const bool is_checked = std::any_of(bundle.modules.begin(), bundle.modules.end(), [](const auto &module) { return module->checks_laws; });
+        return is_checked ? AST::StorageDoubt::t_answered : AST::StorageDoubt::t_unasked;
+    }
+}
+
 void Compiler::run_semantic_pipeline(
     AST::Bundle &bundle,
     const CompilerOptions &options,
@@ -375,6 +420,10 @@ void Compiler::run_semantic_pipeline(
         Compiler::ScopedPhase phase("constants");
         Compiler::ProgressReporter::instance().tick("constants");
         AST::ConstantExpander(bundle).run();
+    }
+
+    if (refuses_growing_types(bundle)) {
+        return;
     }
 
     if (declarations_only) {
@@ -390,6 +439,10 @@ void Compiler::run_semantic_pipeline(
         Compiler::ScopedPhase phase("instances");
         Compiler::ProgressReporter::instance().tick("instances");
         monomorphizer.run();
+    }
+
+    if (refuses_growing_types(bundle)) {
+        return;
     }
 
     if (after_monomorphize) {
@@ -412,6 +465,12 @@ void Compiler::run_semantic_pipeline(
         Compiler::ScopedPhase phase("types");
         Compiler::ProgressReporter::instance().tick("types");
         AST::TypeChecker(bundle, options).run();
+    }
+
+    if (!bundle.collector.has_critical_issues()) {
+        Compiler::ScopedPhase phase("storage");
+        Compiler::ProgressReporter::instance().tick("storage");
+        bundle.collector.storage_doubts = AST::expect_sound_storage(bundle, storage_doubt(bundle));
     }
 }
 

@@ -1,0 +1,16 @@
+// a literal is built before it replaces the value its elements read
+
+function last(const array<int32>& $a) : int32
+{
+    return $a[$a->count() - 1];
+}
+
+array<int32> $a = [1, 2, 3];
+$a = [$a[2], $a[1]];
+echo "{$a[0]} {$a[1]} {$a->count()}";
+$a = [last($a), 9];
+echo "{$a[0]} {$a[1]}";
+
+int32[2] $b = [4, 5];
+$b = [$b[1], $b[0]];
+echo "{$b[0]} {$b[1]}";

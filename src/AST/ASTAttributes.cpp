@@ -72,6 +72,8 @@ namespace
         { AST::compiler_attribute::builtin,   k_on_function },
         { AST::compiler_attribute::intrinsic, k_on_function },
         { AST::compiler_attribute::cold,      k_on_function },
+        { AST::compiler_attribute::raw,       k_on_function },
+        { AST::compiler_attribute::element,   k_on_function },
         { AST::compiler_attribute::axiom,     k_on_law },
     };
 

@@ -1,0 +1,21 @@
+// a law at a pointer to a pointer is no instance a valid program fails to compile for: it is a type
+// outside what the law speaks for
+interface lt<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    law never(const T& $a, const T& $b) => !($a < $b);
+}
+
+function less<T: lt<T>>(T $a, T $b) : bool
+{
+    return $a < $b;
+}
+
+law less::never<T: lt<T>>(T $a, T $b) => !less($a, $b);
+
+fixed_array<int32, 2> $xs = [1, 2];
+fixed_array<ptr<int32>, 2> $ps = [&$xs[0], &$xs[1]];
+ptr<ptr<int32>> $p = &$ps[0];
+ptr<ptr<int32>> $q = &$ps[1];
+echo less<ptr<ptr<int32>>>($p, $q);

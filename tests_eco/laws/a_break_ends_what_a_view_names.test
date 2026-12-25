@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_break_ends_what_a_view_names.eco::go::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_break_ends_what_a_view_names.eco:29:5
+
+  The law 'go::first' cannot be checked: it reaches the end of '$t' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'go'.
+
+  28 | 
+  29 | law go::first() => go() == 97;
+     :     ^^
+  30 | 
+
+   8 |     while ($n < 1) {
+   9 |         string $t;
+     :                --- reached here
+  10 | 
+
+1 error, nothing was compiled.

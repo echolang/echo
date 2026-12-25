@@ -1,0 +1,9 @@
+// a borrow is a promise the program makes for an address, however the step is written
+function read(ptr<int32> $p) : int32
+{
+    int32& $r = $p as int32&;
+    return $r;
+}
+
+int32 $x = 9;
+echo read(&$x);

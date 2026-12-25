@@ -88,7 +88,7 @@ namespace Compiler::LLVM
         // (`t_nullable`) and was the difference between a load it may forward and one it must repeat.
         //
         // here rather than in the AST layer because it needs a `DataLayout` and a lowered `llvm::Type` to
-        // say *how much* is dereferenceable, and neither exists before codegen. the AST supplies the
+        // say how a pointee is aligned, and neither exists before codegen. the AST supplies the
         // facts, this supplies the spelling - one owner, called from the one place that mints a Function
         void apply_function_attributes(
             const AST::FunctionDeclNode *node, llvm::Function *func, Compiler::LLVM::CmpUnit &cmp_unit,
@@ -373,6 +373,14 @@ namespace Compiler::LLVM
         // caller had a ComplexType to hand and passed a display string, which is how the two came
         // apart - `Foo` in two namespaces, and an instantiation whose name is the string `Box<int32>`
         void build_class_box(
+            structure_id_t struct_id,
+            const AST::ComplexType &type,
+            const Compiler::LLVM::CmpUnit &cmp_unit
+        );
+
+        // the body of an interned aggregate, a tagged optional included. **the only way one gets a body**: it
+        // counts what is being filled, so nothing measures a type that is not complete
+        void fill_interned_body(
             structure_id_t struct_id,
             const AST::ComplexType &type,
             const Compiler::LLVM::CmpUnit &cmp_unit

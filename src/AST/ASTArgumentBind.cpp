@@ -26,7 +26,6 @@
 
 #include <cassert>
 #include <optional>
-#include <unordered_map>
 
 namespace
 {
@@ -178,21 +177,18 @@ AST::ArgumentBinding AST::bind_arguments(
         }
     }
 
-    std::unordered_map<std::string, size_t> by_parameter;
-    std::unordered_map<std::string, size_t> by_label;
+    // the last parameter of this name or label, or `arity`. few calls write one
+    const auto slot_named = [&](const std::string &key, bool is_label) {
+        for (size_t i = arity; i-- > implicit;) {
+            const AST::VarDeclNode *param = decl.args[i];
 
-    for (size_t i = implicit; i < arity; i++) {
-        AST::VarDeclNode *param = decl.args[i];
-        if (param == nullptr) {
-            continue;
+            if (param != nullptr && (is_label ? param->has_label() && param->label() == key : param->name() == key)) {
+                return i;
+            }
         }
 
-        by_parameter[param->name()] = i;
-
-        if (param->has_label()) {
-            by_label[param->label()] = i;
-        }
-    }
+        return arity;
+    };
 
     std::vector<bool> used(arity, false);
     for (size_t i = 0; i < implicit; i++) {
@@ -253,8 +249,8 @@ AST::ArgumentBinding AST::bind_arguments(
         const std::string key = written_name(name);
 
         if (name.kind == ArgumentNameKind::t_label) {
-            const auto found = by_label.find(key);
-            if (found == by_label.end()) {
+            const size_t slot = slot_named(key, true);
+            if (slot == arity) {
                 result.kind = ArgumentBindKind::t_unknown_name;
                 result.blame_name = key;
                 if (name.token.has_value()) {
@@ -263,7 +259,6 @@ AST::ArgumentBinding AST::bind_arguments(
                 return result;
             }
 
-            const size_t slot = found->second;
             if (used[slot]) {
                 result.kind = ArgumentBindKind::t_duplicate_slot;
                 result.blame_name = key;
@@ -278,8 +273,8 @@ AST::ArgumentBinding AST::bind_arguments(
             continue;
         }
 
-        const auto found = by_parameter.find(key);
-        if (found == by_parameter.end()) {
+        const size_t slot = slot_named(key, false);
+        if (slot == arity) {
             result.kind = ArgumentBindKind::t_unknown_name;
             result.blame_name = "$" + key;
             if (name.token.has_value()) {
@@ -288,7 +283,6 @@ AST::ArgumentBinding AST::bind_arguments(
             return result;
         }
 
-        const size_t slot = found->second;
         AST::VarDeclNode *param = decl.args[slot];
 
         if (param != nullptr && param->has_label()) {

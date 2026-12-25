@@ -1,0 +1,18 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_bound_to_a_pointer.eco::less::never
+0 laws proven, 1 not proven
+[error] LawGenericTypeOutside  generic_law_bound_to_a_pointer.eco:15:5
+
+  The law 'less::never' is about every type its parameters stand for, and 'ptr<int32>' conforms but is not one it speaks for: a law cannot read it as a value, it being the type 'ptr<int32>', which may be absent.
+
+  14 | 
+  15 | law less::never<T: lt<T>>(T $a, T $b) => !less($a, $b);
+     :     ^^^^
+  16 | 
+
+  help: a law about every type reads each as a value whose answers are functions of their arguments: a class, a struct holding a handle, and an answer that writes shared state are none
+
+1 error, nothing was compiled.

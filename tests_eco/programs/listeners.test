@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+A got 1
+B got 1
+A got 2
+C got 2
+2 left
+live 0

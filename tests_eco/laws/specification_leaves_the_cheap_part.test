@@ -1,0 +1,5 @@
+expect: fail
+
+--- OUT --->
+loop invariant failed
+  at specification_leaves_the_cheap_part.eco:17

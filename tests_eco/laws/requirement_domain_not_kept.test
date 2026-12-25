@@ -1,0 +1,51 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/requirement_domain_not_kept.eco::once::width
+proven  main/requirement_domain_not_kept.eco::Lopsided::same_width
+unproven  main/requirement_domain_not_kept.eco::Lopsided::steps
+unproven  main/requirement_domain_not_kept.eco::stepped::width
+1 law proven, 3 not proven
+[error] LawOperationNotShownDefined  requirement_domain_not_kept.eco:20:8
+
+  The law 'Lopsided::steps' reaches a division by zero in 'step', and nothing shows that it cannot happen.
+
+  19 | // stops on a step of one, which the domain covers
+  20 | struct Lopsided : Stepper<Lopsided>
+     :        ^^^^^^^^
+  21 | {
+
+  25 |     {
+  26 |         $this->x = $this->x + ((10 / ($n - 1)) as uint8);
+     :                                    - reached here
+  27 |     }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  requirement_domain_not_kept.eco:40:5
+
+  The law 'once::width' reaches a division by zero in 'step', and nothing shows that it cannot happen.
+
+  39 | 
+  40 | law once::width(uint8 $x) => once($x) == 2;
+     :     ^^^^
+  41 | 
+
+  25 |     {
+  26 |         $this->x = $this->x + ((10 / ($n - 1)) as uint8);
+     :                                    - reached here
+  27 |     }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] requirement_domain_not_kept.eco:17:5
+
+  The law 'stepped::width' assumes 'steps' of every type its parameters stand for, and it is not proven of 'Lopsided', a type of this program in their range.
+
+  16 | 
+  17 | law stepped::width<C: Stepper<C>>(C $s) => stepped($s) == $s->width();
+     :     ^^^^^^^
+  18 | 
+
+3 errors, nothing was compiled.

@@ -90,11 +90,7 @@ void refuse_leftover_attributes(Parser::Payload &payload)
 // `function a::b(` - the prefix and the namespaced name parse_funcdecl reads in an extension
 bool starts_namespaced_funcdecl(Parser::Cursor &cursor)
 {
-    size_t offset = 0;
-
-    while (cursor.peek_is_type(offset, Token::Type::t_static) || cursor.peek_is_type(offset, Token::Type::t_const)) {
-        offset++;
-    }
+    const size_t offset = Parser::function_modifier_length(cursor);
 
     return cursor.peek_is_type(offset, Token::Type::t_function)
         && cursor.peek_is_type(offset + 1, Token::Type::t_identifier)
@@ -211,6 +207,16 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
         }
 
         if (Parser::starts_funcdecl(cursor)) {
+            if (cursor.is_type(Token::Type::t_identifier)) {
+                payload.collector.collect_issue<AST::Issue::GenericError>(
+                    payload.context.code_ref(cursor.current()),
+                    "an 'extension' gives a type what programs run, and no program runs a 'law function'. "
+                    "declare it at file scope or in the type itself");
+                Parser::discard_attributes(payload);
+                Parser::skip_refused_function(payload);
+                continue;
+            }
+
             // `function hash::of(...)`: a function of another namespace, given to this type
             if (starts_namespaced_funcdecl(cursor)) {
                 if (refuse_standard_library_operation(payload, owner, cursor.current())) {

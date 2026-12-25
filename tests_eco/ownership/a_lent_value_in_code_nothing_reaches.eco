@@ -1,0 +1,9 @@
+function key(int32 $n) : int32 { return $n; }
+function see(const int32& $n) : int32 { return $n; }
+function f(bool $b) : int32
+{
+    if ($b) { return 1; } else { return 2; }
+    echo see(key(3));
+    return 3;
+}
+echo f(true);

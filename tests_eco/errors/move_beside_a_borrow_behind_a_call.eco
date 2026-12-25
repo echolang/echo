@@ -1,0 +1,18 @@
+// a way to write what the move takes is refused wherever it is reached from: an element behind what a call answers, the
+// target of an assignment, a call that hands on the borrow it was lent
+struct In { public array<array<int32>> $rows; }
+struct Fixed { public string[2] $two; }
+struct Doc { public string $title; public array<string> $lines; function me() : Doc& { return $this; } }
+
+function grow<T>(array<int32>& $r, T $b) : usize { $r[] = 1; return $r->count(); }
+function eats<T>(T $o) : string { return "e"; }
+function on(array<int32>& $r) : array<int32>& { return $r; }
+
+function an_element() : void { $b = box<In>(In([[1, 2]])); echo grow($b->get()->rows[0], mv $b); }
+function handed_on() : void { $b = In([[1, 2]]); echo grow(on($b->rows[0]), mv $b); }
+function a_field_target() : void { $b = box<Doc>(Doc("a", ["b"])); $b->get()->title = eats(mv $b); }
+function an_element_target() : void { $c = box<Doc>(Doc("a", ["b"])); $c->get()->lines[0] = eats(mv $c); }
+function a_method_target() : void { $d = Doc("a", ["b"]); $d->me()->title = eats(mv $d); }
+function a_fixed_element() : void { $f = Fixed(["a", "b"]); $f->two[1] = eats(mv $f); }
+
+an_element();

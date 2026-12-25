@@ -1,0 +1,24 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/requirement_domain_not_stated.eco::Plain::steps
+unproven  main/requirement_domain_not_stated.eco::stepped::width
+1 law proven, 1 not proven
+[error] LawOperationNotShownDefined  requirement_domain_not_stated.eco:16:5
+
+  The law 'stepped::width' reaches a call of 'step' at arguments its constraint does not say it answers, and nothing shows that it cannot happen.
+
+  15 | 
+  16 | law stepped::width<C: Stepper<C>>(C $s) => stepped($s) == $s->width();
+     :     ^^^^^^^
+  17 | 
+
+  3 | {
+  4 |     function step(usize $n) : void;
+    :              ---- reached here
+  5 |     const function width() : usize;
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+1 error, nothing was compiled.

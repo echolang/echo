@@ -1,0 +1,6 @@
+flags: --track-allocations
+
+--- OUT --->
+let,x,=,3,+,(,y,*,42,),;
+2 names
+live 0

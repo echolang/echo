@@ -1,0 +1,7 @@
+flags: --track-allocations
+
+--- OUT --->
+3 entities 2 moving
+pos 3,4 and 10,0
+after death 2, names b c
+live 0

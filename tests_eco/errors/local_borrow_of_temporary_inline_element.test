@@ -3,7 +3,7 @@ expect: fail
 --- OUT --->
 [error] TemporaryMember  local_borrow_of_temporary_inline_element.eco:13:19
 
-  'int32' has no storage of its own, so the address of it would point into a value destroyed at the end of this statement.
+  'int32[2]' has no storage of its own, so the address of an element of it would point into a value destroyed at the end of this statement.
 
   12 | 
   13 | int32& $r = make()[0];

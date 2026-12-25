@@ -1,0 +1,31 @@
+expect: fail
+
+--- OUT --->
+[error] UseAfterMove  field_of_what_the_value_took.eco:8:5
+
+  '$j' has been moved out of.
+
+  7 | $j = In("a", "b");
+  8 | $j->t = eats(mv $j);
+    :     ^
+  9 | 
+
+[error] UseAfterMove  field_of_what_the_value_took.eco:11:5
+
+  '$n' has been moved out of.
+
+  10 | $n = Node("a");
+  11 | $n->next = box<Node>(mv $n);
+     :     ^^^^
+  12 | 
+
+[error] UseAfterMove  field_of_what_the_value_took.eco:15:5
+
+  '$k' has been moved out of.
+
+  14 | $f = (In $i) : string => $i->l;
+  15 | $k->l = $f(mv $k);
+     :     ^
+  16 | 
+
+3 errors, nothing was compiled.

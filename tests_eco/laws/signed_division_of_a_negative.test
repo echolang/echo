@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/signed_division_of_a_negative.eco::negatives_round_down
+1 test passed

@@ -1,0 +1,66 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_write_in_a_condition_nothing_has_to_run.eco::asserted::one_on
+unprovable  main/a_write_in_a_condition_nothing_has_to_run.eco::stepped::one_on
+unprovable  main/a_write_in_a_condition_nothing_has_to_run.eco::invariant::four
+unprovable  main/a_write_in_a_condition_nothing_has_to_run.eco::decreasing::one
+0 laws proven, 4 not proven
+[error] LawReachesUnprovable  a_write_in_a_condition_nothing_has_to_run.eco:43:5
+
+  The law 'asserted::one_on' cannot be checked: it reaches a call to 'next', which writes through an argument, inside 'assert', whose condition may change nothing in 'asserted'.
+
+  42 | 
+  43 | law asserted::one_on(int32 $k) => asserted($k) == $k + 1;
+     :     ^^^^^^^^
+  44 | law stepped::one_on(int32 $k) => stepped($k) == $k + 1;
+
+   9 | {
+  10 |     assert(next($k) > 0);
+     :            ---- reached here
+  11 |     return $k;
+
+[error] LawReachesUnprovable  a_write_in_a_condition_nothing_has_to_run.eco:44:5
+
+  The law 'stepped::one_on' cannot be checked: it reaches a call to 'next', which writes through an argument, inside 'law::assert', whose condition may change nothing in 'stepped'.
+
+  43 | law asserted::one_on(int32 $k) => asserted($k) == $k + 1;
+  44 | law stepped::one_on(int32 $k) => stepped($k) == $k + 1;
+     :     ^^^^^^^
+  45 | law invariant::four() => invariant() == 4;
+
+  15 | {
+  16 |     law::assert(next($k) == $k);
+     :                 ---- reached here
+  17 |     return $k;
+
+[error] LawReachesUnprovable  a_write_in_a_condition_nothing_has_to_run.eco:45:5
+
+  The law 'invariant::four' cannot be checked: it reaches a call to 'next', which writes through an argument, inside 'law::invariant', whose condition may change nothing in 'invariant'.
+
+  44 | law stepped::one_on(int32 $k) => stepped($k) == $k + 1;
+  45 | law invariant::four() => invariant() == 4;
+     :     ^^^^^^^^^
+  46 | law decreasing::one(int32 $k) where $k == 1 => decreasing($k) == 1;
+
+  24 |     for (int32 $i = 0; $i < 1; $i = $i + 1) {
+  25 |         law::invariant(next($k) == $k);
+     :                        ---- reached here
+  26 |     }
+
+[error] LawReachesUnprovable  a_write_in_a_condition_nothing_has_to_run.eco:46:5
+
+  The law 'decreasing::one' cannot be checked: it reaches a call to 'next', which writes through an argument, inside 'law::decreases', whose condition may change nothing in 'decreasing'.
+
+  45 | law invariant::four() => invariant() == 4;
+  46 | law decreasing::one(int32 $k) where $k == 1 => decreasing($k) == 1;
+     :     ^^^^^^^^^^
+  47 | 
+
+  35 |     while ($k > 0) {
+  36 |         law::decreases(next($seen) as usize);
+     :                        ---- reached here
+  37 |         $k = $k - 1;
+
+4 errors, nothing was compiled.

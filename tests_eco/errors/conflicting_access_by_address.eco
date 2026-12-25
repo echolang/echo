@@ -1,0 +1,5 @@
+// `&name(...)` calls the function it names, so what that asks of its arguments holds
+function both(inout int32& $a, inout int32& $b) : int32 { $a = 1; $b = 2; return $a; }
+
+int32 $n = 5;
+echo &both($n, $n);

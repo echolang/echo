@@ -84,6 +84,33 @@ test find_returns_the_byte_offset
 }
 
 #[group: "core"]
+test find_starts_where_it_is_told
+{
+    string $s = 'one two one two, a long enough text to leave the first block one';
+    assert($s->find('one', 0) == 0);
+    assert($s->find('one', 1) == 8);
+    assert($s->find('one', 9) == $s->size() - 3);
+    assert($s->find('one', $s->size() - 2) == $s->size());
+    assert($s->find('one', $s->size() + 5) == $s->size());
+    assert($s->find('') == 0);
+    assert($s->find('', 4) == 4);
+    assert('aaab'->find('aab') == 1);
+    assert('ab'->find('abc') == 2);
+}
+
+#[group: "core"]
+test index_of_finds_the_first_byte
+{
+    string::view $v = 'a,b,c'->view();
+    assert($v->index_of(44, 0) == 1);
+    assert($v->index_of(44, 1) == 1);
+    assert($v->index_of(44, 2) == 3);
+    assert($v->index_of(44, 4) == 5);
+    assert($v->index_of(44, 9) == 5);
+    assert(''->view()->index_of(44, 0) == 0);
+}
+
+#[group: "core"]
 test sub_is_a_window_copied_out
 {
     string $s = 'hello';

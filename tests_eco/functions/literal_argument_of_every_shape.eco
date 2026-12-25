@@ -1,0 +1,61 @@
+// a literal handed to a call beside another call: borrowed, viewed, chained on, and not copyable. the literal lives as
+// long as its statement, and is made before the rest of it runs
+
+struct Query
+{
+    public array<int32> $ids;
+    public int32 $limit;
+
+    public function take(int32 $n) : Query& { $this->limit = $n; return $this; }
+}
+
+class Tag
+{
+    public array<string> $names;
+
+    public function add(string $s) : Tag& { $this->names[] = $s; return $this; }
+}
+
+struct Html
+{
+    public string $s;
+
+    public function put(string $id, const Tag& $t) : Html& { $this->s = "{$this->s}<{$id}{$t->names[0]}>"; return $this; }
+    public function add(string::view $a) : Html& { $this->s = "{$this->s}{$a}"; return $this; }
+}
+
+struct Cargo
+{
+    public int32 $id;
+
+    public constructor(int32 $id) { $this->id = $id; }
+    destructor() { echo "end {$this->id}"; }
+}
+
+function one() : int32 { return 1; }
+function name(int32 $k) : string { return "a name that is long enough for the heap {$k}"; }
+function run(int32 $id, const Query& $q) : int32 { return $id + $q->limit + $q->ids[0]; }
+function first(const array<int32>& $l) : const int32& { return $l[0]; }
+function shown(const array<string>& $l) : string::view { return $l[0]->view(); }
+function show(int32 $k, string::view $v) : void { echo $v; }
+function weigh(array<Cargo> $l) : int32 { return $l[0]->id; }
+function sum(int32 $a, int32 $b) : int32 { return $a + $b; }
+
+// a T& call over a temporary holding a literal
+echo run(one(), Query([one(), 2], 0)->take(5));
+
+Html $h = Html('');
+$h->put(name(1), Tag([name(2)])->add('x'))->put(name(3), Tag([name(4)])->add('y')->add(name(7)));
+echo $h->s;
+
+// a borrow a call answers, beside an operator
+echo one() + first([one() + 1]);
+echo one() < first([one() + 1]);
+
+// a view of a literal is read while the literal is still there
+echo Html('> ')->add('- ')->add(shown([name(1)]))->s;
+show(one(), shown([name(2), name(3)]));
+
+// values nobody can copy
+echo sum(one(), weigh([Cargo(4)]));
+echo one() + weigh([Cargo(7)]);

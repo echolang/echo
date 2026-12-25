@@ -25,6 +25,7 @@
 #include "AST/ASTValueType.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
+#include "AST/MatchExprNode.h"
 #include "AST/TypeCastNode.h"
 #include "AST/TypeNode.h"
 #include "AST/VarDeclNode.h"
@@ -190,6 +191,79 @@ namespace AST
             residual_cast(slot, expected, nodes);
         }
 
+        // one argument at its parameter's type, false while a collection literal still owes its expansion.
+        // a `match` and a `??` hand the parameter on to what they answer, as they do at a declaration
+        bool bind_destination_typed_argument(
+            ExprNode *&argument,
+            const ValueType &expected,
+            NodeCollection &nodes,
+            Collector &collector,
+            const CodeRef &at,
+            const Reach &reach
+        )
+        {
+            if (argument == nullptr) {
+                return true;
+            }
+
+            if (argument->get_node_type() == NodeType::n_expr_match) {
+                bool ready = true;
+
+                for (MatchExprNode::Arm &arm : static_cast<MatchExprNode *>(argument)->arms) {
+                    ready = bind_destination_typed_argument(arm.value, expected, nodes, collector, at, reach) && ready;
+                }
+
+                return ready;
+            }
+
+            if (argument->get_node_type() == NodeType::n_expr_null_coalesce) {
+                ExprNode *&fallback = static_cast<NullCoalesceExprNode *>(argument)->rhs;
+                return bind_destination_typed_argument(fallback, expected, nodes, collector, at, reach);
+            }
+
+            bind_null_to(argument, expected);
+            bind_function_ref_to(argument, expected, collector, reach);
+            bind_weak_reference_to(argument, expected);
+            bind_arrow_closure_to(argument, expected, nodes);
+
+            // **the one destination a shorthand cannot reach at parse time**, which is why it is
+            // here rather than only in the expression parser: a parameter's type sits on a
+            // declaration nobody had chosen yet when the argument was read
+            //
+            // nothing waits on it here: an unbound shorthand answers `void` from result_type(), so
+            // arguments_are_determined below already holds the call for it
+            bind_shorthand_to(argument, expected);
+
+            // bind answers whether bound_type changed; waiting is whether expansion still owes
+            // a name. a pack is dest-typed and done - nothing hoists it
+            bind_collection_literal_to(argument, expected, collector);
+
+            bool ready = true;
+
+            if (CollectionLiteralExprNode *literal = collection_literal_of(argument)) {
+                const ArrayLiteralExprNode *array = array_literal_of(argument);
+                ready = (array != nullptr && array->is_variadic_pack) || literal->expansion_decided;
+            }
+
+            // asked only of a literal nobody has typed, so a round that runs again over a settled
+            // argument does nothing - and so an *explicit* cast the author wrote is never undone
+            if (is_untyped_literal(argument)) {
+                const LiteralTyping typing = type_literal_at(argument, value_type_of(expected), nodes);
+                const CodeRef here = code_ref_at_literal(at, argument);
+
+                report_literal_warning(collector, here, typing);
+
+                if (typing.result == LiteralTyping::Result::t_refused) {
+                    report_literal_refusal(collector, here, typing);
+                }
+                else {
+                    argument = typing.node;
+                }
+            }
+
+            return ready;
+        }
+
         // a direct call's parameter types are unknown at parse time, so `null`, an array literal,
         // and a number literal are typed here: this is the first point holding both the argument
         // and a resolved parameter. a parameter that does not admit `null` is left for TypeChecker.
@@ -204,59 +278,56 @@ namespace AST
             Collector &collector, const CodeRef &at,
             const Reach &reach)
         {
-            bool waiting_on_a_literal = false;
+            bool ready = true;
 
             for (size_t i = 0; i < arguments.size() && i < parameter_count; i++) {
-                if (arguments[i] == nullptr) {
-                    continue;
-                }
-
-                const ValueType expected = expected_at(i);
-
-                bind_null_to(arguments[i], expected);
-                bind_function_ref_to(arguments[i], expected, collector, reach);
-                bind_arrow_closure_to(arguments[i], expected, nodes);
-
-                // **the one destination a shorthand cannot reach at parse time**, which is why it is
-                // here rather than only in the expression parser: a parameter's type sits on a
-                // declaration nobody had chosen yet when the argument was read
-                //
-                // nothing is returned into `waiting_on_a_literal`: an unbound shorthand answers `void`
-                // from result_type(), so arguments_are_determined below already holds the call for it
-                bind_shorthand_to(arguments[i], expected);
-
-                // bind answers whether bound_type changed; waiting is whether expansion still owes
-                // a name. a pack is dest-typed and done - nothing hoists it
-                bind_collection_literal_to(arguments[i], expected, collector);
-                if (CollectionLiteralExprNode *literal = collection_literal_of(arguments[i])) {
-                    const ArrayLiteralExprNode *array = array_literal_of(arguments[i]);
-                    if ((array == nullptr || !array->is_variadic_pack) && !literal->expansion_decided) {
-                        waiting_on_a_literal = true;
-                    }
-                }
-
-                // asked only of a literal nobody has typed, so a round that runs again over a settled
-                // argument does nothing - and so an *explicit* cast the author wrote is never undone
-                if (is_untyped_literal(arguments[i])) {
-                    const LiteralTyping typing =
-                        type_literal_at(arguments[i], value_type_of(expected), nodes);
-                    const CodeRef here = code_ref_at_literal(at, arguments[i]);
-
-                    report_literal_warning(collector, here, typing);
-
-                    if (typing.result == LiteralTyping::Result::t_refused) {
-                        report_literal_refusal(collector, here, typing);
-                    }
-                    else {
-                        arguments[i] = typing.node;
-                    }
-                }
+                ready = bind_destination_typed_argument(
+                    arguments[i], expected_at(i), nodes, collector, at, reach) && ready;
             }
 
-            return !waiting_on_a_literal;
+            return ready;
         }
 
-        void seed_bound_static_owners(FunctionDeclNode *decl, const ArgumentBinding &binding)
+        // `Cel<T>` of `Row<T>`'s constructor as this call has it. what the call wrote answers first; the other
+        // arguments do only once each of them has its type
+        ValueType parameter_named_by(
+            const FunctionCallExprNode &call,
+            const FunctionDeclNode &decl,
+            const ValueType &written,
+            Collector &collector
+        )
+        {
+            if (!contains_type_param(written)) {
+                return written;
+            }
+
+            const ValueType &owner = call.static_owner.is_unknown() ? call.constructed_type : call.static_owner;
+            const std::vector<ValueType> unread(call.arguments.size(), ValueType::make_unknown());
+
+            const ValueType named = substitute_type(
+                written,
+                can_instantiate(&decl, unread, collector.type_registry, explicit_type_args_of(call), owner).bindings,
+                collector.type_registry
+            );
+
+            const bool all_read = std::all_of(call.arguments.begin(), call.arguments.end(), [](ExprNode *argument) {
+                return argument == nullptr || unbound_shorthand_call_of(argument) != nullptr
+                    || type_is_determined_for_fit(argument->result_type());
+            });
+
+            if (!contains_type_param(named) || !all_read) {
+                return named;
+            }
+
+            return substitute_type(named, can_instantiate(&decl, call, collector).bindings, collector.type_registry);
+        }
+
+        void seed_bound_static_owners(
+            const FunctionCallExprNode &call,
+            FunctionDeclNode *decl,
+            const ArgumentBinding &binding,
+            Collector &collector
+        )
         {
             if (decl == nullptr) {
                 return;
@@ -267,7 +338,13 @@ namespace AST
                     continue;
                 }
 
-                bind_shorthand_to(binding.filled[i].value, decl->args[i]->type());
+                if (unbound_shorthand_call_of(binding.filled[i].value) == nullptr
+                    && binding.filled[i].value->get_node_type() != NodeType::n_expr_call) {
+                    continue;
+                }
+
+                bind_shorthand_to(
+                    binding.filled[i].value, parameter_named_by(call, *decl, decl->args[i]->type(), collector));
             }
         }
 
@@ -417,6 +494,25 @@ namespace AST
         return find_receiver_functions(receiver_type.get_complex_type(), call.lookup_name(), reach);
     }
 
+    namespace
+    {
+        // an argument still names a type parameter, and some type there could make every one fit
+        bool could_match_later(const std::vector<ValueType> &arguments, const std::vector<ValueType> &parameters)
+        {
+            if (arguments.size() != parameters.size() || std::ranges::none_of(arguments, [](const ValueType &type) { return contains_type_param(type); })) {
+                return false;
+            }
+
+            for (size_t i = 0; i < arguments.size(); i++) {
+                if (!could_meet(arguments[i], parameters[i])) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     CallResolver::Result CallResolver::choose_declaration(
         FunctionCallExprNode &call,
         const std::vector<FunctionDeclNode *> &candidates,
@@ -552,6 +648,8 @@ namespace AST
                 continue;
             }
 
+            bool may_match_later = false;
+
             if (candidate->is_generic()) {
                 // score a template against the parameters it would actually be instantiated with,
                 // not against the bare `T`. an unsubstituted parameter is undetermined, which the
@@ -582,7 +680,11 @@ namespace AST
                 // non-operator stays so TypeChecker still numbers the argument
                 if (inst.fit == InstantiationFit::t_no) {
                     if (!lone_bind_survivor || candidate->is_operator()) {
-                        continue;
+                        if (!could_match_later(slots.types, parameter_types)) {
+                            continue;
+                        }
+
+                        may_match_later = true;
                     }
                 }
 
@@ -603,10 +705,12 @@ namespace AST
             match_candidates.push_back(FunctionCandidate {
                 .decl = candidate,
                 .parameter_types = std::move(parameter_types),
-                .is_generic = candidate->is_generic(),
+                // an owner's parameters are the receiver's to bind, so only its own make it a template here
+                .is_generic = candidate->own_type_param_count() > 0,
                 .argument_types = slots.types,
                 .arguments = slots.exprs,
                 .rejected = slots.rejected,
+                .may_match_later = may_match_later,
             });
         }
 
@@ -638,7 +742,7 @@ namespace AST
                     BoundCandidate &entry = bound.front();
                     const ArgumentBinding &binding = entry.wrap.kind == ConstructWrap::Kind::t_wrap
                         ? entry.wrap.binding : entry.binding;
-                    seed_bound_static_owners(entry.decl, binding);
+                    seed_bound_static_owners(call, entry.decl, binding, _collector);
                 }
                 return Result::t_pending;
             }
@@ -923,7 +1027,7 @@ namespace AST
             const ArgumentBinding binding = bind_arguments(
                 *call.decl, call.arguments, call.argument_names);
             if (binding.kind == ArgumentBindKind::t_ok) {
-                seed_bound_static_owners(call.decl, binding);
+                seed_bound_static_owners(call, call.decl, binding, _collector);
             }
             return Result::t_pending;
         }

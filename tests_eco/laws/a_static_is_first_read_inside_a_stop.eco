@@ -1,0 +1,35 @@
+// what a stop is handed runs first, and the first read of a static in it runs its initializer: that one
+// looks at a value whose method has it broken
+struct Gauge
+{
+    private int32 $n = 1;
+    law kept() => $this->n <= 100;
+    constructor() { }
+    const function get() : int32 { return $this->n; }
+    function put(int32 $k) : void
+    {
+        $this->n = 500;
+        if ($k <= 0) { die(shown()); }
+        $this->n = 1;
+    }
+    function fill(int32 $k) : void
+    {
+        $this->n = 500;
+        if ($k <= 0) { die(named()); }
+        $this->n = 1;
+    }
+}
+
+struct World { public static Gauge $g = Gauge(); }
+struct Seen { public static const int32 $n = peek(); }
+struct Limit { public static const int32 $n = 40 + 2; }
+
+function of(const Gauge& $g) : int32 { return $g->get(); }
+
+law of::bounded(const Gauge& $g) => of($g) <= 100;
+
+function peek() : int32 { $o = of(World::$g); echo "of is {$o}\n"; return 1; }
+function shown() : string { $n = Seen::$n; return "stopped {$n}"; }
+
+// an initializer that reaches nothing is fine there
+function named() : string { $n = Limit::$n; return "limit {$n}"; }

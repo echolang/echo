@@ -1,0 +1,19 @@
+// the window is worked out ahead of code of the program's. whether that moves what it names is not known, so no law
+// reads such a body. the others are proven, and the compiler goes on
+struct Bag { public array<int32> $l; }
+
+function next(int32 $n) : int32 { return $n + 1; }
+function emptied(Bag& $b) : int32 { $b->l->clear(); return 3; }
+function two(const int32& $a, int32 $b) : int32 { return $a * 10 + $b; }
+
+function real() : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], emptied($b)); }
+function harmless() : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], next(3)); }
+function generic<T>(T $v) : int32 { Bag $b = Bag([1, 2]); return two($b->l->sub()[1], next(3)); }
+function capped(int32 $x) : int32 { if ($x > 9) { return 9; } return $x; }
+
+law real::holds() => real() == 23;
+law harmless::holds() => harmless() == 24;
+law generic::holds<T>(T $v) => generic($v) == 24;
+law capped::holds(int32 $x) => capped($x) <= 9;
+
+echo harmless() + generic(1);

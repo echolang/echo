@@ -1,0 +1,25 @@
+// what lost a part is not whole, whatever is done with it as one
+struct In { public string $l; public string $t; }
+struct Mid { public In $in; public string $m; function touch() : void { $this->m = "t"; } }
+struct Out { public Mid $mid; public string $o; }
+
+function eat<T>(T $v) : int32 { return 1; }
+function look(const In& $i) : int32 { return 2; }
+
+$a = Out(Mid(In("a", "b"), "c"), "d");
+$t = mv $a->mid->in->l;
+
+In $copy = $a->mid->in;
+In $taken = mv $a->mid->in;
+echo look($a->mid->in);
+$a->mid->touch();
+echo eat(mv $a->mid);
+
+// one side found it whole, one did not
+$b = Out(Mid(In("a", "b"), "c"), "d");
+
+if ($b->o == "d") {
+    $s = mv $b->mid->in->l;
+}
+
+echo look($b->mid->in);

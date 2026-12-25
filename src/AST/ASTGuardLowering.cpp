@@ -254,11 +254,9 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
             return;
         }
 
-        // statement form hoists any rvalue. initializer form hoists only a *place* that dies
-        // with the statement (`mk()->head`). hoisting a call returning `ptr<T>?` turns it into
-        // a pointer local that value_result_type peels, and TypeChecker then sees a present `T`
-        if (!place_outlives_statement(subject)
-            && (guard->decl == nullptr || is_place_expression(*subject))) {
+        // the statement form hoists an rvalue, so the frame ends it. a borrow is only looked through
+        if (guard->decl == nullptr && !place_outlives_statement(subject)
+            && !parameter_auto_borrows(subject_type)) {
             VarDeclNode &subject_decl = hoist_subject(scope, index, *guard, subject);
             guard->set_tested(&local_place(*_current_module, subject_decl));
         }
@@ -329,10 +327,6 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
         // declaration and covers it with no arm at all - the copy when the payload owns something, the drop
         // that pairs with it, and every rule that edge grows later. AST::ForeachLowering lowers `$el` into
         // exactly this shape and its own comment says exactly this.
-        //
-        // writing it onto `bound_value` instead is what made a protocol guard byte-copy the payload out of
-        // storage somebody else still owned: two producers of that edge with two different rules, and the
-        // owner of "what does an arriving value owe" knowing about one of them.
         //
         // **the deref is written here rather than hoped for.** `unwrap()` hands back `V&`, and this is the
         // round in which the ownership pass decides the binding's copy - so the edge it reads has to be the

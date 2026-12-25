@@ -1,0 +1,24 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  a_field_handed_to_a_method_of_its_owner.eco:5:43
+
+  'mv' cannot hand '$this' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  4 |     function emit(string $s) : void { echo $s; }
+  5 |     function flush() : void { $this->emit(mv $this->cur); $this->cur = ''; }
+    :                                           ^^
+  6 | }
+
+  help: move '$this->cur' into a variable, give the field a new value, and then make the call.
+
+[error] PartialMove  a_field_handed_to_a_method_of_its_owner.eco:13:9
+
+  'mv' cannot move a field out of '$k': a class handle is shared storage
+
+  12 | $k = Shared();
+  13 | $k->put(mv $k->cur);
+     :         ^^
+  14 | 
+
+2 errors, nothing was compiled.

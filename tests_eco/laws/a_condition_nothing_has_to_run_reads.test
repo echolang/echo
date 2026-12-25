@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_condition_nothing_has_to_run_reads.eco::asserted::itself
+proven  main/a_condition_nothing_has_to_run_reads.eco::counted::itself
+2 laws proven

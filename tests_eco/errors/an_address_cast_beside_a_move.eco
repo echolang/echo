@@ -1,0 +1,23 @@
+// an address stays an address when it is cast, so it still names what the sibling gives away
+
+struct Part
+{
+    public array<int32> $sizes;
+    public string $name;
+}
+
+function take(Part $p) : string
+{
+    return $p->name;
+}
+
+function write(uint32& $n, const string& $s) : void
+{
+    $n = $s->size() as uint32;
+}
+
+$a = Part([1, 6], "e");
+
+unsafe {
+    write((&$a->sizes[1]) as uint32&, take(mv $a));
+}

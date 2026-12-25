@@ -1,0 +1,34 @@
+// the object keeps a borrow of a local, and the function has returned. the next call has its own locals there
+struct Small
+{
+    private int32 $n;
+
+    law below_ten() => $this->n < 10;
+
+    constructor()
+    {
+        $this->n = 1;
+    }
+
+    const function get() : int32
+    {
+        return $this->n;
+    }
+}
+
+law small_get(const Small& $s) => $s->get() < 10;
+
+class Holder
+{
+    public int32& $r;
+}
+
+function held() : Holder
+{
+    int32 $x = 3;
+    int32& $q = $x;
+    return Holder($q);
+}
+
+echo Small()->get();
+Holder $h = held();

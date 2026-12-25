@@ -10,6 +10,7 @@ proven  main/filed_laws.eco::Counter::next::grows
 
 axioms
 proven under axioms
+proven of every type that keeps
 vacuous
 premises not shown satisfiable
 waived

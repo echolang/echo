@@ -1,0 +1,79 @@
+// a value that lost a part is not whole: giving it a new one ends what is left of it, and a reader or a
+// method finds the part that is missing
+class Leaf
+{
+    public static int32 $ended = 0;
+    public int32 $n;
+    constructor(int32 $n) { $this->n = $n; }
+    destructor() { Leaf::$ended = Leaf::$ended + 1; }
+}
+
+struct In { public Leaf $l; public Leaf $k; public string $s; }
+struct Mid { public In $in; public Leaf $m; }
+struct Out { public Mid $mid; public string $name; }
+
+function eat(Leaf $l) : int32 { return $l->n; }
+function keep(Leaf $l) : Leaf { return $l; }
+function mk(int32 $n) : In { return In(Leaf($n), Leaf($n + 1), str::from(1000000000000000000 + ($n as int64))); }
+
+function a_variable() : void
+{
+    In $x = mk(1);
+    $n = eat(mv $x->l);
+    $x = mk(3);
+    echo "{$n} {$x->l->n} {$x->k->n} {$x->s}";
+}
+
+function a_field() : void
+{
+    $o = Out(Mid(mk(5), Leaf(7)), "o");
+    $l = mv $o->mid->in->l;
+    $o->mid->in = mk(8);
+    echo "{$l->n} {$o->mid->in->l->n} {$o->mid->m->n}";
+
+    $t = mv $o->mid->in->s;
+    $o->mid = Mid(mk(10), Leaf(12));
+    echo "{$t} {$o->mid->in->s}";
+}
+
+function the_part_itself() : void
+{
+    $o = Out(Mid(mk(20), Leaf(22)), "o");
+    $l = mv $o->mid->in->l;
+    $o->mid->in->l = Leaf(23);
+    In $whole = mv $o->mid->in;
+    $o->mid->in = mk(24);
+    echo "{$l->n} {$whole->l->n} {$o->mid->in->l->n}";
+}
+
+function on_both_ways(bool $yes) : void
+{
+    In $x = mk(30);
+
+    if ($yes) {
+        echo eat(mv $x->l);
+    }
+    else {
+        $gone = keep(mv $x->l);
+        echo $gone->n + 100;
+    }
+
+    $x = mk(32);
+    echo $x->l->n;
+}
+
+function what_is_left() : string
+{
+    $o = Out(Mid(mk(40), Leaf(42)), "left");
+    $l = mv $o->mid->in->l;
+    return "{$o->mid->in->k->n} {$o->mid->m->n} {$o->name}";
+}
+
+a_variable();
+a_field();
+the_part_itself();
+on_both_ways(true);
+on_both_ways(false);
+echo what_is_left();
+echo Leaf::$ended;
+echo mem::live_allocations();

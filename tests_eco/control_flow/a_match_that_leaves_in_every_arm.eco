@@ -1,0 +1,230 @@
+// no arm answers, so the match has no type to fit the one that is returned
+interface Named { const function tell() : string; }
+enum Pick { case bare; case held(string $s); }
+struct Row { public string $s; public int32 $n; }
+class Obj : Named { public string $s; const function tell() : string { return $this->s; } }
+function f0ret(const Pick& $p, int32 $n) : string { return match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }; }
+function f0decl(const Pick& $p, int32 $n) : string { string $x = match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }; return $x; }
+function f0asg(const Pick& $p, int32 $n) : string { string $x = "text {$n}, on the heap"; $x = match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }; return $x; }
+function f0die(const Pick& $p, int32 $n) : string { return match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => die('no'), }; }
+function f0nest(const Pick& $p, int32 $n) : string { return match ($p) { .bare => match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }, .held($s) => { return "text {$n}, on the heap"; }, }; }
+function f0loop(const Pick& $p, int32 $n) : string { foreach ([1, 2] as $q) { string $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return "text {$n}, on the heap"; }
+function f0owner(const Pick& $p, int32 $n) : string { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }; }
+function f1ret(const Pick& $p, int32 $n) : string? { return match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }; }
+function f1decl(const Pick& $p, int32 $n) : string? { string? $x = match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }; return $x; }
+function f1asg(const Pick& $p, int32 $n) : string? { string? $x = "text {$n}, on the heap"; $x = match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }; return $x; }
+function f1die(const Pick& $p, int32 $n) : string? { return match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => die('no'), }; }
+function f1nest(const Pick& $p, int32 $n) : string? { return match ($p) { .bare => match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }, .held($s) => { return "text {$n}, on the heap"; }, }; }
+function f1loop(const Pick& $p, int32 $n) : string? { foreach ([1, 2] as $q) { string? $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return "text {$n}, on the heap"; }
+function f1owner(const Pick& $p, int32 $n) : string? { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return "text {$n}, on the heap"; }, .held($s) => { return "text {$n}, on the heap"; }, }; }
+function f2ret(const Pick& $p, int32 $n) : int32? { return match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }; }
+function f2decl(const Pick& $p, int32 $n) : int32? { int32? $x = match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }; return $x; }
+function f2asg(const Pick& $p, int32 $n) : int32? { int32? $x = $n; $x = match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }; return $x; }
+function f2die(const Pick& $p, int32 $n) : int32? { return match ($p) { .bare => { return $n; }, .held($s) => die('no'), }; }
+function f2nest(const Pick& $p, int32 $n) : int32? { return match ($p) { .bare => match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }, .held($s) => { return $n; }, }; }
+function f2loop(const Pick& $p, int32 $n) : int32? { foreach ([1, 2] as $q) { int32? $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return $n; }
+function f2owner(const Pick& $p, int32 $n) : int32? { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }; }
+function f3ret(const Pick& $p, int32 $n) : Row { return match ($p) { .bare => { return Row("a {$n}", $n); }, .held($s) => { return Row("a {$n}", $n); }, }; }
+function f3decl(const Pick& $p, int32 $n) : Row { Row $x = match ($p) { .bare => { return Row("a {$n}", $n); }, .held($s) => { return Row("a {$n}", $n); }, }; return $x; }
+function f3asg(const Pick& $p, int32 $n) : Row { Row $x = Row("a {$n}", $n); $x = match ($p) { .bare => { return Row("a {$n}", $n); }, .held($s) => { return Row("a {$n}", $n); }, }; return $x; }
+function f3die(const Pick& $p, int32 $n) : Row { return match ($p) { .bare => { return Row("a {$n}", $n); }, .held($s) => die('no'), }; }
+function f3nest(const Pick& $p, int32 $n) : Row { return match ($p) { .bare => match ($p) { .bare => { return Row("a {$n}", $n); }, .held($s) => { return Row("a {$n}", $n); }, }, .held($s) => { return Row("a {$n}", $n); }, }; }
+function f3loop(const Pick& $p, int32 $n) : Row { foreach ([1, 2] as $q) { Row $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return Row("a {$n}", $n); }
+function f3owner(const Pick& $p, int32 $n) : Row { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return Row("a {$n}", $n); }, .held($s) => { return Row("a {$n}", $n); }, }; }
+function f4ret(const Pick& $p, int32 $n) : Obj { return match ($p) { .bare => { return Obj("a {$n}"); }, .held($s) => { return Obj("a {$n}"); }, }; }
+function f4decl(const Pick& $p, int32 $n) : Obj { Obj $x = match ($p) { .bare => { return Obj("a {$n}"); }, .held($s) => { return Obj("a {$n}"); }, }; return $x; }
+function f4asg(const Pick& $p, int32 $n) : Obj { Obj $x = Obj("a {$n}"); $x = match ($p) { .bare => { return Obj("a {$n}"); }, .held($s) => { return Obj("a {$n}"); }, }; return $x; }
+function f4die(const Pick& $p, int32 $n) : Obj { return match ($p) { .bare => { return Obj("a {$n}"); }, .held($s) => die('no'), }; }
+function f4nest(const Pick& $p, int32 $n) : Obj { return match ($p) { .bare => match ($p) { .bare => { return Obj("a {$n}"); }, .held($s) => { return Obj("a {$n}"); }, }, .held($s) => { return Obj("a {$n}"); }, }; }
+function f4loop(const Pick& $p, int32 $n) : Obj { foreach ([1, 2] as $q) { Obj $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return Obj("a {$n}"); }
+function f4owner(const Pick& $p, int32 $n) : Obj { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return Obj("a {$n}"); }, .held($s) => { return Obj("a {$n}"); }, }; }
+function f5ret(const Pick& $p, int32 $n) : Pick { return match ($p) { .bare => { return .held("x {$n}"); }, .held($s) => { return .held("x {$n}"); }, }; }
+function f5decl(const Pick& $p, int32 $n) : Pick { Pick $x = match ($p) { .bare => { return .held("x {$n}"); }, .held($s) => { return .held("x {$n}"); }, }; return $x; }
+function f5asg(const Pick& $p, int32 $n) : Pick { Pick $x = .held("x {$n}"); $x = match ($p) { .bare => { return .held("x {$n}"); }, .held($s) => { return .held("x {$n}"); }, }; return $x; }
+function f5die(const Pick& $p, int32 $n) : Pick { return match ($p) { .bare => { return .held("x {$n}"); }, .held($s) => die('no'), }; }
+function f5nest(const Pick& $p, int32 $n) : Pick { return match ($p) { .bare => match ($p) { .bare => { return .held("x {$n}"); }, .held($s) => { return .held("x {$n}"); }, }, .held($s) => { return .held("x {$n}"); }, }; }
+function f5loop(const Pick& $p, int32 $n) : Pick { foreach ([1, 2] as $q) { Pick $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return .held("x {$n}"); }
+function f5owner(const Pick& $p, int32 $n) : Pick { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return .held("x {$n}"); }, .held($s) => { return .held("x {$n}"); }, }; }
+function f6ret(const Pick& $p, int32 $n) : array<string> { return match ($p) { .bare => { return ["a {$n}"]; }, .held($s) => { return ["a {$n}"]; }, }; }
+function f6decl(const Pick& $p, int32 $n) : array<string> { array<string> $x = match ($p) { .bare => { return ["a {$n}"]; }, .held($s) => { return ["a {$n}"]; }, }; return $x; }
+function f6asg(const Pick& $p, int32 $n) : array<string> { array<string> $x = ["a {$n}"]; $x = match ($p) { .bare => { return ["a {$n}"]; }, .held($s) => { return ["a {$n}"]; }, }; return $x; }
+function f6die(const Pick& $p, int32 $n) : array<string> { return match ($p) { .bare => { return ["a {$n}"]; }, .held($s) => die('no'), }; }
+function f6nest(const Pick& $p, int32 $n) : array<string> { return match ($p) { .bare => match ($p) { .bare => { return ["a {$n}"]; }, .held($s) => { return ["a {$n}"]; }, }, .held($s) => { return ["a {$n}"]; }, }; }
+function f6loop(const Pick& $p, int32 $n) : array<string> { foreach ([1, 2] as $q) { array<string> $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return ["a {$n}"]; }
+function f6owner(const Pick& $p, int32 $n) : array<string> { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return ["a {$n}"]; }, .held($s) => { return ["a {$n}"]; }, }; }
+function f7ret(const Pick& $p, int32 $n) : result<string, int32> { return match ($p) { .bare => { return .ok("r {$n}"); }, .held($s) => { return .ok("r {$n}"); }, }; }
+function f7decl(const Pick& $p, int32 $n) : result<string, int32> { result<string, int32> $x = match ($p) { .bare => { return .ok("r {$n}"); }, .held($s) => { return .ok("r {$n}"); }, }; return $x; }
+function f7asg(const Pick& $p, int32 $n) : result<string, int32> { result<string, int32> $x = .ok("r {$n}"); $x = match ($p) { .bare => { return .ok("r {$n}"); }, .held($s) => { return .ok("r {$n}"); }, }; return $x; }
+function f7die(const Pick& $p, int32 $n) : result<string, int32> { return match ($p) { .bare => { return .ok("r {$n}"); }, .held($s) => die('no'), }; }
+function f7nest(const Pick& $p, int32 $n) : result<string, int32> { return match ($p) { .bare => match ($p) { .bare => { return .ok("r {$n}"); }, .held($s) => { return .ok("r {$n}"); }, }, .held($s) => { return .ok("r {$n}"); }, }; }
+function f7loop(const Pick& $p, int32 $n) : result<string, int32> { foreach ([1, 2] as $q) { result<string, int32> $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return .ok("r {$n}"); }
+function f7owner(const Pick& $p, int32 $n) : result<string, int32> { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return .ok("r {$n}"); }, .held($s) => { return .ok("r {$n}"); }, }; }
+function f8ret(const Pick& $p, int32 $n) : function<int32()> { return match ($p) { .bare => { return function[$n]() : int32 { return $n; }; }, .held($s) => { return function[$n]() : int32 { return $n; }; }, }; }
+function f8decl(const Pick& $p, int32 $n) : function<int32()> { function<int32()> $x = match ($p) { .bare => { return function[$n]() : int32 { return $n; }; }, .held($s) => { return function[$n]() : int32 { return $n; }; }, }; return $x; }
+function f8asg(const Pick& $p, int32 $n) : function<int32()> { function<int32()> $x = function[$n]() : int32 { return $n; }; $x = match ($p) { .bare => { return function[$n]() : int32 { return $n; }; }, .held($s) => { return function[$n]() : int32 { return $n; }; }, }; return $x; }
+function f8die(const Pick& $p, int32 $n) : function<int32()> { return match ($p) { .bare => { return function[$n]() : int32 { return $n; }; }, .held($s) => die('no'), }; }
+function f8nest(const Pick& $p, int32 $n) : function<int32()> { return match ($p) { .bare => match ($p) { .bare => { return function[$n]() : int32 { return $n; }; }, .held($s) => { return function[$n]() : int32 { return $n; }; }, }, .held($s) => { return function[$n]() : int32 { return $n; }; }, }; }
+function f8loop(const Pick& $p, int32 $n) : function<int32()> { foreach ([1, 2] as $q) { function<int32()> $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return function[$n]() : int32 { return $n; }; }
+function f8owner(const Pick& $p, int32 $n) : function<int32()> { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return function[$n]() : int32 { return $n; }; }, .held($s) => { return function[$n]() : int32 { return $n; }; }, }; }
+function f9ret(const Pick& $p, int32 $n) : int32 { return match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }; }
+function f9decl(const Pick& $p, int32 $n) : int32 { int32 $x = match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }; return $x; }
+function f9asg(const Pick& $p, int32 $n) : int32 { int32 $x = $n; $x = match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }; return $x; }
+function f9die(const Pick& $p, int32 $n) : int32 { return match ($p) { .bare => { return $n; }, .held($s) => die('no'), }; }
+function f9nest(const Pick& $p, int32 $n) : int32 { return match ($p) { .bare => match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }, .held($s) => { return $n; }, }; }
+function f9loop(const Pick& $p, int32 $n) : int32 { foreach ([1, 2] as $q) { int32 $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return $n; }
+function f9owner(const Pick& $p, int32 $n) : int32 { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return $n; }, .held($s) => { return $n; }, }; }
+function f10ret(const Pick& $p, int32 $n) : float64 { return match ($p) { .bare => { return 1.5; }, .held($s) => { return 1.5; }, }; }
+function f10decl(const Pick& $p, int32 $n) : float64 { float64 $x = match ($p) { .bare => { return 1.5; }, .held($s) => { return 1.5; }, }; return $x; }
+function f10asg(const Pick& $p, int32 $n) : float64 { float64 $x = 1.5; $x = match ($p) { .bare => { return 1.5; }, .held($s) => { return 1.5; }, }; return $x; }
+function f10die(const Pick& $p, int32 $n) : float64 { return match ($p) { .bare => { return 1.5; }, .held($s) => die('no'), }; }
+function f10nest(const Pick& $p, int32 $n) : float64 { return match ($p) { .bare => match ($p) { .bare => { return 1.5; }, .held($s) => { return 1.5; }, }, .held($s) => { return 1.5; }, }; }
+function f10loop(const Pick& $p, int32 $n) : float64 { foreach ([1, 2] as $q) { float64 $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return 1.5; }
+function f10owner(const Pick& $p, int32 $n) : float64 { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return 1.5; }, .held($s) => { return 1.5; }, }; }
+function f11ret(const Pick& $p, int32 $n) : bool { return match ($p) { .bare => { return $n == 1; }, .held($s) => { return $n == 1; }, }; }
+function f11decl(const Pick& $p, int32 $n) : bool { bool $x = match ($p) { .bare => { return $n == 1; }, .held($s) => { return $n == 1; }, }; return $x; }
+function f11asg(const Pick& $p, int32 $n) : bool { bool $x = $n == 1; $x = match ($p) { .bare => { return $n == 1; }, .held($s) => { return $n == 1; }, }; return $x; }
+function f11die(const Pick& $p, int32 $n) : bool { return match ($p) { .bare => { return $n == 1; }, .held($s) => die('no'), }; }
+function f11nest(const Pick& $p, int32 $n) : bool { return match ($p) { .bare => match ($p) { .bare => { return $n == 1; }, .held($s) => { return $n == 1; }, }, .held($s) => { return $n == 1; }, }; }
+function f11loop(const Pick& $p, int32 $n) : bool { foreach ([1, 2] as $q) { bool $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return $n == 1; }
+function f11owner(const Pick& $p, int32 $n) : bool { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return $n == 1; }, .held($s) => { return $n == 1; }, }; }
+function f12ret(const Pick& $p, int32 $n) : int32[2] { return match ($p) { .bare => { return [$n, 2]; }, .held($s) => { return [$n, 2]; }, }; }
+function f12decl(const Pick& $p, int32 $n) : int32[2] { int32[2] $x = match ($p) { .bare => { return [$n, 2]; }, .held($s) => { return [$n, 2]; }, }; return $x; }
+function f12asg(const Pick& $p, int32 $n) : int32[2] { int32[2] $x = [$n, 2]; $x = match ($p) { .bare => { return [$n, 2]; }, .held($s) => { return [$n, 2]; }, }; return $x; }
+function f12die(const Pick& $p, int32 $n) : int32[2] { return match ($p) { .bare => { return [$n, 2]; }, .held($s) => die('no'), }; }
+function f12nest(const Pick& $p, int32 $n) : int32[2] { return match ($p) { .bare => match ($p) { .bare => { return [$n, 2]; }, .held($s) => { return [$n, 2]; }, }, .held($s) => { return [$n, 2]; }, }; }
+function f12loop(const Pick& $p, int32 $n) : int32[2] { foreach ([1, 2] as $q) { int32[2] $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return [$n, 2]; }
+function f12owner(const Pick& $p, int32 $n) : int32[2] { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return [$n, 2]; }, .held($s) => { return [$n, 2]; }, }; }
+function f13ret(const Pick& $p, int32 $n) : map<string, int32> { return match ($p) { .bare => { return ["k" => $n]; }, .held($s) => { return ["k" => $n]; }, }; }
+function f13decl(const Pick& $p, int32 $n) : map<string, int32> { map<string, int32> $x = match ($p) { .bare => { return ["k" => $n]; }, .held($s) => { return ["k" => $n]; }, }; return $x; }
+function f13asg(const Pick& $p, int32 $n) : map<string, int32> { map<string, int32> $x = ["k" => $n]; $x = match ($p) { .bare => { return ["k" => $n]; }, .held($s) => { return ["k" => $n]; }, }; return $x; }
+function f13die(const Pick& $p, int32 $n) : map<string, int32> { return match ($p) { .bare => { return ["k" => $n]; }, .held($s) => die('no'), }; }
+function f13nest(const Pick& $p, int32 $n) : map<string, int32> { return match ($p) { .bare => match ($p) { .bare => { return ["k" => $n]; }, .held($s) => { return ["k" => $n]; }, }, .held($s) => { return ["k" => $n]; }, }; }
+function f13loop(const Pick& $p, int32 $n) : map<string, int32> { foreach ([1, 2] as $q) { map<string, int32> $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return ["k" => $n]; }
+function f13owner(const Pick& $p, int32 $n) : map<string, int32> { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return ["k" => $n]; }, .held($s) => { return ["k" => $n]; }, }; }
+function f14ret(const Pick& $p, int32 $n) : string::view { return match ($p) { .bare => { return 'lit'->view(); }, .held($s) => { return 'lit'->view(); }, }; }
+function f14decl(const Pick& $p, int32 $n) : string::view { string::view $x = match ($p) { .bare => { return 'lit'->view(); }, .held($s) => { return 'lit'->view(); }, }; return $x; }
+function f14asg(const Pick& $p, int32 $n) : string::view { string::view $x = 'lit'->view(); $x = match ($p) { .bare => { return 'lit'->view(); }, .held($s) => { return 'lit'->view(); }, }; return $x; }
+function f14die(const Pick& $p, int32 $n) : string::view { return match ($p) { .bare => { return 'lit'->view(); }, .held($s) => die('no'), }; }
+function f14nest(const Pick& $p, int32 $n) : string::view { return match ($p) { .bare => match ($p) { .bare => { return 'lit'->view(); }, .held($s) => { return 'lit'->view(); }, }, .held($s) => { return 'lit'->view(); }, }; }
+function f14loop(const Pick& $p, int32 $n) : string::view { foreach ([1, 2] as $q) { string::view $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return 'lit'->view(); }
+function f14owner(const Pick& $p, int32 $n) : string::view { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return 'lit'->view(); }, .held($s) => { return 'lit'->view(); }, }; }
+function f15ret(const Pick& $p, int32 $n) : Named { return match ($p) { .bare => { return Obj("n"); }, .held($s) => { return Obj("n"); }, }; }
+function f15decl(const Pick& $p, int32 $n) : Named { Named $x = match ($p) { .bare => { return Obj("n"); }, .held($s) => { return Obj("n"); }, }; return $x; }
+function f15asg(const Pick& $p, int32 $n) : Named { Named $x = Obj("n"); $x = match ($p) { .bare => { return Obj("n"); }, .held($s) => { return Obj("n"); }, }; return $x; }
+function f15die(const Pick& $p, int32 $n) : Named { return match ($p) { .bare => { return Obj("n"); }, .held($s) => die('no'), }; }
+function f15nest(const Pick& $p, int32 $n) : Named { return match ($p) { .bare => match ($p) { .bare => { return Obj("n"); }, .held($s) => { return Obj("n"); }, }, .held($s) => { return Obj("n"); }, }; }
+function f15loop(const Pick& $p, int32 $n) : Named { foreach ([1, 2] as $q) { Named $x = match ($p) { .bare => { continue; }, .held($s) => { break; }, }; } return Obj("n"); }
+function f15owner(const Pick& $p, int32 $n) : Named { string $o = "owner {$n}, on the heap"; return match ($p) { .bare => { return Obj("n"); }, .held($s) => { return Obj("n"); }, }; }
+function t0ret() : void { $a = f0ret(.bare, 1); $b = f0ret(.held("h {7}"), 2); $c = $a; } t0ret();
+function t0decl() : void { $a = f0decl(.bare, 1); $b = f0decl(.held("h {7}"), 2); $c = $a; } t0decl();
+function t0asg() : void { $a = f0asg(.bare, 1); $b = f0asg(.held("h {7}"), 2); $c = $a; } t0asg();
+function t0die() : void { $a = f0die(.bare, 1); $c = $a; } t0die();
+function t0nest() : void { $a = f0nest(.bare, 1); $b = f0nest(.held("h {7}"), 2); $c = $a; } t0nest();
+function t0loop() : void { $a = f0loop(.bare, 1); $b = f0loop(.held("h {7}"), 2); $c = $a; } t0loop();
+function t0owner() : void { $a = f0owner(.bare, 1); $b = f0owner(.held("h {7}"), 2); $c = $a; } t0owner();
+function t1ret() : void { $a = f1ret(.bare, 1); $b = f1ret(.held("h {7}"), 2); $c = $a; } t1ret();
+function t1decl() : void { $a = f1decl(.bare, 1); $b = f1decl(.held("h {7}"), 2); $c = $a; } t1decl();
+function t1asg() : void { $a = f1asg(.bare, 1); $b = f1asg(.held("h {7}"), 2); $c = $a; } t1asg();
+function t1die() : void { $a = f1die(.bare, 1); $c = $a; } t1die();
+function t1nest() : void { $a = f1nest(.bare, 1); $b = f1nest(.held("h {7}"), 2); $c = $a; } t1nest();
+function t1loop() : void { $a = f1loop(.bare, 1); $b = f1loop(.held("h {7}"), 2); $c = $a; } t1loop();
+function t1owner() : void { $a = f1owner(.bare, 1); $b = f1owner(.held("h {7}"), 2); $c = $a; } t1owner();
+function t2ret() : void { $a = f2ret(.bare, 1); $b = f2ret(.held("h {7}"), 2); $c = $a; } t2ret();
+function t2decl() : void { $a = f2decl(.bare, 1); $b = f2decl(.held("h {7}"), 2); $c = $a; } t2decl();
+function t2asg() : void { $a = f2asg(.bare, 1); $b = f2asg(.held("h {7}"), 2); $c = $a; } t2asg();
+function t2die() : void { $a = f2die(.bare, 1); $c = $a; } t2die();
+function t2nest() : void { $a = f2nest(.bare, 1); $b = f2nest(.held("h {7}"), 2); $c = $a; } t2nest();
+function t2loop() : void { $a = f2loop(.bare, 1); $b = f2loop(.held("h {7}"), 2); $c = $a; } t2loop();
+function t2owner() : void { $a = f2owner(.bare, 1); $b = f2owner(.held("h {7}"), 2); $c = $a; } t2owner();
+function t3ret() : void { $a = f3ret(.bare, 1); $b = f3ret(.held("h {7}"), 2); $c = $a; } t3ret();
+function t3decl() : void { $a = f3decl(.bare, 1); $b = f3decl(.held("h {7}"), 2); $c = $a; } t3decl();
+function t3asg() : void { $a = f3asg(.bare, 1); $b = f3asg(.held("h {7}"), 2); $c = $a; } t3asg();
+function t3die() : void { $a = f3die(.bare, 1); $c = $a; } t3die();
+function t3nest() : void { $a = f3nest(.bare, 1); $b = f3nest(.held("h {7}"), 2); $c = $a; } t3nest();
+function t3loop() : void { $a = f3loop(.bare, 1); $b = f3loop(.held("h {7}"), 2); $c = $a; } t3loop();
+function t3owner() : void { $a = f3owner(.bare, 1); $b = f3owner(.held("h {7}"), 2); $c = $a; } t3owner();
+function t4ret() : void { $a = f4ret(.bare, 1); $b = f4ret(.held("h {7}"), 2); $c = $a; } t4ret();
+function t4decl() : void { $a = f4decl(.bare, 1); $b = f4decl(.held("h {7}"), 2); $c = $a; } t4decl();
+function t4asg() : void { $a = f4asg(.bare, 1); $b = f4asg(.held("h {7}"), 2); $c = $a; } t4asg();
+function t4die() : void { $a = f4die(.bare, 1); $c = $a; } t4die();
+function t4nest() : void { $a = f4nest(.bare, 1); $b = f4nest(.held("h {7}"), 2); $c = $a; } t4nest();
+function t4loop() : void { $a = f4loop(.bare, 1); $b = f4loop(.held("h {7}"), 2); $c = $a; } t4loop();
+function t4owner() : void { $a = f4owner(.bare, 1); $b = f4owner(.held("h {7}"), 2); $c = $a; } t4owner();
+function t5ret() : void { $a = f5ret(.bare, 1); $b = f5ret(.held("h {7}"), 2); $c = $a; } t5ret();
+function t5decl() : void { $a = f5decl(.bare, 1); $b = f5decl(.held("h {7}"), 2); $c = $a; } t5decl();
+function t5asg() : void { $a = f5asg(.bare, 1); $b = f5asg(.held("h {7}"), 2); $c = $a; } t5asg();
+function t5die() : void { $a = f5die(.bare, 1); $c = $a; } t5die();
+function t5nest() : void { $a = f5nest(.bare, 1); $b = f5nest(.held("h {7}"), 2); $c = $a; } t5nest();
+function t5loop() : void { $a = f5loop(.bare, 1); $b = f5loop(.held("h {7}"), 2); $c = $a; } t5loop();
+function t5owner() : void { $a = f5owner(.bare, 1); $b = f5owner(.held("h {7}"), 2); $c = $a; } t5owner();
+function t6ret() : void { $a = f6ret(.bare, 1); $b = f6ret(.held("h {7}"), 2); $c = $a; } t6ret();
+function t6decl() : void { $a = f6decl(.bare, 1); $b = f6decl(.held("h {7}"), 2); $c = $a; } t6decl();
+function t6asg() : void { $a = f6asg(.bare, 1); $b = f6asg(.held("h {7}"), 2); $c = $a; } t6asg();
+function t6die() : void { $a = f6die(.bare, 1); $c = $a; } t6die();
+function t6nest() : void { $a = f6nest(.bare, 1); $b = f6nest(.held("h {7}"), 2); $c = $a; } t6nest();
+function t6loop() : void { $a = f6loop(.bare, 1); $b = f6loop(.held("h {7}"), 2); $c = $a; } t6loop();
+function t6owner() : void { $a = f6owner(.bare, 1); $b = f6owner(.held("h {7}"), 2); $c = $a; } t6owner();
+function t7ret() : void { $a = f7ret(.bare, 1); $b = f7ret(.held("h {7}"), 2); $c = $a; } t7ret();
+function t7decl() : void { $a = f7decl(.bare, 1); $b = f7decl(.held("h {7}"), 2); $c = $a; } t7decl();
+function t7asg() : void { $a = f7asg(.bare, 1); $b = f7asg(.held("h {7}"), 2); $c = $a; } t7asg();
+function t7die() : void { $a = f7die(.bare, 1); $c = $a; } t7die();
+function t7nest() : void { $a = f7nest(.bare, 1); $b = f7nest(.held("h {7}"), 2); $c = $a; } t7nest();
+function t7loop() : void { $a = f7loop(.bare, 1); $b = f7loop(.held("h {7}"), 2); $c = $a; } t7loop();
+function t7owner() : void { $a = f7owner(.bare, 1); $b = f7owner(.held("h {7}"), 2); $c = $a; } t7owner();
+function t8ret() : void { $a = f8ret(.bare, 1); $b = f8ret(.held("h {7}"), 2); $c = $a; } t8ret();
+function t8decl() : void { $a = f8decl(.bare, 1); $b = f8decl(.held("h {7}"), 2); $c = $a; } t8decl();
+function t8asg() : void { $a = f8asg(.bare, 1); $b = f8asg(.held("h {7}"), 2); $c = $a; } t8asg();
+function t8die() : void { $a = f8die(.bare, 1); $c = $a; } t8die();
+function t8nest() : void { $a = f8nest(.bare, 1); $b = f8nest(.held("h {7}"), 2); $c = $a; } t8nest();
+function t8loop() : void { $a = f8loop(.bare, 1); $b = f8loop(.held("h {7}"), 2); $c = $a; } t8loop();
+function t8owner() : void { $a = f8owner(.bare, 1); $b = f8owner(.held("h {7}"), 2); $c = $a; } t8owner();
+function t9ret() : void { $a = f9ret(.bare, 1); $b = f9ret(.held("h {7}"), 2); $c = $a; } t9ret();
+function t9decl() : void { $a = f9decl(.bare, 1); $b = f9decl(.held("h {7}"), 2); $c = $a; } t9decl();
+function t9asg() : void { $a = f9asg(.bare, 1); $b = f9asg(.held("h {7}"), 2); $c = $a; } t9asg();
+function t9die() : void { $a = f9die(.bare, 1); $c = $a; } t9die();
+function t9nest() : void { $a = f9nest(.bare, 1); $b = f9nest(.held("h {7}"), 2); $c = $a; } t9nest();
+function t9loop() : void { $a = f9loop(.bare, 1); $b = f9loop(.held("h {7}"), 2); $c = $a; } t9loop();
+function t9owner() : void { $a = f9owner(.bare, 1); $b = f9owner(.held("h {7}"), 2); $c = $a; } t9owner();
+function t10ret() : void { $a = f10ret(.bare, 1); $b = f10ret(.held("h {7}"), 2); $c = $a; } t10ret();
+function t10decl() : void { $a = f10decl(.bare, 1); $b = f10decl(.held("h {7}"), 2); $c = $a; } t10decl();
+function t10asg() : void { $a = f10asg(.bare, 1); $b = f10asg(.held("h {7}"), 2); $c = $a; } t10asg();
+function t10die() : void { $a = f10die(.bare, 1); $c = $a; } t10die();
+function t10nest() : void { $a = f10nest(.bare, 1); $b = f10nest(.held("h {7}"), 2); $c = $a; } t10nest();
+function t10loop() : void { $a = f10loop(.bare, 1); $b = f10loop(.held("h {7}"), 2); $c = $a; } t10loop();
+function t10owner() : void { $a = f10owner(.bare, 1); $b = f10owner(.held("h {7}"), 2); $c = $a; } t10owner();
+function t11ret() : void { $a = f11ret(.bare, 1); $b = f11ret(.held("h {7}"), 2); $c = $a; } t11ret();
+function t11decl() : void { $a = f11decl(.bare, 1); $b = f11decl(.held("h {7}"), 2); $c = $a; } t11decl();
+function t11asg() : void { $a = f11asg(.bare, 1); $b = f11asg(.held("h {7}"), 2); $c = $a; } t11asg();
+function t11die() : void { $a = f11die(.bare, 1); $c = $a; } t11die();
+function t11nest() : void { $a = f11nest(.bare, 1); $b = f11nest(.held("h {7}"), 2); $c = $a; } t11nest();
+function t11loop() : void { $a = f11loop(.bare, 1); $b = f11loop(.held("h {7}"), 2); $c = $a; } t11loop();
+function t11owner() : void { $a = f11owner(.bare, 1); $b = f11owner(.held("h {7}"), 2); $c = $a; } t11owner();
+function t12ret() : void { $a = f12ret(.bare, 1); $b = f12ret(.held("h {7}"), 2); $c = $a; } t12ret();
+function t12decl() : void { $a = f12decl(.bare, 1); $b = f12decl(.held("h {7}"), 2); $c = $a; } t12decl();
+function t12asg() : void { $a = f12asg(.bare, 1); $b = f12asg(.held("h {7}"), 2); $c = $a; } t12asg();
+function t12die() : void { $a = f12die(.bare, 1); $c = $a; } t12die();
+function t12nest() : void { $a = f12nest(.bare, 1); $b = f12nest(.held("h {7}"), 2); $c = $a; } t12nest();
+function t12loop() : void { $a = f12loop(.bare, 1); $b = f12loop(.held("h {7}"), 2); $c = $a; } t12loop();
+function t12owner() : void { $a = f12owner(.bare, 1); $b = f12owner(.held("h {7}"), 2); $c = $a; } t12owner();
+function t13ret() : void { $a = f13ret(.bare, 1); $b = f13ret(.held("h {7}"), 2); $c = $a; } t13ret();
+function t13decl() : void { $a = f13decl(.bare, 1); $b = f13decl(.held("h {7}"), 2); $c = $a; } t13decl();
+function t13asg() : void { $a = f13asg(.bare, 1); $b = f13asg(.held("h {7}"), 2); $c = $a; } t13asg();
+function t13die() : void { $a = f13die(.bare, 1); $c = $a; } t13die();
+function t13nest() : void { $a = f13nest(.bare, 1); $b = f13nest(.held("h {7}"), 2); $c = $a; } t13nest();
+function t13loop() : void { $a = f13loop(.bare, 1); $b = f13loop(.held("h {7}"), 2); $c = $a; } t13loop();
+function t13owner() : void { $a = f13owner(.bare, 1); $b = f13owner(.held("h {7}"), 2); $c = $a; } t13owner();
+function t14ret() : void { $a = f14ret(.bare, 1); $b = f14ret(.held("h {7}"), 2); $c = $a; } t14ret();
+function t14decl() : void { $a = f14decl(.bare, 1); $b = f14decl(.held("h {7}"), 2); $c = $a; } t14decl();
+function t14asg() : void { $a = f14asg(.bare, 1); $b = f14asg(.held("h {7}"), 2); $c = $a; } t14asg();
+function t14die() : void { $a = f14die(.bare, 1); $c = $a; } t14die();
+function t14nest() : void { $a = f14nest(.bare, 1); $b = f14nest(.held("h {7}"), 2); $c = $a; } t14nest();
+function t14loop() : void { $a = f14loop(.bare, 1); $b = f14loop(.held("h {7}"), 2); $c = $a; } t14loop();
+function t14owner() : void { $a = f14owner(.bare, 1); $b = f14owner(.held("h {7}"), 2); $c = $a; } t14owner();
+function t15ret() : void { $a = f15ret(.bare, 1); $b = f15ret(.held("h {7}"), 2); $c = $a; } t15ret();
+function t15decl() : void { $a = f15decl(.bare, 1); $b = f15decl(.held("h {7}"), 2); $c = $a; } t15decl();
+function t15asg() : void { $a = f15asg(.bare, 1); $b = f15asg(.held("h {7}"), 2); $c = $a; } t15asg();
+function t15die() : void { $a = f15die(.bare, 1); $c = $a; } t15die();
+function t15nest() : void { $a = f15nest(.bare, 1); $b = f15nest(.held("h {7}"), 2); $c = $a; } t15nest();
+function t15loop() : void { $a = f15loop(.bare, 1); $b = f15loop(.held("h {7}"), 2); $c = $a; } t15loop();
+function t15owner() : void { $a = f15owner(.bare, 1); $b = f15owner(.held("h {7}"), 2); $c = $a; } t15owner();
+echo mem::live_allocations();

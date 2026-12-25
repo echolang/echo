@@ -1,0 +1,80 @@
+// a handle that is looked at and not kept: a weak out of a temporary is upgraded while it lives, `instanceof` and
+// a cast that may miss end the value they read, and a written cast answers a reference of its own
+
+interface Shape
+{
+    const function area() : int32;
+}
+
+class Live
+{
+    public static int32 $n = 0;
+}
+
+class Square : Shape
+{
+    public int32 $side;
+
+    public constructor(int32 $side)
+    {
+        $this->side = $side;
+        Live::$n = Live::$n + 1;
+    }
+
+    destructor()
+    {
+        Live::$n = Live::$n - 1;
+    }
+
+    public const function area() : int32
+    {
+        return $this->side * $this->side;
+    }
+}
+
+struct Pair
+{
+    public Square $own;
+    public weak<Square> $seen;
+    public Shape $shape;
+}
+
+function pair() : Pair
+{
+    $s = Square(3);
+    weak<Square> $w = &$s;
+    return Pair($s, mv $w, Square(4));
+}
+
+function shape() : Shape
+{
+    return Square(5);
+}
+
+function all(Square $kept) : void
+{
+    echo strong(pair()->seen)?->side ?? -1;
+    echo pair()->seen?->side ?? -1;
+    echo pair()->shape instanceof Square;
+    echo shape() instanceof Square;
+    echo (shape() as Square?)?->side ?? -1;
+    echo ($kept as Shape)->area();
+    echo (Square(6) as Shape)->area();
+    echo pair()->own == $kept;
+    echo $kept == pair()->own;
+    echo pair()->own == pair()->own;
+
+    Square $a = (shape() as Square?) ?? Square(1);
+    Square $b = ($kept as Square?) ?? Square(1);
+    echo $a->side; echo $b->side;
+}
+
+function main_() : void
+{
+    Square $kept = Square(2);
+    all($kept);
+    echo Live::$n;
+}
+
+main_();
+echo Live::$n;

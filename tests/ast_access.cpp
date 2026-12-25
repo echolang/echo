@@ -252,6 +252,24 @@ TEST_CASE("distinct fields and folded indices are disjoint, dynamic ones are not
     REQUIRE(path_overlap(left, slot0) == Overlap::t_unknown);
 }
 
+TEST_CASE("the payloads of two cases of an enum share their bytes", "[access]")
+{
+    auto bundle = EchoTests::tests_make_parsed_bundle(
+        "enum Either { case left(int32 $v, int32 $w); case right(int32 $v); }\n"
+        "struct Pair { public int32 $a; public int32 $b; }\n");
+
+    REQUIRE_FALSE(bundle->collector.has_critical_issues());
+
+    auto &m = bundle->modules.find_module("test");
+    const ValueType either = type_named(m, "Either")->value_type();
+    const ValueType pair = type_named(m, "Pair")->value_type();
+
+    REQUIRE(fields_share_bytes(either, enum_payload_property_name(0, "v"), enum_payload_property_name(1, "v")));
+    REQUIRE_FALSE(fields_share_bytes(either, enum_payload_property_name(0, "v"), enum_payload_property_name(0, "w")));
+    REQUIRE_FALSE(fields_share_bytes(pair, "a", "b"));
+    REQUIRE(fields_share_bytes(ValueType::make_unknown(), enum_payload_property_name(0, "v"), enum_payload_property_name(1, "v")));
+}
+
 TEST_CASE("a root that only holds an address may name anything", "[access]")
 {
     // **the exception that keeps this honest at a body boundary.** inside `extend`, `$this` and

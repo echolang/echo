@@ -1,0 +1,17 @@
+// the other half of an_element_read_is_no_field_write
+struct Table
+{
+    public array<int32> $cells;
+    public int32 $width = 1;
+
+    constructor() { $this->cells = [1, 2]; }
+
+    law wide() => $this->width >= 0;
+}
+
+function set(int32& $cell) : void { $cell = 3; }
+
+Table $table = Table();
+$table->cells[0] = 3;
+set($table->cells[1]);
+int32& $held = $table->cells[0];

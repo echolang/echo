@@ -1,0 +1,35 @@
+// the copy of an absent `T[N]?` runs no element's copy constructor, and its end no destructor
+struct Loud
+{
+    public int32 $k;
+    constructor(int32 $k) { $this->k = $k; }
+    constructor(const Loud& $o) { $this->k = $o->k; echo "copy {$o->k}"; }
+    destructor() { echo "end {$this->k}"; }
+}
+
+struct Holder { public Loud[2]? $two; public string[2]? $names; }
+
+function none() : void
+{
+    Loud[2]? $x = null;
+    Loud[2]? $y = $x;
+    echo $y == null;
+    $h = Holder(null, null);
+    $g = $h;
+    echo $g->two == null;
+    echo $g->names == null;
+}
+
+function some() : void
+{
+    Loud[1]? $x = [Loud(7)];
+    Loud[1]? $y = $x;
+    $x = null;
+    $z = guard $y else { return; };
+    echo $z[0]->k;
+}
+
+none();
+echo '--';
+some();
+echo mem::live_allocations();

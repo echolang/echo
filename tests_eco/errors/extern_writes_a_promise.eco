@@ -1,0 +1,33 @@
+// C may write anything through an address it is handed: a value keeping a promise about its storage
+// is lent to one as writable only inside `unsafe`
+extern
+{
+    function memset(ptr<Clock> $p, int32 $c, usize $n) : ptr<Clock>;
+}
+
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+
+    constructor(int32 $m)
+    {
+        $this->minutes = 0;
+    }
+}
+
+function hour_of(Clock $c) : int32
+{
+    return $c->minutes / 60;
+}
+
+law hour_of::in_a_day(Clock $c) => hour_of($c) < 24;
+
+Clock $c = Clock(5);
+memset(&$c, 127, 4);
+echo hour_of($c);
+
+unsafe {
+    memset(&$c, 0, 4);
+}

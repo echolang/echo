@@ -6,10 +6,38 @@ law total(const std::time::duration& $a, const std::time::duration& $b) => $a < 
 // a duration is read back from the parts it was built from
 law secs_round_trip(int64 $n) => std::time::duration::secs($n)->as_secs() == $n;
 law nanos_round_trip(int64 $n) where $n >= 0, $n < std::time::NANOS_PER_SEC => std::time::duration::nanos($n)->as_nanos() == $n;
-law adding_zero(std::time::duration $a) where $a->nanos >= 0, $a->nanos < std::time::NANOS_PER_SEC => $a + std::time::duration::zero() == $a;
+law adding_zero(std::time::duration $a) => $a + std::time::duration::zero() == $a;
 
 // `/` stops the program on zero, so the law says it is not
 law dividing_zero(int64 $n) where $n != 0 => std::time::duration::zero() / $n == std::time::duration::zero();
+
+// the constructor keeps a normal value as it is handed, and the value of any other. that it
+// normalizes is `duration`'s invariant, which every law handed a duration assumes
+law normal_is_kept(int64 $s, int64 $n) where $n >= 0, $n < std::time::NANOS_PER_SEC
+    => std::time::duration($s, $n)->secs == $s && std::time::duration($s, $n)->nanos == $n;
+law keeps_value(int64 $s, int64 $n)
+    where $s >= -9000000000, $s <= 9000000000, $n >= -100000000000000000, $n <= 100000000000000000
+    => std::time::duration($s, $n)->as_nanos() == $s * std::time::NANOS_PER_SEC + $n;
+
+// arithmetic over durations, wrapping as `int64` does
+law add_commutes(std::time::duration $a, std::time::duration $b) => $a + $b == $b + $a;
+law sub_self(std::time::duration $a) => $a - $a == std::time::duration::zero();
+law sub_inverts_add(std::time::duration $a, std::time::duration $b) => ($a + $b) - $b == $a;
+law negating_twice(std::time::duration $a) where $a->secs > -4611686018427387904, $a->secs < 4611686018427387904
+    => -(-$a) == $a;
+
+// the floor of a negative length too: `-1.5s` is -1500 milliseconds, its nanoseconds 500 above
+law millis_floor(std::time::duration $a) where $a->secs >= -9000000000, $a->secs <= 9000000000
+    => $a->as_millis() * 1000000 <= $a->as_nanos() && $a->as_nanos() < $a->as_millis() * 1000000 + 1000000;
+law micros_floor(std::time::duration $a) where $a->secs >= -9000000000, $a->secs <= 9000000000
+    => $a->as_micros() * 1000 <= $a->as_nanos() && $a->as_nanos() < $a->as_micros() * 1000 + 1000;
+
+// a moment moved by a length and back
+law timestamp_add_sub(std::time::timestamp $t, std::time::duration $d) => ($t + $d) - $t == $d;
+law timestamp_later(std::time::timestamp $t, std::time::duration $d)
+    where $d->secs >= 0, $d->secs < 4611686018427387904, $t->raw->secs >= -4611686018427387904, $t->raw->secs < 4611686018427387904,
+        $d->secs > 0 || $d->nanos > 0
+    => $t < $t + $d;
 
 #[group: "std"]
 test duration_factories

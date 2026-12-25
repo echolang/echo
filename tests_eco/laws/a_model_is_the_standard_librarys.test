@@ -7,13 +7,24 @@ expect: fail
   'fixed_sequence' is internal to the module 'stdlib', so the module 'main' cannot name it. Write 'public' on the declaration to make it part of what 'stdlib' offers.
 
   2 | // standard library may give a type one: a program naming a `law::` model is refused
-  3 | struct bag : law::fixed_sequence
+  3 | struct bag : law::fixed_sequence<int32>
     :                   ^^^^^^^^^^^^^^
   4 | {
 
-  77 | #[echoc::core: law_fixed_sequence]
-  78 | internal interface fixed_sequence
-     :                    -------------- declared here
-  79 | {
+  117 | #[echoc::core: law_fixed_sequence]
+  118 | internal interface fixed_sequence<T>
+      :                    -------------- declared here
+  119 | {
 
-1 error, nothing was compiled.
+[error] ContainerFieldWrite  a_model_is_the_standard_librarys.eco:24:23
+
+  'n' is a field of 'bag', whose length and storage its own code keeps consistent: written from outside the standard library, it is 'unsafe'.
+
+  23 |     {
+  24 |         return $this->n;
+     :                       ^
+  25 |     }
+
+  help: use the container's own operations, or write it inside an 'unsafe' block
+
+2 errors, nothing was compiled.

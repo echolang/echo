@@ -1,0 +1,8 @@
+flags: --track-allocations
+
+--- OUT --->
+8
+ 
+a on the heap, a bit longer
+a on the heap, a bit longer
+0

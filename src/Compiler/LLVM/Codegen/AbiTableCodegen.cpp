@@ -228,8 +228,7 @@ void AbiCodegen::gen_slot_symbol(AST::FunctionCallExprNode &node)
             table_name);
     }
 
-    node.arguments[0]->accept(*_ctx.visitor);
-    llvm::Value *index = _ctx.pop_scalar();
+    llvm::Value *index = _ctx.gen_scalar(*node.arguments[0]);
 
     if (_ctx.options.assertions_enabled()) {
         llvm::Value *n = llvm::ConstantInt::get(index->getType(), requirements.size());
@@ -254,11 +253,9 @@ void AbiCodegen::gen_bind_unchecked(AST::FunctionCallExprNode &node)
             "'abi::bind_unchecked' takes slots and an image {}", _ctx.function_context()));
     }
 
-    node.arguments[0]->accept(*_ctx.visitor);
-    llvm::Value *slots = _ctx.pop_scalar();
+    llvm::Value *slots = _ctx.gen_scalar(*node.arguments[0]);
 
-    node.arguments[1]->accept(*_ctx.visitor);
-    llvm::Value *image = _ctx.pop_scalar();
+    llvm::Value *image = _ctx.gen_scalar(*node.arguments[1]);
 
     llvm::Type *agg_ty = _ctx.types->get_llvm_type(
         node.decl->get_return_type(), *_ctx.current_cmp_unit);

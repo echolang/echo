@@ -1,0 +1,10 @@
+flags: --track-allocations
+
+--- OUT --->
+in
+~104
+104
+in
+~5
+a long text on the heap 5
+0

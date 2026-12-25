@@ -1,0 +1,45 @@
+// overloads told apart by a constraint, a `where` clause, a parameter used twice or a pointer: another type
+// in the law's parameter's place could choose the other one
+
+interface special<S> { }
+
+struct Foo : special<Foo> { public int32 $v; }
+
+struct Box<T>
+{
+    public T $v;
+    const function pick(const T& $v) : int32 { return 1; }
+    const function pick<U: special<U>>(U& $v) : int32 { return 2; }
+}
+
+struct Pair<A, B> { public A $a; public B $b; }
+
+function constrained<T>(const Box<T>& $b) : int32 { return 1; }
+function constrained<U: special<U>>(Box<U>& $b) : int32 { return 2; }
+function by_constraint<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return constrained($b); }
+law by_constraint::one<T>(T $x) => by_constraint<T>($x) == 1;
+
+function wanted<T>(const Box<T>& $b) : int32 { return 1; }
+function wanted<U>(Box<U>& $b) : int32 where U: special<U> { return 2; }
+function by_where<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return wanted($b); }
+law by_where::one<T>(T $x) => by_where<T>($x) == 1;
+
+function by_method<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return $b->pick($x); }
+law by_method::one<T>(T $x) => by_method<T>($x) == 1;
+
+function same<T, U>(const Pair<T, U>& $p) : int32 { return 1; }
+function same<T>(Pair<T, T>& $p) : int32 { return 2; }
+function by_repeat<T, U>(T $x, U $u) : int32 { Pair<T, U> $p = Pair<T, U>($x, $u); return same($p); }
+law by_repeat::one<T, U>(T $x, U $u) => by_repeat<T, U>($x, $u) == 1;
+
+function nested<T>(const Box<T>& $b) : int32 { return 1; }
+function nested<T>(Box<ptr<T>>& $b) : int32 { return 2; }
+function by_pointer<T>(T $x) : int32 { Box<T> $b = Box<T>($x); return nested($b); }
+law by_pointer::one<T>(T $x) => by_pointer<T>($x) == 1;
+
+echo by_constraint<Foo>(Foo(1));
+echo by_where<Foo>(Foo(1));
+echo by_method<Foo>(Foo(1));
+echo by_repeat<int32, int32>(1, 2);
+int32 $q = 1;
+echo by_pointer<ptr<int32>>(&$q);

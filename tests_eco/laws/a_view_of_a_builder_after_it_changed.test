@@ -1,0 +1,51 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_view_of_a_builder_after_it_changed.eco::stale_after_push::size
+unprovable  main/a_view_of_a_builder_after_it_changed.eco::stale_after_take::same
+unprovable  main/a_view_of_a_builder_after_it_changed.eco::twice_itself::is
+0 laws proven, 3 not proven
+[error] LawReachesUnprovable  a_view_of_a_builder_after_it_changed.eco:10:5
+
+  The law 'stale_after_push::size' cannot be checked: it reaches a write to '$t' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'stale_after_push'.
+
+   9 | }
+  10 | law stale_after_push::size(string $a) => stale_after_push($a) == $a->size();
+     :     ^^^^^^^^^^^^^^^^
+  11 | 
+
+  6 |     string::view $v = $t->view();
+  7 |     $t->push(33);
+    :         ---- reached here
+  8 |     return $v->size;
+
+[error] LawReachesUnprovable  a_view_of_a_builder_after_it_changed.eco:20:5
+
+  The law 'stale_after_take::same' cannot be checked: it reaches a write to '$t' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'stale_after_take'.
+
+  19 | }
+  20 | law stale_after_take::same(string $a) => stale_after_take($a);
+     :     ^^^^^^^^^^^^^^^^
+  21 | 
+
+  16 |     string::view $v = $t->view();
+  17 |     string $s = $t->take();
+     :                     ---- reached here
+  18 |     return $v == $s->view();
+
+[error] LawReachesUnprovable  a_view_of_a_builder_after_it_changed.eco:29:5
+
+  The law 'twice_itself::is' cannot be checked: it reaches a call to 'append', which writes through '$t' and is handed something else that names it in 'twice_itself'.
+
+  28 | }
+  29 | law twice_itself::is(string $a) => twice_itself($a) === $a->concat($a);
+     :     ^^^^^^^^^^^^
+  30 | 
+
+  25 |     $t->append($a);
+  26 |     $t->append($t->view());
+     :         ------ reached here
+  27 |     return $t->take();
+
+3 errors, nothing was compiled.

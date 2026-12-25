@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] an_arrow_type_to_write.eco:5:29
+
+  this shorthand returns a 'string', so name the type - write ': string =>' or put it at a 'function<string(...)>' destination
+
+  4 | array<P> $a = [P("b"), P("a")];
+  5 | $a->sort(key: (const P& $p) => $p->name);
+    :                             ^^
+  6 | 
+
+1 error, nothing was compiled.

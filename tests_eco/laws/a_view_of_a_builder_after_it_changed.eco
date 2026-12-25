@@ -1,0 +1,29 @@
+// a push may move the bytes, a take hands them away, and an append reads what it is moving
+function stale_after_push(const string& $a) : usize
+{
+    str::text $t = str::text();
+    $t->append($a);
+    string::view $v = $t->view();
+    $t->push(33);
+    return $v->size;
+}
+law stale_after_push::size(string $a) => stale_after_push($a) == $a->size();
+
+function stale_after_take(const string& $a) : bool
+{
+    str::text $t = str::text();
+    $t->append($a);
+    string::view $v = $t->view();
+    string $s = $t->take();
+    return $v == $s->view();
+}
+law stale_after_take::same(string $a) => stale_after_take($a);
+
+function twice_itself(const string& $a) : string
+{
+    str::text $t = str::text();
+    $t->append($a);
+    $t->append($t->view());
+    return $t->take();
+}
+law twice_itself::is(string $a) => twice_itself($a) === $a->concat($a);

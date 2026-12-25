@@ -1,0 +1,39 @@
+// a producer owes nothing where every build stops. inside an `assert` or a `law::` step no release build does
+struct Asserted
+{
+    public int32 $n = 1;
+
+    law kept() => $this->n <= 100;
+
+    constructor() { }
+
+    function in_assert(int32 $k) : void { $this->n = 500; assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+    function in_step(int32 $k) : void { $this->n = 500; law::assert(positive($k)); if ($k > 0) { $this->n = 1; } }
+    function in_every_build(int32 $k) : void { $this->n = 500; if (positive($k) && $k > 0) { $this->n = 1; } }
+}
+
+struct Looped
+{
+    public int32 $n = 1;
+
+    law kept() => $this->n <= 100;
+
+    constructor() { }
+
+    function in_measure(int32 $k) : void
+    {
+        $this->n = 500;
+        int32 $i = 3;
+
+        while ($i > 0) {
+            law::decreases($i * at_least_one($k));
+            law::invariant($i <= 3);
+            $i = $i - 1;
+        }
+
+        if ($k > 0) { $this->n = 1; }
+    }
+}
+
+function positive(int32 $k) : bool { if ($k <= 0) { die('not positive'); } return true; }
+function at_least_one(int32 $k) : int32 { if ($k <= 0) { die('not positive'); } return 1; }

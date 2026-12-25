@@ -1,0 +1,43 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/law_fits_not_kept.eco::Both::digest_fits
+unproven  main/law_fits_not_kept.eco::kept
+0 laws proven, 2 not proven
+[error] LawNotProven  law_fits_not_kept.eco:9:8
+
+  The law 'Both::digest_fits' could not be proven.
+
+   8 | 
+   9 | struct Both : Digest<Both>
+     :        ^^^^
+  10 | {
+
+  note: stuck on: (fits<sequence<uint8>>(cat<sequence<uint8>>($s->a, $s->b)) && (count<sequence<uint8>>(cat<sequence<uint8>>($s->a, $s->b)) < 9223372036854775808))
+  help: write `law digest_fits { }` in the type's body to split the cases this is stuck on, or to apply another law
+
+[info] LawStoppedWith  law_fits_not_kept.eco:9:8
+
+  Where the search for 'Both::digest_fits' stopped, it still had to show (count<sequence<uint8>>(cat<sequence<uint8>>(x1, x2)) < 9223372036854775808).
+
+   8 | 
+   9 | struct Both : Digest<Both>
+     :        ^^^^
+  10 | {
+
+  note: known there: (count<sequence<uint8>>(x2) < 9223372036854775808)
+  note: known there: fits<sequence<uint8>>(x2)
+  note: known there: (count<sequence<uint8>>(x1) < 9223372036854775808)
+  note: known there: fits<sequence<uint8>>(x1)
+
+[error] law_fits_not_kept.eco:20:5
+
+  The law 'kept' assumes 'digest_fits' of every type its parameters stand for, and it is not proven of 'Both', a type of this program in their range.
+
+  19 | 
+  20 | law kept<D: Digest<D>>(D $d) => law::fits($d->digest());
+     :     ^^^^
+  21 | 
+
+2 errors, nothing was compiled.

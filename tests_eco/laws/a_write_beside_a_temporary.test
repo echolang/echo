@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_write_beside_a_temporary.eco::bumped::is_new
+proven  main/a_write_beside_a_temporary.eco::twice::once
+proven  main/a_write_beside_a_temporary.eco::left::taken
+proven  main/a_write_beside_a_temporary.eco::chosen::is_new
+4 laws proven

@@ -1,0 +1,33 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+waived  main/a_function_beside_a_refused_one.eco::First::steady  (it counts)
+unprovable  main/a_function_beside_a_refused_one.eco::Second::steady
+waived  main/a_function_beside_a_refused_one.eco::Third::steady  (it counts)
+unprovable  main/a_function_beside_a_refused_one.eco::Fourth::steady
+proven  main/a_function_beside_a_refused_one.eco::Fifth::steady
+1 law proven, 2 waived, 2 not proven
+[error] LawObligationUnchecked  a_function_beside_a_refused_one.eco:34:8
+
+  'Second' cannot be checked against the law 'steady' it inherits: the static property '$n', which is not 'const': it is shared state any function may write in 'counting'.
+
+  33 | struct First : counter<First> { public int32 $z = 0; unsafe law steady 'it counts'; const function k() : int32 { return counting(); } }
+  34 | struct Second : counter<Second> { public int32 $z = 0; const function k() : int32 { return through(1); } }
+     :        ^^^^^^
+  35 | struct Third : counter<Third> { public int32 $z = 0; unsafe law steady 'it counts'; const function k() : int32 { return looping(); } }
+
+  help: write `unsafe law steady '<why>';` in the type's body to accept that it is not checked
+
+[error] LawObligationUnchecked  a_function_beside_a_refused_one.eco:36:8
+
+  'Fourth' cannot be checked against the law 'steady' it inherits: the static property '$n', which is not 'const': it is shared state any function may write in 'looping'.
+
+  35 | struct Third : counter<Third> { public int32 $z = 0; unsafe law steady 'it counts'; const function k() : int32 { return looping(); } }
+  36 | struct Fourth : counter<Fourth> { public int32 $z = 0; const function k() : int32 { return around(1); } }
+     :        ^^^^^^
+  37 | struct Fifth : counter<Fifth> { public int32 $z = 0; const function k() : int32 { return zero(); } }
+
+  help: write `unsafe law steady '<why>';` in the type's body to accept that it is not checked
+
+2 errors, nothing was compiled.

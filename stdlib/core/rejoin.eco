@@ -1,0 +1,189 @@
+/**
+ * Why `join` undoes `split`: what the parts of a cut text say about it, and the laws that put them
+ * back together. Nothing here runs.
+ */
+
+namespace str;
+
+/**
+ * Joining what was cut gives the text back, whatever the separator and however many parts were
+ * allowed. An empty separator cuts nothing.
+ */
+public law split_then_join(string $t, string $s) where law::fits(split($t, $s)) => join(split($t, $s), $s) == $t
+{
+    split_then_join_upto($t, $s, ~(0 as usize));
+}
+public law split_then_join_upto(string $t, string $s, usize $limit) where law::fits(split($t, $s, $limit))
+    => join(split($t, $s, $limit), $s) == $t
+{
+    split_covers($t, $s, $limit);
+    split_keeps_text($t, $s, $limit);
+    covers_within($t, $s, split($t, $s, $limit)->spans);
+    join_is_glued(split($t, $s, $limit), $s);
+    covers_glued($t, $s, split($t, $s, $limit)->spans);
+}
+
+// the spans, each with a separator behind it, are the first `$start` bytes of the text
+law function tiles(string::view $t, string::view $sep, array<part> $spans, usize $start) : bool
+{
+    if ($spans->empty()) { return $start == 0; }
+    array<part> $rest = $spans;
+    part $p = $rest->pop();
+    return $p->off <= $t->size && $p->len <= $t->size - $p->off && stands($t, $sep, $p->off + $p->len)
+        && $start == $p->off + $p->len + $sep->size && tiles($t, $sep, $rest, $p->off);
+}
+
+// the spans are the whole text, a separator between each two
+private law function covers(string::view $t, string::view $sep, array<part> $spans) : bool
+{
+    if ($spans->empty()) { return false; }
+    array<part> $rest = $spans;
+    part $p = $rest->pop();
+    return $p->off <= $t->size && $p->len == $t->size - $p->off && tiles($t, $sep, $rest, $p->off);
+}
+
+// every span lies in the first `$n` bytes
+law function parts_within(usize $n, array<part> $spans) : bool
+{
+    if ($spans->empty()) { return true; }
+    array<part> $rest = $spans;
+    part $p = $rest->pop();
+    return $p->off <= $n && $p->len <= $n - $p->off && parts_within($n, $rest);
+}
+
+// the first `$k` parts with `$sep` between them
+law function glued(string $t, string $sep, array<part> $spans, usize $k) : string
+{
+    if ($k == 0) { return ''; }
+    string $out = glued($t, $sep, $spans, $k - 1);
+    if ($k - 1 > 0) { $out->append($sep); }
+    $out->append(string($t->view()->sub($spans[$k - 1]->off, $spans[$k - 1]->len)));
+    return $out;
+}
+
+law function with_part(array<part> $spans, part $p) : array<part> { $spans->push($p); return $spans; }
+private law function all_but_last_part(array<part> $spans) : array<part> { $spans->pop(); return $spans; }
+private law function last_part(array<part> $spans) : part { return $spans->pop(); }
+private law function part_end(array<part> $spans) : usize { part $p = $spans->pop(); return $p->off + $p->len; }
+private law function bytes_of(string $t, usize $at, usize $k) : string { return string($t->view()->sub($at, $k)); }
+private law function last_part_bytes(string $t, array<part> $spans) : string { part $p = $spans->pop(); return string($t->view()->sub($p->off, $p->len)); }
+
+law shorter(array<part> $spans) where !$spans->empty() => law::fits(all_but_last_part($spans)) && all_but_last_part($spans)->count() + 1 == $spans->count()
+    && $spans[$spans->count() - 1] === last_part($spans);
+law keeps_at(array<part> $spans, usize $i) where !$spans->empty(), $i < $spans->count() - 1 => all_but_last_part($spans)[$i] === $spans[$i];
+law parts_within::splits(usize $n, array<part> $spans) where !$spans->empty(), parts_within($n, $spans)
+    => last_part($spans)->off <= $n && last_part($spans)->len <= $n - last_part($spans)->off && parts_within($n, all_but_last_part($spans));
+law parts_within::joins(usize $n, array<part> $spans) where !$spans->empty(), last_part($spans)->off <= $n, last_part($spans)->len <= $n - last_part($spans)->off, parts_within($n, all_but_last_part($spans))
+    => parts_within($n, $spans);
+law tiles::splits(string $t, string $s, array<part> $spans, usize $start) where !$spans->empty(), tiles($t, $s, $spans, $start)
+    => last_part($spans)->off <= $t->size() && last_part($spans)->len <= $t->size() - last_part($spans)->off
+        && stands($t, $s, last_part($spans)->off + last_part($spans)->len) && $start == last_part($spans)->off + last_part($spans)->len + $s->size()
+        && tiles($t, $s, all_but_last_part($spans), last_part($spans)->off);
+law covers::splits(string $t, string $s, array<part> $spans) where covers($t, $s, $spans)
+    => !$spans->empty() && last_part($spans)->off <= $t->size() && last_part($spans)->len == $t->size() - last_part($spans)->off
+        && tiles($t, $s, all_but_last_part($spans), last_part($spans)->off);
+law tiles::ends(string $t, string $s, array<part> $spans, usize $start) where !$spans->empty(), tiles($t, $s, $spans, $start)
+    => stands($t, $s, part_end($spans)) && $start == part_end($spans) + $s->size();
+law covers::ends(string $t, string $s, array<part> $spans) where covers($t, $s, $spans) => part_end($spans) == $t->size();
+law tiles_from_none(string $t, string $s, array<part> $spans, usize $start) where $spans->empty(), tiles($t, $s, $spans, $start) => $start == 0;
+law within_at(usize $n, array<part> $spans, usize $i) where parts_within($n, $spans), $i < $spans->count()
+    => $spans[$i]->off <= $n && $spans[$i]->len <= $n - $spans[$i]->off
+{
+    law::decreases($spans->count());
+    shorter($spans);
+    parts_within::splits($n, $spans);
+    if ($i < $spans->count() - 1) { keeps_at($spans, $i); within_at($n, all_but_last_part($spans), $i); }
+}
+law tiles_within(string $t, string $s, array<part> $spans, usize $start) where tiles($t, $s, $spans, $start) => parts_within($t->size(), $spans)
+{
+    law::decreases($spans->count());
+    if (!$spans->empty()) {
+        shorter($spans);
+        tiles::splits($t, $s, $spans, $start);
+        tiles_within($t, $s, all_but_last_part($spans), last_part($spans)->off);
+        parts_within::joins($t->size(), $spans);
+    }
+}
+law covers_within(string $t, string $s, array<part> $spans) where covers($t, $s, $spans) => parts_within($t->size(), $spans)
+{
+    covers::splits($t, $s, $spans);
+    shorter($spans);
+    tiles_within($t, $s, all_but_last_part($spans), last_part($spans)->off);
+    parts_within::joins($t->size(), $spans);
+}
+law span_at::reads(array<part> $spans, usize $i) where $i < $spans->count() => span_at($spans, $i) === $spans[$i];
+law span_at::inside(array<part> $spans, usize $i, usize $n) where $i < $spans->count(), parts_within($n, $spans)
+    => span_at($spans, $i)->off <= $n && span_at($spans, $i)->len <= $n - span_at($spans, $i)->off
+{ within_at($n, $spans, $i); }
+
+law sub_joins(string $t, usize $a, usize $b) where $a <= $t->size(), $b <= $t->size() - $a
+    => bytes_of($t, 0, $a)->concat(bytes_of($t, $a, $b)) == bytes_of($t, 0, $a + $b);
+law sub_all(string $t) => bytes_of($t, 0, $t->size()) == $t;
+law stands_reads(string $t, string $n, usize $at) where stands($t, $n, $at)
+    => $at <= $t->size() && $n->size() <= $t->size() - $at && bytes_of($t, $at, $n->size()) == $n;
+law laid_sep(string $t, string $s, usize $end) where stands($t, $s, $end)
+    => bytes_of($t, 0, $end)->concat($s) == bytes_of($t, 0, $end + $s->size())
+{ stands_reads($t, $s, $end); sub_joins($t, $end, $s->size()); }
+law laid(string $t, string $s, usize $end, usize $len) where stands($t, $s, $end), $len <= $t->size() - ($end + $s->size())
+    => bytes_of($t, 0, $end)->concat($s)->concat(bytes_of($t, $end + $s->size(), $len)) == bytes_of($t, 0, $end + $s->size() + $len)
+{ stands_reads($t, $s, $end); laid_sep($t, $s, $end); sub_joins($t, $end + $s->size(), $len); }
+law glued_frame(string $t, string $s, array<part> $spans, usize $k) where parts_within($t->size(), $spans), $k < $spans->count()
+    => glued($t, $s, all_but_last_part($spans), $k) === glued($t, $s, $spans, $k)
+{
+    law::decreases($k);
+    if ($k > 0) {
+        keeps_at($spans, $k - 1);
+        within_at($t->size(), $spans, $k - 1);
+        glued_frame($t, $s, $spans, $k - 1);
+    }
+}
+law glued::one(string $t, string $s, array<part> $spans) where parts_within($t->size(), $spans), $spans->count() == 1
+    => glued($t, $s, $spans, 1) == last_part_bytes($t, $spans)
+{ within_at($t->size(), $spans, 0); shorter($spans); }
+law glued::more(string $t, string $s, array<part> $spans) where parts_within($t->size(), $spans), $spans->count() > 1
+    => glued($t, $s, $spans, $spans->count()) == glued($t, $s, all_but_last_part($spans), $spans->count() - 1)->concat($s)->concat(last_part_bytes($t, $spans))
+{
+    shorter($spans);
+    within_at($t->size(), $spans, $spans->count() - 1);
+    glued_frame($t, $s, $spans, $spans->count() - 1);
+}
+law tiles_glued(string $t, string $s, array<part> $spans, usize $start) where !$spans->empty(), tiles($t, $s, $spans, $start)
+    => glued($t, $s, $spans, $spans->count()) == bytes_of($t, 0, part_end($spans))
+{
+    law::decreases($spans->count());
+    tiles_within($t, $s, $spans, $start);
+    tiles::splits($t, $s, $spans, $start);
+    shorter($spans);
+    if ($spans->count() == 1) {
+        tiles_from_none($t, $s, all_but_last_part($spans), last_part($spans)->off);
+        glued::one($t, $s, $spans);
+    } else {
+        tiles_glued($t, $s, all_but_last_part($spans), last_part($spans)->off);
+        glued::more($t, $s, $spans);
+        tiles::ends($t, $s, all_but_last_part($spans), last_part($spans)->off);
+        laid($t, $s, part_end(all_but_last_part($spans)), last_part($spans)->len);
+    }
+}
+law covers_glued_end(string $t, string $s, array<part> $spans) where covers($t, $s, $spans)
+    => glued($t, $s, $spans, $spans->count()) == bytes_of($t, 0, part_end($spans))
+{
+    covers_within($t, $s, $spans);
+    covers::splits($t, $s, $spans);
+    shorter($spans);
+    if ($spans->count() == 1) {
+        tiles_from_none($t, $s, all_but_last_part($spans), last_part($spans)->off);
+        glued::one($t, $s, $spans);
+    } else {
+        tiles_glued($t, $s, all_but_last_part($spans), last_part($spans)->off);
+        glued::more($t, $s, $spans);
+        tiles::ends($t, $s, all_but_last_part($spans), last_part($spans)->off);
+        laid($t, $s, part_end(all_but_last_part($spans)), last_part($spans)->len);
+    }
+}
+law covers_glued(string $t, string $s, array<part> $spans) where covers($t, $s, $spans) => glued($t, $s, $spans, $spans->count()) == $t
+{ covers_within($t, $s, $spans); covers_glued_end($t, $s, $spans); covers::ends($t, $s, $spans); sub_all($t); }
+
+law split_covers(string $t, string $s, usize $limit) => covers($t, $s, split($t, $s, $limit)->spans);
+law split_keeps_text(string $t, string $s, usize $limit) => split($t, $s, $limit)->source == $t;
+law join_is_glued(parts $p, string $sep) where parts_within($p->source->size(), $p->spans)
+    => join($p, $sep) == glued($p->source, $sep, $p->spans, $p->spans->count());

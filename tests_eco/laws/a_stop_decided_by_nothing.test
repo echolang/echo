@@ -1,0 +1,332 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_stop_decided_by_nothing.eco::Held::get::small
+proven  main/a_stop_decided_by_nothing.eco::Gate::constructor::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::by_a_shift::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::by_a_division::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::by_an_operand::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::by_a_callee::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::in_a_callee::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::by_a_loop::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::in_an_arm::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::past_an_assertion::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::by_its_own_answer::small
+unproven  main/a_stop_decided_by_nothing.eco::Gate::by_a_cycle::small
+proven  main/a_stop_decided_by_nothing.eco::Gate::where_it_has_one::small
+proven  main/a_stop_decided_by_nothing.eco::Gate::where_it_is_asked::small
+proven  main/a_stop_decided_by_nothing.eco::Gate::$zero::small
+unproven  main/a_stop_decided_by_nothing.eco::Held<T>::constructor::small
+proven  main/a_stop_decided_by_nothing.eco::Held<T>::$zero::small
+unproven  main/a_stop_decided_by_nothing.eco::Held<string>::constructor::small
+proven  main/a_stop_decided_by_nothing.eco::Held<string>::$zero::small
+6 laws proven, 13 not proven
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:10:14
+
+  The method 'Gate::by_a_shift(uint8, uint8)' is not shown to keep the invariant 'small' of 'Gate'.
+
+   9 | 
+  10 |     function by_a_shift(uint8 $a, uint8 $n) : void { if ($a << $n == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^
+  11 |     function by_a_division(int32 $a, int32 $n) : void { if ($a / $n == 0) { die('no'); } if ($n == 0) { $this->m = 5000; } }
+
+  note: stuck on: ((0 <= ((0 == ($a << $n)) ? unreachable() : ((8 <= $n) ? by_a_shift$out(Gate(5000)) : by_a_shift$out($this)))->$this->m) && (((0 == ($a << $n)) ? unreachable() : ((8 <= $n) ? by_a_shift$out(Gate(5000)) : by_a_shift$out($this)))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:10:14
+
+  Where the search for 'Gate::by_a_shift::small' stopped, it still had to show ((0 <= by_a_shift(Gate(x3), $a, $n)->$this->m) && (by_a_shift(Gate(x3), $a, $n)->$this->m < 100)).
+
+   9 | 
+  10 |     function by_a_shift(uint8 $a, uint8 $n) : void { if ($a << $n == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^
+  11 |     function by_a_division(int32 $a, int32 $n) : void { if ($a / $n == 0) { die('no'); } if ($n == 0) { $this->m = 5000; } }
+
+  note: known there: (!($n < 8) || (!(($a << $n) == 0) && true))
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:11:14
+
+  The method 'Gate::by_a_division(int32, int32)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  10 |     function by_a_shift(uint8 $a, uint8 $n) : void { if ($a << $n == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+  11 |     function by_a_division(int32 $a, int32 $n) : void { if ($a / $n == 0) { die('no'); } if ($n == 0) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^^^
+  12 |     function by_an_operand(uint8 $a, uint8 $n) : void { if ($a > 200 && $a << $n == 0) { die('no'); } if ($a > 200 && $n >= 8) { $this->m = 5000; } }
+
+  note: stuck on: ((0 <= ((0 == ($a / $n)) ? unreachable() : ((0 == $n) ? by_a_division$out(Gate(5000)) : by_a_division$out($this)))->$this->m) && (((0 == ($a / $n)) ? unreachable() : ((0 == $n) ? by_a_division$out(Gate(5000)) : by_a_division$out($this)))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:11:14
+
+  Where the search for 'Gate::by_a_division::small' stopped, it still had to show ((0 <= by_a_division(Gate(x3), $a, $n)->$this->m) && (by_a_division(Gate(x3), $a, $n)->$this->m < 100)).
+
+  10 |     function by_a_shift(uint8 $a, uint8 $n) : void { if ($a << $n == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+  11 |     function by_a_division(int32 $a, int32 $n) : void { if ($a / $n == 0) { die('no'); } if ($n == 0) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^^^
+  12 |     function by_an_operand(uint8 $a, uint8 $n) : void { if ($a > 200 && $a << $n == 0) { die('no'); } if ($a > 200 && $n >= 8) { $this->m = 5000; } }
+
+  note: known there: (!(!($n == 0) && !(($a == -2147483648) && ($n == -1))) || (!(($a / $n) == 0) && true))
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:12:14
+
+  The method 'Gate::by_an_operand(uint8, uint8)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  11 |     function by_a_division(int32 $a, int32 $n) : void { if ($a / $n == 0) { die('no'); } if ($n == 0) { $this->m = 5000; } }
+  12 |     function by_an_operand(uint8 $a, uint8 $n) : void { if ($a > 200 && $a << $n == 0) { die('no'); } if ($a > 200 && $n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^^^
+  13 |     function by_a_callee(uint8 $a, uint8 $n) : void { if (shifted($a, $n) == 0) { std::env::exit(1); } if ($n >= 8) { $this->m = 5000; } }
+
+  note: stuck on: ((0 <= (((0 == ($a << $n)) && (200 < $a)) ? unreachable() : (((8 <= $n) && (200 < $a)) ? by_an_operand$out(Gate(5000)) : by_an_operand$out($this)))->$this->m) && ((((0 == ($a << $n)) && (200 < $a)) ? unreachable() : (((8 <= $n) && (200 < $a)) ? by_an_operand$out(Gate(5000)) : by_an_operand$out($this)))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:12:14
+
+  Where the search for 'Gate::by_an_operand::small' stopped, it still had to show ((0 <= by_an_operand(Gate(x3), $a, $n)->$this->m) && (by_an_operand(Gate(x3), $a, $n)->$this->m < 100)).
+
+  11 |     function by_a_division(int32 $a, int32 $n) : void { if ($a / $n == 0) { die('no'); } if ($n == 0) { $this->m = 5000; } }
+  12 |     function by_an_operand(uint8 $a, uint8 $n) : void { if ($a > 200 && $a << $n == 0) { die('no'); } if ($a > 200 && $n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^^^
+  13 |     function by_a_callee(uint8 $a, uint8 $n) : void { if (shifted($a, $n) == 0) { std::env::exit(1); } if ($n >= 8) { $this->m = 5000; } }
+
+  note: known there: (!(!(200 < $a) || ($n < 8)) || (!((200 < $a) && (($a << $n) == 0)) && true))
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:13:14
+
+  The method 'Gate::by_a_callee(uint8, uint8)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  12 |     function by_an_operand(uint8 $a, uint8 $n) : void { if ($a > 200 && $a << $n == 0) { die('no'); } if ($a > 200 && $n >= 8) { $this->m = 5000; } }
+  13 |     function by_a_callee(uint8 $a, uint8 $n) : void { if (shifted($a, $n) == 0) { std::env::exit(1); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^
+  14 |     function in_a_callee(uint8 $a, uint8 $n) : void { uint8 $x = kept($a, $n); if ($n >= 8) { $this->m = 5000; } }
+
+  note: stuck on: ((0 <= ((0 == ($a << $n)) ? unreachable() : ((8 <= $n) ? by_a_callee$out(Gate(5000)) : by_a_callee$out($this)))->$this->m) && (((0 == ($a << $n)) ? unreachable() : ((8 <= $n) ? by_a_callee$out(Gate(5000)) : by_a_callee$out($this)))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:13:14
+
+  Where the search for 'Gate::by_a_callee::small' stopped, it still had to show ((0 <= by_a_callee(Gate(x3), $a, $n)->$this->m) && (by_a_callee(Gate(x3), $a, $n)->$this->m < 100)).
+
+  12 |     function by_an_operand(uint8 $a, uint8 $n) : void { if ($a > 200 && $a << $n == 0) { die('no'); } if ($a > 200 && $n >= 8) { $this->m = 5000; } }
+  13 |     function by_a_callee(uint8 $a, uint8 $n) : void { if (shifted($a, $n) == 0) { std::env::exit(1); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^
+  14 |     function in_a_callee(uint8 $a, uint8 $n) : void { uint8 $x = kept($a, $n); if ($n >= 8) { $this->m = 5000; } }
+
+  note: known there: (!($n < 8) || (!(shifted($a, $n) == 0) && true))
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:14:14
+
+  The method 'Gate::in_a_callee(uint8, uint8)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  13 |     function by_a_callee(uint8 $a, uint8 $n) : void { if (shifted($a, $n) == 0) { std::env::exit(1); } if ($n >= 8) { $this->m = 5000; } }
+  14 |     function in_a_callee(uint8 $a, uint8 $n) : void { uint8 $x = kept($a, $n); if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^
+  15 |     function by_a_loop(uint8 $a, uint8 $n) : void { if (summed($a, $n) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+
+  note: stuck on: ((0 <= ((8 <= $n) ? in_a_callee$out(Gate(5000)) : in_a_callee$out($this))->$this->m) && (((8 <= $n) ? in_a_callee$out(Gate(5000)) : in_a_callee$out($this))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:14:14
+
+  Where the search for 'Gate::in_a_callee::small' stopped, it still had to show ((0 <= in_a_callee(Gate(x3), $a, $n)->$this->m) && (in_a_callee(Gate(x3), $a, $n)->$this->m < 100)).
+
+  13 |     function by_a_callee(uint8 $a, uint8 $n) : void { if (shifted($a, $n) == 0) { std::env::exit(1); } if ($n >= 8) { $this->m = 5000; } }
+  14 |     function in_a_callee(uint8 $a, uint8 $n) : void { uint8 $x = kept($a, $n); if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^
+  15 |     function by_a_loop(uint8 $a, uint8 $n) : void { if (summed($a, $n) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+
+  note: known there: (!($n < 8) || (!(($a << $n) == 0) && true))
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:15:14
+
+  The method 'Gate::by_a_loop(uint8, uint8)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  14 |     function in_a_callee(uint8 $a, uint8 $n) : void { uint8 $x = kept($a, $n); if ($n >= 8) { $this->m = 5000; } }
+  15 |     function by_a_loop(uint8 $a, uint8 $n) : void { if (summed($a, $n) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^
+  16 |     function in_an_arm(uint8 $a, uint8 $n) : void { $this->m = match (picked($a << $n)) { .on => 1, .off => die('no') }; if ($n >= 8) { $this->m = 5000; } }
+
+  note: stuck on: ((0 <= ((0 == summed$loop0($a, $n, 0, 0)->$sum) ? unreachable() : ((8 <= $n) ? by_a_loop$out(Gate(5000)) : by_a_loop$out($this)))->$this->m) && (((0 == summed$loop0($a, $n, 0, 0)->$sum) ? unreachable() : ((8 <= $n) ? by_a_loop$out(Gate(5000)) : by_a_loop$out($this)))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:15:14
+
+  Where the search for 'Gate::by_a_loop::small' stopped, it still had to show ((0 <= by_a_loop(Gate(x3), $a, $n)->$this->m) && (by_a_loop(Gate(x3), $a, $n)->$this->m < 100)).
+
+  14 |     function in_a_callee(uint8 $a, uint8 $n) : void { uint8 $x = kept($a, $n); if ($n >= 8) { $this->m = 5000; } }
+  15 |     function by_a_loop(uint8 $a, uint8 $n) : void { if (summed($a, $n) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^
+  16 |     function in_an_arm(uint8 $a, uint8 $n) : void { $this->m = match (picked($a << $n)) { .on => 1, .off => die('no') }; if ($n >= 8) { $this->m = 5000; } }
+
+  note: known there: (!defined$summed$loop0($a, $n, 0, 0) || (!(summed($a, $n) == 0) && true))
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:16:14
+
+  The method 'Gate::in_an_arm(uint8, uint8)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  15 |     function by_a_loop(uint8 $a, uint8 $n) : void { if (summed($a, $n) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+  16 |     function in_an_arm(uint8 $a, uint8 $n) : void { $this->m = match (picked($a << $n)) { .on => 1, .off => die('no') }; if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^
+  17 |     function past_an_assertion(int32 $n) : void { assert($n < 8); if (!($n < 8)) { $this->m = 5000; } if ($n == 3) { die('no'); } }
+
+  note: stuck on: ((0 <= ((8 <= $n) ? in_an_arm$out(Gate(5000)) : in_an_arm$out(Gate(match (((0 == ($a << $n)) ? Way::off : Way::on)) { ... })))->$this->m) && (((8 <= $n) ? in_an_arm$out(Gate(5000)) : in_an_arm$out(Gate(match (((0 == ($a << $n)) ? Way::off : Way::on)) { ... })))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:16:14
+
+  Where the search for 'Gate::in_an_arm::small' stopped, it still had to show ((0 <= in_an_arm(Gate(x3), $a, $n)->$this->m) && (in_an_arm(Gate(x3), $a, $n)->$this->m < 100)).
+
+  15 |     function by_a_loop(uint8 $a, uint8 $n) : void { if (summed($a, $n) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+  16 |     function in_an_arm(uint8 $a, uint8 $n) : void { $this->m = match (picked($a << $n)) { .on => 1, .off => die('no') }; if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^
+  17 |     function past_an_assertion(int32 $n) : void { assert($n < 8); if (!($n < 8)) { $this->m = 5000; } if ($n == 3) { die('no'); } }
+
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:17:14
+
+  The method 'Gate::past_an_assertion(int32)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  16 |     function in_an_arm(uint8 $a, uint8 $n) : void { $this->m = match (picked($a << $n)) { .on => 1, .off => die('no') }; if ($n >= 8) { $this->m = 5000; } }
+  17 |     function past_an_assertion(int32 $n) : void { assert($n < 8); if (!($n < 8)) { $this->m = 5000; } if ($n == 3) { die('no'); } }
+     :              ^^^^^^^^^^^^^^^^^
+  18 |     function by_its_own_answer(uint8 $a, uint8 $n) : void { if (halved($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+
+  note: stuck on: ((0 <= (($n < 8) ? ((8 <= $n) ? (($n == 3) ? unreachable() : past_an_assertion$out(Gate(5000))) : (($n == 3) ? unreachable() : past_an_assertion$out($this))) : unreachable())->$this->m) && ((($n < 8) ? ((8 <= $n) ? (($n == 3) ? unreachable() : past_an_assertion$out(Gate(5000))) : (($n == 3) ? unreachable() : past_an_assertion$out($this))) : unreachable())->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:17:14
+
+  Where the search for 'Gate::past_an_assertion::small' stopped, it still had to show ((0 <= past_an_assertion(Gate(x2), $n)->$this->m) && (past_an_assertion(Gate(x2), $n)->$this->m < 100)).
+
+  16 |     function in_an_arm(uint8 $a, uint8 $n) : void { $this->m = match (picked($a << $n)) { .on => 1, .off => die('no') }; if ($n >= 8) { $this->m = 5000; } }
+  17 |     function past_an_assertion(int32 $n) : void { assert($n < 8); if (!($n < 8)) { $this->m = 5000; } if ($n == 3) { die('no'); } }
+     :              ^^^^^^^^^^^^^^^^^
+  18 |     function by_its_own_answer(uint8 $a, uint8 $n) : void { if (halved($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+
+  note: known there: (!((($n < 8) && !!($n < 8)) && ($n == 3)) && true)
+  note: known there: (!((($n < 8) && !($n < 8)) && ($n == 3)) && true)
+  note: known there: (x2 < 100)
+  note: known there: (0 <= x2)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:18:14
+
+  The method 'Gate::by_its_own_answer(uint8, uint8)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  17 |     function past_an_assertion(int32 $n) : void { assert($n < 8); if (!($n < 8)) { $this->m = 5000; } if ($n == 3) { die('no'); } }
+  18 |     function by_its_own_answer(uint8 $a, uint8 $n) : void { if (halved($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^^^^^^^
+  19 |     function by_a_cycle(uint8 $a, uint8 $n) : void { if (there($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+
+  note: stuck on: ((0 <= ((0 == halved($a, $n, 2)) ? unreachable() : ((8 <= $n) ? by_its_own_answer$out(Gate(5000)) : by_its_own_answer$out($this)))->$this->m) && (((0 == halved($a, $n, 2)) ? unreachable() : ((8 <= $n) ? by_its_own_answer$out(Gate(5000)) : by_its_own_answer$out($this)))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:18:14
+
+  Where the search for 'Gate::by_its_own_answer::small' stopped, it still had to show ((0 <= by_its_own_answer(Gate(x3), $a, $n)->$this->m) && (by_its_own_answer(Gate(x3), $a, $n)->$this->m < 100)).
+
+  17 |     function past_an_assertion(int32 $n) : void { assert($n < 8); if (!($n < 8)) { $this->m = 5000; } if ($n == 3) { die('no'); } }
+  18 |     function by_its_own_answer(uint8 $a, uint8 $n) : void { if (halved($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^^^^^^^^
+  19 |     function by_a_cycle(uint8 $a, uint8 $n) : void { if (there($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:19:14
+
+  The method 'Gate::by_a_cycle(uint8, uint8)' is not shown to keep the invariant 'small' of 'Gate'.
+
+  18 |     function by_its_own_answer(uint8 $a, uint8 $n) : void { if (halved($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+  19 |     function by_a_cycle(uint8 $a, uint8 $n) : void { if (there($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^
+  20 | 
+
+  note: stuck on: ((0 <= ((0 == there($a, $n, 2)) ? unreachable() : ((8 <= $n) ? by_a_cycle$out(Gate(5000)) : by_a_cycle$out($this)))->$this->m) && (((0 == there($a, $n, 2)) ? unreachable() : ((8 <= $n) ? by_a_cycle$out(Gate(5000)) : by_a_cycle$out($this)))->$this->m < 100))
+  help: every law handed a 'Gate' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:19:14
+
+  Where the search for 'Gate::by_a_cycle::small' stopped, it still had to show ((0 <= by_a_cycle(Gate(x3), $a, $n)->$this->m) && (by_a_cycle(Gate(x3), $a, $n)->$this->m < 100)).
+
+  18 |     function by_its_own_answer(uint8 $a, uint8 $n) : void { if (halved($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+  19 |     function by_a_cycle(uint8 $a, uint8 $n) : void { if (there($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+     :              ^^^^^^^^^^
+  20 | 
+
+  note: known there: (x3 < 100)
+  note: known there: (0 <= x3)
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:56:5
+
+  The constructor 'Held(T, uint8, uint8)' is not shown to keep the invariant 'small' of 'Held<T>'.
+
+  55 | 
+  56 |     constructor(T $v, uint8 $a, uint8 $n)
+     :     ^^^^^^^^^^^
+  57 |     {
+
+  note: stuck on: ((0 <= ((0 == ($a << $n)) ? unreachable() : ((8 <= $n) ? Held<T>(5000, $v) : Held<T>(0, $v)))->m) && (((0 == ($a << $n)) ? unreachable() : ((8 <= $n) ? Held<T>(5000, $v) : Held<T>(0, $v)))->m < 100))
+  help: every law handed a 'Held<T>' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:56:5
+
+  Where the search for 'Held<T>::constructor::small' stopped, it still had to show ((0 <= Held($v, $a, $n)->m) && (Held($v, $a, $n)->m < 100)).
+
+  55 | 
+  56 |     constructor(T $v, uint8 $a, uint8 $n)
+     :     ^^^^^^^^^^^
+  57 |     {
+
+  note: known there: (!($n < 8) || (!(($a << $n) == 0) && true))
+
+[error] InvariantNotEstablished  a_stop_decided_by_nothing.eco:56:5
+
+  The constructor 'Held(string, uint8, uint8)' is not shown to keep the invariant 'small' of 'Held<string>'.
+
+  55 | 
+  56 |     constructor(T $v, uint8 $a, uint8 $n)
+     :     ^^^^^^^^^^^
+  57 |     {
+
+  note: stuck on: ((0 <= ((0 == ($a << $n)) ? unreachable() : ((8 <= $n) ? Held<string>(5000, $v) : Held<string>(0, $v)))->m) && (((0 == ($a << $n)) ? unreachable() : ((8 <= $n) ? Held<string>(5000, $v) : Held<string>(0, $v)))->m < 100))
+  help: every law handed a 'Held<string>' assumes 'small' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  a_stop_decided_by_nothing.eco:56:5
+
+  Where the search for 'Held<string>::constructor::small' stopped, it still had to show ((0 <= Held($v, $a, $n)->m) && (Held($v, $a, $n)->m < 100)).
+
+  55 | 
+  56 |     constructor(T $v, uint8 $a, uint8 $n)
+     :     ^^^^^^^^^^^
+  57 |     {
+
+  note: known there: (!($n < 8) || (!(($a << $n) == 0) && true))
+  note: known there: (count<sequence<uint8>>($v) < 9223372036854775808)
+  note: known there: fits<sequence<uint8>>($v)
+
+[error] LawRestsOnInvariant  a_stop_decided_by_nothing.eco:67:5
+
+  The law 'Held::get::small' holds where its 'Held<T>' keeps the invariant 'small', which the constructor 'Held(T, uint8, uint8)' is not shown to keep.
+
+  66 | 
+  67 | law Held::get::small<T>(Held<T> $c) => $c->get() < 100;
+     :     ^^^^
+  68 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+13 errors, nothing was compiled.

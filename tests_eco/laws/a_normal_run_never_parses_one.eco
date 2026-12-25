@@ -1,8 +1,8 @@
 // the token filter drops every law, proof and waiver outside `test` and `prove`.
 //
 // each declaration below would be refused if it were parsed: an unknown function in a claim, a proof
-// that is not one, an attribute no law takes, a visibility word no law takes, and a proof and a waiver
-// naming no law. `echoc run` compiles the file without a word about any of them
+// that is not one, an attribute no law takes, a visibility word a proof does not take, and a proof and
+// a waiver naming no law. `echoc run` compiles the file without a word about any of them
 law unknown(int32 $a) => no_such_function($a) == $a;
 
 law matched(int32 $a) => match ($a) { 0 => true, else => false } == true {
@@ -12,13 +12,11 @@ law matched(int32 $a) => match ($a) { 0 => true, else => false } == true {
 #[inline]
 law marked(int32 $a) => $a == $a;
 
-public law shown(int32 $a) => $a == $a;
-
 struct Gate
 {
     public int32 $rank;
 
-    law no_such_law { $c = ; }
+    public law no_such_law { $c = ; }
     unsafe law no_such_law 'never read';
 }
 

@@ -1,0 +1,19 @@
+// a count is brought to the type of the value it shifts, and 256 is 0 there. whether the shift is defined is
+// asked of the count as it is
+function up(uint8 $a, usize $n) : uint8
+{
+    return $a << $n;
+}
+
+function down(int16 $a, int64 $n) : int16
+{
+    return $a >> $n;
+}
+
+law up::anywhere(uint8 $a, usize $n) where $n == 256 => law::defined(up($a, $n));
+law up::nothing_moved(uint8 $a, usize $n) where $n == 256 => up($a, $n) == $a;
+law down::below_zero(int16 $a, int64 $n) where $n == -65536 => down($a, $n) == $a;
+
+law up::in_range(uint8 $a, usize $n) where $n < 8 => law::defined(up($a, $n));
+law up::by_none(uint8 $a, usize $n) where $n == 0 => up($a, $n) == $a;
+law down::in_range(int16 $a, int64 $n) where $n >= 0, $n < 16 => law::defined(down($a, $n));

@@ -1,0 +1,26 @@
+// how long a view is belongs to the value holding the view, not to the storage it names
+struct Token
+{
+    private string::view $text;
+    private usize $known;
+
+    constructor(string::view $text)
+    {
+        $this->text = $text;
+        $this->known = $text->size;
+    }
+
+    law measured() => $this->known == $this->text->size;
+
+    const function size() : usize
+    {
+        return $this->known;
+    }
+
+    const function text() : string::view
+    {
+        return $this->text;
+    }
+}
+
+law sizes_agree(Token $token) => $token->size() == $token->text()->size;

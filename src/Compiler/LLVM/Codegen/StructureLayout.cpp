@@ -1,13 +1,12 @@
 #include "Compiler/LLVM/Codegen/StructureLayout.h"
 
 #include "AST/ASTValueType.h"
+#include "Compiler/LLVM/Codegen/SizedLayout.h"
 #include "Compiler/LLVM/CodegenContext.h"
 
-#include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Type.h>
-#include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/MathExtras.h>
 
 #include <fmt/core.h>
@@ -82,7 +81,7 @@ namespace
 
     llvm::Type *primitive_llvm_type(
         llvm::LLVMContext &context,
-        const llvm::DataLayout &layout,
+        const SizedLayout &layout,
         AST::ValueTypePrimitive primitive
     )
     {
@@ -119,7 +118,7 @@ namespace
 llvm::Type *llvm_type_of(
     const AST::ValueType &type,
     llvm::LLVMContext &context,
-    const llvm::DataLayout &layout,
+    const SizedLayout &layout,
     const std::function<llvm::Type *(const AST::ComplexType *)> &aggregate
 )
 {
@@ -182,7 +181,7 @@ bool fill_aggregate_llvm_type(
     llvm::StructType *st,
     const AST::ComplexType &type,
     llvm::LLVMContext &context,
-    const llvm::DataLayout &layout,
+    const SizedLayout &layout,
     const std::function<llvm::Type *(const AST::ValueType &)> &lower
 )
 {
@@ -232,6 +231,12 @@ bool fill_aggregate_llvm_type(
             }
 
             llvm::StructType *case_ty = llvm::StructType::get(context, field_types);
+
+            // a type that holds itself, which the type checker refuses later than a `const if` asks
+            if (!case_ty->isSized()) {
+                return false;
+            }
+
             max_size = std::max<uint64_t>(max_size, layout.getTypeAllocSize(case_ty));
             max_align = std::max<uint64_t>(
                 max_align, layout.getStructLayout(case_ty)->getAlignment().value());
@@ -268,12 +273,56 @@ bool fill_aggregate_llvm_type(
     return true;
 }
 
-void fill_structure_body(
+namespace
+{
+// the cell of each indirect case of an enum. identified rather than a literal: a literal of
+// still-opaque elements uniqued as size 0
+void build_heap_cells(
     structure_id_t struct_id,
     const AST::ComplexType &type,
     StructureTable &table,
     llvm::LLVMContext &context,
-    const llvm::DataLayout &layout,
+    const SizedLayout &layout,
+    CodegenContext &ctx,
+    const std::function<llvm::Type *(const AST::ValueType &)> &lower
+)
+{
+    for (const AST::ComplexType::EnumCase &entry : type.enum_cases()) {
+        if (!AST::enum_payload_is_heap(entry)) {
+            continue;
+        }
+
+        std::vector<llvm::Type *> field_types;
+        field_types.reserve(entry.payload_field_count);
+
+        for (size_t i = 0; i < entry.payload_field_count; i++) {
+            const size_t prop_i = entry.first_payload_property + i;
+            field_types.push_back(require_lowered(lower, type.get_property_type(prop_i), type, prop_i, ctx));
+        }
+
+        llvm::StructType *cell_ty = llvm::StructType::create(
+            context,
+            field_types,
+            "eco.enum.cell." + type.name.value_or("anon") + "." + std::to_string(entry.ordinal)
+        );
+
+        Structure &packed = table.get_structure(struct_id);
+        packed.enum_heap_cell[entry.ordinal] = cell_ty;
+
+        const llvm::StructLayout *cell_layout = layout.getStructLayout(cell_ty);
+
+        for (size_t i = 0; i < entry.payload_field_count; i++) {
+            packed.property_byte_offset[entry.first_payload_property + i] = cell_layout->getElementOffset(i);
+        }
+    }
+}
+
+void fill_body(
+    structure_id_t struct_id,
+    const AST::ComplexType &type,
+    StructureTable &table,
+    llvm::LLVMContext &context,
+    const SizedLayout &layout,
     CodegenContext &ctx,
     const std::function<llvm::Type *(const AST::ValueType &)> &lower
 )
@@ -298,7 +347,8 @@ void fill_structure_body(
     };
 
     if (!fill_aggregate_llvm_type(body_of().llvm_struct, type, context, layout, throwing_lower)) {
-        llvm_unreachable("aggregate LLVM body failed after a throwing lower");
+        throw ctx.error(fmt::format(
+            "'{}' has no layout - this is a compiler defect", type.name.value_or("<anonymous>")));
     }
 
     // a payload enum overlays its cases in one storage region. the AST properties stay one field
@@ -324,9 +374,9 @@ void fill_structure_body(
                     static_cast<uint32_t>(entry.ordinal);
             }
 
-            // an indirect case's cell contains this enum, which is still opaque. measuring it
-            // now is a 0-size layout and a GEP offset that is not the overlay. the overlay
-            // contribution is one pointer; the cell is built after this enum has a body
+            // an indirect case's cell contains this enum, and may contain whatever holds it, which is
+            // still opaque. the overlay contribution is one pointer; `build_heap_cells` makes the cell
+            // once nothing is being filled
             if (AST::enum_payload_is_heap(entry)) {
                 for (size_t i = 0; i < entry.payload_field_count; i++) {
                     packed.property_in_heap[entry.first_payload_property + i] = 1;
@@ -355,37 +405,7 @@ void fill_structure_body(
             }
         }
 
-        auto finish_heap_cells = [&]() {
-            // the enum has a body now, so a recursive payload can be measured. identified rather
-            // than a literal: a literal of still-opaque elements uniqued as size 0
-            for (const AST::ComplexType::EnumCase &entry : type.enum_cases()) {
-                if (!AST::enum_payload_is_heap(entry)) {
-                    continue;
-                }
-
-                std::vector<llvm::Type *> field_types;
-                field_types.reserve(entry.payload_field_count);
-
-                for (size_t i = 0; i < entry.payload_field_count; i++) {
-                    const size_t prop_i = entry.first_payload_property + i;
-                    field_types.push_back(require_lowered(
-                        lower, type.get_property_type(prop_i), type, prop_i, ctx));
-                }
-
-                llvm::StructType *cell_ty = llvm::StructType::create(
-                    context,
-                    field_types,
-                    "eco.enum.cell." + type.name.value_or("anon") + "." + std::to_string(entry.ordinal));
-                packed.enum_heap_cell[entry.ordinal] = cell_ty;
-
-                const llvm::StructLayout *cell_layout = layout.getStructLayout(cell_ty);
-
-                for (size_t i = 0; i < entry.payload_field_count; i++) {
-                    const size_t prop_i = entry.first_payload_property + i;
-                    packed.property_byte_offset[prop_i] = cell_layout->getElementOffset(i);
-                }
-            }
-        };
+        table.waiting_cells.emplace_back(struct_id, &type);
 
         // a payload of only zero-sized fields still overlays: the AST has slots, the LLVM
         // type is just the tag, and the offset table names the one-past-the-tag address a
@@ -401,7 +421,6 @@ void fill_structure_body(
                 }
             }
 
-            finish_heap_cells();
             return;
         }
 
@@ -414,7 +433,6 @@ void fill_structure_body(
             }
         }
 
-        finish_heap_cells();
         return;
     }
 
@@ -429,6 +447,29 @@ void fill_structure_body(
     const llvm::StructLayout *sl = layout.getStructLayout(body.llvm_struct);
     for (size_t i = 0; i < type.property_count(); i++) {
         body.property_byte_offset[i] = sl->getElementOffset(i);
+    }
+}
+}
+
+void fill_structure_body(
+    structure_id_t struct_id,
+    const AST::ComplexType &type,
+    StructureTable &table,
+    llvm::LLVMContext &context,
+    const SizedLayout &layout,
+    CodegenContext &ctx,
+    const std::function<llvm::Type *(const AST::ValueType &)> &lower
+)
+{
+    table.filling++;
+    fill_body(struct_id, type, table, context, layout, ctx, lower);
+    table.filling--;
+
+    // a cell's fields may be bodies nobody asked for yet, whose own cells join the list
+    while (table.filling == 0 && !table.waiting_cells.empty()) {
+        const auto [waiting, owner] = table.waiting_cells.back();
+        table.waiting_cells.pop_back();
+        build_heap_cells(waiting, *owner, table, context, layout, ctx, lower);
     }
 }
 

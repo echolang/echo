@@ -1,0 +1,32 @@
+// a binding of a match over an element has no type until the element's call has one, and a cast of it waits
+enum E { case a(int32 $x); case b; }
+enum S { case t(string $s); case n(E $e); }
+interface I { function v() : int32; }
+class K : I { public int32 $n; function v() : int32 { return $this->n; } }
+enum O { case i(I $i); case k(K $k); }
+
+function f(array<E>& $l) : int64
+{
+    int64 $s = 1;
+    match ($l[0]) { .a($x) => { $x = $x + 1; $s = $s + ($x as int64); }, .b => { } }
+    return $s;
+}
+
+function g<T>(array<T>& $l, array<E>& $e) : int64 { return match ($e[0]) { .a($x) => $x as int64, .b => 0 as int64 }; }
+
+$l = [E::a(4)];
+echo f($l);
+echo g([1], $l);
+
+$n = [S::n(E::a(7)), S::t('hey')];
+
+foreach (0 .. 2 as $i) {
+    match ($n[$i]) {
+        .n($e) => { match ($e) { .a($x) => { echo ($x as int64) + 1; }, .b => { } } },
+        .t($s) => { echo ($s as string::view)->count(); }
+    }
+}
+
+$o = [O::i(K(3)), O::k(K(4))];
+match ($o[0]) { .i($i) => { echo ($i as K)->n; }, .k($k) => { echo $k->n; } }
+match ($o[1]) { .i($i) => { echo $i->v(); }, .k($k) => { echo ($k as I)->v(); } }

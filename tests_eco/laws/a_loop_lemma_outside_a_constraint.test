@@ -1,0 +1,26 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/a_loop_lemma_outside_a_constraint.eco::Tenths::steps
+unproven  main/a_loop_lemma_outside_a_constraint.eco::stepped::ends
+1 law proven, 1 not proven
+[error] LawLoopRoundNotShown  a_loop_lemma_outside_a_constraint.eco:23:5
+
+  The law 'stepped::ends' reaches a loop in 'stepped' whose rounds are not shown to keep its invariants.
+
+  22 | 
+  23 | law stepped::ends<C: Stepper<C>>(C $s, usize $rounds) where $rounds < 1000 => law::defined(stepped<C>($s, $rounds));
+     :     ^^^^^^^
+  24 | 
+
+  13 | 
+  14 |     while ($i < $rounds) {
+     :     ----- this loop
+  15 |         law::invariant($i <= $rounds);
+
+  note: no values echoc tried start a round that breaks an invariant or an operation, so it cannot name which part is not shown
+  help: each invariant has to hold again after a round from the invariants and the condition alone, and `law::decreases` can say what a round makes smaller
+  help: invariants written as `law::invariant` lines of their own are shown one at a time, each from the ones above it
+
+1 error, nothing was compiled.

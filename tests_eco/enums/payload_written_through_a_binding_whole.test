@@ -1,0 +1,5 @@
+mode: build
+flags: --optimize whole
+
+--- OUT --->
+144

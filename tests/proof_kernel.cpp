@@ -772,3 +772,27 @@ TEST_CASE("a function has one definition and is called at its parameters' sorts"
     const Proof::function_id_t wrong = store.declare_function("wrong", k_i32);
     REQUIRE_THROWS_AS(store.define_function(wrong, { x }, x), std::logic_error);
 }
+
+TEST_CASE("terms that reach something read only in part are told apart", "[proof][kernel]")
+{
+    TermStore store;
+    const Proof::datatype_id_t leaf = store.add_datatype({ "Leaf", {} });
+    const Proof::datatype_id_t tree = store.add_datatype({ "Tree", { { "tree", { Sort::data(leaf) }, { "leaf" } } } });
+    const term_id_t subject = store.var("t", Sort::data(tree));
+
+    // a type of no values, inside one that has them
+    REQUIRE(store.read_in_part({ subject }) == "the type 'Leaf'");
+    store.datatype(leaf).constructors = { { "leaf", { k_i32 }, { "n" } } };
+    REQUIRE_FALSE(store.read_in_part({ subject }).has_value());
+
+    // begun and never defined, reached through another's body
+    const Proof::function_id_t inner = store.declare_function("inner", k_i32);
+    const Proof::function_id_t outer = store.declare_function("outer", k_i32);
+    store.define_function(outer, {}, store.app(inner, {}));
+    REQUIRE(store.read_in_part({ store.app(outer, {}) }) == "'inner'");
+
+    // one nobody knows was defined as such, and one that stops has no value to know
+    store.define_function(inner, {}, Proof::k_no_term);
+    REQUIRE_FALSE(store.read_in_part({ store.app(outer, {}) }).has_value());
+    REQUIRE_FALSE(store.read_in_part({ store.app(store.declare_function("stop", k_i32, true), {}) }).has_value());
+}

@@ -72,8 +72,11 @@ namespace AST
             case BuiltinKind::t_embed_bytes:
             case BuiltinKind::t_attr_of:
             case BuiltinKind::t_law_same:
+            case BuiltinKind::t_law_defined:
+            case BuiltinKind::t_law_fits:
             case BuiltinKind::t_law_decreases:
             case BuiltinKind::t_law_invariant:
+            case BuiltinKind::t_law_assert:
             case BuiltinKind::t_source_here:
             case BuiltinKind::t_source_caller:
             case BuiltinKind::t_framework_available:

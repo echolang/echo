@@ -1,0 +1,32 @@
+// a constructor's first write fills a field of its own. a field of an object it holds has a value already
+class Leaf { public int32 $n; constructor(int32 $n) { $this->n = $n; } destructor() { echo "end {$this->n}"; } }
+class Queue { public Leaf? $sink = Leaf(1); public Leaf $last = Leaf(2); public string $name = str::from(3); }
+struct Part { public Leaf $l; public string $s; }
+
+class Server
+{
+    private Queue $q;
+    private Part $p;
+    private box<Part> $b;
+
+    constructor()
+    {
+        $this->q = Queue();
+        $this->q->sink = Leaf(10);
+        $this->q->last = Leaf(20);
+        $this->q->name = str::from(30);
+        $this->p = Part(Leaf(3), "s");
+        $this->p->l = Leaf(30);
+        $this->b = box<Part>(Part(Leaf(4), "s"));
+        $this->b->get()->l = Leaf(40);
+    }
+}
+
+function go() : void
+{
+    $s = Server();
+    echo "made";
+}
+
+go();
+echo mem::live_allocations();

@@ -1,0 +1,31 @@
+expect: fail
+
+--- OUT --->
+[error] ConditionalMove  field_moved_out_on_some_ways_out.eco:36:24
+
+  '$this->i' owns a resource and is moved out of on only some of the ways out of 'early', so its caller could not know whether it is still there. Give it a new value before the method returns, or move it on every way out.
+
+  35 |         if ($go) {
+  36 |             return eat(mv $this->i);
+     :                        ^^
+  37 |         }
+
+[error] ConditionalMove  field_moved_out_on_some_ways_out.eco:46:28
+
+  '$this->i' owns a resource and is moved out of on only some of the ways out of 'in_a_loop', so its caller could not know whether it is still there. Give it a new value before the method returns, or move it on every way out.
+
+  45 |             if ($k == 2) {
+  46 |                 return eat(mv $this->i);
+     :                            ^^
+  47 |             }
+
+[error] ConditionalMove  field_moved_out_on_some_ways_out.eco:59:20
+
+  '$this->i' owns a resource and is moved out of on only some of the ways out of 'late', so its caller could not know whether it is still there. Give it a new value before the method returns, or move it on every way out.
+
+  58 | 
+  59 |         return eat(mv $this->i);
+     :                    ^^
+  60 |     }
+
+3 errors, nothing was compiled.

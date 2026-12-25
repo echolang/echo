@@ -1,0 +1,16 @@
+// `++` over a static and what is in one
+class A { static int32 $n = 0; static array<int32> $list = [1, 2]; static float64 $f = 1.5; static S $s = S(4); static map<string, int32> $m = ["k" => 1]; }
+struct S { public int32 $x; }
+class O { public int32 $n; public S $s; public array<int32> $a; }
+function made(O $o) : O { echo "made "; return $o; }
+function lent(O $o) : S& { echo "lent "; return $o->s; }
+function up() : void { A::$n++; A::$n++; A::$n--; }
+function main_() : void {
+    up(); A::$list[1]++; A::$f--; A::$s->x++; A::$m["k"]++;
+    $o = O(1, S(2), [3]);
+    
+    echo A::$n; echo ' '; echo A::$list[1]; echo ' '; echo A::$f; echo ' '; echo A::$s->x; echo ' '; echo A::$m["k"]; echo ' ';
+    echo $o->n; echo ' '; echo $o->s->x; echo ' '; echo $o->a[0];
+    if ($o->n == 2) { A::$n++; } echo A::$n;
+}
+main_();

@@ -1,0 +1,32 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/an_invariant_over_a_borrow_of_a_match.eco::Bal::d::zero
+proven  main/an_invariant_over_a_borrow_of_a_match.eco::Bal::constructor::even
+unprovable  main/an_invariant_over_a_borrow_of_a_match.eco::Bal::up::even
+proven  main/an_invariant_over_a_borrow_of_a_match.eco::Bal::$zero::even
+2 laws proven, 2 not proven
+[error] InvariantObligationUnchecked  an_invariant_over_a_borrow_of_a_match.eco:6:14
+
+  The method 'Bal::up(K)' cannot be checked against the invariant 'even' of 'Bal': a write to '$this' while '$b', which names its storage, is read after it, which a law would read as what it named before in 'up'.
+
+  5 |     constructor(int32 $n) { $this->l = $n; $this->r = $n; }
+  6 |     function up(K $k) : void { const int32& $b = match ($k) { .a => $this->l, .b => $this->r, }; $this->l = $this->l + 1; $this->r = $b + 1; }
+    :              ^^
+  7 |     public const function d() : int32 { return $this->l - $this->r; }
+
+  note: no law handed a 'Bal' is proven while one of its producers is not checked
+
+[error] LawRestsOnInvariant  an_invariant_over_a_borrow_of_a_match.eco:9:5
+
+  The law 'Bal::d::zero' holds where its 'Bal' keeps the invariant 'even', which the method 'Bal::up(K)' is not shown to keep.
+
+   8 | }
+   9 | law Bal::d::zero(const Bal& $b) => $b->d() == 0;
+     :     ^^^
+  10 | Bal $b = Bal(1); $b->up(.a); echo $b->d();
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+2 errors, nothing was compiled.

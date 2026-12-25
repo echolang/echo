@@ -1,0 +1,23 @@
+// the invariant of a value in one case's array holds: a copy of another case hands its bytes to nobody
+struct P
+{
+    private int64 $v;
+    constructor() { $this->v = 1; }
+    const function get() : int64 { return $this->v; }
+    law pos() => $this->v >= 0;
+}
+law P::get::pos(P $p) => $p->get() >= 0;
+
+struct Spy
+{
+    public P $p;
+    constructor() { $this->p = P(); }
+    constructor(const Spy& $o) { $this->p = $o->p; echo $o->p->get(); }
+}
+enum E { case n(int64 $a); case s(Spy[1] $t); }
+
+E $x = .n(-5);
+E $y = $x;
+Spy[1]? $none = null;
+Spy[1]? $still = $none;
+echo 'nothing copied';

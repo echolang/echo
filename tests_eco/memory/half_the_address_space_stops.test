@@ -1,0 +1,7 @@
+mode: test
+
+--- OUT --->
+ok   1/3  main/half_the_address_space_stops.eco::a_string_that_long
+ok   2/3  main/half_the_address_space_stops.eco::an_array_that_long
+ok   3/3  main/half_the_address_space_stops.eco::a_stable_array_that_long
+3 tests passed

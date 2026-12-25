@@ -1,0 +1,16 @@
+// a builtin that writes through its borrow, at a `const` type argument, writes storage declared const
+struct K
+{
+    public static const int32 $k = 1;
+}
+
+function read() : int32
+{
+    return K::$k;
+}
+
+law read::one() => read() == 1;
+
+mem::atomic::store<const int32>(&K::$k, 5);
+echo read();
+echo mem::atomic::load<const int32>(&K::$k);

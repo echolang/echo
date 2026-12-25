@@ -1,0 +1,48 @@
+// a call kept only for what it writes, a local nobody reads and a loop whose locals nobody reads still
+// run: that they return is owed, so a law about what comes after them does not hold where they never do
+function spin(int32& $x, int32 $n) : void
+{
+    if ($n == 0) {
+        $x = 1;
+        return;
+    }
+
+    spin($x, $n);
+}
+
+function spun(int32 $n) : int32
+{
+    if ($n == 0) {
+        return 1;
+    }
+
+    return spun($n);
+}
+
+function written(int32 $n) : int32
+{
+    int32 $x = 0;
+    spin($x, $n);
+    return 5;
+}
+
+function unread(int32 $n) : int32
+{
+    int32 $unused = spun($n);
+    return 5;
+}
+
+function looped(int32 $n) : int32
+{
+    int32 $i = $n;
+
+    while ($i != 0) {
+        $i = $i;
+    }
+
+    return 5;
+}
+
+law written::returns(int32 $n) => law::defined(written($n));
+law unread::five(int32 $n) => unread($n) == 5;
+law looped::five(int32 $n) => looped($n) == 5;

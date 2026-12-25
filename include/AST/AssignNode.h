@@ -9,6 +9,7 @@
 
 namespace AST
 {
+    class FunctionDeclNode;
     class ScopeNode;
     class VarDeclNode;
 
@@ -55,11 +56,23 @@ namespace AST
         // silently move, and move out of a *borrowed* source at that
         bool hands_over_value = false;
 
+        // writes one element of a `[...]` into the local it is built in, so it is a piece of the statement the
+        // literal was written in
+        bool fills_literal = false;
+
         // the old value is owed its end. OwnershipPass decides whether, gen_assign decides when: after
         // the rhs, so `$a = $a` is not a release before a retain. a struct is a teardown node in the
         // tree; a class is a release of the handle already addressed
         ScopeNode *teardown_old = nullptr;
         bool releases_old = false;
+
+        // the local the old value is moved into, where its end runs code the program wrote. `teardown_old` ends it
+        // there, after the store, so that code finds the place whole and may write it, move it or end it
+        VarDeclNode *replaced = nullptr;
+
+        // the first value of a static: ends one its own initializer wrote ahead of it, and is called where the
+        // storage is no longer the zeroes it began as
+        FunctionDeclNode *ends_what_was_written = nullptr;
 
         // **the target's address, bound once.** null unless the place goes through a container element.
         //

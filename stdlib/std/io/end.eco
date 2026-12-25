@@ -109,7 +109,10 @@ internal function raw_write(raw_end $e, ptr<const uint8> $src, usize $count) : i
 {
 #[if: os == windows]
     if ($e->handle:$ != null) {
-        return overlapped_io($e, ptr<uint8>($src:$), $count, false);
+        // a write only reads the bytes it is handed
+        unsafe {
+            return overlapped_io($e, ptr<uint8>($src:$), $count, false);
+        }
     }
 #[end]
 

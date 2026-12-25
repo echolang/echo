@@ -7,7 +7,9 @@
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTBundle.h"
 #include "AST/ASTCodeRef.h"
+#include "AST/ASTLawModel.h"
 #include "AST/ASTNullability.h"
+#include "AST/ASTPlaceExpr.h"
 #include "Compiler/CompilerOptions.h"
 
 #include <unordered_set>
@@ -61,6 +63,36 @@ namespace AST
         // the issue for a raw-to-borrow promotion outside `unsafe`. the gate is in_unsafe()
         void report_unsafe_promotion(const ValueType &to, const TokenReference &at);
 
+        // refuses a write into a field of a type with an invariant from anywhere but `$this` of one
+        // of the type's own members: AST::invariant_write_refusal
+        void check_invariant_write(ExprNode *place, const TokenReference &at, const FunctionDeclNode *lent_to = nullptr);
+
+        // `$c[$i]` of a standard library container, as the call it became, or null
+        FunctionCallExprNode *element_read_of(const IndexExprNode &expr) const;
+
+        // a place about to be written keeps each element it goes through from counting as a read
+        void note_written_elements(ExprNode *place);
+
+        std::unordered_set<const FunctionCallExprNode *> _written_elements;
+
+        // what each `?->` being checked was opened on
+        ChainBases _chains;
+
+        // the places lent mutably only for an element read as a value, or to a parameter that only reads
+        std::unordered_set<const ExprNode *> _read_lends;
+        void note_read_lend(ExprNode *place);
+
+        // a field of a modelled container written outside the standard library and `unsafe`, unless the
+        // borrow is lent to one of that container's own operations
+        void check_container_field_write(ExprNode *place, const TokenReference &at, const FunctionDeclNode *lent_to = nullptr);
+        void check_const_type_argument(FunctionCallExprNode &node);
+        void check_extern_pointer_argument(FunctionCallExprNode &node);
+        void check_raw_value(FunctionCallExprNode &node);
+        void check_container_construction(FunctionCallExprNode &node);
+
+        // is `node` the program's own rather than the standard library's or the compiler's
+        bool written_outside_the_standard_library(const Node &node) const;
+
         // the issue for ptr<T> <-> extern function<...> outside `unsafe`. the same gate; a
         // different issue because the promise is a typed callable, not a T&
         void report_unsafe_function_pointer(const ValueType &from, const ValueType &to, const TokenReference &at);
@@ -93,12 +125,14 @@ namespace AST
         // walk, and that is the whole of why this is a function: the monomorphizer appends an instance to
         // `files().first()` of its template's module, so `_current_file` names a file the instantiated body
         // was never written in - while the clone's own stamp is its template's, which is the answer wanted
-        DeclarationOrigin current_origin() const;
+        //
+        // `at` is the name being asked about. one an author wrote says itself where that was
+        DeclarationOrigin current_origin(const TokenReference &at) const;
 
         // **the module whose source wrote the site being checked**, or an unknown origin when the site
         // is not plainly written code. a closure walks to its enclosing ordinary function; an instance
-        // or a minted body has no answer. the one origin nameable_from is asked with here
-        DeclarationOrigin written_origin() const;
+        // or a minted name in a minted body has no answer. the one origin nameable_from is asked with here
+        DeclarationOrigin written_origin(const TokenReference &at) const;
 
         // and the *owner* axis's half of the same question: the type whose body is being walked, null at
         // file scope. through AST::enclosing_type_of rather than `owner_type`, a constructor carrying a
@@ -107,6 +141,7 @@ namespace AST
 
         void visit_type_decl(TypeDeclNode &node) override;
         void visitType(TypeNode &node) override;
+        void visit_match(MatchExprNode &node) override;
         void visitMemberAccess(MemberAccessNode &node) override;
         void visit_instanceof_expr(InstanceOfExprNode &node) override;
         void visit_strong_expr(StrongExprNode &node) override;
@@ -144,6 +179,7 @@ namespace AST
     private:
         Bundle &_bundle;
         Collector &_collector;
+        const ContainerModels _models;
 
         // what the invocation asked for, read through its predicates rather than compared - the same
         // rule every other reader of it follows
@@ -163,8 +199,17 @@ namespace AST
         // the `law::` steps a loop body leads with, where they may stand
         std::unordered_set<const FunctionCallExprNode *> _loop_steps;
 
+        // how many `law::invariant`, `law::assert` and `law::decreases` arguments the walk is inside
+        size_t _law_step_depth = 0;
+
+        // the argument of the `law::defined` being walked, which may answer nothing
+        const ExprNode *_asked_defined = nullptr;
+
         // types check_c_function_type already found free of an illegal C function pointer
         std::unordered_set<const ComplexType *> _c_clean_types;
+
+        // the same for `AST::oversized_array_in`
+        std::unordered_set<const ComplexType *> _measured_types;
 
         // true while visitFunctionDecl is walking the parameter list. a parameter default is an
         // argument expression, ranked by argument_fit; visitVarDecl's declaration destination
@@ -181,6 +226,9 @@ namespace AST
         // inside an unsafe block does not silently inherit the promise. an author looking at that
         // body sees no `unsafe` anywhere in it
         size_t _unsafe_depth = 0;
+
+        // behind a statement that always leaves, which AST::OwnershipPass does not walk
+        bool _is_unreached = false;
 
         // the module/file currently being walked, used to build located code references
         Module *_current_module = nullptr;
@@ -259,6 +307,9 @@ namespace AST
         // `law::same` in a law or proof, `law::invariant` / `law::decreases` where they may stand
         void check_law_builtin_position(FunctionCallExprNode &node);
 
+        // a call to a `law function` from code that runs. AST::specification_call_refusal is the sentence
+        void check_specification_call(const FunctionDeclNode &callee, const TokenReference &at);
+
         // the `law::` steps a loop body leads with, into `_loop_steps`
         void note_loop_steps(const ScopeNode &body);
 
@@ -273,6 +324,9 @@ namespace AST
         // each TypeDeclNode property whose type's layout contains itself - AST::layout_cycle_refusal.
         // a struct field is stored inline, so `Node?` on `struct Node` has no size
         void check_layout_cycle(const ValueType &type, const TokenReference &at);
+
+        // each enum of which no value can be made - AST::no_value_refusal
+        void check_has_a_value(const ValueType &type, const TokenReference &at);
 
         // every declaration whose type is void used as a value - AST::void_as_value_refusal.
         // function returns ask nested_void_as_value_refusal so `: void` stays legal
@@ -297,6 +351,9 @@ namespace AST
         // every declaration that carries a `simd<T, N>` - AST::simd_shape_refusal.
         // pending (unbound N or T) is silence; refused is a sentence
         void check_simd_shape(const ValueType &type, const TokenReference &at);
+
+        // once a type: where it is first declared, made or answered outside the standard library
+        void check_array_length(const ValueType &type, const TokenReference &at);
 
         // an `extern { }` signature that names a vector by value - AST::simd_crosses_c_refusal
         void check_simd_crosses_c(const ValueType &type, const TokenReference &at);

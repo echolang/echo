@@ -1,0 +1,72 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+refuted  main/generic_law_kept_to_its_constraint.eco::Spinner::spun::seven
+proven  main/generic_law_kept_to_its_constraint.eco::Seven::scale_keeps
+proven  main/generic_law_kept_to_its_constraint.eco::Spinner::spun::five  (no type here is shown to keep what it assumes)
+unproven  main/generic_law_kept_to_its_constraint.eco::Spinner::spun::alone
+unproven  main/generic_law_kept_to_its_constraint.eco::Spinner::twice::alone
+unproven  main/generic_law_kept_to_its_constraint.eco::Spinner::spun::two
+unproven  main/generic_law_kept_to_its_constraint.eco::Spinner::spun::first
+2 laws proven, 5 not proven
+[error] LawNotProven  generic_law_kept_to_its_constraint.eco:53:5
+
+  The law 'Spinner::spun::alone' could not be proven.
+
+  52 | // the same claim without the second constraint: the law above is not known here
+  53 | law Spinner::spun::alone<M: Meter<M>>(Spinner<M> $s, usize $n) => $s->spun($n) == 5;
+     :     ^^^^^^^
+  54 | 
+
+  note: stuck on: (5 == spun($s, $n))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[error] LawRefuted  generic_law_kept_to_its_constraint.eco:58:5
+
+  The law 'Spinner::spun::seven' is false.
+
+  57 | // nor at a type
+  58 | law Spinner::spun::seven(Spinner<Seven> $s, usize $n) => $s->spun($n) == 5;
+     :     ^^^^^^^
+  59 | 
+
+  note: it fails for $s = Spinner<Seven>(Seven()), $n = 0
+
+[error] LawNotProven  generic_law_kept_to_its_constraint.eco:61:5
+
+  The law 'Spinner::spun::two' could not be proven.
+
+  60 | // two parameters of one constraint are two types
+  61 | law Spinner::spun::two<M: Meter<M>, N: Meter<N>>(Spinner<M> $s, Spinner<N> $t, usize $n) => $s->spun($n) == $t->spun($n);
+     :     ^^^^^^^
+  62 | 
+
+  note: stuck on: (spun($s, $n) == spun($t, $n))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[error] LawNotProven  generic_law_kept_to_its_constraint.eco:64:5
+
+  The law 'Spinner::spun::first' could not be proven.
+
+  63 | // the same two in the other order, and one of them beside a law with both
+  64 | law Spinner::spun::first<M: Meter<M>, N: Meter<N>>(Spinner<N> $s, Spinner<M> $t) => $s->spun(3) == $t->spun(3);
+     :     ^^^^^^^
+  65 | 
+
+  note: stuck on: (spun($s, 3) == spun($t, 3))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[error] LawNotProven  generic_law_kept_to_its_constraint.eco:55:5
+
+  The law 'Spinner::twice::alone' could not be proven.
+
+  54 | 
+  55 | law Spinner::twice::alone<M: Meter<M>>(Spinner<M> $s, usize $n) => $s->twice($n) == 0;
+     :     ^^^^^^^
+  56 | 
+
+  note: stuck on: (0 == (spun($s, $n) ^ spun($s, ($n / 2))))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+5 errors, nothing was compiled.

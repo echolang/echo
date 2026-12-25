@@ -1,0 +1,46 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/generic_law_a_generic_operator_answers.eco::Foo::irreflexive
+proven  main/generic_law_a_generic_operator_answers.eco::Foo::transitive
+unprovable  main/generic_law_a_generic_operator_answers.eco::less::irreflexive
+unproven  main/generic_law_a_generic_operator_answers.eco::scale::answers
+2 laws proven, 2 not proven
+[error] LawGenericTypeOutside  generic_law_a_generic_operator_answers.eco:18:5
+
+  The law 'less::irreflexive' is about every type its parameters stand for, and 'Foo' conforms but is not one it speaks for: another 'operator <' over it is declared beside the one answering its interface, which a call in generic code may choose instead.
+
+  17 | // false at Foo, whose `<` is the generic one there
+  18 | law less::irreflexive<T: contract::comparable<T>>(T $a) => !less<T>($a, $a);
+     :     ^^^^
+  19 | 
+
+  help: a law about every type reads each as a value whose answers are functions of their arguments: a class, a struct holding a handle, and an answer that writes shared state are none
+
+[error] LawOperationNotShownDefined  generic_law_a_generic_operator_answers.eco:30:5
+
+  The law 'Twice::operator *$total' reaches a call that stops the program in 'operator *', and nothing shows that it cannot happen.
+
+  29 | // false at Twice, by its second conformance
+  30 | law scale::answers<T: scaled<T, int64>>(T $t, int64 $n) => law::defined(scale<T>($t, $n));
+     :     ^^^^^
+  31 | 
+
+  24 | operator (const Twice& $s) * (const int32& $n) : int32 { return 1; }
+  25 | operator (const Twice& $s) * (const int64& $n) : int32 { if ($n == 0) { die('no'); } return 1; }
+     :                                                                         --- reached here
+  26 | 
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] generic_law_a_generic_operator_answers.eco:30:5
+
+  The law 'scale::answers' reads its parameters' 'operator *' as having a value wherever it is handed one, and that is not proven of 'Twice', a type of this program in their range.
+
+  29 | // false at Twice, by its second conformance
+  30 | law scale::answers<T: scaled<T, int64>>(T $t, int64 $n) => law::defined(scale<T>($t, $n));
+     :     ^^^^^
+  31 | 
+
+3 errors, nothing was compiled.

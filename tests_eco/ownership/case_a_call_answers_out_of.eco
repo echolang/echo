@@ -1,0 +1,49 @@
+// a borrow of one case came back, so the value it lies in holds that case
+enum Bad
+{
+    case text(string $s);
+    case none;
+}
+
+function asked(int32 $n) : result<bool, Bad>
+{
+    if ($n > 3) {
+        return .ok(false);
+    }
+
+    return .error(Bad::text("t{$n}"));
+}
+
+enum Short
+{
+    case truncated;
+    case forged;
+}
+
+function opened(int32 $n) : result<string, Short>
+{
+    if ($n > 3) {
+        return .ok("{$n}!");
+    }
+
+    return .error(Short::truncated);
+}
+
+function run() : void
+{
+    assert(!asked(4)->unwrap());
+    $r = opened(2);
+    assert(match ($r->failure()) {
+        Short::truncated => true,
+        else => false,
+    });
+    assert(opened(5)->unwrap() == '5!');
+    $why = asked(1);
+    echo match ($why->failure()) {
+        Bad::text($s) => $s,
+        Bad::none => 'none',
+    };
+}
+
+run();
+echo mem::live_allocations();

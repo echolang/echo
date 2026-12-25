@@ -55,7 +55,7 @@ public function count_ones(uint32 $x) : uint32;
 // else about them is proven from that
 
 #[echoc::axiom]
-law
+public law
 {
     ones_u64_of_zero(uint64 $x) where $x == 0 => count_ones($x) == 0;
     ones_u64_step(uint64 $x) => count_ones($x) == ($x & 1) + count_ones($x >> 1);

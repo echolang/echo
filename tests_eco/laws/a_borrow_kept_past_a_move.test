@@ -1,0 +1,75 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_borrow_kept_past_a_move.eco::bump::keeps
+unproven  main/a_borrow_kept_past_a_move.eco::widen::keeps
+unproven  main/a_borrow_kept_past_a_move.eco::mask::keeps
+unproven  main/a_borrow_kept_past_a_move.eco::flip::keeps
+proven  main/a_borrow_kept_past_a_move.eco::clear::keeps
+1 law proven, 4 not proven
+[error] LawBorrowKeptPastMove  a_borrow_kept_past_a_move.eco:9:5
+
+  The law 'bump::keeps' reads the arguments of 'bump' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+   8 | 
+   9 | law bump::keeps(int32 $a, int32 $b) => bump($a, $b) == $b;
+     :     ^^^^
+  10 | 
+
+  47 |     int32& $e = $a[0];
+  48 |     array<int32> $b = mv $a;
+     :                          -- moved or given back here
+  49 |     echo bump($e, $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_borrow_kept_past_a_move.eco:17:5
+
+  The law 'widen::keeps' reads the arguments of 'widen' as storage of their own, and this program still uses '$s' naming storage after that storage changed hands.
+
+  16 | 
+  17 | law widen::keeps(int64 $a, int64 $b) => widen($a, $b) == $b;
+     :     ^^^^^
+  18 | 
+
+  56 |     array<int64> $b;
+  57 |     $b->take_from($a);
+     :         --------- moved or given back here
+  58 |     echo widen($s[0], $b[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_borrow_kept_past_a_move.eco:25:5
+
+  The law 'mask::keeps' reads the arguments of 'mask' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  24 | 
+  25 | law mask::keeps(uint16 $a, uint16 $b) => mask($a, $b) == $b;
+     :     ^^^^
+  26 | 
+
+  64 |     uint16& $e = $all[0][0];
+  65 |     $all->sort(by: (const array<uint16>& $x, const array<uint16>& $y) : ordering => $x->count() <=> $y->count());
+     :           ---- moved or given back here
+  66 |     echo mask($e, $all[1][0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_borrow_kept_past_a_move.eco:33:5
+
+  The law 'flip::keeps' reads the arguments of 'flip' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  32 | 
+  33 | law flip::keeps(uint8 $a, uint8 $b) => flip($a, $b) == $b;
+     :     ^^^^
+  34 | 
+
+  78 |     Holder $to = Holder([]);
+  79 |     $to->bytes = mv $from->bytes;
+     :                            ----- moved or given back here
+  80 |     echo flip($e, $to->bytes[0]);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+4 errors, nothing was compiled.

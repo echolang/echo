@@ -1,0 +1,73 @@
+// copying a struct runs the copy constructor of what it holds, with no call of it anywhere
+struct Kept
+{
+    private array<int32> $a;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor()
+    {
+        $this->a = [1, 1];
+    }
+
+    function set(mv array<int32> $x) : void
+    {
+        if ($x->count() > 0) {
+            $x[0] = 1;
+        }
+
+        $this->a = mv $x;
+    }
+
+    const function first() : int32
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law kept_first(Kept $k) => $k->first() > 0;
+
+struct World
+{
+    public static array<array<int32>> $all = [[5, 6]];
+    public static Kept $kept = Kept();
+
+    static function hand_over() : void
+    {
+        if (World::$all->count() > 0) {
+            World::$kept->set(World::$all->pop());
+        }
+    }
+}
+
+struct Inner
+{
+    public int32 $n;
+
+    constructor()
+    {
+        $this->n = 1;
+    }
+
+    constructor(const Inner& $o)
+    {
+        $this->n = $o->n;
+        World::hand_over();
+    }
+}
+
+struct Outer
+{
+    public Inner $inner;
+}
+
+Outer $o = Outer(Inner());
+int32& $e = World::$all[0][0];
+Outer $copy = $o;
+echo $copy->inner->n;
+$e = -7;
+echo World::$kept->first();

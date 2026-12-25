@@ -54,6 +54,18 @@ namespace EchoTests
             REQUIRE_FALSE(ec);
         }
 
+        // puts the image of a kept interface where the app loads it from
+        void ship_image_of(const std::filesystem::path &kept) const
+        {
+            const std::filesystem::path shipping = sdk() / (_framework_name + ".ecoi") / image_name();
+            std::error_code ec;
+
+            // a new file: the OS stops a program loading an image that was overwritten in place
+            std::filesystem::remove(shipping, ec);
+            std::filesystem::copy_file(kept / image_name(), shipping, ec);
+            REQUIRE_FALSE(ec);
+        }
+
         void write_app(const std::string &minimum, const std::string &source) const
         {
             write_file(

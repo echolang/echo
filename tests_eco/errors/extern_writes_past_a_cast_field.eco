@@ -1,0 +1,36 @@
+// C may write past the field it is handed: a cast of the address to bytes is still the address of a
+// value that holds a promise, and is lent to C as writable only inside `unsafe`
+extern
+{
+    function memset(ptr<uint8> $p, int32 $c, usize $n) : ptr<uint8>;
+}
+
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+
+    constructor()
+    {
+        $this->minutes = 0;
+    }
+}
+
+struct Out
+{
+    public int32 $x;
+    public Clock $clock;
+}
+
+struct Plain
+{
+    public int32 $x;
+    public int32 $y;
+}
+
+Plain $p = Plain(1, 2);
+memset(ptr<uint8>(&$p->x), 0, 8);
+
+Out $o = Out(1, Clock());
+memset(ptr<uint8>(&$o->x), 100, 8);

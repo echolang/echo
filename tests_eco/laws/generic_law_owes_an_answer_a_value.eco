@@ -1,0 +1,24 @@
+// a requirement no domain law bounds is read as answering at the carriers, so a type whose answer
+// stops owes that it does not: the law is not read at every type in range
+interface Sized<S>
+{
+    const function width() : int32;
+}
+
+struct Bad : Sized<Bad>
+{
+    public int32 $z;
+
+    public const function width() : int32
+    {
+        return 10 / $this->z;
+    }
+}
+
+function w<T: Sized<T>>(const T& $x) : int32
+{
+    return $x->width();
+}
+
+law w::total<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+

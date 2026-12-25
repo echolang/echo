@@ -562,12 +562,16 @@ std::optional<std::string> Compiler::link_inputs_digest(
     }
 
     for (const std::filesystem::path &object : objects) {
-        if (!cached_object_is_hit(object)) {
+        // the name says which sources and not which entry: two targets of one module share it
+        const std::optional<std::string> contents = cached_object_is_hit(object) ? artifact_seal(object) : std::nullopt;
+
+        if (!contents.has_value()) {
             return std::nullopt;
         }
 
         digest = fnv1a64(object.string(), digest);
         digest = fnv1a64("\0", 1, digest);
+        digest = fnv1a64(contents.value(), digest);
     }
 
     return to_hex(digest);

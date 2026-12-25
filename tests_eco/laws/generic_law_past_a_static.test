@@ -1,0 +1,61 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_past_a_static.eco::chosen::one
+unprovable  main/generic_law_past_a_static.eco::is_there::always
+unprovable  main/generic_law_past_a_static.eco::there
+unprovable  main/generic_law_past_a_static.eco::counted::one
+proven  main/generic_law_past_a_static.eco::plain::answer
+1 law proven, 4 not proven
+[error] LawReachesUnprovable  generic_law_past_a_static.eco:15:5
+
+  The law 'chosen::one' cannot be checked: it reaches a call to 'by', which has another overload of its arity another type in the law's parameter's place could choose in '$static_init0'.
+
+  14 | function chosen<T>(const T& $x) : int32 { return Chosen<T>::$n; }
+  15 | law chosen::one<T>(T $x) => chosen($x) == 1;
+     :     ^^^^^^
+  16 | 
+
+  10 | 
+  11 | struct Chosen<T> { public static const int32 $n = Pick::by(Tag<T>()); }
+     :                                                         -- reached here
+  12 | 
+
+[error] generic_law_past_a_static.eco:15:5
+
+  The law 'chosen::one' is about every type its parameters stand for, and it cannot be read that way: 'int64' is outside its range: the body the program runs is not the one the law was read from: the call of 'by' in '$static_init0' chooses another declaration there.
+
+  14 | function chosen<T>(const T& $x) : int32 { return Chosen<T>::$n; }
+  15 | law chosen::one<T>(T $x) => chosen($x) == 1;
+     :     ^^^^^^
+  16 | 
+
+[error] generic_law_past_a_static.eco:22:5
+
+  The law 'is_there::always' is about every type its parameters stand for, and it cannot be read that way: 'int32?' is outside its range: it may be absent already, and an optional of it is the same type.
+
+  21 | function is_there<T>(const T& $x) : bool { return Present<T>::$yes; }
+  22 | law is_there::always<T>(T $x) => is_there($x);
+     :     ^^^^^^^^
+  23 | 
+
+[error] generic_law_past_a_static.eco:25:5
+
+  The law 'there' is about every type its parameters stand for, and it cannot be read that way: 'int32?' is outside its range: it may be absent already, and an optional of it is the same type.
+
+  24 | // and the static in the claim itself
+  25 | law there<T>(T $x) => Present<T>::$yes;
+     :     ^^^^^
+  26 | 
+
+[error] generic_law_past_a_static.eco:33:5
+
+  The law 'counted::one' is about every type its parameters stand for, and it cannot be read that way: 'Loud' is outside its range: a law cannot read it as a value, it being the type 'Loud', whose destructor runs code a value does not show, and 'made' copies one or ends one there, which may run code of its own.
+
+  32 | function counted<T>(const T& $x) : int32 { return Made<T>::$n; }
+  33 | law counted::one<T>(T $x) => counted($x) == 1;
+     :     ^^^^^^^
+  34 | 
+
+5 errors, nothing was compiled.

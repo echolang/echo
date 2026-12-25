@@ -1,0 +1,24 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_dead_borrow_beside_a_statics_allocation.eco::f::none
+proven  main/a_dead_borrow_beside_a_statics_allocation.eco::g::none
+1 law proven, 1 not proven
+[error] LawBorrowKeptPastMove  a_dead_borrow_beside_a_statics_allocation.eco:8:5
+
+  The law 'f::none' reads the arguments of 'f' as storage of their own, and this program still uses '$r' naming storage after that storage changed hands.
+
+  7 | function f(const int32& $x) : int32 { int32 $was = $x; int32 $k = Table::$a[0]; return $x - $was; }
+  8 | law f::none(int32 $x) => f($x) == 0;
+    :     ^
+  9 | 
+
+  18 |     const int32& $r = $q[0];
+  19 |     $q = [];
+     :        - moved or given back here
+  20 |     return f($r) + g($r);
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+1 error, nothing was compiled.

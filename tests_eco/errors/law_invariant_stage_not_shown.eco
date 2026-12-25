@@ -1,0 +1,29 @@
+// two invariants, the second true but not shown: its function recurses until the number reaches
+// another parameter, a base case the search does not decide, so it unfolds only at a value. the error
+// names the second, the first having been shown
+
+function summed_to(int32 $n) : int32
+{
+    int32 $i = 0;
+    int32 $s = 0;
+
+    while ($i < $n) {
+        law::invariant($i >= 0 && $i <= $n);
+        law::invariant($s == triangle(0, $i));
+        $i = $i + 1;
+        $s = $s + $i;
+    }
+
+    return $s;
+}
+
+function triangle(int32 $floor, int32 $n) : int32
+{
+    if ($n <= $floor) {
+        return 0;
+    }
+
+    return triangle($floor, $n - 1) + $n;
+}
+
+law summed_to::is_the_triangle(int32 $n) => summed_to($n) == triangle(0, $n);

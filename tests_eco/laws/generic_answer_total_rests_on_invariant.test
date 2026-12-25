@@ -1,0 +1,39 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/generic_answer_total_rests_on_invariant.eco::w::returns
+proven  main/generic_answer_total_rests_on_invariant.eco::Bad::constructor::positive
+refuted  main/generic_answer_total_rests_on_invariant.eco::Bad::spoil::positive
+refuted  main/generic_answer_total_rests_on_invariant.eco::Bad::$zero::positive
+1 law proven, 3 not proven
+[error] InvariantBroken  generic_answer_total_rests_on_invariant.eco:8:8
+
+  The zero value a declaration with no initializer holds breaks the invariant 'positive' of 'Bad'.
+
+  7 | 
+  8 | struct Bad : Sized<Bad>
+    :        ^^^
+  9 | {
+
+[error] InvariantBroken  generic_answer_total_rests_on_invariant.eco:19:14
+
+  The method 'Bad::spoil()' breaks the invariant 'positive' of 'Bad'.
+
+  18 | 
+  19 |     function spoil() : void
+     :              ^^^^^
+  20 |     {
+
+  note: it does for $this = Bad(1)
+
+[error] generic_answer_total_rests_on_invariant.eco:39:5
+
+  The law 'w::returns' reads its parameters' 'width' as having a value wherever it is handed one, and that is not proven of 'Bad', a type of this program in their range.
+
+  38 | 
+  39 | law w::returns<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+     :     ^
+  40 | 
+
+3 errors, nothing was compiled.

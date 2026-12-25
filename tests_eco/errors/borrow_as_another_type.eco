@@ -1,0 +1,16 @@
+// a borrow is a trusted view of its own type, so one of another type is `unsafe` however plain both are
+function bits(float32& $f) : uint32
+{
+    const uint32& $u = $f:$ as const uint32&;
+    return $u;
+}
+
+function clear(float32& $f) : void
+{
+    uint32& $u = $f:$ as uint32&;
+    $u = 0;
+}
+
+float32 $f = 1.0;
+clear($f);
+echo bits($f);

@@ -1,0 +1,12 @@
+// what an arm that leaves gives away is no operand of the call: nothing after it runs
+struct Gate { public int32 $id; destructor() { echo "end {$this->id}"; } }
+enum E { case none; case some(int32 $n); }
+function weigh(const Gate& $g) : int32 { return $g->id; }
+function close(mv Gate $g) : void {}
+function add(int32 $a, int32 $b) : int32 { return $a + $b; }
+function go(E $e) : int32
+{
+    Gate $gate = Gate(5);
+    return add(match ($e) { .none => { close(mv $gate); return 0; }, .some($n) => $n, }, weigh($gate));
+}
+echo go(.some(1)); echo go(.none);

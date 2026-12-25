@@ -1,0 +1,32 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/generic_answer_bound_in_a_void_function.eco::touch::returns
+0 laws proven, 1 not proven
+[error] LawOperationNotShownDefined  generic_answer_bound_in_a_void_function.eco:26:5
+
+  The law 'Bad::width$total' reaches a call that stops the program in 'width', and nothing shows that it cannot happen.
+
+  25 | 
+  26 | law touch::returns<T: Sized<T>>(T $x) => law::defined(touch<T>($x));
+     :     ^^^^^
+  27 | 
+
+  13 |         if ($this->z == 0) {
+  14 |             die('no width');
+     :             --- reached here
+  15 |         }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] generic_answer_bound_in_a_void_function.eco:26:5
+
+  The law 'touch::returns' reads its parameters' 'width' as having a value wherever it is handed one, and that is not proven of 'Bad', a type of this program in their range.
+
+  25 | 
+  26 | law touch::returns<T: Sized<T>>(T $x) => law::defined(touch<T>($x));
+     :     ^^^^^
+  27 | 
+
+2 errors, nothing was compiled.

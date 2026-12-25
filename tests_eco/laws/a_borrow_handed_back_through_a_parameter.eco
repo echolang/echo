@@ -1,0 +1,27 @@
+// a call that writes through a parameter can leave it naming what the call was handed beside it
+struct Holder
+{
+    public string::view $v;
+}
+
+function stash(Holder& $h, const string& $s) : void
+{
+    $h->v = $s->view();
+}
+
+function via_callee() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    string $t = 'zz';
+    Holder $h = Holder($t->view());
+    stash($h, $s);
+    $s->clear();
+    $s->push(120);
+    return $h->v->byte(0);
+}
+
+law via_callee::first() => via_callee() == 97;
+
+echo via_callee();

@@ -1,0 +1,67 @@
+// a borrow no longer read when the storage moves, one taken again from the new owner, one of a copy, and a
+// `const` way in leave every law as it was
+function bump(int32& $a, const int32& $b) : int32
+{
+    $a = $a + 1;
+    return $b;
+}
+
+law bump::keeps(int32 $a, int32 $b) => bump($a, $b) == $b;
+
+struct Tally
+{
+    private array<int32> $a;
+    private int32 $reads;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor(mv array<int32> $x)
+    {
+        if ($x->count() > 0) {
+            $x[0] = 1;
+        }
+
+        $this->a = mv $x;
+        $this->reads = 0;
+    }
+
+    // a copy is storage of the caller's own
+    const function copied() : array<int32>
+    {
+        return $this->a;
+    }
+
+    const function all() : slice<const int32>
+    {
+        return $this->a->sub(0, $this->a->count());
+    }
+
+    const function first() : int32
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law tally_first(Tally $t) => $t->first() > 0;
+
+array<int32> $a = [3, 2];
+int32& $e = $a[0];
+$e = 5;
+array<int32> $b = mv $a;
+int32& $again = $b[0];
+echo bump($again, $b[1]);
+
+array<int32> $kept = [7, 8];
+slice<int32> $s = $kept->sub(0, 1);
+array<int32> $copy = $kept;
+Tally $t = Tally(mv $copy);
+$s[0] = -5;
+
+array<int32> $out = $t->copied();
+$out[0] = -6;
+echo $t->first();
+echo $t->all()[0];

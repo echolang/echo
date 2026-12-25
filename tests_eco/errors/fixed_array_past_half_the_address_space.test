@@ -1,0 +1,32 @@
+mode: run
+expect: fail
+
+--- OUT --->
+[error] fixed_array_past_half_the_address_space.eco:10:32
+
+  'Nil[9223372036854775809]' counts half the address space or more, and nothing in a program can.
+
+   9 | echo made<9223372036854775808>();
+  10 | Wide<Nil, 9223372036854775809> $w;
+     :                                ^^
+  11 | echo fixed_array<Nil, 9223372036854775810>()->count();
+
+[error] fixed_array_past_half_the_address_space.eco:11:6
+
+  'Nil[9223372036854775810]' counts half the address space or more, and nothing in a program can.
+
+  10 | Wide<Nil, 9223372036854775809> $w;
+  11 | echo fixed_array<Nil, 9223372036854775810>()->count();
+     :      ^^^^^^^^
+  12 | 
+
+[error] fixed_array_past_half_the_address_space.eco:5:62
+
+  'Nil[9223372036854775808]' counts half the address space or more, and nothing in a program can.
+
+  4 | 
+  5 | function made<const usize N>() : usize { fixed_array<Nil, N> $f; return $f->count(); }
+    :                                                              ^^
+  6 | 
+
+3 errors, nothing was compiled.

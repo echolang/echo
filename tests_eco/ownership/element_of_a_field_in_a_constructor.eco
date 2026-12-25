@@ -1,0 +1,53 @@
+// a write below an element of a constructor's own field replaces what the element was made with
+class Tex
+{
+    public int32 $n;
+
+    destructor()
+    {
+        echo "end {$this->n}";
+    }
+}
+
+struct Look
+{
+    public Tex? $table;
+    public Tex? $other = null;
+}
+
+class Held
+{
+    public Look $look;
+    public array<Look> $many;
+}
+
+struct Grade
+{
+    public Look[2] $looks = [Look(Tex(1)), Look(Tex(2))];
+    public Held $held;
+    public array<Look> $more;
+
+    constructor(int32 $i)
+    {
+        $this->held = Held(Look(Tex(3)), [Look(Tex(4))]);
+        $this->more = [Look(Tex(5))];
+        $this->looks[$i]->table = Tex(10);
+        $this->looks[0]->table = Tex(11);
+        $this->held->look->table = Tex(12);
+        $this->held->many[0]->table = Tex(13);
+        $this->more[0]->table = Tex(14);
+        $this->more[0]->other = Tex(15);
+        $this->more[0] = Look(Tex(16));
+        $this->looks[0] = Look(Tex(17));
+        echo 'made';
+    }
+}
+
+function run() : void
+{
+    $grade = Grade(1);
+    echo 'ran';
+}
+
+run();
+echo mem::live_allocations();

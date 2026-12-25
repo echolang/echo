@@ -1,0 +1,31 @@
+// a `&name` read with a declaration names a function declared below it, or in no order at all
+const TWICE = &later;
+
+struct Ops
+{
+    public function<int32(int32)> $f = &later;
+    public int32 $x = &later(1);
+    public static function<int32(int32)> $k = &pick;
+    public function<string()> $n = &name;
+}
+
+function user(function<int32(int32)> $f = &later) : int32 { return $f(1); }
+function asks(int32 $x = &later(3)) : int32 { return $x; }
+
+function later(int32 $a) : int32 { return $a * 2; }
+function pick(string $a) : string { return $a; }
+function pick(int32 $a) : int32 { return $a + 100; }
+function name() : string { return str::from(5); }
+
+$ops = Ops();
+$f = $ops->f;
+echo $f(4);
+echo $ops->x;
+$k = Ops::$k;
+echo $k(1);
+$n = $ops->n;
+echo $n();
+echo user();
+echo asks();
+$t = TWICE;
+echo $t(21);

@@ -1,0 +1,179 @@
+// a value holding a borrow is a copy of the word, not of what it names: a write through it changes storage
+// somebody else reads. every law here is false, and none may be proven
+struct Spot
+{
+    public int32 $a;
+
+    public function set(int32 $to) : void
+    {
+        $this->a = $to;
+    }
+}
+
+struct Holder { public Spot& $of; }
+struct Outer { public Holder $in; }
+struct Line { public array<int32>& $of; }
+enum Case { case one(Holder $holder); case none; }
+
+function nine(Spot& $spot) : void
+{
+    $spot->a = 9;
+}
+
+function holding(Spot& $spot) : Holder
+{
+    return Holder(&$spot);
+}
+
+function by_value(Holder $h) : int32
+{
+    $h->of->a = 9;
+    return 0;
+}
+
+function a_field() : int32
+{
+    Spot $s = Spot(1);
+    Holder $h = Holder(&$s);
+    $h->of->a = 9;
+    return $s->a;
+}
+
+law a_field::is() => a_field() == 1;
+
+function the_whole() : int32
+{
+    Spot $s = Spot(1);
+    Holder $h = Holder(&$s);
+    $h->of = Spot(9);
+    return $s->a;
+}
+
+law the_whole::is() => the_whole() == 1;
+
+function a_holder_by_value() : int32
+{
+    Spot $s = Spot(1);
+    int32 $r = by_value(Holder(&$s));
+    return $s->a + $r;
+}
+
+law a_holder_by_value::is() => a_holder_by_value() == 1;
+
+function lent_on() : int32
+{
+    Spot $s = Spot(1);
+    Holder $h = Holder(&$s);
+    nine($h->of);
+    return $s->a;
+}
+
+law lent_on::is() => lent_on() == 1;
+
+function a_method() : int32
+{
+    Spot $s = Spot(1);
+    Holder $h = Holder(&$s);
+    $h->of->set(9);
+    return $s->a;
+}
+
+law a_method::is() => a_method() == 1;
+
+function an_operation() : usize
+{
+    array<int32> $s = [1];
+    Line $h = Line(&$s);
+    $h->of->push(9);
+    return $s->count();
+}
+
+law an_operation::is() => an_operation() == 1;
+
+function nested() : int32
+{
+    Spot $s = Spot(1);
+    Outer $o = Outer(Holder(&$s));
+    $o->in->of->a = 9;
+    return $s->a;
+}
+
+law nested::is() => nested() == 1;
+
+function answered() : int32
+{
+    Spot $s = Spot(1);
+    Holder $h = holding($s);
+    $h->of->a = 9;
+    return $s->a;
+}
+
+law answered::is() => answered() == 1;
+
+function maybe() : int32
+{
+    Spot $s = Spot(1);
+    Holder? $o = Holder(&$s);
+    Holder $h = guard $o else { return 0; }
+    $h->of->a = 9;
+    return $s->a;
+}
+
+law maybe::is() => maybe() == 1;
+
+function in_a_list() : int32
+{
+    Spot $s = Spot(1);
+    array<Holder> $all = [Holder(&$s)];
+
+    foreach ($all as &$h) {
+        $h->of->a = 9;
+    }
+
+    return $s->a;
+}
+
+law in_a_list::is() => in_a_list() == 1;
+
+function in_a_case() : int32
+{
+    Spot $s = Spot(1);
+    Case $c = Case::one(Holder(&$s));
+    int32 $r = match ($c) { .one($h) => by_value($h), .none => 0, };
+    return $s->a + $r;
+}
+
+law in_a_case::is() => in_a_case() == 1;
+
+function pointed_elsewhere() : int32
+{
+    Spot $s = Spot(1);
+    Spot $t = Spot(3);
+    Holder $h = Holder(&$t);
+    $h->of:$ = &$s;
+    $h->of->a = 9;
+    return $s->a;
+}
+
+law pointed_elsewhere::is() => pointed_elsewhere() == 1;
+
+function two_holders() : int32
+{
+    Spot $s = Spot(1);
+    Holder $h = Holder(&$s);
+    Holder $k = Holder(&$s);
+    $h->of->a = 9;
+    return $k->of->a;
+}
+
+law two_holders::is() => two_holders() == 1;
+
+function a_parameters_copy(Holder $h) : int32
+{
+    Holder $copy = $h;
+    int32 $was = $h->of->a;
+    $copy->of->a = 9;
+    return $h->of->a - $was;
+}
+
+law a_parameters_copy::is(Holder $h) => a_parameters_copy($h) == 0;

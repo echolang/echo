@@ -1,0 +1,21 @@
+// the model of a text builder and of the byte search does not prove what is not so
+function kept(const string& $a) : usize
+{
+    str::text $t = str::text();
+    $t->append($a);
+    string $x = $t->take();
+    $t->append('b');
+    return $x->size() + $t->size();
+}
+
+law kept::forgets_the_taken(string $a) => kept($a) == 1;
+law kept::never_emptied(string $a) => kept($a) == $a->size() * 2 + 1;
+
+function where_is(string $a, uint8 $b, usize $from) : usize
+{
+    return $a->view()->index_of($b, $from);
+}
+
+law where_is::always_there(string $a, uint8 $b) => where_is($a, $b, 0) < $a->size();
+law where_is::the_last(string $a, usize $i) where $i < $a->size() => $i <= where_is($a, $a->byte($i), 0);
+law where_is::never_before(string $a, uint8 $b, usize $from) => where_is($a, $b, $from) >= $from;

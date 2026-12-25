@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+1 3 4 5 7 8 9
+depth 4
+found 7
+missing 6
+1 3 4 7 8 9
+live 0

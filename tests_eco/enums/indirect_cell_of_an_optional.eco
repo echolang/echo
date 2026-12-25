@@ -1,0 +1,29 @@
+// the cell of an indirect case that holds a `T?` of its own enum is as wide as that pair, when the pair is laid out first
+enum List<T> { case nil; indirect case cons(T $v, List<T>? $next); }
+
+function make(int32 $n) : List<int64>?
+{
+    if ($n == 0) { return null; }
+    return List<int64>::cons($n as int64, make($n - 1));
+}
+
+function total(List<int64>? $l) : int64
+{
+    $k = guard $l else { return 0; };
+    return match ($k) { .nil => 0 as int64, .cons($v, $next) => $v + total($next) };
+}
+
+enum Stmt { case none; indirect case cond(int32 $c, Body? $else); }
+enum Body { case none; indirect case list(Stmt $s, Body? $rest); }
+
+function blocks() : void
+{
+    $s = Stmt::cond(1, Body::list(.none, Body::list(.none, null)));
+    $t = $s;
+    match ($t) { .cond($c, $e) => { echo $c; echo $e != null; }, .none => { } }
+    match ($s) { .cond($c, $e) => { echo $c; echo $e != null; }, .none => { } }
+}
+
+echo total(make(5));
+blocks();
+echo mem::live_allocations();

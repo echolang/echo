@@ -226,24 +226,6 @@ std::optional<size_t> AST::interface_method_slot(
 
 namespace
 {
-    // the interface's own type parameters bound to the arguments the conformance spelled out.
-    // `contract::iterable<int32>` binds `T` to `int32`, so `next() : ptr<T>` is asked for as `ptr<int32>`
-    //
-    // empty for a non-generic interface, which is what leaves its requirements compared as written.
-    // this is only *half* of what a conformance binds - AST::conformance_bindings adds the associated
-    // types on top of it, and is what every caller outside this helper asks
-    AST::TypeSubstitution interface_parameter_substitution(const AST::ValueType &interface)
-    {
-        const AST::ComplexType *applied = interface.get_complex_type();
-        const AST::ComplexType *tmpl = applied->template_or_self();
-
-        if (!applied->is_instantiated() || tmpl->type_parameters.size() != applied->instantiation_args.size()) {
-            return AST::TypeSubstitution {};
-        }
-
-        return AST::TypeSubstitution::positional(tmpl->type_parameters, applied->instantiation_args);
-    }
-
     // a requirement's parameter or return type as the implementor must spell it. substitute_type needs a
     // registry to re-intern a nested application with, and no reader of this file has one - but it does
     // not need to *create* anything here: every type a requirement mentions was already interned when
@@ -525,6 +507,18 @@ namespace
     }
 };
 
+AST::TypeSubstitution AST::interface_parameter_substitution(const AST::ValueType &interface)
+{
+    const ComplexType *applied = interface.get_complex_type();
+    const ComplexType *tmpl = applied->template_or_self();
+
+    if (!applied->is_instantiated() || tmpl->type_parameters.size() != applied->instantiation_args.size()) {
+        return {};
+    }
+
+    return TypeSubstitution::positional(tmpl->type_parameters, applied->instantiation_args);
+}
+
 AST::ConformanceBinding AST::conformance_bindings(
     const AST::ComplexType *ct,
     const AST::ValueType &interface,
@@ -537,7 +531,7 @@ AST::ConformanceBinding AST::conformance_bindings(
         return result;
     }
 
-    result.substitution = interface_parameter_substitution(interface);
+    result.substitution = AST::interface_parameter_substitution(interface);
 
     const std::vector<AST::TypeParamDecl *> &associated =
         AST::interface_associated_types(interface.get_complex_type());
@@ -668,6 +662,33 @@ AST::ConformanceBinding AST::conformance_bindings(
     return result;
 }
 
+const AST::FunctionDeclNode *AST::operator_answer(
+    const AST::ComplexType *ct,
+    const AST::ValueType &interface,
+    const AST::FunctionDeclNode &requirement,
+    AST::TypeRegistry &types,
+    const AST::FunctionRegistry &functions
+)
+{
+    if (!requirement.is_operator() || requirement.ast_namespace == nullptr || !interface.has_complex_type()) {
+        return nullptr;
+    }
+
+    const AST::TypeSubstitution subst = AST::conformance_bindings(ct, interface, types).substitution;
+    const WantedSignature wanted = wanted_signature(&requirement, subst, types);
+    const AST::TypeSubstitution impl_subst = implementor_substitution(ct);
+
+    // an operator requirement is answered from what the type's own operations are found from
+    for (const AST::FunctionDeclNode *candidate :
+         functions.overloads(requirement.func_name(), *requirement.ast_namespace, AST::Reach::of_type(ct))) {
+        if (candidate != &requirement && candidate_answers(candidate, wanted, impl_subst, types)) {
+            return candidate;
+        }
+    }
+
+    return nullptr;
+}
+
 std::optional<AST::UnmetRequirement> AST::first_unmet_requirement(
     const AST::ComplexType *ct,
     const AST::ValueType &interface,
@@ -684,9 +705,6 @@ std::optional<AST::UnmetRequirement> AST::first_unmet_requirement(
     // promises the two cannot disagree about whether a conformance is met, and this is that promise
     const AST::TypeSubstitution subst = AST::conformance_bindings(ct, interface, types).substitution;
 
-    // an operator requirement is answered from what the type's own operations are found from
-    const AST::Reach operations = AST::Reach::of_type(ct);
-
     for (const AST::FunctionDeclNode *requirement : AST::interface_requirements(interface.get_complex_type())) {
         if (requirement == nullptr) {
             continue;
@@ -702,19 +720,7 @@ std::optional<AST::UnmetRequirement> AST::first_unmet_requirement(
                 continue;
             }
 
-            bool answered = false;
-            const AST::TypeSubstitution impl_subst = implementor_substitution(ct);
-
-            for (const AST::FunctionDeclNode *candidate :
-                 functions->overloads(requirement->func_name(), *requirement->ast_namespace, operations)) {
-                if (candidate != requirement
-                    && candidate_answers(candidate, wanted, impl_subst, types)) {
-                    answered = true;
-                    break;
-                }
-            }
-
-            if (!answered) {
+            if (AST::operator_answer(ct, interface, *requirement, types, *functions) == nullptr) {
                 return AST::UnmetRequirement { requirement, wanted.description(), "" };
             }
 

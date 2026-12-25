@@ -2,8 +2,11 @@
 
 #include "AST/ASTCompleteness.h"
 #include "AST/ASTMemberLookup.h"
+#include "AST/ASTRunningCode.h"
+#include "AST/ASTUnseenCode.h"
 #include "AST/FunctionDeclNode.h"
 
+#include <algorithm>
 #include <vector>
 
 AST::FunctionDeclNode *AST::copy_constructor_for(const AST::ValueType &type)
@@ -55,6 +58,9 @@ namespace
         }
 
         AST::CopyKind classify(const AST::ValueType &type);
+
+        // the same of a type known to have no layout cycle
+        AST::CopyKind classify_sound(const AST::ValueType &type);
         AST::CopyKind fold(const AST::ComplexType *ct);
         bool source_may_be_const(const AST::ValueType &type);
     };
@@ -79,7 +85,10 @@ namespace
         bool anything_to_arrange = ct->has_indirect_case();
 
         for (size_t i = 0; i < ct->property_count(); i++) {
-            switch (classify(ct->get_property_type(i))) {
+            // a payload behind a pointer is no part of the layout that was looked at for a cycle
+            const AST::ValueType &property = ct->get_property_type(i);
+
+            switch (ct->property_is_heap_payload(i) ? classify(property) : classify_sound(property)) {
                 // one property with no rule is enough: it would be copied as bytes alongside the ones
                 // that do have one, leaving two owners of one resource
                 case AST::CopyKind::t_none:
@@ -111,10 +120,11 @@ AST::CopyKind CopyWalk::classify(const AST::ValueType &type)
 {
     // a layout cycle has no size, so it has no copy. AST::layout_cycle_refusal is the sentence;
     // TypeChecker reports it. the fold below would otherwise walk `Node?` into `Node` forever
-    if (layout_cycle_refusal(type).has_value()) {
-        return CopyKind::t_none;
-    }
+    return has_layout_cycle(type) ? CopyKind::t_none : classify_sound(type);
+}
 
+AST::CopyKind CopyWalk::classify_sound(const AST::ValueType &type)
+{
     // the reference kinds, and they are one arm because they are one answer: a copy is one more
     // reference, and what is behind it is a different question the type cannot answer
     //
@@ -167,7 +177,7 @@ AST::CopyKind CopyWalk::classify(const AST::ValueType &type)
     }
 
     if (type.is_inline_array()) {
-        switch (classify(type.array_element())) {
+        switch (classify_sound(type.array_element())) {
         case AST::CopyKind::t_bytes:
             return AST::CopyKind::t_bytes;
 
@@ -269,6 +279,74 @@ bool CopyWalk::source_may_be_const(const AST::ValueType &type)
 AST::CopyKind AST::classify_copy(const AST::ValueType &type)
 {
     return CopyWalk{}.classify(type);
+}
+
+namespace
+{
+    bool copies_by_written_code(const AST::ValueType &type, std::vector<const AST::ComplexType *> &seen)
+    {
+        switch (type.get_kind()) {
+            // a number, an address, or a handle that is counted
+            case AST::ValueTypeKind::t_primitive:
+            case AST::ValueTypeKind::t_simd:
+            case AST::ValueTypeKind::t_const_value:
+            case AST::ValueTypeKind::t_pointer:
+            case AST::ValueTypeKind::t_c_function:
+            case AST::ValueTypeKind::t_weak:
+            case AST::ValueTypeKind::t_class:
+            case AST::ValueTypeKind::t_interface:
+            case AST::ValueTypeKind::t_callable:
+                return false;
+
+            case AST::ValueTypeKind::t_inline_array:
+                return copies_by_written_code(type.array_element(), seen);
+
+            case AST::ValueTypeKind::t_struct:
+            case AST::ValueTypeKind::t_enum:
+                break;
+
+            case AST::ValueTypeKind::t_opaque:
+            case AST::ValueTypeKind::t_unknown:
+            case AST::ValueTypeKind::t_generic:
+            case AST::ValueTypeKind::t_kind_class:
+            case AST::ValueTypeKind::t_kind_extern_interface:
+                return true;
+        }
+
+        const AST::ComplexType *complex = type.get_complex_type();
+
+        if (std::find(seen.begin(), seen.end(), complex) != seen.end()) {
+            return false;
+        }
+
+        seen.push_back(complex);
+        const bool is_supplied = AST::RunningCode::is_supplied_type(*complex);
+
+        if (AST::is_unseen_type(*complex) || (!is_supplied && AST::classify_copy(type) == AST::CopyKind::t_constructor)) {
+            return true;
+        }
+
+        const auto is_written = [&](const AST::ValueType &held) { return copies_by_written_code(held, seen); };
+
+        // the library copies the elements it was made for
+        if (std::any_of(complex->instantiation_args.begin(), complex->instantiation_args.end(), is_written)) {
+            return true;
+        }
+
+        for (size_t i = 0; i < complex->property_count(); i++) {
+            if (is_written(complex->get_property_type(i))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+bool AST::copy_may_run_written_code(const AST::ValueType &type)
+{
+    std::vector<const ComplexType *> seen;
+    return copies_by_written_code(type, seen);
 }
 
 bool AST::copy_source_may_be_const(const AST::ValueType &type)

@@ -1,0 +1,14 @@
+// a truth cast to an integer is 0 or 1, which the search reads from its two cases
+function as_number(bool $b) : int8
+{
+    return $b as int8;
+}
+
+function counted(int32 $x, int32 $y) : uint32
+{
+    return (($x < $y) as uint32) + (($y < $x) as uint32);
+}
+
+law as_number::is_one_or_zero(bool $b) => as_number($b) == 1 || as_number($b) == 0;
+
+law counted::at_most_one(int32 $x, int32 $y) => counted($x, $y) == 0 || counted($x, $y) == 1;

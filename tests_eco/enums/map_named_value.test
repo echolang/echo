@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] map_named_value.eco:2:49
+
+  'Code' already answers 'value()' on its own, so no map can take that name - give the map another.
+
+  1 | // an enum with an integer behind it answers `value()` itself
+  2 | enum Code : int32 { case a = 1; case b = 2; map value : int32 { .a = 10; .b = 20; } }
+    :                                                 ^^^^^
+  3 | enum Plain { case a; case b; map value : int32 { .a = 10; .b = 20; } }
+
+1 error, nothing was compiled.

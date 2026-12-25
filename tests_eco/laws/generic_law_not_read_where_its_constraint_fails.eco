@@ -1,0 +1,41 @@
+// an instance stands only where what the generic law assumed is shown of the type: a conformer that
+// waives a law it breaks is read at nothing, and a law about it is refuted rather than transferred
+function pick<T: contract::comparable<T>>(T $a, T $b) : T
+{
+    if ($a < $b) {
+        return $b;
+    }
+
+    return $a;
+}
+
+law pick::not_below<T: contract::comparable<T>>(T $a, T $b) => !(pick($a, $b) < $a)
+{
+    if ($a < $b) {
+        if ($b < $a) {
+            contract::comparable::transitive($a, $b, $a);
+            contract::comparable::irreflexive($a);
+        }
+    }
+}
+
+struct Odd : contract::comparable<Odd>
+{
+    public int32 $n;
+
+    unsafe law transitive 'any two that differ are ordered both ways';
+}
+
+operator (const Odd& $a) < (const Odd& $b) : bool
+{
+    return $a->n != $b->n;
+}
+
+function either(Odd $a, Odd $b) : Odd
+{
+    return pick($a, $b);
+}
+
+law either::not_below(Odd $a, Odd $b) => !(either($a, $b) < $a);
+
+echo either(Odd(2), Odd(5))->n;

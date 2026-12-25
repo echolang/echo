@@ -1,0 +1,14 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] NoValueToStartWith  zero_of_an_indirect_case_is_refused.eco:17:19
+
+  '$h' is read before it is assigned: a 'Holder' has no value to start with, as case 'node' of 'Tree' keeps its payload in a cell of its own, and zeroes hold none.
+
+  16 |     Holder $h;
+  17 |     return match ($h->t) {
+     :                   ^^
+  18 |         .node($v, $w) => $v + 7,
+
+1 error, nothing was compiled.

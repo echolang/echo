@@ -1,0 +1,33 @@
+// what may not be written through `->` may not be written through `?->` either: the payload of a const optional is const
+
+struct Item
+{
+    public int32 $n;
+
+    function set(int32 $v) : void { $this->n = $v; }
+    const function get() : int32 { return $this->n; }
+}
+
+struct Shelf
+{
+    public array<int32>? $sizes;
+    public array<Item?> $items;
+    public static const array<int32>? $all = [1];
+
+    const function peek() : void { $this->sizes?->push(2); }
+}
+
+function by_borrow(const Shelf& $s) : void
+{
+    $s->sizes?->push(3);
+    $s->items[0]?->set(4);
+}
+
+function by_element(const Shelf& $s) : void
+{
+    foreach ($s->items as const &$item) {
+        $item?->set(5);
+    }
+}
+
+Shelf::$all?->push(6);

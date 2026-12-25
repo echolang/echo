@@ -370,15 +370,8 @@ AST::ValueType AST::NullCoalesceExprNode::result_type() const
 
 const std::string AST::NullCoalesceExprNode::node_description()
 {
-    std::string desc = "coalesce<" + result_type().get_type_desciption() + ">("
+    return "coalesce<" + result_type().get_type_desciption() + ">("
         + lhs->node_description() + ", " + rhs->node_description() + ")";
-
-    // appended only when set, so a `??` that copies as bytes renders exactly as it always did
-    if (present_value != nullptr) {
-        desc += " present " + present_value->node_description();
-    }
-
-    return desc;
 }
 
 const std::string AST::OptionalChainExprNode::node_description()
@@ -470,6 +463,68 @@ bool AST::bind_arrow_closure_to(ExprNode *expr, const ValueType &destination, No
 
     closure->decl->return_type = &nodes.emplace_back<TypeNode>(ret);
     return true;
+}
+
+std::vector<AST::ExprNode *> *AST::call_arguments_of(AST::ExprNode &expr)
+{
+    if (expr.get_node_type() == NodeType::n_expr_call) {
+        return &static_cast<FunctionCallExprNode &>(expr).arguments;
+    }
+
+    if (expr.get_node_type() == NodeType::n_expr_indirect_call) {
+        return &static_cast<IndirectCallExprNode &>(expr).arguments;
+    }
+
+    return nullptr;
+}
+
+AST::FunctionDeclNode *AST::called_declaration(const AST::ExprNode &call)
+{
+    if (call.get_node_type() == NodeType::n_expr_call) {
+        return static_cast<const FunctionCallExprNode &>(call).decl;
+    }
+
+    if (call.get_node_type() != NodeType::n_expr_indirect_call) {
+        return nullptr;
+    }
+
+    const ExprNode *callee = strip_implicit_casts(static_cast<const IndirectCallExprNode &>(call).callee);
+
+    return callee != nullptr && callee->get_node_type() == NodeType::n_expr_function_ref
+        ? static_cast<const FunctionRefExprNode *>(callee)->decl
+        : nullptr;
+}
+
+size_t AST::called_parameter_count(const AST::ExprNode &call)
+{
+    if (const FunctionDeclNode *decl = called_declaration(call)) {
+        return decl->args.size();
+    }
+
+    if (call.get_node_type() != NodeType::n_expr_indirect_call) {
+        return 0;
+    }
+
+    const ValueType callee = static_cast<const IndirectCallExprNode &>(call).callee_type();
+    return callee.has_signature() ? callee.signature().parameter_types.size() : 0;
+}
+
+AST::ValueType AST::called_parameter_type(const AST::ExprNode &call, size_t index)
+{
+    if (const FunctionDeclNode *decl = called_declaration(call)) {
+        const VarDeclNode *param = index < decl->args.size() ? decl->args[index] : nullptr;
+        return param != nullptr && param->has_type() ? param->type() : ValueType::make_unknown();
+    }
+
+    if (call.get_node_type() != NodeType::n_expr_indirect_call) {
+        return ValueType::make_unknown();
+    }
+
+    const ValueType callee = static_cast<const IndirectCallExprNode &>(call).callee_type();
+
+    return callee.has_signature() && index < callee.signature().parameter_types.size()
+        ? callee.signature().parameter_types[index]
+        : ValueType::make_unknown();
 }
 
 AST::ValueType AST::IndirectCallExprNode::callee_type() const

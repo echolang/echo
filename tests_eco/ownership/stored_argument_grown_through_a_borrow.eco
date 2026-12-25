@@ -1,0 +1,101 @@
+// `return Out($x, grow($r))` with `$r` naming `$x`: a constructor that only stores does not end what it is
+// given, but `grow` runs after `$x` was read and gives its buffer back. so `$x` is copied, not moved
+
+struct Box
+{
+    public array<int32> $l;
+
+    public constructor()
+    {
+        $this->l = [4, 4, 4, 4];
+    }
+}
+
+struct Out
+{
+    public Box $box;
+    public int32 $r;
+}
+
+struct Late
+{
+    public int32 $r;
+    public Box $box;
+}
+
+class Naming
+{
+    public Box& $b;
+}
+
+enum Two
+{
+    case none;
+    case both(Box $b, int32 $r);
+}
+
+function grow(Box& $b) : int32
+{
+    for (int32 $i = 0; $i < 50; $i = $i + 1) {
+        $b->l[] = 9;
+    }
+
+    return 1;
+}
+
+function direct() : Out
+{
+    $x = Box();
+    Box& $r = $x;
+    return Out($x, grow($r));
+}
+
+function through_a_handle() : Out
+{
+    $x = Box();
+    $n = Naming($x);
+    return Out($x, grow($n->b));
+}
+
+function through_a_closure() : Out
+{
+    $x = Box();
+    function<int32(Box&)> $f = function(Box& $b) : int32 { return grow($b); };
+    Box& $r = $x;
+    return Out($x, $f($r));
+}
+
+function in_a_case() : Two
+{
+    $x = Box();
+    Box& $r = $x;
+    return Two::both($x, grow($r));
+}
+
+// nothing writes it once it was read: it is still moved, with everything `grow` put there
+function before() : Late
+{
+    $x = Box();
+    Box& $r = $x;
+    return Late(grow($r), $x);
+}
+
+function others() : usize
+{
+    array<array<int32>> $z = [];
+
+    for (int32 $i = 0; $i < 20; $i = $i + 1) {
+        $z[] = [$i, 9, 9, 9];
+    }
+
+    return $z->count();
+}
+
+$a = direct(); $b = through_a_handle(); $c = through_a_closure(); $d = in_a_case(); $e = before();
+others();
+
+echo $a->box->l->count(); echo $a->box->l[2];
+echo $b->box->l->count(); echo $b->box->l[2];
+echo $c->box->l->count(); echo $c->box->l[2];
+echo match ($d) { .none => 0, .both($b2, $r) => $b2->l[2], };
+echo $e->box->l->count(); echo $e->box->l[2];

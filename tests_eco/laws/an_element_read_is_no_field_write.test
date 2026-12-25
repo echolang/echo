@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/an_element_read_is_no_field_write.eco::Table::constructor::wide
+proven  main/an_element_read_is_no_field_write.eco::Table::$zero::wide
+2 laws proven

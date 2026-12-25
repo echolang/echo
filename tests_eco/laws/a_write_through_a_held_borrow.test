@@ -1,0 +1,216 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_write_through_a_held_borrow.eco::a_field::is
+unprovable  main/a_write_through_a_held_borrow.eco::the_whole::is
+unprovable  main/a_write_through_a_held_borrow.eco::a_holder_by_value::is
+unprovable  main/a_write_through_a_held_borrow.eco::lent_on::is
+unprovable  main/a_write_through_a_held_borrow.eco::a_method::is
+unprovable  main/a_write_through_a_held_borrow.eco::an_operation::is
+unprovable  main/a_write_through_a_held_borrow.eco::nested::is
+unprovable  main/a_write_through_a_held_borrow.eco::answered::is
+unprovable  main/a_write_through_a_held_borrow.eco::maybe::is
+unprovable  main/a_write_through_a_held_borrow.eco::in_a_list::is
+unprovable  main/a_write_through_a_held_borrow.eco::in_a_case::is
+unprovable  main/a_write_through_a_held_borrow.eco::pointed_elsewhere::is
+unprovable  main/a_write_through_a_held_borrow.eco::two_holders::is
+unprovable  main/a_write_through_a_held_borrow.eco::a_parameters_copy::is
+0 laws proven, 14 not proven
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:42:5
+
+  The law 'a_field::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'a_field'.
+
+  41 | 
+  42 | law a_field::is() => a_field() == 1;
+     :     ^^^^^^^
+  43 | 
+
+  37 |     Holder $h = Holder(&$s);
+  38 |     $h->of->a = 9;
+     :               - reached here
+  39 |     return $s->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:52:5
+
+  The law 'the_whole::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'the_whole'.
+
+  51 | 
+  52 | law the_whole::is() => the_whole() == 1;
+     :     ^^^^^^^^^
+  53 | 
+
+  47 |     Holder $h = Holder(&$s);
+  48 |     $h->of = Spot(9);
+     :            - reached here
+  49 |     return $s->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:61:5
+
+  The law 'a_holder_by_value::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'by_value'.
+
+  60 | 
+  61 | law a_holder_by_value::is() => a_holder_by_value() == 1;
+     :     ^^^^^^^^^^^^^^^^^
+  62 | 
+
+  29 | {
+  30 |     $h->of->a = 9;
+     :               - reached here
+  31 |     return 0;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:71:5
+
+  The law 'lent_on::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'lent_on'.
+
+  70 | 
+  71 | law lent_on::is() => lent_on() == 1;
+     :     ^^^^^^^
+  72 | 
+
+  66 |     Holder $h = Holder(&$s);
+  67 |     nine($h->of);
+     :     ---- reached here
+  68 |     return $s->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:81:5
+
+  The law 'a_method::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'a_method'.
+
+  80 | 
+  81 | law a_method::is() => a_method() == 1;
+     :     ^^^^^^^^
+  82 | 
+
+  76 |     Holder $h = Holder(&$s);
+  77 |     $h->of->set(9);
+     :             --- reached here
+  78 |     return $s->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:91:5
+
+  The law 'an_operation::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'an_operation'.
+
+  90 | 
+  91 | law an_operation::is() => an_operation() == 1;
+     :     ^^^^^^^^^^^^
+  92 | 
+
+  86 |     Line $h = Line(&$s);
+  87 |     $h->of->push(9);
+     :             ---- reached here
+  88 |     return $s->count();
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:101:5
+
+  The law 'nested::is' cannot be checked: it reaches a write through the borrow '$o' holds, which changes storage another value owns in 'nested'.
+
+  100 | 
+  101 | law nested::is() => nested() == 1;
+      :     ^^^^^^
+  102 | 
+
+  96 |     Outer $o = Outer(Holder(&$s));
+  97 |     $o->in->of->a = 9;
+     :                   - reached here
+  98 |     return $s->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:111:5
+
+  The law 'answered::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'answered'.
+
+  110 | 
+  111 | law answered::is() => answered() == 1;
+      :     ^^^^^^^^
+  112 | 
+
+  106 |     Holder $h = holding($s);
+  107 |     $h->of->a = 9;
+      :               - reached here
+  108 |     return $s->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:122:5
+
+  The law 'maybe::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'maybe'.
+
+  121 | 
+  122 | law maybe::is() => maybe() == 1;
+      :     ^^^^^
+  123 | 
+
+  117 |     Holder $h = guard $o else { return 0; }
+  118 |     $h->of->a = 9;
+      :               - reached here
+  119 |     return $s->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:136:5
+
+  The law 'in_a_list::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'in_a_list'.
+
+  135 | 
+  136 | law in_a_list::is() => in_a_list() == 1;
+      :     ^^^^^^^^^
+  137 | 
+
+  129 |     foreach ($all as &$h) {
+  130 |         $h->of->a = 9;
+      :                   - reached here
+  131 |     }
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:146:5
+
+  The law 'in_a_case::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'by_value'.
+
+  145 | 
+  146 | law in_a_case::is() => in_a_case() == 1;
+      :     ^^^^^^^^^
+  147 | 
+
+  29 | {
+  30 |     $h->of->a = 9;
+     :               - reached here
+  31 |     return 0;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:158:5
+
+  The law 'pointed_elsewhere::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'pointed_elsewhere'.
+
+  157 | 
+  158 | law pointed_elsewhere::is() => pointed_elsewhere() == 1;
+      :     ^^^^^^^^^^^^^^^^^
+  159 | 
+
+  153 |     $h->of:$ = &$s;
+  154 |     $h->of->a = 9;
+      :               - reached here
+  155 |     return $s->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:169:5
+
+  The law 'two_holders::is' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'two_holders'.
+
+  168 | 
+  169 | law two_holders::is() => two_holders() == 1;
+      :     ^^^^^^^^^^^
+  170 | 
+
+  164 |     Holder $k = Holder(&$s);
+  165 |     $h->of->a = 9;
+      :               - reached here
+  166 |     return $k->of->a;
+
+[error] LawReachesUnprovable  a_write_through_a_held_borrow.eco:179:5
+
+  The law 'a_parameters_copy::is' cannot be checked: it reaches a write through the borrow '$copy' holds, which changes storage another value owns in 'a_parameters_copy'.
+
+  178 | 
+  179 | law a_parameters_copy::is(Holder $h) => a_parameters_copy($h) == 0;
+      :     ^^^^^^^^^^^^^^^^^
+  180 | 
+
+  174 |     int32 $was = $h->of->a;
+  175 |     $copy->of->a = 9;
+      :                  - reached here
+  176 |     return $h->of->a - $was;
+
+14 errors, nothing was compiled.

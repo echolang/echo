@@ -1,0 +1,56 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/an_invariant_written_through_a_cast.eco::hour_of::in_a_day
+proven  main/an_invariant_written_through_a_cast.eco::Clock::constructor::in_a_day
+unprovable  main/an_invariant_written_through_a_cast.eco::Clock::write::in_a_day
+unprovable  main/an_invariant_written_through_a_cast.eco::Clock::lend::in_a_day
+unprovable  main/an_invariant_written_through_a_cast.eco::Clock::keep::in_a_day
+proven  main/an_invariant_written_through_a_cast.eco::Clock::$zero::in_a_day
+2 laws proven, 4 not proven
+[error] InvariantObligationUnchecked  an_invariant_written_through_a_cast.eco:28:14
+
+  The method 'Clock::write()' cannot be checked against the invariant 'in_a_day' of 'Clock': a 'int32&' read as a 'ptr<uint8>' in 'write'.
+
+  27 | 
+  28 |     function write() : void
+     :              ^^^^^
+  29 |     {
+
+  note: no law handed a 'Clock' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  an_invariant_written_through_a_cast.eco:34:14
+
+  The method 'Clock::lend()' cannot be checked against the invariant 'in_a_day' of 'Clock': a call whose result is not used, which can only be there for an effect in 'lend'.
+
+  33 | 
+  34 |     function lend() : void
+     :              ^^^^
+  35 |     {
+
+  note: no law handed a 'Clock' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  an_invariant_written_through_a_cast.eco:39:14
+
+  The method 'Clock::keep()' cannot be checked against the invariant 'in_a_day' of 'Clock': a 'int32&' read as a 'ptr<uint8>' in 'keep'.
+
+  38 | 
+  39 |     function keep() : void
+     :              ^^^^
+  40 |     {
+
+  note: no law handed a 'Clock' is proven while one of its producers is not checked
+
+[error] LawRestsOnInvariant  an_invariant_written_through_a_cast.eco:50:5
+
+  The law 'hour_of::in_a_day' holds where its 'Clock' keeps the invariant 'in_a_day', which the method 'Clock::write()' is not shown to keep.
+
+  49 | 
+  50 | law hour_of::in_a_day(Clock $c) => hour_of($c) < 24;
+     :     ^^^^^^^
+  51 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+4 errors, nothing was compiled.

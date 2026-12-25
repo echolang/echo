@@ -1,0 +1,33 @@
+class Hub { public array<Cell> $cells; }
+struct Cell { public int32 $n; public string $t; public Cell2? $c; function add(const Cell& $o, int32 $k) : int32 { return $this->n * 100 + $o->n * 10 + $k; } }
+struct Cell2 { public int32 $n; }
+struct Grid { public Hub $hub; public array<Cell> $own; }
+// a bracket whose body writes another container
+operator (Grid& $g)[int32 $i] : Cell& { for (int32 $k = 0; $k < 50; $k++) { $g->hub->cells[] = Cell(1, "x", null); } return $g->own->at($i as usize); }
+function two(const Cell& $a, const Cell& $b) : int32 { return $a->n * 10 + $b->n; }
+function go(Hub $h, Grid& $g) : void
+{
+    echo two($h->cells[0], $g[0]);
+    echo two($g[0], $h->cells[0]);
+    echo $h->cells[0]->add($g[0], 1);
+    echo $h->cells[0]->c?->n ?? $g[0]->n;
+    $h->cells[0]->n = $g[0]->n;
+    echo $h->cells[0]->n;
+    $h->cells[0]->t = $g[0]->t;
+    echo $h->cells[0]->t;
+    echo $h->cells[0]->t == $g[0]->t;
+    echo $h->cells[0]->n + $g[0]->n;
+}
+Hub $h = Hub([Cell(8, "a long text number eight, on the heap", null)]);
+Grid $g = Grid($h, [Cell(3, "a long text number three, on the heap", null)]);
+go($h, $g);
+function room(Hub $h, int32 $n) : int32 { for (int32 $k = 0; $k < 50; $k++) { $h->cells[] = Cell(2, "y", null); } return $n; }
+Hub $h2 = Hub([Cell(8, "a long text number eight, on the heap", null)]);
+Grid $g2 = Grid($h2, [Cell(3, "a long text number three, on the heap", null)]);
+function three(const Cell& $a, int32 $n, const Cell& $b) : int32 { return $a->n * 100 + $n * 10 + $b->n; }
+echo three($h2->cells[0], room($h2, 5), $g2[0]);
+class Opt { public array<Cell?> $m; public array<Cell> $own; }
+struct Way { public Opt $o; }
+operator (Way& $w)[int32 $i] : Cell& { for (int32 $k = 0; $k < 50; $k++) { $w->o->m[] = Cell(1, "x", null); } return $w->o->own->at($i as usize); }
+function opt(Opt $o, Way& $w) : void { echo $o->m[0]?->add($w[0], 7) ?? -1; echo $o->m[0]?->add($w[0], $w[0]->n) ?? -1; }
+Opt $o = Opt([Cell(6, "a long text number six, on the heap", null)], [Cell(4, "four, on the heap, a long one", null)]); Way $w = Way($o); opt($o, $w);

@@ -1,0 +1,15 @@
+expect: fail
+
+--- OUT --->
+[error] TemporaryMember  write_to_element_of_temporary_inline_array.eco:3:4
+
+  'int32[2]' has no storage of its own, so writing to an element of it would be lost, because the value is destroyed at the end of this statement.
+
+  2 | function f() : int32[2] { return [1, 2]; }
+  3 | f()[0] = 3;
+    :    ^
+  4 | 
+
+  help: Bind it to a variable first.
+
+1 error, nothing was compiled.

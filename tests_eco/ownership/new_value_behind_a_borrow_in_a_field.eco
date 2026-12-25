@@ -1,0 +1,35 @@
+// what a borrow kept in a field names is given a new value, beside parts of the holder that own something
+class Leaf { public int32 $n; constructor(int32 $n) { $this->n = $n; } destructor() { echo "end {$this->n}"; } }
+
+struct Held
+{
+    public array<Leaf>& $value;
+    public string $name;
+    public Leaf $own;
+}
+
+function swap(array<Leaf>& $a) : array<Leaf>
+{
+    $held = Held($a, str::from(1), Leaf(9));
+    array<Leaf> $all = $held->value;
+    $held->value = [Leaf(3)];
+    $held->value[] = Leaf(4);
+    $gone = mv $held->own;
+    $held->own = Leaf(10);
+    return $all;
+}
+
+function go() : void
+{
+    $a = [Leaf(1), Leaf(2)];
+    $was = swap($a);
+    echo "{$was->count()} {$a[0]->n} {$a[1]->n}";
+
+    for (int32 $i = 0; $i < 2; $i++) {
+        $held = Held($a, "x", Leaf(20 + $i));
+        $held->value = [];
+    }
+}
+
+go();
+echo mem::live_allocations();

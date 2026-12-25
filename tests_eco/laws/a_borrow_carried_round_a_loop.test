@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_borrow_carried_round_a_loop.eco::carried::stale
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_borrow_carried_round_a_loop.eco:24:5
+
+  The law 'carried::stale' cannot be checked: it reaches a write to '$s' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'carried'.
+
+  23 | 
+  24 | law carried::stale() => carried() == 120;
+     :     ^^^^^^^
+  25 | 
+
+  13 |     while ($i < 2) {
+  14 |         $s->clear();
+     :             ----- reached here
+  15 |         $s->push((120 + $i) as uint8);
+
+1 error, nothing was compiled.

@@ -15,12 +15,17 @@
 #include "AST/TypeNode.h"
 #include "AST/VarDeclNode.h"
 #include "Parser/AttributeParser.h"
+#include "Parser/DroppedDeclaration.h"
 #include "Parser/ExprParser.h"
 #include "Parser/FuncDeclParser.h"
+#include "Parser/MatchParser.h"
 #include "Parser/SymbolParser.h"
+#include "Parser/TypeParamParser.h"
 #include "Parser/TypeParser.h"
 
 #include <fmt/core.h>
+
+#include <optional>
 
 #include <string>
 #include <utility>
@@ -29,8 +34,8 @@
 namespace
 {
     constexpr const char *k_law_visibility_refusal =
-        "A law is not named by any other declaration - only a proof applies one - so there is nobody "
-        "for a visibility modifier to describe.";
+        "A law in a type's body is reached through that type - an interface's by the types that conform, "
+        "a proof or a waiver by nobody - so there is nothing for a modifier to narrow.";
 
     constexpr const char *k_law_never_ended = "this law is never ended - add ';' after its claim";
 
@@ -65,14 +70,32 @@ namespace
         return false;
     }
 
+    // does an expression that ends in a `{ }` start here: a `match`, or a closure written with `function`.
+    // a word behind `->`, `::` or `.` is a name, and `function<` a type
+    bool starts_braced_expression(Parser::Cursor &cursor, Token::Type before)
+    {
+        switch (before) {
+        case Token::Type::t_accessorlr:
+        case Token::Type::t_optional_arrow:
+        case Token::Type::t_namespace_sep:
+        case Token::Type::t_dot:
+            return false;
+
+        default:
+            return Parser::starts_match(cursor) || Parser::starts_closure_literal(cursor);
+        }
+    }
+
     // past the premises and the claim: past the `;` that ends the law, or onto the `{` of its proof,
     // which `proven` then says. a claim is an expression, and the only expressions holding a brace are
     // a `match` and a closure, so each of those at depth 0 owes the next depth-0 `{` to the claim. a
-    // depth-0 `{` nothing owes is the proof. an expression form that grows a brace has to be taught here
+    // depth-0 `{` nothing owes is the proof. an expression form that grows a brace has to be taught here,
+    // and Parser::misread_declarations says so of one that was not
     const char *skip_law_tail(Parser::Cursor &cursor, bool &proven)
     {
         size_t depth = 0;
         size_t owed_braces = 0;
+        Token::Type before = Token::Type::t_unknown;
         proven = false;
 
         while (!cursor.is_done()) {
@@ -100,7 +123,7 @@ namespace
                 cursor.skip();
                 return nullptr;
             }
-            else if (cursor.is_type({ Token::Type::t_match, Token::Type::t_function })) {
+            else if (starts_braced_expression(cursor, before)) {
                 owed_braces++;
             }
             else if (cursor.is_type(Token::Type::t_open_brace)) {
@@ -113,6 +136,7 @@ namespace
                 depth++;
             }
 
+            before = cursor.type();
             cursor.skip();
         }
 
@@ -121,6 +145,32 @@ namespace
 
     // what follows a member's name: `(params) where ... => claim` and its `;` or proof, a proof's `{ }`,
     // or a waiver's reason and `;`
+    // `<...>` with what nests inside it, a `>>` closing two levels
+    bool skip_angle_list(Parser::Cursor &cursor)
+    {
+        size_t depth = 0;
+
+        while (!cursor.is_done()) {
+            if (cursor.is_type(Token::Type::t_open_angle)) {
+                depth++;
+            }
+            else if (cursor.is_type(Token::Type::t_close_angle)) {
+                depth--;
+            }
+            else if (cursor.is_type(Token::Type::t_op_shr)) {
+                depth = depth >= 2 ? depth - 2 : 0;
+            }
+
+            cursor.skip();
+
+            if (depth == 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     const char *skip_law_member_after_name(Parser::Cursor &cursor)
     {
         if (cursor.is_type(Token::Type::t_string_literal)) {
@@ -140,9 +190,9 @@ namespace
                 : "this proof's body is never closed - add '}'";
         }
 
-        // refused by the parser, which needs to find the end all the same
-        if (cursor.is_type(Token::Type::t_open_angle)) {
-            skip_group(cursor, Token::Type::t_open_angle, Token::Type::t_close_angle);
+        // a generic law's type parameters, whose constraints may close two lists at once
+        if (cursor.is_type(Token::Type::t_open_angle) && !skip_angle_list(cursor)) {
+            return "this law's type parameter list is never closed - add '>'";
         }
 
         if (!cursor.is_type(Token::Type::t_open_paren)) {
@@ -251,6 +301,20 @@ namespace
         cursor.skip(length);
 
         return name;
+    }
+
+    // empty when `law name()` may stand in this struct's body as its invariant, otherwise the sentence
+    std::optional<std::string> invariant_shape_refusal(const AST::TypeDeclNode &owner, const LawName &name)
+    {
+        if (name.segments.size() > 1) {
+            return fmt::format(
+                "An invariant is about '{}' itself, so it is filed under nothing - write `law {}() => ...;`.",
+                owner.type_name(),
+                name.segments.back()
+            );
+        }
+
+        return std::nullopt;
     }
 
     // one `const bool` per premise, then `return <claim>;`, under the frames parse_function_body opens
@@ -364,8 +428,25 @@ namespace
         const bool symbol_only = payload.pass == Parser::Pass::t_declarations;
         AST::TypeDeclNode *interface = site.owner_states_laws ? site.owner : nullptr;
 
+        // a law a struct states about itself, over `$this` and nothing else, is its invariant
+        const bool in_struct = site.owner != nullptr && interface == nullptr
+            && site.owner->complex_type().kind == AST::ComplexTypeKind::t_struct;
+        AST::TypeDeclNode *invariant_of = in_struct
+                && cursor.is_type(Token::Type::t_open_paren) && cursor.peek_is_type(1, Token::Type::t_close_paren)
+            ? site.owner
+            : nullptr;
+
+        if (invariant_of != nullptr) {
+            if (const std::optional<std::string> refusal = invariant_shape_refusal(*invariant_of, name)) {
+                payload.collector.collect_issue<AST::Issue::GenericError>(payload.context.code_ref(name.token), *refusal);
+                Parser::discard_attributes(payload);
+                skip_refused_member(cursor);
+                return;
+            }
+        }
+
         // said in the body pass, once every interface's laws are known
-        if (site.owner != nullptr && interface == nullptr) {
+        if (site.owner != nullptr && interface == nullptr && invariant_of == nullptr) {
             if (symbol_only) {
                 // nothing to say yet
             }
@@ -381,12 +462,24 @@ namespace
                     )
                 );
             }
+            else if (in_struct) {
+                payload.collector.collect_issue<AST::Issue::GenericError>(
+                    payload.context.code_ref(name.token),
+                    fmt::format(
+                        "A law in the body of '{}' is its invariant, a statement about '$this', so it takes no "
+                        "parameters - write `law {}() => ...;`. A law about other values belongs at file scope.",
+                        site.owner->type_name(),
+                        name.spelled
+                    )
+                );
+            }
             else {
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(name.token),
                     fmt::format(
                         "'{}' is declared `{}`, so it cannot state a law - a law belongs at file scope or "
-                        "in an interface. A type proves a law it inherits with `law name {{ }}`.",
+                        "in an interface, and a struct's states its invariant. A type proves a law it "
+                        "inherits with `law name {{ }}`.",
                         site.owner->type_name(),
                         AST::type_kind_keyword(site.owner->complex_type().kind)
                     )
@@ -398,14 +491,28 @@ namespace
             return;
         }
 
+        // a law at file scope may be about every type its constraints admit: a template, proven once
+        std::vector<Parser::ParsedTypeParam> type_params;
+
         if (cursor.is_type(Token::Type::t_open_angle)) {
-            payload.collector.collect_issue<AST::Issue::LawTypeParameters>(
-                payload.context.code_ref(name.token),
-                name.spelled
-            );
-            Parser::discard_attributes(payload);
-            skip_refused_member(cursor);
-            return;
+            if (site.owner != nullptr) {
+                payload.collector.collect_issue<AST::Issue::LawTypeParameters>(
+                    payload.context.code_ref(name.token),
+                    name.spelled
+                );
+                Parser::discard_attributes(payload);
+                skip_refused_member(cursor);
+                return;
+            }
+
+            type_params = Parser::parse_type_param_list(payload);
+
+            if (!cursor.is_type(Token::Type::t_open_paren)) {
+                payload.collect_unexpected_token(Token::Type::t_open_paren);
+                Parser::discard_attributes(payload);
+                skip_refused_member(cursor);
+                return;
+            }
         }
 
         // the passes reconcile on the first token of the name, the name token itself being minted
@@ -422,6 +529,7 @@ namespace
         law->member_kind = AST::MemberKind::t_law;
         law->ast_namespace = payload.context.current_namespace;
         law->declared_in = AST::origin_at(payload.context);
+        law->visibility = site.visibility;
 
         // every segment before the last names what the law verifies, resolved once everything is declared
         law->law_targets.clear();
@@ -431,6 +539,13 @@ namespace
                 name.token,
                 std::vector<std::string>(name.segments.begin(), name.segments.end() - 1)
             });
+        }
+
+        // the names are in scope for the parameters, the claim and a proof
+        std::optional<AST::TypeParamScope> type_param_scope;
+
+        if (!type_params.empty()) {
+            type_param_scope.emplace(Parser::install_type_parameters(payload, *law, type_params));
         }
 
         // a template over what a conformance binds, in a namespace of the interface's own
@@ -455,6 +570,25 @@ namespace
             }
         }
 
+        // the struct's own, over `$this`, in a namespace of the struct's own; a template over its parameters
+        if (invariant_of != nullptr) {
+            AST::ComplexType &owner = invariant_of->complex_type();
+
+            if (invariant_of->is_generic()) {
+                law->type_parameters = invariant_of->type_parameters();
+                law->inherited_type_param_count = law->type_parameters.size();
+            }
+
+            if (AST::Namespace *surface = AST::member_surface_namespace(payload.collector.namespaces, owner)) {
+                law->ast_namespace = surface;
+            }
+
+            if (law->law_owner == nullptr) {
+                law->law_owner = &owner;
+                owner.add_law_member(law);
+            }
+        }
+
         const auto at_parameters = cursor.snapshot();
         cursor.skip(); // `(`
 
@@ -462,6 +596,12 @@ namespace
         std::vector<AST::VarDeclNode *> rebuilt;
 
         const bool parameters_read = Parser::parse_parameter_list(payload, rebuilt, parameters, name.token);
+
+        // read as a `const` method is: `$this` the one parameter
+        if (invariant_of != nullptr && parameters_read) {
+            Parser::push_receiver_param(payload, rebuilt, parameters, payload.context.receiver_type(true), name.token);
+        }
+
         law->replace_args(std::move(rebuilt));
 
         Parser::drain_attributes(payload, law->attributes, AST::AttributeSite::t_law);
@@ -515,6 +655,19 @@ namespace
             return;
         }
 
+        // every value holds it, so there is no value it is not about
+        if (invariant_of != nullptr && !AST::law_statement_of(*law).premises.empty()) {
+            payload.collector.collect_issue<AST::Issue::GenericError>(
+                payload.context.code_ref(name.token),
+                fmt::format(
+                    "The invariant '{}' holds of every value of '{}', so it has no premises - write `p ==> q` "
+                    "for what holds only where 'p' does.",
+                    name.spelled,
+                    invariant_of->type_name()
+                )
+            );
+        }
+
         if (cursor.is_type(Token::Type::t_semicolon)) {
             cursor.skip();
             return;
@@ -523,6 +676,21 @@ namespace
         if (!cursor.is_type(Token::Type::t_open_brace)) {
             payload.collect_unexpected_token(Token::Type::t_semicolon);
             skip_refused_tail(cursor);
+            return;
+        }
+
+        // shown by each constructor and method that changes a value, never in one proof
+        if (invariant_of != nullptr) {
+            payload.collector.collect_issue<AST::Issue::GenericError>(
+                payload.context.code_ref(cursor.current()),
+                fmt::format(
+                    "The invariant '{}' has no proof of its own - each constructor of '{}' and each method that "
+                    "changes one is shown to keep it.",
+                    name.spelled,
+                    invariant_of->type_name()
+                )
+            );
+            skip_group(cursor, Token::Type::t_open_brace, Token::Type::t_close_brace);
             return;
         }
 
@@ -548,6 +716,9 @@ namespace
         auto &proof = mint_proof(payload, name.spelled, name.token, proof_brace);
         proof.proven_law = law;
         law->proof_decl = &proof;
+
+        // a generic law's proof is a template over the same parameters, instantiated beside it
+        proof.type_parameters = law->type_parameters;
 
         auto &proof_parameters = payload.context.emplace_node<AST::ScopeNode>();
         std::vector<AST::VarDeclNode *> proof_args;
@@ -673,6 +844,9 @@ namespace
         }
 
         conformer.add_law_member(&proof);
+
+        // a generic conformer's proof is a template over its parameters, checked at their carriers
+        proof.type_parameters = site.owner->type_parameters();
 
         auto &parameters = payload.context.emplace_node<AST::ScopeNode>();
         proof.replace_args(inherited_parameters(payload, *proof.proven_law, conformer, proof, parameters, name.token));
@@ -821,11 +995,20 @@ const char *Parser::skip_law_declaration(Cursor &cursor)
     return nullptr;
 }
 
-void Parser::parse_law_declaration(Payload &payload, const LawSite &site, const VisibilityPrefix &visibility)
+void Parser::parse_law_declaration(Payload &payload, const LawSite &written, const VisibilityPrefix &visibility)
 {
     auto &cursor = payload.cursor;
+    const DroppableRead read(payload);
 
-    Parser::refuse_visibility_prefix(payload, visibility, k_law_visibility_refusal);
+    // at file scope a proof of any module the word admits applies the law by name, as a call names a function
+    LawSite site = written;
+
+    if (site.owner != nullptr) {
+        Parser::refuse_visibility_prefix(payload, visibility, k_law_visibility_refusal);
+    }
+    else {
+        site.visibility = visibility.value;
+    }
 
     // reported by both walks, de-duplicated by the collector
     if (site.block_token.has_value()) {

@@ -1,0 +1,50 @@
+// a `bool` local an invariant speaks of: bit-blasting reads a truth as a variable of its own, so
+// `$all == spaces(...)` is kept by a round that writes `$all = $all && ...`
+
+// whether every byte of `$s` is a space
+law function spaces(string::view $s) : bool
+{
+    if ($s->size == 0) {
+        return true;
+    }
+
+    return $s->byte($s->size - 1) == 32 && spaces($s->sub(0, $s->size - 1));
+}
+
+function blank(const string& $s) : bool
+{
+    bool $all = true;
+
+    for (usize $i = 0; $i < $s->size(); $i = $i + 1) {
+        law::invariant($i <= $s->size() && $all == spaces($s->sub(0, $i)));
+        $all = $all && $s->byte($i) == 32;
+    }
+
+    return $all;
+}
+
+// and one that never stops early: the flag set once a byte is not a space
+function marked(const string& $s) : bool
+{
+    bool $seen = false;
+
+    for (usize $i = 0; $i < $s->size(); $i = $i + 1) {
+        law::invariant($i <= $s->size() && $seen == !spaces($s->sub(0, $i)));
+        $seen = $seen || $s->byte($i) != 32;
+    }
+
+    return $seen;
+}
+
+law blank::every_byte(string $s) => blank($s) == spaces($s->view());
+
+law marked::some_byte(string $s) => marked($s) == !spaces($s->view());
+
+test reads_every_byte
+{
+    assert(blank('   '));
+    assert(blank(''));
+    assert(!blank('  x '));
+    assert(marked('x  '));
+    assert(!marked('  '));
+}

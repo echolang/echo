@@ -1,0 +1,26 @@
+// what a borrow names comes round a loop: made late in one round, it is read after a write early in the next
+function carried() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    string $t;
+    $t->push(122);
+    string::view $v = $t->view();
+    uint8 $out = 0;
+    int32 $i = 0;
+
+    while ($i < 2) {
+        $s->clear();
+        $s->push((120 + $i) as uint8);
+        $out = $v->byte(0);
+        $v = $s->view();
+        $i = $i + 1;
+    }
+
+    return $out;
+}
+
+law carried::stale() => carried() == 120;
+
+echo carried();

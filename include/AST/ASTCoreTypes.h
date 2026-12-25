@@ -112,6 +112,7 @@ namespace AST
         t_law_cursor,
         t_law_text,
         t_law_owned_text,
+        t_law_text_builder,
 
         // `struct variadic_args` - the C variadic bridge, and a marker rather than a type with a
         // shape: it is legal only as the *last parameter of an extern declaration*, and the only

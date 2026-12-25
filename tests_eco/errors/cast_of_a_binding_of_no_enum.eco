@@ -1,0 +1,3 @@
+// the match says what is wrong, and the cast of its binding nothing
+$l = [4];
+match ($l[0]) { .a($x) => { echo $x as int64; }, .b => { } }

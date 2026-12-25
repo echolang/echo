@@ -221,6 +221,18 @@ private function unreserved(uint8 $b) : bool
     return false;
 }
 
+// the first byte past ASCII: what percent-encoding never lets through unescaped
+private const uint8 ASCII_END = 0x80;
+
+// what a path keeps unescaped is ASCII, never a separator, and every letter and digit
+law unreserved::ascii(uint8 $b) => !unreserved($b) || $b < ASCII_END;
+law unreserved::never_a_separator(uint8 $b) => !(unreserved($b) && is_separator($b));
+law unreserved::letters_and_digits(uint8 $b)
+    where ($b >= ZERO && $b <= NINE) || ($b >= UPPER_A && $b <= UPPER_Z) || ($b >= LOWER_A && $b <= LOWER_Z)
+    => unreserved($b);
+law is_separator::only_slashes(uint8 $b) => !is_separator($b) || $b == SLASH || $b == BACKSLASH;
+law is_separator::slash() => is_separator(SLASH);
+
 public struct path : contract::comparable<path>
 {
     private string $raw;

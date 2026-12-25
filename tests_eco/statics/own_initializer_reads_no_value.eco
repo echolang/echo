@@ -1,0 +1,19 @@
+// a static of a type with no zero value that its own initializer reads stops the program
+
+enum Two : int32
+{
+    case one = 1;
+    case two = 2;
+}
+
+struct Shared
+{
+    public static Two $t = peek();
+}
+
+function peek() : Two
+{
+    return Shared::$t;
+}
+
+echo Shared::$t->value();

@@ -1,0 +1,33 @@
+// a method may break the invariant inside its body, so long as it holds again where it returns
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+
+    constructor()
+    {
+        $this->minutes = 0;
+    }
+
+    function tick() : void
+    {
+        // 1440 for a moment, never where `tick` returns
+        $this->minutes = $this->minutes + 1;
+
+        if ($this->minutes == 1440) {
+            $this->minutes = 0;
+        }
+    }
+}
+
+test ticks_round_the_day
+{
+    Clock $c = Clock();
+
+    for (int32 $i = 0; $i < 1440; $i = $i + 1) {
+        $c->tick();
+    }
+
+    assert($c->minutes == 0);
+}

@@ -2,6 +2,9 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_shift_not_defined.eco::any_count
+unproven  main/law_shift_not_defined.eco::one_too_far
+0 laws proven, 2 not proven
 [error] LawOperationNotShownDefined  law_shift_not_defined.eco:6:5
 
   The law 'any_count' reaches a shift by the width of the value or more in 'down', and nothing shows that it cannot happen.

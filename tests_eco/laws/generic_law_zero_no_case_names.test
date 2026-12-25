@@ -1,0 +1,17 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/generic_law_zero_no_case_names.eco::Two::positive
+unprovable  main/generic_law_zero_no_case_names.eco::fresh::positive
+1 law proven, 1 not proven
+[error] generic_law_zero_no_case_names.eco:26:5
+
+  The law 'fresh::positive' is about every type its parameters stand for, and it cannot be read that way: 'Two' is outside its range: the law reads a value no one wrote, and it has no value to start with: no case of 'Two' is 0.
+
+  25 | 
+  26 | law fresh::positive<T: Coded<T>>() => fresh<T>() > 0;
+     :     ^^^^^
+  27 | 
+
+1 error, nothing was compiled.

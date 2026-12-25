@@ -1,0 +1,45 @@
+// a law about every type is read from one body, and the program may run another there. what a static's
+// initializer runs is a part of that body
+struct Tag<T> { }
+
+struct Pick
+{
+    static function by<T>(Tag<T> $t) : int32 { return 1; }
+    static function by(Tag<int64> $t, int32 $k = 0) : int32 { return 2; }
+}
+
+struct Chosen<T> { public static const int32 $n = Pick::by(Tag<T>()); }
+
+// another overload, whose second parameter may be left out
+function chosen<T>(const T& $x) : int32 { return Chosen<T>::$n; }
+law chosen::one<T>(T $x) => chosen($x) == 1;
+
+function present<T>() : bool { T $z; T? $o = $z; return $o != null; }
+struct Present<T> { public static const bool $yes = present<T>(); }
+
+// an optional of an optional is the optional
+function is_there<T>(const T& $x) : bool { return Present<T>::$yes; }
+law is_there::always<T>(T $x) => is_there($x);
+
+// and the static in the claim itself
+law there<T>(T $x) => Present<T>::$yes;
+
+struct Loud { public int32 $v = 0; destructor() { std::env::exit(3); } }
+function made<T>() : int32 { T $e; return 1; }
+struct Made<T> { public static const int32 $n = made<T>(); }
+
+// a value of the type ends, which runs its destructor
+function counted<T>(const T& $x) : int32 { return Made<T>::$n; }
+law counted::one<T>(T $x) => counted($x) == 1;
+
+struct Plain<T> { public static const int32 $n = 40 + 2; }
+
+function plain<T>(const T& $x) : int32 { return Plain<T>::$n; }
+law plain::answer<T>(T $x) => plain($x) == 42;
+
+echo chosen(7 as int64);
+int32? $k = 4;
+echo is_there($k);
+echo Present<int32?>::$yes;
+echo plain(7 as int64);
+echo counted(Loud());

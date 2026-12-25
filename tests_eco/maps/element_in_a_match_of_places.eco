@@ -1,0 +1,20 @@
+// a match whose arms are all places answers the element itself, the key's own slot ended before it is written
+struct Slot { public int32 $n; }
+enum Pick { case t; case f; case s; }
+
+function set(Slot& $s, int32 $n) : void { $s->n = $n; }
+
+function choose(map<int32, Slot>& $m, map<string, Slot>& $named, Pick $p) : void
+{
+    $o = Slot(1);
+    int32 $i = 3;
+    set(match ($p) { .t => $m[1], .f => $o, .s => $named[str::from($i)] }, 5);
+    echo $o->n;
+}
+
+map<int32, Slot> $m = [1 => Slot(2)];
+map<string, Slot> $named = ['3' => Slot(4)];
+choose($m, $named, Pick::t);
+choose($m, $named, Pick::f);
+choose($m, $named, Pick::s);
+echo $m[1]->n + $named['3']->n;

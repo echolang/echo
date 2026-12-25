@@ -209,6 +209,43 @@ TEST_CASE("`--build-dir` outranks the manifest", "[layout]")
     REQUIRE_FALSE(fs::exists(project.root() / "lib" / "ecobuild", ec));
 }
 
+TEST_CASE("a module's C under `--build-dir` leaves its directory one echoc marked", "[layout]")
+{
+    // the C store is the first thing a build makes under the module's directory: made on the way past, that
+    // directory held something and carried no marker, and the same build refused it as somebody else's
+    ScopedProject project("flag_with_c");
+
+    write_file(project.root() / "module.eco",
+        "#[module: \"withc\"]\n"
+        "#[sources: \"src/*.eco\"]\n"
+        "#[cc: sources \"c/*.c\"]\n");
+    write_file(project.root() / "c" / "shim.c", "int shim_answer(void) { return 41; }\n");
+    write_file(project.root() / "src" / "api.eco", "extern { function shim_answer() : int32; }\n");
+    write_file(project.root() / "src" / "main.eco", "echo shim_answer() + 1;\n");
+
+    SECTION("a build")
+    {
+        const ProcessResult built = project.echoc(
+            "build -o out --build-dir " + quoted(project.build_dir()), project.root());
+
+        REQUIRE(built.exit_code == 0);
+        REQUIRE(EchoTests::run_binary(project.root() / "out").output.find("42") != std::string::npos);
+    }
+
+    SECTION("a test run")
+    {
+        write_file(project.root() / "src" / "answer_test.eco",
+            "test answers { assert(shim_answer() == 41); }\n");
+
+        REQUIRE(project.echoc(
+            "test --build-dir " + quoted(project.build_dir()), project.root()).exit_code == 0);
+    }
+
+    std::error_code ec;
+    REQUIRE(fs::exists(project.build_dir() / "withc" / "CACHEDIR.TAG", ec));
+    REQUIRE(holds_an_object(project.build_dir() / "withc" / "cc"));
+}
+
 TEST_CASE("a build leaves nothing beside the binary it produced", "[layout]")
 {
     // the regression this whole layout exists for: a build used to drop `out.<module>.o` and an `out.cc`

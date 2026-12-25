@@ -2,6 +2,11 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unprovable  main/law_container_unmodelled.eco::roomy::holds
+unprovable  main/law_container_unmodelled.eco::writing
+unprovable  main/law_container_unmodelled.eco::lending
+unprovable  main/law_container_unmodelled.eco::large
+0 laws proven, 4 not proven
 [error] LawReachesUnprovable  law_container_unmodelled.eco:27:5
 
   The law 'roomy::holds' cannot be checked: it reaches 'capacity' of 'array<int32>', which a law does not read in 'roomy'.
@@ -37,7 +42,7 @@ expect: fail
   28 | law writing(slice<int32> $s) where $s->count() > 0 => through($s) == 1;
   29 | law lending(array<int32> $a) => window($a) == $a->count();
      :     ^^^^^^^
-  30 | law large(fixed_array<int32, 100> $f) => first($f) == $f[0];
+  30 | law large(fixed_array<int32, 200> $f) => first($f) == $f[0];
 
   18 | {
   19 |     return $a->sub()->count();
@@ -46,10 +51,10 @@ expect: fail
 
 [error] LawReachesUnprovable  law_container_unmodelled.eco:30:5
 
-  The law 'large' cannot be checked: it reaches a fixed array of more than 64 elements.
+  The law 'large' cannot be checked: it reaches a fixed array of more than 128 elements.
 
   29 | law lending(array<int32> $a) => window($a) == $a->count();
-  30 | law large(fixed_array<int32, 100> $f) => first($f) == $f[0];
+  30 | law large(fixed_array<int32, 200> $f) => first($f) == $f[0];
      :     ^^^^^
   31 | 
 

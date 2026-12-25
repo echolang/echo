@@ -1,0 +1,40 @@
+expect: fail
+
+--- OUT --->
+[error] borrow_starts_as_an_address.eco:6:37
+
+  A static 'int32&' starts as the address of what it names, and this initializer is a value - write '&' and a variable or a static, or call a function that answers a borrow.
+
+  5 | struct Fine { public static int32& $r = &All::$n; public static int32& $again = Fine::$r; }
+  6 | struct Value { public static int32& $r = All::$n; }
+    :                                     ^^
+  7 | struct Field { public static int32& $r = &All::$p->x; }
+
+[error] borrow_starts_as_an_address.eco:7:37
+
+  A static 'int32&' starts as the address of what it names, and this initializer is a value - write '&' and a variable or a static, or call a function that answers a borrow.
+
+  6 | struct Value { public static int32& $r = All::$n; }
+  7 | struct Field { public static int32& $r = &All::$p->x; }
+    :                                     ^^
+  8 | struct Const { public static const int32& $r = 5; }
+
+[error] borrow_starts_as_an_address.eco:8:43
+
+  A static 'const int32&' starts as the address of what it names, and this initializer is a value - write '&' and a variable or a static, or call a function that answers a borrow.
+
+  7 | struct Field { public static int32& $r = &All::$p->x; }
+  8 | struct Const { public static const int32& $r = 5; }
+    :                                           ^^
+  9 | struct Made<T> { public static int32& $r = All::$n; }
+
+[error] borrow_starts_as_an_address.eco:9:39
+
+  A static 'int32&' starts as the address of what it names, and this initializer is a value - write '&' and a variable or a static, or call a function that answers a borrow.
+
+   8 | struct Const { public static const int32& $r = 5; }
+   9 | struct Made<T> { public static int32& $r = All::$n; }
+     :                                       ^^
+  10 | 
+
+4 errors, nothing was compiled.

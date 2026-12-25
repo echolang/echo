@@ -22,7 +22,7 @@ expect: fail
 
 [error] law_proof_misplaced.eco:28:9
 
-  'Version' is declared `struct`, so it cannot state a law - a law belongs at file scope or in an interface. A type proves a law it inherits with `law name { }`.
+  A law in the body of 'Version' is its invariant, a statement about '$this', so it takes no parameters - write `law mine() => ...;`. A law about other values belongs at file scope.
 
   27 | 
   28 |     law mine(int32 $a) => $a == $a;

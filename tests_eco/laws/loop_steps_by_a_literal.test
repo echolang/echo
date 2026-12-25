@@ -1,0 +1,7 @@
+mode: prove
+timeout: 120000
+
+--- OUT --->
+proven  main/loop_steps_by_a_literal.eco::groups::count
+proven  main/loop_steps_by_a_literal.eco::groups::rounded_up
+2 laws proven

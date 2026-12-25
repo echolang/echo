@@ -1,0 +1,125 @@
+expect: fail
+
+--- OUT --->
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:61:18
+
+  cannot read a 'bool&' as a 'ptr<uint8>' outside an 'unsafe' block. A 'bool' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  60 | 
+  61 | ptr<uint8> $p1 = ptr<uint8>(&$flag);
+     :                  ^^^
+  62 | ptr<int32> $p2 = ptr<int32>(&$slot);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:62:18
+
+  cannot read a 'Slot&' as a 'ptr<int32>' outside an 'unsafe' block. A 'Slot' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  61 | ptr<uint8> $p1 = ptr<uint8>(&$flag);
+  62 | ptr<int32> $p2 = ptr<int32>(&$slot);
+     :                  ^^^
+  63 | ptr<int32> $p3 = ptr<int32>(&$handle);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:63:18
+
+  cannot read a 'Handle&' as a 'ptr<int32>' outside an 'unsafe' block. A 'Handle' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  62 | ptr<int32> $p2 = ptr<int32>(&$slot);
+  63 | ptr<int32> $p3 = ptr<int32>(&$handle);
+     :                  ^^^
+  64 | ptr<int32> $p4 = ptr<int32>(&$counted);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:64:18
+
+  cannot read a 'Counted&' as a 'ptr<int32>' outside an 'unsafe' block. A 'Counted' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  63 | ptr<int32> $p3 = ptr<int32>(&$handle);
+  64 | ptr<int32> $p4 = ptr<int32>(&$counted);
+     :                  ^^^
+  65 | ptr<int32> $p5 = ptr<int32>(&$fixed);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:65:18
+
+  cannot read a 'Fixed&' as a 'ptr<int32>' outside an 'unsafe' block. A 'Fixed' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  64 | ptr<int32> $p4 = ptr<int32>(&$counted);
+  65 | ptr<int32> $p5 = ptr<int32>(&$fixed);
+     :                  ^^^
+  66 | ptr<int32> $p6 = ptr<int32>(&$tagged);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:66:18
+
+  cannot read a 'Tagged&' as a 'ptr<int32>' outside an 'unsafe' block. A 'Tagged' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  65 | ptr<int32> $p5 = ptr<int32>(&$fixed);
+  66 | ptr<int32> $p6 = ptr<int32>(&$tagged);
+     :                  ^^^
+  67 | ptr<int32> $p7 = ptr<int32>(&$maybe);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:67:18
+
+  cannot read a 'int32?&' as a 'ptr<int32>' outside an 'unsafe' block. A 'int32?' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  66 | ptr<int32> $p6 = ptr<int32>(&$tagged);
+  67 | ptr<int32> $p7 = ptr<int32>(&$maybe);
+     :                  ^^^
+  68 | ptr<int32> $p8 = ptr<int32>(&$range);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:68:18
+
+  cannot read a 'range<int32>&' as a 'ptr<int32>' outside an 'unsafe' block. A 'range<int32>' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  67 | ptr<int32> $p7 = ptr<int32>(&$maybe);
+  68 | ptr<int32> $p8 = ptr<int32>(&$range);
+     :                  ^^^
+  69 | ptr<uint8> $p9 = ptr<uint8>(&$text);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:69:18
+
+  cannot read a 'string&' as a 'ptr<uint8>' outside an 'unsafe' block. A 'string' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  68 | ptr<int32> $p8 = ptr<int32>(&$range);
+  69 | ptr<uint8> $p9 = ptr<uint8>(&$text);
+     :                  ^^^
+  70 | ptr<usize> $p10 = ptr<usize>(&$address);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:70:19
+
+  cannot read a 'ptr<int32>&' as a 'ptr<usize>' outside an 'unsafe' block. A 'ptr<int32>' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  69 | ptr<uint8> $p9 = ptr<uint8>(&$text);
+  70 | ptr<usize> $p10 = ptr<usize>(&$address);
+     :                   ^^^
+  71 | ptr<bool> $p11 = ptr<bool>(&$byte);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  pointer_cast_of_a_promise.eco:71:18
+
+  cannot read a 'uint8&' as a 'ptr<bool>' outside an 'unsafe' block. A 'bool' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  70 | ptr<usize> $p10 = ptr<usize>(&$address);
+  71 | ptr<bool> $p11 = ptr<bool>(&$byte);
+     :                  ^^^
+  72 | 
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+11 errors, nothing was compiled.

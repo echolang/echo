@@ -40,9 +40,7 @@ namespace Compiler::LLVM
                 name, place_type.get_type_desciption(), _ctx.function_context()));
         }
 
-        node.arguments[0]->accept(*_ctx.visitor);
-
-        return LValue{ _ctx.pop_scalar(), AST::value_type_of(place_type) };
+        return _ctx.lvalues->gen_lent_place(*node.arguments[0]);
     }
 
     void AtomicCodegen::gen_atomic_builtin(
@@ -133,9 +131,8 @@ namespace Compiler::LLVM
         };
 
         auto eval_value = [&](size_t index) -> llvm::Value * {
-            node.arguments[index]->accept(*_ctx.visitor);
             return _ctx.types->coerce_value(
-                _ctx.pop_value(),
+                _ctx.gen_value(*node.arguments[index]),
                 node.arguments[index]->result_type(),
                 subject,
                 *_ctx.current_cmp_unit).scalar();

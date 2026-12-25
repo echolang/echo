@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+ann 70 bob 80
+not enough on ann: 70 of 500
+no account zoe
+3 done 2 refused
+ann: +100 -30
+live 0

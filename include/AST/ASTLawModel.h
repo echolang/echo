@@ -32,7 +32,7 @@ namespace AST
         t_cursor,
 
         // bytes, read as a sequence of `uint8` whatever owns them: `string : law::owned_text`,
-        // `string::view : law::text`
+        // `string::view : law::text`, `str::text : law::text_builder`
         t_text,
     };
 
@@ -64,6 +64,12 @@ namespace AST
         t_concat,
         t_append,
 
+        // the whole value handed over, and nothing left behind
+        t_take,
+
+        // where a byte first stands at an offset or after it, the length where it does not
+        t_first,
+
         // room for more elements: the same value, which is all a law reads
         t_reserve,
     };
@@ -87,6 +93,9 @@ namespace AST
 
         // is this field of a modelled type its length: the `$size` of the view the string layout names
         bool is_length_field(const ComplexType *owner, const std::string &field) const;
+
+        // is this the text that owns nothing, which the string layout names too
+        bool is_text_view(const ComplexType *type) const;
 
     private:
         typedef std::unordered_map<const FunctionDeclNode *, ModelOperation> Operations;

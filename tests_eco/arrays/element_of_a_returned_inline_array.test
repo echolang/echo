@@ -1,0 +1,19 @@
+flags: --track-allocations
+
+--- OUT --->
+2
+b
+7
+two
+12
+40
+3
+5
+copy 
+1
+4
+1
+yes
+6
+bb
+0

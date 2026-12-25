@@ -1,0 +1,15 @@
+// the variable is gone by the time its field would be written
+struct In { public string $l; public string $t; }
+struct Node { public string $s; public box<Node>? $next = null; }
+
+function eats(In $i) : string { return "x"; }
+
+$j = In("a", "b");
+$j->t = eats(mv $j);
+
+$n = Node("a");
+$n->next = box<Node>(mv $n);
+
+$k = In("a", "b");
+$f = (In $i) : string => $i->l;
+$k->l = $f(mv $k);

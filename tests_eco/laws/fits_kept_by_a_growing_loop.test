@@ -1,0 +1,6 @@
+mode: prove
+timeout: 120000
+
+--- OUT --->
+proven  main/fits_kept_by_a_growing_loop.eco::digits::whole
+1 law proven

@@ -14,7 +14,7 @@ namespace AST
 {
 
 FixpointLowering::FixpointLowering(Bundle &bundle)
-    : _bundle(bundle), _collector(bundle.collector)
+    : RecursiveVisitor(WrittenTypes::t_passed_over), _bundle(bundle), _collector(bundle.collector)
 {
 }
 

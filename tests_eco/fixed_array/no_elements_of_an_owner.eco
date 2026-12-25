@@ -1,0 +1,19 @@
+// an array of no elements holds nothing, so there is nothing to give back
+
+struct Empty
+{
+    public string[0] $none;
+    public string $name;
+}
+
+enum Shape
+{
+    case plain;
+    indirect case held(Shape[0] $none);
+}
+
+$e = Empty([], "a name, long enough for the heap");
+$f = $e;
+Shape $s = .plain;
+echo "{$f->name}";
+echo match ($s) { .plain => "plain", .held($n) => "held", };

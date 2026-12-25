@@ -1,0 +1,140 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+refuted  main/an_init_is_read.eco::pt::same
+proven  main/an_init_is_read.eco::pt::small
+proven  main/an_init_is_read.eco::Half::half
+refuted  main/an_init_is_read.eco::Half::third
+unproven  main/an_init_is_read.eco::odd::five
+proven  main/an_init_is_read.eco::odd::five_but_there
+proven  main/an_init_is_read.eco::Next::next
+unproven  main/an_init_is_read.eco::holds::one
+unprovable  main/an_init_is_read.eco::lent::same
+proven  main/an_init_is_read.eco::gen::seven
+refuted  main/an_init_is_read.eco::gen::eight
+proven  main/an_init_is_read.eco::Low::seen
+unproven  main/an_init_is_read.eco::seen::low
+proven  main/an_init_is_read.eco::Low::constructor::low
+proven  main/an_init_is_read.eco::Low::$zero::low
+proven  main/an_init_is_read.eco::Dies::constructor::low
+proven  main/an_init_is_read.eco::Dies::$zero::low
+unproven  main/an_init_is_read.eco::Asserts::constructor::low
+proven  main/an_init_is_read.eco::Asserts::$zero::low
+unprovable  main/an_init_is_read.eco::Shown::constructor::low
+proven  main/an_init_is_read.eco::Shown::$zero::low
+12 laws proven, 9 not proven
+[error] LawReachesUnprovable  an_init_is_read.eco:36:5
+
+  The law 'lent::same' cannot be checked: it reaches a write through the borrow '$this' holds, which changes storage another value owns in 'Lent::init'.
+
+  35 | function lent(int32 $a) : int32 { $p = Lent(&$a); return $a; }
+  36 | law lent::same(int32 $a) => lent($a) == $a;
+     :     ^^^^
+  37 | 
+
+  33 | // through what the value holds
+  34 | struct Lent { public int32& $r; init { clamp($this->r); } }
+     :                                        ----- reached here
+  35 | function lent(int32 $a) : int32 { $p = Lent(&$a); return $a; }
+
+[error] InvariantObligationUnchecked  an_init_is_read.eco:62:8
+
+  The constructor 'Shown(int32)' cannot be checked against the invariant 'low' of 'Shown': '$this' is lent to 'Shown::init', where '$this' is lent to 'seen', which a law speaks of before 'low' holds of it again, so a value the invariant does not hold of is seen.
+
+  61 | law seen::low(Shown $l) => seen($l) <= 100;
+  62 | struct Shown { public int32 $x; public int32 $was; init { $this->was = seen($this); clamp($this->x); } law low() => $this->x <= 100; }
+     :        ^^^^^
+  63 | 
+
+  note: no law handed a 'Shown' is proven while one of its producers is not checked
+
+[error] LawRefuted  an_init_is_read.eco:6:5
+
+  The law 'pt::same' is false.
+
+  5 | function pt(int32 $a) : int32 { $p = Pt($a); return $p->x; }
+  6 | law pt::same(int32 $a) => pt($a) == $a;
+    :     ^^
+  7 | law pt::small(int32 $a) => pt($a) <= 100;
+
+  note: it fails for $a = 2147483647
+
+[error] LawRefuted  an_init_is_read.eco:18:5
+
+  The law 'Half::third' is false.
+
+  17 | law Half::half(int32 $x) => Half($x)->y() == $x / 2;
+  18 | law Half::third(int32 $x) => Half($x)->y() == $x / 3;
+     :     ^^^^
+  19 | 
+
+  note: it fails for $x = 2
+
+[error] LawOperationNotShownDefined  an_init_is_read.eco:23:5
+
+  The law 'odd::five' reaches a call that stops the program in 'Odd::init', and nothing shows that it cannot happen.
+
+  22 | function odd(int32 $a) : int32 { $p = Odd($a); return 5; }
+  23 | law odd::five(int32 $a) => odd($a) == 5;
+     :     ^^^
+  24 | law odd::five_but_there(int32 $a) where $a != 3 => odd($a) == 5;
+
+  20 | // one that only stops
+  21 | struct Odd { public int32 $x; init { if ($this->x == 3) { die('three'); } } }
+     :                                                           --- reached here
+  22 | function odd(int32 $a) : int32 { $p = Odd($a); return 5; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  an_init_is_read.eco:31:5
+
+  The law 'holds::one' reaches a call that stops the program in 'Odd::init', and nothing shows that it cannot happen.
+
+  30 | function holds() : int32 { $h = Holds(); return 1; }
+  31 | law holds::one() => holds() == 1;
+     :     ^^^^^
+  32 | 
+
+  20 | // one that only stops
+  21 | struct Odd { public int32 $x; init { if ($this->x == 3) { die('three'); } } }
+     :                                                           --- reached here
+  22 | function odd(int32 $a) : int32 { $p = Odd($a); return 5; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawRefuted  an_init_is_read.eco:42:5
+
+  The law 'gen::eight' is false.
+
+  41 | law gen::seven(int32 $a) where $a < 100 => gen($a) == $a + 7;
+  42 | law gen::eight(int32 $a) where $a < 100 => gen($a) == $a + 8;
+     :     ^^^
+  43 | 
+
+  note: it fails for $a = 0
+
+[error] LawRefutationUnconfirmed  an_init_is_read.eco:57:8
+
+  The law 'Asserts::constructor::low' could not be proven.
+
+  56 | struct Dies { public int32 $x; init { if ($this->x > 100) { die('no'); } } law low() => $this->x <= 100; }
+  57 | struct Asserts { public int32 $x; init { assert($this->x <= 100); } law low() => $this->x <= 100; }
+     :        ^^^^^^^
+  58 | 
+
+  note: the search found it false for $x = 2147483647, which the checker could not confirm
+  help: the checker confirms a counterexample whose claim evaluates to false without an opaque call
+
+[error] LawRestsOnInvariant  an_init_is_read.eco:61:5
+
+  The law 'seen::low' holds where its 'Shown' keeps the invariant 'low', which the constructor 'Shown(int32)' is not shown to keep.
+
+  60 | function seen(const Shown& $l) : int32 { return $l->x; }
+  61 | law seen::low(Shown $l) => seen($l) <= 100;
+     :     ^^^^
+  62 | struct Shown { public int32 $x; public int32 $was; init { $this->was = seen($this); clamp($this->x); } law low() => $this->x <= 100; }
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+9 errors, nothing was compiled.

@@ -265,9 +265,7 @@ llvm::Value *ClassCodegen::gen_strong_upgrade(llvm::Value *weak_handle, const AS
 
 void ClassCodegen::gen_retain_expr(AST::RetainExprNode &node)
 {
-    node.operand->accept(*_ctx.visitor);
-
-    llvm::Value *handle = _ctx.pop_scalar();
+    llvm::Value *handle = _ctx.gen_scalar(*node.operand);
 
     // the handle flows straight through - the retain is a side effect on the block, so the value this
     // expression hands its consumer is the one the operand produced
@@ -387,8 +385,7 @@ void ClassCodegen::gen_instanceof(AST::InstanceOfExprNode &node)
     const bool against_interface = node.queried_type.is_interface();
 
     if (!node.queried_type.is_class() && !against_interface) {
-        node.operand->accept(*_ctx.visitor);
-        _ctx.pop_scalar();
+        _ctx.gen_scalar(*node.operand);
         _ctx.push_scalar(llvm::ConstantInt::get(i1, 0));
         return;
     }
@@ -404,8 +401,7 @@ void ClassCodegen::gen_instanceof(AST::InstanceOfExprNode &node)
         : _ctx.types->get_or_create_class_layout(
             operand_type.get_complex_type(), *_ctx.current_cmp_unit).box;
 
-    node.operand->accept(*_ctx.visitor);
-    llvm::Value *handle = _ctx.pop_scalar();
+    llvm::Value *handle = _ctx.gen_scalar(*node.operand);
 
     // the object the erased value holds is what carries the identity; the vtable slot beside it says
     // nothing about which class is inside

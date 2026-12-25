@@ -1,0 +1,23 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_library_copy_points_a_borrow_elsewhere.eco::bump::keeps
+0 laws proven, 1 not proven
+[error] LawArgumentsOverlap  a_library_copy_points_a_borrow_elsewhere.eco:8:5
+
+  The law 'bump::keeps' reads the arguments of 'bump' as storage of their own, and this program calls it where two of them may be one.
+
+  7 | 
+  8 | law bump::keeps(int32 $x, int32 $y) => bump($x, $y) == $y;
+    :     ^^^^
+  9 | 
+
+  33 | Named $copy = $all->get(0);
+  34 | echo bump($copy->r, Shared::$n);
+     :      ---- called here
+  35 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+1 error, nothing was compiled.

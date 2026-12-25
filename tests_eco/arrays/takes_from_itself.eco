@@ -1,0 +1,10 @@
+// an array that takes from itself through two handles keeps what it has
+class T { public int32 $n; destructor() { echo "end {$this->n}"; } }
+class Bag { public array<T> $xs; }
+function pour(Bag $into, Bag $from) : void { $into->xs->take_from($from->xs); }
+function go() : void {
+    $b = Bag([T(1), T(2)]);
+    pour($b, $b);
+    echo $b->xs->count();
+}
+go();

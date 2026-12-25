@@ -127,6 +127,7 @@ namespace Compiler
         t_approve_spec,
         t_audit,
         t_emit_obligations,
+        t_checker_memory,
         t_prove
     };
 

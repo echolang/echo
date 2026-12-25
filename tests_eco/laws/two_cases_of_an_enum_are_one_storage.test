@@ -1,0 +1,23 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/two_cases_of_an_enum_are_one_storage.eco::bump::keeps
+0 laws proven, 1 not proven
+[error] LawArgumentsOverlap  two_cases_of_an_enum_are_one_storage.eco:14:5
+
+  The law 'bump::keeps' reads the arguments of 'bump' as storage of their own, and this program calls it where two of them may be one.
+
+  13 | 
+  14 | law bump::keeps(int32 $a, int32 $b) => bump($a, $b) == $b;
+     :     ^^^^
+  15 | 
+
+  34 | Either $e = Either::left(1);
+  35 | echo read($e, $e);
+     :      ---- called here
+  36 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+1 error, nothing was compiled.

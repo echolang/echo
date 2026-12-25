@@ -1,0 +1,15 @@
+enum BankError { case poor(string $who, int64 $has, int64 $wants); case unknown(string $who); }
+struct Account { public string $name; public int64 $sum; public array<string> $log; }
+class Bank { public map<string, Account> $all; public array<BankError> $refused; public int32 $done;
+  function open(string $n) : void { $this->all[$n] = Account($n, 0, []); }
+  function find(const string& $n) : result<int64, BankError> { if (!$this->all->has($n)) { return .error(.unknown($n)); } return .ok($this->all[$n]->sum); }
+  function put(string $n, int64 $x) : result<int64, BankError> { try $this->find($n); $this->all[$n]->sum = $this->all[$n]->sum + $x; $this->all[$n]->log[] = "+{$x}"; $this->done = $this->done + 1; return .ok($this->all[$n]->sum); }
+  function take(string $n, int64 $x) : result<int64, BankError> { int64 $h = try $this->find($n); if ($h < $x) { return .error(.poor($n, $h, $x)); } $this->all[$n]->sum = $h - $x; $this->all[$n]->log[] = "-{$x}"; return .ok($h - $x); }
+  function move(string $a, string $b, int64 $x) : void { match ($this->try_move($a, $b, $x)) { .ok($n) => {}, .error($e) => { $this->refused[] = $e; }, }; }
+  function try_move(string $a, string $b, int64 $x) : result<int64, BankError> { try $this->find($b); try $this->take($a, $x); return $this->put($b, $x); } }
+function why(const BankError& $e) : string { return match ($e) { .poor($w, $h, $n) => "not enough on {$w}: {$h} of {$n}", .unknown($w) => "no account {$w}", }; }
+function run() : void { Bank $b = Bank(map<string, Account>(), [], 0); $b->open("ann"); $b->open("bob"); $b->put("ann", 100); $b->put("bob", 50); $b->move("ann", "bob", 30); 
+  $k = "ann"; $l = "bob"; echo "ann {$b->all[$k]->sum} bob {$b->all[$l]->sum}"; $b->move("ann", "bob", 500); $b->move("ann", "zoe", 1); foreach ($b->refused as const &$e) { echo why($e); } echo "{$b->done} done {$b->refused->count()} refused"; $s = str::join($b->all[$k]->log, " "); echo "ann: {$s}"; }
+run();
+int64 $n0 = mem::live_allocations();
+echo "live {$n0}";

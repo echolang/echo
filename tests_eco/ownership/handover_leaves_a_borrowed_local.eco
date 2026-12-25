@@ -1,0 +1,109 @@
+// a last read hands the local over, unless another argument of the call may still name it: then it is a copy
+struct bag
+{
+    public array<int32> $items;
+
+    public constructor()
+    {
+        $this->items = [4, 4, 4, 4];
+    }
+}
+
+struct lens
+{
+    public bag& $of;
+}
+
+struct keeper
+{
+    public bag $held;
+}
+
+function eat(mv bag $b) : int32
+{
+    return $b->items[0] - 4;
+}
+
+function churn() : usize
+{
+    array<array<int32>> $all = [];
+
+    for (int32 $i = 0; $i < 8; $i++) {
+        $all[] = [9, 9, 9, 9];
+    }
+
+    return $all->count();
+}
+
+function write(bag $own, bag& $other) : int32
+{
+    $other->items[2] = 7;
+    return $own->items[2];
+}
+
+function read(bag $own, const bag& $other) : int32
+{
+    int32 $k = eat(mv $own);
+    churn();
+    return $other->items[2] + $k;
+}
+
+function read_slice(bag $own, slice<int32> $other) : int32
+{
+    int32 $k = eat(mv $own);
+    churn();
+    return $other[2] + $k;
+}
+
+function read_lens(bag $own, lens $other) : int32
+{
+    int32 $k = eat(mv $own);
+    churn();
+    return $other->of->items[2] + $k;
+}
+
+function same(bag& $b) : bag&
+{
+    return $b;
+}
+
+function through_a_borrow() : int32
+{
+    $x = bag();
+    bag& $r = $x;
+    return write($x, $r);
+}
+
+function through_a_const_borrow() : int32
+{
+    $x = bag();
+    const bag& $r = $x;
+    return read($x, $r);
+}
+
+function through_a_slice() : int32
+{
+    $x = bag();
+    slice<int32> $r = $x->items->sub();
+    return read_slice($x, $r);
+}
+
+function through_a_field() : int32
+{
+    $x = bag();
+    $r = lens(&$x);
+    return read_lens($x, $r);
+}
+
+function through_a_call(bag $x) : int32
+{
+    bag& $r = same(&$x);
+    return read($x, $r);
+}
+
+echo through_a_borrow();
+echo through_a_const_borrow();
+echo through_a_slice();
+echo through_a_field();
+echo through_a_call(bag());
+echo mem::live_allocations();

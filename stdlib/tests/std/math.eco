@@ -1,4 +1,100 @@
 law abs_fixes_non_negative(int64 $x) where $x >= 0 => std::math::abs($x) == $x;
+law abs_negates_negative(int64 $x) where $x < 0, $x > std::math::MIN_INT64 => std::math::abs($x) == -$x;
+law abs_is_not_negative(int64 $x) where $x > std::math::MIN_INT64 => std::math::abs($x) >= 0;
+law abs_is_symmetric(int64 $x) where $x > std::math::MIN_INT64 => std::math::abs(-$x) == std::math::abs($x);
+law abs_is_not_negative_int32(int32 $x) where $x > std::math::MIN_INT32 => std::math::abs($x) >= 0;
+
+// the lowest value has no positive counterpart, and negating it wraps back to itself
+law abs_of_the_lowest() => std::math::abs(std::math::MIN_INT64) == std::math::MIN_INT64;
+
+law min_below_both_int64(int64 $a, int64 $b) => std::math::min($a, $b) <= $a && std::math::min($a, $b) <= $b
+{
+    if ($b < $a) {
+        std::math::min_int64_picks_b($a, $b);
+    }
+    else {
+        std::math::min_int64_picks_a($a, $b);
+    }
+}
+
+law max_above_both_int64(int64 $a, int64 $b) => $a <= std::math::max($a, $b) && $b <= std::math::max($a, $b)
+{
+    if ($a < $b) {
+        std::math::max_int64_picks_b($a, $b);
+    }
+    else {
+        std::math::max_int64_picks_a($a, $b);
+    }
+}
+
+law min_commutes_int64(int64 $a, int64 $b) => std::math::min($a, $b) == std::math::min($b, $a)
+{
+    if ($b < $a) {
+        std::math::min_int64_picks_b($a, $b);
+        std::math::min_int64_picks_a($b, $a);
+    }
+    else if ($a < $b) {
+        std::math::min_int64_picks_a($a, $b);
+        std::math::min_int64_picks_b($b, $a);
+    }
+    else {
+        std::math::min_int64_picks_a($a, $b);
+        std::math::min_int64_picks_a($b, $a);
+    }
+}
+
+law max_commutes_int64(int64 $a, int64 $b) => std::math::max($a, $b) == std::math::max($b, $a)
+{
+    if ($a < $b) {
+        std::math::max_int64_picks_b($a, $b);
+        std::math::max_int64_picks_a($b, $a);
+    }
+    else if ($b < $a) {
+        std::math::max_int64_picks_a($a, $b);
+        std::math::max_int64_picks_b($b, $a);
+    }
+    else {
+        std::math::max_int64_picks_a($a, $b);
+        std::math::max_int64_picks_a($b, $a);
+    }
+}
+
+// one of the pair each: together they are the pair, as integers do not wrap here
+law min_plus_max_int64(int64 $a, int64 $b) => std::math::min($a, $b) + std::math::max($a, $b) == $a + $b
+{
+    if ($b < $a) {
+        std::math::min_int64_picks_b($a, $b);
+        std::math::max_int64_picks_a($a, $b);
+    }
+    else if ($a < $b) {
+        std::math::min_int64_picks_a($a, $b);
+        std::math::max_int64_picks_b($a, $b);
+    }
+    else {
+        std::math::min_int64_picks_a($a, $b);
+        std::math::max_int64_picks_a($a, $b);
+    }
+}
+
+law min_below_both_int32(int32 $a, int32 $b) => std::math::min($a, $b) <= $a && std::math::min($a, $b) <= $b
+{
+    if ($b < $a) {
+        std::math::min_int32_picks_b($a, $b);
+    }
+    else {
+        std::math::min_int32_picks_a($a, $b);
+    }
+}
+
+law max_above_both_int32(int32 $a, int32 $b) => $a <= std::math::max($a, $b) && $b <= std::math::max($a, $b)
+{
+    if ($a < $b) {
+        std::math::max_int32_picks_b($a, $b);
+    }
+    else {
+        std::math::max_int32_picks_a($a, $b);
+    }
+}
 
 law min_commutes_int32(int32 $a, int32 $b) => std::math::min($a, $b) == std::math::min($b, $a)
 {

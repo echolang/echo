@@ -1,0 +1,57 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_generic_law_over_one_storage.eco::store::keeps
+unproven  main/a_generic_law_over_one_storage.eco::first::five
+unproven  main/a_generic_law_over_one_storage.eco::swapped::keeps
+0 laws proven, 3 not proven
+[error] LawArgumentsOverlap  a_generic_law_over_one_storage.eco:25:5
+
+  The law 'store::keeps' reads the arguments of 'store' as storage of their own, and this program calls it where two of them may be one.
+
+  24 | 
+  25 | law store::keeps<T, U>(T $a, U $b, T $v) => store($a, $b, $v) === $b;
+     :     ^^^^^
+  26 | law first::five<T>(T $a, int32 $n, T $v) => first($a, $n, $v) == 5;
+
+  29 | int32 $z = 4;
+  30 | echo store($z, $z, 9);
+     :      ----- called here
+  31 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  a_generic_law_over_one_storage.eco:26:5
+
+  The law 'first::five' reads the arguments of 'first' as storage of their own, and this program calls it where two of them may be one.
+
+  25 | law store::keeps<T, U>(T $a, U $b, T $v) => store($a, $b, $v) === $b;
+  26 | law first::five<T>(T $a, int32 $n, T $v) => first($a, $n, $v) == 5;
+     :     ^^^^^
+  27 | law swapped::keeps<T, U>(array<T> $a, U $x, T $v) where !$a->empty() => swapped($a, $x, $v) === $x;
+
+  32 | Q $q;
+  33 | echo first($q, $q->x, Q(7));
+     :      ----- called here
+  34 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  a_generic_law_over_one_storage.eco:27:5
+
+  The law 'swapped::keeps' reads the arguments of 'swapped' as storage of their own, and this program calls it where two of them may be one.
+
+  26 | law first::five<T>(T $a, int32 $n, T $v) => first($a, $n, $v) == 5;
+  27 | law swapped::keeps<T, U>(array<T> $a, U $x, T $v) where !$a->empty() => swapped($a, $x, $v) === $x;
+     :     ^^^^^^^
+  28 | 
+
+  35 | array<int32> $a = [1];
+  36 | echo swapped($a, $a[0], 4);
+     :      ------- called here
+  37 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+3 errors, nothing was compiled.

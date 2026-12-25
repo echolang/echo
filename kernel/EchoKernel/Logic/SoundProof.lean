@@ -424,6 +424,104 @@ theorem induct_sound (hP : P.wellTyped = true) (hI : I.WellTyped P)
   obtain ⟨b0, rfl, _⟩ := hasTy_int (Eval.typed hP hI hv (Env.typed_of_wellSorted hρ) Stack.typed_nil hty)
   exact main (b0 + 1) ρ (fun _ _ => rfl) hρ hh ⟨b0, hv, Nat.lt_succ_self _⟩
 
+/-
+naming a term: its value held in a fresh variable. nothing in the sequent reads that variable, so the
+sequent holds where it does once it also holds the term's value, which it does wherever the term has one
+-/
+theorem name_sound (hP : P.wellTyped = true) (hI : I.WellTyped P)
+    {locals : List Sequent} {s : Sequent} {t : Term} {z : Nat} {τ : Ty}
+    (hty : typeOf P (paramCtx s.vars) [] t = some τ)
+    (hz : (namesOf s.vars).contains z = false)
+    (ht : t.varsIn (namesOf s.vars).contains = true)
+    (hatoms : ∀ A ∈ s.atoms, A.varsIn (namesOf s.vars).contains = true)
+    (hdef : ∀ ρ, Env.wellSorted P ρ s.vars → (∀ L ∈ locals, L.HoldsAt P I ρ) →
+      (∀ h ∈ s.hyps, h.holds P I ρ) → ∃ v, Eval P I ρ [] t v)
+    (hbody : SeqSound P I (locals.filter (·.untouched (· == z))) (nameBody s t z τ)) :
+    SeqSound P I locals s := by
+  intro ρ hρ hl hh
+  obtain ⟨v, hv⟩ := hdef ρ hρ hl hh
+  let names := namesOf s.vars
+  have hznot : ∀ i, names.contains i = true → i ≠ z := by
+    intro i hi e; subst e; rw [hz] at hi; cases hi
+  let ρ1 : Env := fun i => if i = z then v else ρ i
+  have h1 : ∀ i, names.contains i = true → ρ1 i = ρ i := by
+    intro i hi; simp only [ρ1, hznot i hi, ite_false]
+  have hatom : ∀ A ∈ s.atoms, A.holds P I ρ1 ↔ A.holds P I ρ := fun A hA => Atom.holds_frame h1 (hatoms A hA)
+  have hv1 : Eval P I ρ1 [] t v := Eval.frame (fun i hi => (h1 i hi).symm) ht hv
+  have hz1 : ρ1 z = v := by simp [ρ1]
+  have hgoal := hbody ρ1 ?sorted ?lemmas ?hyps
+  · exact (hatom s.goal (List.mem_cons_self ..)).mp hgoal
+  case sorted =>
+    intro q hq
+    simp only [nameBody, List.mem_append, List.mem_singleton] at hq
+    rcases hq with hq | rfl
+    · have hc : names.contains q.1 = true := by simp [names, namesOf]; exact ⟨q.2, hq⟩
+      rw [h1 _ hc]; exact hρ q hq
+    · rw [hz1]; exact Eval.typed hP hI hv (Env.typed_of_wellSorted hρ) Stack.typed_nil hty
+  case hyps =>
+    intro h hm
+    simp only [nameBody, List.mem_append, List.mem_singleton] at hm
+    rcases hm with hm | rfl
+    · exact (hatom h (List.mem_cons_of_mem _ hm)).mpr (hh h hm)
+    · intro w
+      constructor
+      · intro hw; rw [Eval.det hw hv1, ← hz1]; exact .var
+      · intro hw; cases hw; rw [hz1]; exact hv1
+  case lemmas =>
+    intro L hL
+    have ⟨hLm, hLu⟩ := List.mem_filter.mp hL
+    refine Sequent.holdsAt_frame hLu (fun i hi => ?_) (hl L hLm)
+    have hiz : i ≠ z := by intro e; subst e; simp at hi
+    simp only [ρ1, hiz, ite_false]
+
+/-
+a lemma of a proof's own: it holds wherever the sequent's hypotheses and lemmas do, for every value of
+its own variables, which are fresh, so a sequent that read it holds as well
+-/
+theorem lemma_sound {locals : List Sequent} {s L : Sequent}
+    (hown : ∀ i, (namesOf L.vars).contains i = true → (namesOf s.vars).contains i = false)
+    (hatoms : ∀ A ∈ s.atoms, A.varsIn (namesOf s.vars).contains = true)
+    (hproof : SeqSound P I (locals.filter (·.untouched (namesOf L.vars).contains))
+      { vars := s.vars ++ L.vars, hyps := s.hyps ++ L.hyps, goal := L.goal })
+    (hbody : SeqSound P I (locals ++ [L]) s) :
+    SeqSound P I locals s := by
+  intro ρ hρ hl hh
+  refine hbody ρ hρ (fun M hM => ?_) hh
+  rcases List.mem_append.mp hM with hM | hM
+  · exact hl M hM
+  · rw [List.mem_singleton] at hM
+    subst hM
+    intro vals hws hhyps
+    let ρ' := override ρ (M.vars.map (·.1)) vals
+    have hout : ∀ i, (namesOf M.vars).contains i = false → ρ' i = ρ i := by
+      intro i hi
+      simp only [namesOf] at hi
+      simp only [ρ', override, hi]
+      rfl
+    have hnames : ∀ i, (namesOf s.vars).contains i = true → ρ' i = ρ i := by
+      intro i hi
+      apply hout
+      cases hc : (namesOf M.vars).contains i with
+      | false => rfl
+      | true => rw [hown i hc] at hi; cases hi
+    refine hproof ρ' ?sorted ?lemmas ?hyps
+    case sorted =>
+      intro q hq
+      rcases List.mem_append.mp hq with hq | hq
+      · have hc : (namesOf s.vars).contains q.1 = true := by simp [namesOf]; exact ⟨q.2, hq⟩
+        rw [hnames _ hc]
+        exact hρ q hq
+      · exact hws q hq
+    case lemmas =>
+      intro N hN
+      have ⟨hNm, hNu⟩ := List.mem_filter.mp hN
+      exact Sequent.holdsAt_frame hNu (fun i hi => (hout i hi).symm) (hl N hNm)
+    case hyps =>
+      intro h hm
+      rcases List.mem_append.mp hm with hm | hm
+      · exact (Atom.holds_frame (fun i hi => (hnames i hi).symm) (hatoms h (List.mem_cons_of_mem _ hm))).mp (hh h hm)
+      · exact hhyps h hm
+
 theorem hasTy_bool {v : Value} (h : Value.hasTy P v .bool = true) : ∃ b, v = .bool b := by
   cases v <;> simp [Value.hasTy] at h
   exact ⟨_, rfl⟩
@@ -439,8 +537,8 @@ mutual
       split at h
       · rename_i a ha
         rw [← Atom.eq_of_beq h]
-        exact checkDeriv_sound (C := ⟨P, s.vars, s.hyps, laws ++ locals⟩) hP hI hρ hh
-          (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hl L)) d ha
+        exact checkDeriv_sound (C := ⟨P, s.vars, s.hyps, laws ++ locals, #[]⟩) hP hI hρ hh
+          (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hl L)) (fun _ h => by simp at h) d ha
       · cases h
     | .cut a d p, locals, s, h => by
       intro ρ hρ hl hh
@@ -448,8 +546,8 @@ mutual
       split at h
       · rename_i got hgot
         simp only [Bool.and_eq_true] at h
-        have ha := checkDeriv_sound (C := ⟨P, s.vars, s.hyps, laws ++ locals⟩) hP hI hρ hh
-          (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hl L)) d hgot
+        have ha := checkDeriv_sound (C := ⟨P, s.vars, s.hyps, laws ++ locals, #[]⟩) hP hI hρ hh
+          (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hl L)) (fun _ h => by simp at h) d hgot
         rw [Atom.eq_of_beq h.1] at ha
         exact checkProof_sound hP hI hlaws p locals { s with hyps := s.hyps ++ [a] } h.2 ρ hρ hl
           (fun h hm => (List.mem_append.mp hm).elim (hh h) (fun hm => by
@@ -477,8 +575,8 @@ mutual
       obtain ⟨⟨⟨⟨hsc, hty⟩, hdef⟩, htrue⟩, hfalse⟩ := h
       split at hdef
       · rename_i got hgot
-        have hd := checkDeriv_sound (C := ⟨P, s.vars, s.hyps, laws ++ locals⟩) hP hI hρ hh
-          (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hl L)) d hgot
+        have hd := checkDeriv_sound (C := ⟨P, s.vars, s.hyps, laws ++ locals, #[]⟩) hP hI hρ hh
+          (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hl L)) (fun _ h => by simp at h) d hgot
         rw [Atom.eq_of_beq hdef] at hd
         obtain ⟨w, hw⟩ := hd
         have hwty := Eval.typed hP hI hw (Env.typed_of_wellSorted hρ) Stack.typed_nil hty
@@ -507,12 +605,36 @@ mutual
             (checkProof_sound hP hI hlaws body _ _ hbody)
           intro ρ hρ hkl hh
           have := checkDeriv_sound
-            (C := ⟨P, s.vars, s.hyps, laws ++ locals.filter (·.untouched (fun i => i == k || gen.contains i))⟩)
-            hP hI hρ hh (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hkl L)) d hgot
+            (C := ⟨P, s.vars, s.hyps, laws ++ locals.filter (·.untouched (fun i => i == k || gen.contains i)), #[]⟩)
+            hP hI hρ hh (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hkl L)) (fun _ h => by simp at h) d hgot
           rw [Atom.eq_of_beq hd] at this
           exact this
         · cases hd
       · cases h
+    | .name t z d body, locals, s, h => by
+      simp only [checkProof] at h
+      split at h
+      · rename_i τ hty
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+        obtain ⟨⟨⟨⟨⟨hz, _⟩, ht⟩, hatoms⟩, hd⟩, hbody⟩ := h
+        split at hd
+        · rename_i got hgot
+          refine name_sound hP hI hty hz ht (fun A hA => List.all_eq_true.mp hatoms A hA) ?_
+            (checkProof_sound hP hI hlaws body _ _ hbody)
+          intro ρ hρ hl hh
+          have := checkDeriv_sound (C := ⟨P, s.vars, s.hyps, laws ++ locals, #[]⟩) hP hI hρ hh
+            (fun L hL => (List.mem_append.mp hL).elim (fun h => (hlaws L h).holdsAt ρ) (hl L)) (fun _ h => by simp at h) d hgot
+          rw [Atom.eq_of_beq hd] at this
+          exact this
+        · cases hd
+      · cases h
+    | .lemma L pL body, locals, s, h => by
+      simp only [checkProof, Bool.and_eq_true, List.all_eq_true] at h
+      obtain ⟨⟨⟨hown, hatoms⟩, hproof⟩, hbody⟩ := h
+      refine lemma_sound (fun i hi => ?_) (fun A hA => hatoms A hA)
+        (checkProof_sound hP hI hlaws pL _ _ hproof) (checkProof_sound hP hI hlaws body _ _ hbody)
+      have := hown i (by simpa using hi)
+      simpa using this
     | .theory k sh, locals, s, h => by
       intro ρ hρ _ hh
       simp only [checkProof, Bool.and_eq_true] at h
@@ -562,13 +684,16 @@ mutual
               rw [this] at hs; exact hs⟩
 end
 
--- every law of a module, checked in order, holds under its axioms
+-- every law of a module, checked in order, holds under its axioms, and there is a reading to hold of
 theorem checkLaws_sound {P : Program} {axioms laws : List Law} {proofs : List Proof}
     (h : checkLaws P axioms laws proofs = true) :
-    ∀ I : Interp, I.WellTyped P → (∀ a ∈ axioms, a.Holds P I) → ∀ law ∈ laws, law.Holds P I := by
-  intro I hI hax
+    (∃ I : Interp, I.WellTyped P) ∧
+      ∀ I : Interp, I.WellTyped P → (∀ a ∈ axioms, a.Holds P I) → ∀ law ∈ laws, law.Holds P I := by
   simp only [checkLaws, Bool.and_eq_true] at h
   obtain ⟨⟨hP, _⟩, hgo⟩ := h
+  refine ⟨Program.checkable_interp hP, ?_⟩
+  replace hP := Program.checkable_typed hP
+  intro I hI hax
   have go : ∀ (known : List Sequent), (∀ L ∈ known, L.Valid P I) → ∀ laws proofs,
       checkLaws.go P known laws proofs = true → ∀ law ∈ laws, law.Holds P I := by
     intro known hknown laws

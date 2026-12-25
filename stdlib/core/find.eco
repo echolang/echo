@@ -1,0 +1,294 @@
+/**
+ * Where one text first stands in another: what `string::view::find` runs, and the laws about it.
+ */
+
+namespace str;
+
+/**
+ * Whether `$needle`, which is not empty, stands at byte `$at` of `$t`.
+ */
+#[inline]
+function occurs(const string::view& $t, string::view $needle, usize $at) : bool
+{
+    return $at < $t->size && $t->byte($at) == $needle->byte(0)
+        && $needle->size <= $t->size - $at && $t->sub($at, $needle->size)->equals($needle);
+}
+
+/**
+ * The first place from `$end` on that holds the last byte of `$needle`, which is not empty, or
+ * `$t->size` when there is none.
+ */
+#[inline]
+function next_end(const string::view& $t, string::view $needle, usize $end) : usize
+{
+    return $t->index_of($needle->byte($needle->size - 1), $end);
+}
+
+/**
+ * The first place from `$from` on where `$needle` stands, or `$t->size` when there is none.
+ *
+ * `memchr` the last byte, reject on the first, then `memcmp`. A first-byte walk calls `memchr` once
+ * per common prefix; the last byte is the one a miss can prove in a single scan.
+ */
+#[inline]
+function find_from(const string::view& $t, string::view $needle, usize $from) : usize
+{
+    usize $m = $t->size;
+
+    if ($from >= $m) {
+        return $m;
+    }
+
+    if ($needle->size == 0) {
+        return $from;
+    }
+
+    if ($needle->size > $m - $from) {
+        return $m;
+    }
+
+    usize $back = $needle->size - 1;
+    usize $end = $from + $back;
+
+    while (true) {
+        law::decreases($m - $end);
+        law::invariant($back <= $end && $end <= $m);
+        law::invariant(first_from($t, $needle, $from) == first_from($t, $needle, $end - $back));
+
+        $end = next_end($t, $needle, $end);
+
+        if ($end >= $m) {
+            return $m;
+        }
+
+        if (occurs($t, $needle, $end - $back)) {
+            return $end - $back;
+        }
+
+        $end = $end + 1;
+    }
+
+    return $m;
+}
+
+// `$needle` stands at `$at`
+public law function stands(string::view $t, string::view $needle, usize $at) : bool
+{
+    return $at <= $t->size && $needle->size <= $t->size - $at && $t->sub($at, $needle->size) == $needle;
+}
+
+// the first place from `$at` on where it stands, the size where it does not
+law function first_from(string::view $t, string::view $needle, usize $at) : usize
+{
+    if ($at >= $t->size) {
+        return $t->size;
+    }
+
+    if (stands($t, $needle, $at)) {
+        return $at;
+    }
+
+    return first_from($t, $needle, $at + 1);
+}
+
+law of_a_sub(string $t, usize $at, usize $k, usize $j)
+    where $at <= $t->size(), $k <= $t->size() - $at, $j < $k
+    => $t->sub($at, $k)->byte($j) == $t->byte($at + $j);
+law stands::byte(string $t, string $n, usize $at, usize $j)
+    where stands($t, $n, $at), $j < $n->size()
+    => $t->byte($at + $j) == $n->byte($j)
+{ of_a_sub($t, $at, $n->size(), $j); }
+law stands::last(string $t, string $n, usize $at)
+    where $n->size() > 0, stands($t, $n, $at)
+    => $t->byte($at + ($n->size() - 1)) == $n->byte($n->size() - 1)
+{ stands::byte($t, $n, $at, $n->size() - 1); }
+
+law first_from::end(string $t, string $n, usize $at) where $at >= $t->size() => first_from($t, $n, $at) == $t->size();
+law stands::same(string $t, string $n, usize $i, usize $j) where $i == $j, !stands($t, $n, $j) => !stands($t, $n, $i);
+law first_from::here(string $t, string $n, usize $at)
+    where $at < $t->size(), stands($t, $n, $at)
+    => first_from($t, $n, $at) == $at;
+law first_from::next(string $t, string $n, usize $at)
+    where $at < $t->size(), !stands($t, $n, $at)
+    => first_from($t, $n, $at) == first_from($t, $n, $at + 1);
+law first_from::short(string $t, string $n, usize $at)
+    where $at <= $t->size(), $t->size() - $at < $n->size()
+    => first_from($t, $n, $at) == $t->size()
+{ law::decreases($t->size() - $at); if ($at < $t->size()) { first_from::short($t, $n, $at + 1); } }
+law first_from::inside(string $t, string $n, usize $at)
+    where $at <= $t->size()
+    => first_from($t, $n, $at) >= $at && first_from($t, $n, $at) <= $t->size()
+{
+    law::decreases($t->size() - $at);
+    if ($at < $t->size()) {
+        if (stands($t, $n, $at)) { first_from::here($t, $n, $at); }
+        else { first_from::next($t, $n, $at); first_from::inside($t, $n, $at + 1); }
+    } else { first_from::end($t, $n, $at); }
+}
+
+law first_from::found(string $t, string $n, usize $at)
+    where $at <= $t->size(), first_from($t, $n, $at) < $t->size()
+    => stands($t, $n, first_from($t, $n, $at))
+{
+    law::decreases($t->size() - $at);
+    if ($at < $t->size()) {
+        if (stands($t, $n, $at)) { first_from::here($t, $n, $at); }
+        else { first_from::next($t, $n, $at); first_from::found($t, $n, $at + 1); }
+    }
+}
+
+law first_from::first(string $t, string $n, usize $at, usize $i)
+    where $at <= $i, $i < first_from($t, $n, $at), $i < $t->size()
+    => !stands($t, $n, $i)
+{
+    law::decreases($t->size() - $at);
+    if (stands($t, $n, $at)) { first_from::here($t, $n, $at); }
+    else {
+        first_from::next($t, $n, $at);
+        if ($i > $at) { first_from::first($t, $n, $at + 1, $i); }
+        else { stands::same($t, $n, $i, $at); }
+    }
+}
+
+law index_at(string $t, uint8 $b, usize $i)
+    where $i < $t->size(), $t->byte($i) == $b
+    => $i == $t->view()->index_of($b, $i);
+law index_step(string $t, uint8 $b, usize $i, usize $r)
+    where $i < $t->size(), $t->byte($i) != $b, $r == $t->view()->index_of($b, $i + 1)
+    => $t->view()->index_of($b, $i) == $r;
+law index_after(string $t, uint8 $b, usize $i, usize $j)
+    where $i < $t->size(), $t->byte($i) != $b, $j == $i + 1
+    => $t->view()->index_of($b, $i) == $t->view()->index_of($b, $j)
+{ index_step($t, $b, $i, $t->view()->index_of($b, $i + 1)); }
+law index_inside(string $t, uint8 $b, usize $i) where $i <= $t->size() => $t->view()->index_of($b, $i) >= $i
+{
+    law::decreases($t->size() - $i);
+    if ($i < $t->size()) {
+        if ($t->byte($i) == $b) { index_at($t, $b, $i); }
+        else { index_after($t, $b, $i, $i + 1); index_inside($t, $b, $i + 1); }
+    }
+}
+law index_end(string $t, uint8 $b, usize $i) where $i >= $t->size() => $t->size() == $t->view()->index_of($b, $i);
+law index_below(string $t, uint8 $b, usize $i) where $t->view()->index_of($b, $i) < $t->size() => $i < $t->size()
+{ if ($i >= $t->size()) { index_end($t, $b, $i); } }
+law next_end::here(string $t, string $n, usize $end) where $n->size() > 0, $end < $t->size(), $t->byte($end) == $n->byte($n->size() - 1)
+    => next_end($t, $n, $end) == $end
+{ index_at($t, $n->byte($n->size() - 1), $end); }
+law next_end::later(string $t, string $n, usize $end, usize $next)
+    where $n->size() > 0, $end < $t->size(), $next == $end + 1, $t->byte($end) != $n->byte($n->size() - 1)
+    => next_end($t, $n, $end) == next_end($t, $n, $next)
+{ index_after($t, $n->byte($n->size() - 1), $end, $next); }
+law next_end::none(string $t, string $n, usize $end) where $n->size() > 0, $end >= $t->size() => next_end($t, $n, $end) == $t->size()
+{ index_end($t, $n->byte($n->size() - 1), $end); }
+law next_end::onward(string $t, string $n, usize $end) where $n->size() > 0, $end <= $t->size()
+    => $end <= next_end($t, $n, $end) && next_end($t, $n, $end) <= $t->size()
+{ index_inside($t, $n->byte($n->size() - 1), $end); }
+
+// no place between where a scan starts and where the last byte next stands
+law over_misses(string $t, string $n, usize $at, usize $end, usize $hit)
+    where $n->size() > 0, $n->size() <= $t->size(), $at <= $t->size(), $end == $at + ($n->size() - 1), $end <= $t->size(), $hit == next_end($t, $n, $end), $hit < $t->size()
+    => first_from($t, $n, $at) == first_from($t, $n, $hit - ($n->size() - 1))
+{
+    law::decreases($t->size() - $at);
+    if ($end == $t->size()) { next_end::none($t, $n, $end); }
+    else {
+        if ($t->byte($end) == $n->byte($n->size() - 1)) { next_end::here($t, $n, $end); }
+        else {
+            if (stands($t, $n, $at)) { stands::last($t, $n, $at); }
+            else {
+                first_from::next($t, $n, $at);
+                next_end::later($t, $n, $end, $end + 1);
+                over_misses($t, $n, $at + 1, $end + 1, $hit);
+            }
+        }
+    }
+}
+law over_nothing(string $t, string $n, usize $at, usize $end)
+    where $n->size() > 0, $n->size() <= $t->size(), $at <= $t->size(), $end == $at + ($n->size() - 1), $end <= $t->size(), next_end($t, $n, $end) == $t->size()
+    => first_from($t, $n, $at) == $t->size()
+{
+    law::decreases($t->size() - $at);
+    if ($end == $t->size()) { first_from::short($t, $n, $at); }
+    else {
+        if ($t->byte($end) == $n->byte($n->size() - 1)) { next_end::here($t, $n, $end); }
+        else {
+            if (stands($t, $n, $at)) { stands::last($t, $n, $at); }
+            else {
+                first_from::next($t, $n, $at);
+                next_end::later($t, $n, $end, $end + 1);
+                over_nothing($t, $n, $at + 1, $end + 1);
+            }
+        }
+    }
+}
+law next_end::passes_none(string $t, string $n, usize $end)
+    where $n->size() > 0, $n->size() <= $t->size(), $n->size() - 1 <= $end, $end <= $t->size()
+    => (next_end($t, $n, $end) < $t->size() ==> first_from($t, $n, $end - ($n->size() - 1)) == first_from($t, $n, next_end($t, $n, $end) - ($n->size() - 1)))
+        && (next_end($t, $n, $end) == $t->size() ==> first_from($t, $n, $end - ($n->size() - 1)) == $t->size())
+{
+    if (next_end($t, $n, $end) < $t->size()) { over_misses($t, $n, $end - ($n->size() - 1), $end, next_end($t, $n, $end)); }
+    else { next_end::onward($t, $n, $end); over_nothing($t, $n, $end - ($n->size() - 1), $end); }
+}
+law occurs_differs(string $t, string $n, usize $at)
+    where $n->size() > 0, $at <= $t->size(), $n->size() <= $t->size() - $at, $t->byte($at) != $n->byte(0)
+    => !stands($t, $n, $at)
+{ if (stands($t, $n, $at)) { stands::byte($t, $n, $at, 0); } }
+law occurs_stands(string $t, string $n, usize $at)
+    where $n->size() > 0, $at <= $t->size()
+    => occurs($t, $n, $at) == stands($t, $n, $at)
+{
+    if ($at == $t->size()) { }
+    else { if ($t->byte($at) != $n->byte(0)) { if ($n->size() <= $t->size() - $at) { occurs_differs($t, $n, $at); } } }
+}
+law occurs_found(string $t, string $n, usize $at)
+    where $n->size() > 0, $at <= $t->size(), occurs($t, $n, $at)
+    => first_from($t, $n, $at) == $at
+{ occurs_stands($t, $n, $at); first_from::here($t, $n, $at); }
+law occurs_passes(string $t, string $n, usize $at)
+    where $n->size() > 0, $at <= $t->size(), !occurs($t, $n, $at)
+    => first_from($t, $n, $at) == first_from($t, $n, $at + 1)
+{ occurs_stands($t, $n, $at); if ($at < $t->size()) { first_from::next($t, $n, $at); } }
+law occurs::tells(string $t, string $n, usize $at) where $n->size() > 0, $at <= $t->size()
+    => (occurs($t, $n, $at) ==> first_from($t, $n, $at) == $at) && (occurs($t, $n, $at) || first_from($t, $n, $at) == first_from($t, $n, $at + 1)) && ($at == $t->size() ==> first_from($t, $n, $at) == $at)
+{ if ($at == $t->size()) { first_from::end($t, $n, $at); } if (occurs($t, $n, $at)) { occurs_found($t, $n, $at); } else { occurs_passes($t, $n, $at); } }
+law first_from::nothing(string $t, string $n, usize $from) where $n->size() == 0, $from < $t->size() => first_from($t, $n, $from) == $from
+{ first_from::here($t, $n, $from); }
+law find_from::is_first(string $t, string $n, usize $from) where $from <= $t->size() => find_from($t, $n, $from) == first_from($t, $n, $from)
+{
+    if ($from == $t->size()) { first_from::end($t, $n, $from); }
+    else {
+        if ($n->size() == 0) { first_from::nothing($t, $n, $from); }
+        else { if ($n->size() > $t->size() - $from) { first_from::short($t, $n, $from); } }
+    }
+}
+
+law find_from::tells(string $t, string $n, usize $from) where $from <= $t->size()
+    => find_from($t, $n, $from) <= $t->size()
+        && (find_from($t, $n, $from) < $t->size() ==> $from <= find_from($t, $n, $from) && stands($t, $n, find_from($t, $n, $from)))
+{
+    find_from::is_first($t, $n, $from);
+    first_from::inside($t, $n, $from);
+    if (first_from($t, $n, $from) < $t->size()) { first_from::found($t, $n, $from); }
+}
+law find_reads(string $t, string $n) => $t->find($n) == first_from($t, $n, 0) { find_from::is_first($t, $n, 0); }
+law find_reads_from(string $t, string $n, usize $from) where $from <= $t->size() => $t->find($n, $from) == first_from($t, $n, $from)
+{ find_from::is_first($t, $n, $from); }
+
+/**
+ * What `find` answers: a place the needle stands at, none before it holding one, and the size only
+ * where there is none.
+ */
+public law find_stands(string $t, string $n) where $t->find($n) < $t->size() => stands($t, $n, $t->find($n))
+{ find_reads($t, $n); first_from::found($t, $n, 0); }
+public law find_is_first(string $t, string $n, usize $i) where $i < $t->find($n), $i < $t->size() => !stands($t, $n, $i)
+{ find_reads($t, $n); first_from::first($t, $n, 0, $i); }
+public law find_from_stands(string $t, string $n, usize $from) where $from <= $t->size(), $t->find($n, $from) < $t->size()
+    => $t->find($n, $from) >= $from && stands($t, $n, $t->find($n, $from))
+{ find_reads_from($t, $n, $from); first_from::found($t, $n, $from); first_from::inside($t, $n, $from); }
+public law find_from_is_first(string $t, string $n, usize $from, usize $i)
+    where $from <= $i, $i < $t->find($n, $from), $i < $t->size()
+    => !stands($t, $n, $i)
+{ find_reads_from($t, $n, $from); first_from::first($t, $n, $from, $i); }
+public law contains_agrees(string $t, string $n) => $t->contains($n) == ($t->find($n) < $t->size());
+public law contains_every_place(string $t, string $n, usize $i) where $i < $t->size(), stands($t, $n, $i) => $t->contains($n)
+{ contains_agrees($t, $n); if ($t->find($n) >= $t->size()) { find_is_first($t, $n, $i); } }

@@ -183,6 +183,10 @@ namespace AST
         std::string constraint_spelling;
     };
 
+    // the interface's own type parameters bound to the arguments the conformance spelled out: `contract::iterable<int32>`
+    // binds `T` to `int32`. empty for a non-generic one, and only half of what `conformance_bindings` answers
+    TypeSubstitution interface_parameter_substitution(const ValueType &interface);
+
     ConformanceBinding conformance_bindings(
         const ComplexType *ct, const ValueType &interface, TypeRegistry &types);
 
@@ -242,6 +246,17 @@ namespace AST
         const ComplexType *ct,
         const ValueType &interface,
         TypeRegistry &types
+    );
+
+    // **which free operator answers an operator requirement** of `interface` for `ct`: the one search
+    // first_unmet_requirement makes, over the overload set the type's own operations are found from.
+    // null where none does; a template where the answer is one
+    const FunctionDeclNode *operator_answer(
+        const ComplexType *ct,
+        const ValueType &interface,
+        const FunctionDeclNode &requirement,
+        TypeRegistry &types,
+        const FunctionRegistry &functions
     );
 
     // the interface whose default has `receiver` as its `$this`, or empty

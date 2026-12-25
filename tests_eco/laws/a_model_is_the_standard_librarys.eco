@@ -1,6 +1,6 @@
 // a law reads a modelled container through its model and never through its body, so only the
 // standard library may give a type one: a program naming a `law::` model is refused
-struct bag : law::fixed_sequence
+struct bag : law::fixed_sequence<int32>
 {
     int32 $n;
 
@@ -12,6 +12,21 @@ struct bag : law::fixed_sequence
     const function empty() : bool
     {
         return false;
+    }
+
+    const function get(usize $index) : int32
+    {
+        return $this->n;
+    }
+
+    function at(usize $index) : int32&
+    {
+        return $this->n;
+    }
+
+    const function at(usize $index) : const int32&
+    {
+        return $this->n;
     }
 }
 

@@ -64,10 +64,9 @@ public struct box<T>
     }
 
     /**
-     * Destroys the payload, then frees the allocation.
+     * Frees the allocation, then destroys the payload, which finds this box empty.
      *
-     * `take()` has already done both and left `$data` null, so a second pass is a no-op. The
-     * `needs_destruction` guard keeps `box<int32>` from walking a slot that owns nothing.
+     * `take()` has already done both and left `$data` null, so a second pass is a no-op.
      */
     destructor()
     {
@@ -75,11 +74,11 @@ public struct box<T>
             return;
         }
 
-        const if (mem::needs_destruction<T>()) {
-            T $gone = mem::take<T>($this->data:$[0]);
-        }
+        // the payload ends last, when nothing names its slot any more
+        T $gone = mem::take<T>($this->data:$[0]);
 
         mem::free<T>($this->data);
+        $this->data:$ = null;
     }
 
     /**

@@ -53,6 +53,15 @@ namespace AST
             return implicit_conversion_for(argument, nullptr, expected) != nullptr;
         }
 
+        // `&$object` for a parameter already bound to a `weak` of its class
+        bool lends_what_is_bound_weak(const ValueType &param, const ValueType &argument, const TypeSubstitution &bindings)
+        {
+            const ValueType *bound = param.is_type_param() ? bindings.lookup(param.get_type_param()) : nullptr;
+
+            return bound != nullptr && bound->is_weak() && argument.is_pointer() && !argument.is_nullable()
+                && ValueType::make_mutable(argument.pointee()) == ValueType::make_mutable(bound->weak_target());
+        }
+
         bool substitutions_agree(const TypeSubstitution &a, const TypeSubstitution &b)
         {
             if (a.size() != b.size()) {
@@ -585,6 +594,10 @@ namespace AST
                     return;
                 }
 
+                if (lends_what_is_bound_weak(tmpl->args[i]->type(), argument_type, result.bindings)) {
+                    return;
+                }
+
                 // what the receiver has already decided, kept across this argument's unification.
                 // taken as a copy rather than asked of `covers` afterwards, because a nested
                 // application binds several parameters in one descent
@@ -762,6 +775,15 @@ namespace AST
             } else if (unbound == nullptr) {
                 unbound = param;
             }
+        }
+
+        // a receiver nobody has typed yet says what its owner's parameters are, and not an argument
+        const bool waits_for_receiver = !finalizing && tmpl->has_receiver() && tmpl->inherited_type_param_count > 0
+            && !argument_types.empty() && is_undetermined_type(argument_types[0]);
+
+        if (waits_for_receiver) {
+            undecided = undecided != nullptr ? undecided : tmpl->type_parameters[0];
+            unresolved_index = 0;
         }
 
         // parameter constraints and `where` clauses, one walk. a pending atom is not a

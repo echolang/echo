@@ -1,11 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -103,6 +105,44 @@ TEST_CASE("run_capturing still reports a clean exit", "[subprocess]")
     REQUIRE(result.output == "hi");
 #endif
 }
+
+#if !defined(_WIN32)
+TEST_CASE("a captured child inherits no pipe of another thread's capture", "[subprocess]")
+{
+    constexpr int k_threads = 6;
+    constexpr int k_rounds = 25;
+    // every descriptor past the three it was given that a child can name
+    const std::vector<std::string> open_descriptors {
+        "/bin/sh", "-c", "for fd in 3 4 5 6 7 8 9; do (: <&$fd) 2>/dev/null && printf $fd; done"
+    };
+    const std::string alone = Compiler::run_captured(open_descriptors).stdout_text;
+    std::atomic<int> inherited { 0 };
+    std::vector<std::thread> threads;
+
+    // each sleeper is forked while the short captures open their pipes
+    for (int i = 0; i < k_threads; i++) {
+        threads.emplace_back([] {
+            for (int round = 0; round < 4; round++) {
+                (void)Compiler::run_captured({ "/bin/sleep", "1" });
+            }
+        });
+
+        threads.emplace_back([&] {
+            for (int round = 0; round < k_rounds; round++) {
+                if (Compiler::run_captured(open_descriptors).stdout_text != alone) {
+                    inherited++;
+                }
+            }
+        });
+    }
+
+    for (std::thread &thread : threads) {
+        thread.join();
+    }
+
+    REQUIRE(inherited == 0);
+}
+#endif
 
 TEST_CASE("run_capturing kills a hung pipeline, not only the shell", "[subprocess]")
 {

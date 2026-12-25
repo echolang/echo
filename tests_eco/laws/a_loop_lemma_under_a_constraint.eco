@@ -1,0 +1,35 @@
+// a loop calling a requirement inside the domain its constraint states: its lemma is shown only with that
+// law known, and is known to the law that assumed it
+interface Stepper<S>
+{
+    function step(usize $n) : void;
+
+    law steps(S $s, usize $n) where $n > 0 => law::defined($s->step($n));
+}
+
+function stepped<C: Stepper<C>>(C $s, usize $rounds) : C
+{
+    usize $i = 0;
+
+    while ($i < $rounds) {
+        law::invariant($i <= $rounds);
+        $s->step($i + 1);
+        $i = $i + 1;
+    }
+
+    return $s;
+}
+
+law stepped::ends<C: Stepper<C>>(C $s, usize $rounds) where $rounds < 1000 => law::defined(stepped<C>($s, $rounds));
+
+struct Tenths : Stepper<Tenths>
+{
+    public uint8 $x;
+
+    public function step(usize $n) : void
+    {
+        $this->x = $this->x + ((10 / $n) as uint8);
+    }
+}
+
+echo stepped(Tenths(1), 3)->x;

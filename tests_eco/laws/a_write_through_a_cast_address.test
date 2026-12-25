@@ -1,0 +1,111 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_write_through_a_cast_address.eco::same::kept
+unprovable  main/a_write_through_a_cast_address.eco::called::kept
+unprovable  main/a_write_through_a_cast_address.eco::lent::kept
+unprovable  main/a_write_through_a_cast_address.eco::held::kept
+unprovable  main/a_write_through_a_cast_address.eco::element::kept
+unprovable  main/a_write_through_a_cast_address.eco::copied::kept
+unprovable  main/a_write_through_a_cast_address.eco::wide::one
+0 laws proven, 7 not proven
+[error] LawReachesUnprovable  a_write_through_a_cast_address.eco:81:5
+
+  The law 'same::kept' cannot be checked: it reaches a 'uint32&' read as a 'ptr<uint8>' in 'same'.
+
+  80 | 
+  81 | law same::kept() => same() == 7;
+     :     ^^^^
+  82 | law called::kept() => called() == 7;
+
+  16 |     uint32 $v = 7;
+  17 |     ptr<uint8> $p = ptr<uint8>(&$v);
+     :                     --- reached here
+  18 |     $p:$[0] = 1;
+
+[error] LawReachesUnprovable  a_write_through_a_cast_address.eco:82:5
+
+  The law 'called::kept' cannot be checked: it reaches a call whose result is not used, which can only be there for an effect in 'called'.
+
+  81 | law same::kept() => same() == 7;
+  82 | law called::kept() => called() == 7;
+     :     ^^^^^^
+  83 | law lent::kept() => lent() == 7;
+
+  37 |     uint32 $v = 7;
+  38 |     poke(ptr<uint8>(&$v));
+     :     ---- reached here
+  39 |     return $v;
+
+[error] LawReachesUnprovable  a_write_through_a_cast_address.eco:83:5
+
+  The law 'lent::kept' cannot be checked: it reaches a 'uint32&' read as a 'ptr<uint8>' in 'poke_borrow'.
+
+  82 | law called::kept() => called() == 7;
+  83 | law lent::kept() => lent() == 7;
+     :     ^^^^
+  84 | law held::kept() => held() == 7;
+
+  29 | {
+  30 |     ptr<uint8> $p = ptr<uint8>(&$v);
+     :                     --- reached here
+  31 |     $p:$[0] = 1;
+
+[error] LawReachesUnprovable  a_write_through_a_cast_address.eco:84:5
+
+  The law 'held::kept' cannot be checked: it reaches a write through the borrow '$h' holds, which changes storage another value owns in 'held'.
+
+  83 | law lent::kept() => lent() == 7;
+  84 | law held::kept() => held() == 7;
+     :     ^^^^
+  85 | law element::kept() => element() == 7;
+
+  52 |     Holder $h = Holder(ptr<uint8>(&$v));
+  53 |     $h->at:$[0] = 1;
+     :                 - reached here
+  54 |     return $v;
+
+[error] LawReachesUnprovable  a_write_through_a_cast_address.eco:85:5
+
+  The law 'element::kept' cannot be checked: it reaches a 'ptr<uint32>' read as a 'ptr<uint8>' in 'element'.
+
+  84 | law held::kept() => held() == 7;
+  85 | law element::kept() => element() == 7;
+     :     ^^^^^^^
+  86 | law copied::kept() => copied() == 7;
+
+  59 |     array<uint32> $a = [7, 8];
+  60 |     ptr<uint8> $p = $a->data() as ptr<uint8>;
+     :                                -- reached here
+  61 |     $p:$[0] = 1;
+
+[error] LawReachesUnprovable  a_write_through_a_cast_address.eco:86:5
+
+  The law 'copied::kept' cannot be checked: it reaches a call whose result is not used, which can only be there for an effect in 'copied'.
+
+  85 | law element::kept() => element() == 7;
+  86 | law copied::kept() => copied() == 7;
+     :     ^^^^^^
+  87 | law wide::one() => wide() == 1;
+
+  68 |     uint32 $w = 1;
+  69 |     mem::copy<uint8>(ptr<uint8>(&$v), ptr<uint8>(&$w), 4);
+     :          ---- reached here
+  70 |     return $v;
+
+[error] LawReachesUnprovable  a_write_through_a_cast_address.eco:87:5
+
+  The law 'wide::one' cannot be checked: it reaches a 'Pair&' read as a 'ptr<int64>' in 'wide'.
+
+  86 | law copied::kept() => copied() == 7;
+  87 | law wide::one() => wide() == 1;
+     :     ^^^^
+  88 | 
+
+  76 |     Pair $pair = Pair(1, 1);
+  77 |     ptr<int64> $p = ptr<int64>(&$pair);
+     :                     --- reached here
+  78 |     return $p:$[0];
+
+7 errors, nothing was compiled.

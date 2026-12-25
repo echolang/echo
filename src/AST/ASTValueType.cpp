@@ -4,6 +4,7 @@
 #include "eco.h"
 
 #include "AST/ASTCFunction.h"
+#include "AST/ASTExternInterface.h"
 #include "AST/ASTNamespace.h"
 #include "AST/ASTTypeParam.h"
 #include "AST/VarDeclNode.h"
@@ -778,7 +779,16 @@ void AST::TypeRegistry::derive_instantiation(
     // a self-referential argument comes back through get_or_create_instantiation, finds this instance
     // in the cache mid-build and reads it as stale. without this the pair would recurse until the stack
     // ran out; with it the inner call hands back the in-progress instance and the outer one finishes
-    if (!_deriving.insert(inst).second) {
+    if (_growing.count(tmpl) != 0 || !_deriving.insert(inst).second) {
+        return;
+    }
+
+    // `G<T>` that holds a `G<G<T>>` asks for the next one while each is made
+    const auto open = std::count_if(_deriving.begin(), _deriving.end(), [&](const ComplexType *one) { return one->template_ref == tmpl; });
+
+    if (open > MAX_OPEN_INSTANTIATIONS) {
+        _growing.insert(tmpl);
+        _deriving.erase(inst);
         return;
     }
 
@@ -795,6 +805,7 @@ void AST::TypeRegistry::derive_instantiation(
     // the case table grows while a payload type intern is in flight. a cache hit that
     // refreshed properties and left the intern-time snapshot would lay heap fields out
     // as inline overlay
+    inst->layout_changes();
     inst->_enum_cases = tmpl->_enum_cases;
     inst->enum_backing = tmpl->enum_backing;
     inst->enum_backing_refused = tmpl->enum_backing_refused;
@@ -996,6 +1007,26 @@ std::string AST::enum_case_construction_refusal(const ValueType &owner, const st
         "The leftover case of '{}' cannot be built by name - it is whatever integer is not one of "
         "the named cases. Use '{}::from(...)'.",
         peeled.get_type_desciption(), peeled.get_type_desciption());
+}
+
+std::string AST::compiler_slot_refusal(const std::string &name)
+{
+    // `__c0_` and `__s0_`: enum_payload_property_name and extern_slot_property_name
+    const size_t digits = name.rfind("__c", 0) == 0 || name.rfind("__s", 0) == 0
+        ? name.find_first_not_of("0123456789", 3)
+        : std::string::npos;
+    const bool numbered = digits != std::string::npos && digits > 3 && name[digits] == '_';
+
+    if (!numbered && name != k_enum_tag_name && name != k_optional_has_name && name != k_optional_value_name
+        && name != k_extern_image_property) {
+        return "";
+    }
+
+    return fmt::format(
+        "'{}' is a name the compiler keeps for itself. An enum is read with 'match' or 'value()', and a value "
+        "that may be absent with 'guard', '??' or '?->'.",
+        name
+    );
 }
 
 std::string AST::enum_payload_property_name(size_t case_ordinal, const std::string &field_name)

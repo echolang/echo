@@ -1,0 +1,70 @@
+// a stop whose condition has no value stopped nothing: a release build goes on with whatever it reads
+struct Gate
+{
+    internal int32 $m;
+
+    law small() => 0 <= $this->m && $this->m < 100;
+
+    constructor() { $this->m = 0; }
+
+    function by_a_shift(uint8 $a, uint8 $n) : void { if ($a << $n == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+    function by_a_division(int32 $a, int32 $n) : void { if ($a / $n == 0) { die('no'); } if ($n == 0) { $this->m = 5000; } }
+    function by_an_operand(uint8 $a, uint8 $n) : void { if ($a > 200 && $a << $n == 0) { die('no'); } if ($a > 200 && $n >= 8) { $this->m = 5000; } }
+    function by_a_callee(uint8 $a, uint8 $n) : void { if (shifted($a, $n) == 0) { std::env::exit(1); } if ($n >= 8) { $this->m = 5000; } }
+    function in_a_callee(uint8 $a, uint8 $n) : void { uint8 $x = kept($a, $n); if ($n >= 8) { $this->m = 5000; } }
+    function by_a_loop(uint8 $a, uint8 $n) : void { if (summed($a, $n) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+    function in_an_arm(uint8 $a, uint8 $n) : void { $this->m = match (picked($a << $n)) { .on => 1, .off => die('no') }; if ($n >= 8) { $this->m = 5000; } }
+    function past_an_assertion(int32 $n) : void { assert($n < 8); if (!($n < 8)) { $this->m = 5000; } if ($n == 3) { die('no'); } }
+    function by_its_own_answer(uint8 $a, uint8 $n) : void { if (halved($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+    function by_a_cycle(uint8 $a, uint8 $n) : void { if (there($a, $n, 2) == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+
+    function where_it_has_one(uint8 $a, uint8 $n) : void { if ($n >= 8) { die('far'); } if ($a << $n == 0) { die('no'); } $this->m = 5; }
+    function where_it_is_asked(uint8 $a, uint8 $n) : void { if ($n >= 8 || $a << $n == 0) { die('no'); } if ($n >= 8) { $this->m = 5000; } }
+}
+
+enum Way { case on; case off; }
+
+function picked(uint8 $n) : Way { if ($n == 0) { return .off; } return .on; }
+function shifted(uint8 $a, uint8 $n) : uint8 { return $a << $n; }
+function kept(uint8 $a, uint8 $n) : uint8 { if ($a << $n == 0) { die('no'); } return $a; }
+
+function summed(uint8 $a, uint8 $n) : uint8
+{
+    uint8 $sum = 0;
+    for (uint8 $i = 0; $i < 3; $i++) { $sum = $sum | ($a << $n); }
+    return $sum;
+}
+
+function halved(uint8 $a, uint8 $n, uint8 $depth) : uint8
+{
+    if ($depth == 0) { return $a << $n; }
+    $below = halved($a, $n, $depth - 1);
+    return 100 / $below;
+}
+
+function there(uint8 $a, uint8 $n, uint8 $depth) : uint8 { if ($depth == 0) { return $a << $n; } return back($a, $n, $depth - 1); }
+function back(uint8 $a, uint8 $n, uint8 $depth) : uint8 { if ($depth == 0) { return $a << $n; } return there($a, $n, $depth - 1); }
+
+// the same at a carrier and at a type
+struct Held<T>
+{
+    internal int32 $m;
+    internal T $v;
+
+    law small() => 0 <= $this->m && $this->m < 100;
+
+    constructor(T $v, uint8 $a, uint8 $n)
+    {
+        $this->m = 0;
+        $this->v = $v;
+        if ($a << $n == 0) { die('no'); }
+        if ($n >= 8) { $this->m = 5000; }
+    }
+
+    const function get() : int32 { return $this->m; }
+}
+
+law Held::get::small<T>(Held<T> $c) => $c->get() < 100;
+
+$held = Held<string>('a', 5, 1);
+echo $held->get();

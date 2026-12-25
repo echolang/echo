@@ -84,14 +84,14 @@ function branched(bool $c) : usize
     return 0;
 }
 
-// **an arm that rejoins is.** the inner `return` sits one branch deeper than the declaration, so a
-// hand-over there would leave the fall-through path with nothing to destroy the buffer. copied instead
-function rejoining(bool $c) : usize
+// **however deep it lies.** the `return` leaves, so what the fall-through still has to end is a
+// question of the paths that do fall through
+function rejoining(bool $c, bool $d) : usize
 {
     Buffer $a = Buffer(6);
 
     if ($c) {
-        if ($c) {
+        if ($d) {
             return tag_of($a);
         }
 
@@ -114,5 +114,9 @@ echo branched(true);
 echo branched(false);
 echo 0;
 
-echo rejoining(true);
+echo rejoining(true, true);
+echo 0;
+echo rejoining(true, false);
+echo 0;
+echo rejoining(false, true);
 echo 99;

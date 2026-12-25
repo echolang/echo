@@ -1,0 +1,14 @@
+// `S(mv $l)` where the field may be absent: the value is wrapped, and it is still the whole of `$l` that moves
+
+struct Config
+{
+    public array<int32>? $sizes;
+    public string? $name;
+}
+
+array<int32> $l = [1, 2, 3];
+string $s = 'a name on the heap'->concat('!');
+$c = Config(mv $l, mv $s);
+
+echo $c->sizes?->count() ?? 0;
+echo $c->name ?? 'none';

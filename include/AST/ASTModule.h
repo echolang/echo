@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -62,6 +63,10 @@ namespace AST
         // symbol: nothing resolves to one, so there is no set to join and no lookup to serve - only a list
         // to walk. The driver is the only reader
         std::vector<TestDeclaration> tests;
+
+        // each test and law the body pass read, from its first token to one past its last: what
+        // Parser::misread_declarations holds the token filter's own scan against
+        std::map<size_t, size_t> droppable_read;
 
         // **the modules this module can see**: itself, the standard library and the closure of its
         // dependencies, filled before the parse. AST::Reach is the reader: a declaration of a module
@@ -124,6 +129,13 @@ namespace AST
         // included. written by AST::retire_laws
         bool checks_laws = false;
 
+        // is this framework's code out of sight of the laws being checked. AST::UnseenCode is the one writer
+        bool code_unseen = false;
+
+        // the carriers minted for the type parameters declared here, the registry owning each.
+        // AST::law_carrier_of is the one writer and the one reader
+        std::vector<ComplexType *> law_carriers;
+
         // does this build link the module's cached object rather than emit one. its object-private
         // bodies are then dormant - AST::body_is_dormant - and no semantic pass walks them. written
         // by the driver, before the semantic passes, from the plan that served the object
@@ -181,20 +193,22 @@ namespace AST
             }
         };
 
-        // applied to the tokens `file` just contributed, before its slice is measured. `from` is the index
-        // the file started at, so the range is always the tail of the collection - which is what makes
-        // dropping tokens inside it safe: no earlier file's slice can move.
+        // applied to the tokens `file` just contributed, `[from, end)`, and to nothing before them: dropping
+        // from the tail moves no earlier file's slice.
         //
         // false with a refusal stops the tokenization. See
         // Parser::filter_conditional_tokens, the only implementation
         //
         // a **callback** rather than a call, because *what* may be dropped is a Parser question and this is
         // AST. The one thing owned here is the ordering: the slice is taken after the filter, never before
-        typedef std::function<bool(
-            TokenCollection &tokens, size_t from, TokenFilterRefusal &out)>
-            TokenFilter;
+        typedef std::function<bool(TokenCollection &tokens, size_t from, TokenFilterRefusal &out)> TokenFilter;
 
         TokenizedFile tokenize(Lexer &lexer, File &file, const TokenFilter &filter = nullptr);
+
+        // the two halves of it: a file's tokens behind those of `into`, which touches nothing of the module,
+        // and the slice of the module's own tokens that is the file's
+        static void lex(Lexer &lexer, File &file, TokenCollection &into, const TokenFilter &filter = nullptr);
+        TokenizedFile add_tokenized(File &file, size_t start, size_t end);
 
         bool is_owner_of(const TokenReference &tokenref) const {
             return tokenref.belongs_to(tokens);

@@ -1,0 +1,10 @@
+// a law no visibility word marks is its module's own: a proof in another module cannot name it
+function quad(uint32 $x) : uint32
+{
+    return lawlib::twice($x) + lawlib::twice($x);
+}
+
+law quad::sums(uint32 $x) => quad($x) == lawlib::twice($x) + lawlib::twice($x)
+{
+    lawlib::twice::sums($x);
+}

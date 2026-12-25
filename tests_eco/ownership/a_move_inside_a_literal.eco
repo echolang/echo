@@ -1,0 +1,44 @@
+// a literal and an interpolation are built ahead of the statement they are written in. what is moved into one
+// is there until that is given away, and what was read before the move was read in time
+struct Doc { public string $title; public array<string> $lines; }
+class Eater { public int32 $n = 0; function eat(Doc $d) : string { { $q = mv $d; } return "e"; } }
+function big(int64 $n) : string { return str::from(1000000000000000000 + $n); }
+function mk(int64 $n) : Doc { return Doc(big($n), [big($n + 1), big($n + 2)]); }
+function eats<T>(T $o) : string { { $q = mv $o; } $a = [big(7), big(8), big(9)]; return "e"; }
+function lent(const string& $a, const array<Doc>& $b) : string { return "{$a}|{$b[0]->title}"; }
+function given(const string& $a, array<Doc> $b) : string { { $q = mv $b; } $z = [big(7), big(8)]; return $a; }
+function both(const string& $a, string $b) : string { return "{$a}|{$b}"; }
+
+function go() : void
+{
+    $x = mk(10);
+    const string& $line = &$x->lines[0];
+    echo lent($line, [mv $x]);
+
+    $y = mk(20);
+    const string& $of_y = &$y->lines[0];
+    echo given($of_y, [mv $y]);
+
+    $z = mk(30);
+    const string& $of_z = &$z->lines[0];
+    echo both($of_z, eats([[mv $z]]));
+
+    $eater = Eater();
+    $v = mk(40);
+    const string& $of_v = &$v->lines[0];
+    echo both($of_v, "{$eater->eat(mv $v)}-");
+
+    $w = mk(50);
+    const string& $of_w = &$w->lines[0];
+    $read = [$of_w, eats(mv $w)];
+    echo $read[0];
+
+    $u = mk(60);
+    $other = mk(70);
+    const string& $apart = &$other->title;
+    $list = [eats(mv $u), $apart];
+    echo "{$list[1]}{$eater->eat(mk(80))}{$apart}";
+}
+
+go();
+echo mem::live_allocations();

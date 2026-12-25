@@ -1,0 +1,51 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_view_is_not_a_snapshot.eco::stale::first
+unprovable  main/a_view_is_not_a_snapshot.eco::total::three
+unprovable  main/a_view_is_not_a_snapshot.eco::handed::first
+0 laws proven, 3 not proven
+[error] LawReachesUnprovable  a_view_is_not_a_snapshot.eco:14:5
+
+  The law 'stale::first' cannot be checked: it reaches a write to '$s' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'stale'.
+
+  13 | 
+  14 | law stale::first() => stale() == 97;
+     :     ^^^^^
+  15 | 
+
+   8 |     string::view $v = $s->view();
+   9 |     $s->clear();
+     :         ----- reached here
+  10 |     $s->push(120);
+
+[error] LawReachesUnprovable  a_view_is_not_a_snapshot.eco:28:5
+
+  The law 'total::three' cannot be checked: it reaches a write to '$a' while a 'foreach' over it runs, which a law would read as what it held before in 'total'.
+
+  27 | 
+  28 | law total::three(array<int32> $a) where $a->count() == 2 && $a[0] == 1 && $a[1] == 2 => total($a) == 3;
+     :     ^^^^^
+  29 | 
+
+  21 |         $s = $s + $x;
+  22 |         $a[1] = 100;
+     :               - reached here
+  23 |     }
+
+[error] LawReachesUnprovable  a_view_is_not_a_snapshot.eco:43:5
+
+  The law 'handed::first' cannot be checked: it reaches a call to 'grow_then_read', which writes through '$s' and is handed something else that names it in 'handed'.
+
+  42 | 
+  43 | law handed::first() => handed() == 97;
+     :     ^^^^^^
+  44 | 
+
+  39 |     string $s = 'ab';
+  40 |     return grow_then_read($s, $s->view());
+     :            -------------- reached here
+  41 | }
+
+3 errors, nothing was compiled.

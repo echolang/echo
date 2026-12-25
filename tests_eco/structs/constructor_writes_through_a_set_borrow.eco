@@ -1,0 +1,7 @@
+// once the borrow is seated, a plain write goes through it
+struct All { public static int32 $n = 1; }
+
+struct Seated { public int32& $r; constructor(int32 $v) { $this->r = &All::$n; $this->r = $v; } }
+
+$a = Seated(5);
+echo $a->r + All::$n;

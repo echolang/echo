@@ -1,0 +1,11 @@
+flags: --track-allocations
+
+--- OUT --->
+14
+20
+-7
+2.500000
+error: unexpected ')' at 4
+error: division by zero
+121
+live 0

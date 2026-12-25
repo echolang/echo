@@ -1,0 +1,30 @@
+mode: prove
+expect: fail
+flags: --audit
+
+--- OUT --->
+proven  main/a_failing_run_lists_what_proved.eco::add::commutes
+refuted  main/a_failing_run_lists_what_proved.eco::add::is_a_difference
+1 law proven, 1 not proven
+
+axioms
+proven under axioms
+proven of every type that keeps
+vacuous
+premises not shown satisfiable
+waived
+specifications
+  37808da9948a7a18  main/a_failing_run_lists_what_proved.eco::add::commutes  verifies add
+  38e28cf3dfd35bb1  main/a_failing_run_lists_what_proved.eco::add::is_a_difference  verifies add
+[error] LawRefuted  a_failing_run_lists_what_proved.eco:4:5
+
+  The law 'add::is_a_difference' is false.
+
+  3 | 
+  4 | law add::is_a_difference(int32 $a, int32 $b) => add($a, $b) == $a - $b;
+    :     ^^^
+  5 | 
+
+  note: it fails for $a = 0, $b = 1
+
+1 error, nothing was compiled.

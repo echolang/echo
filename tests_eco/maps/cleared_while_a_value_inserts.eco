@@ -1,0 +1,11 @@
+// what a destructor puts into the map while it is cleared is ended too
+struct Table { static map<int32, Entry> $all = []; static int32 $live = 0; }
+class Entry {
+    public bool $last;
+    constructor(bool $last) { $this->last = $last; Table::$live = Table::$live + 1; }
+    destructor() { Table::$live = Table::$live - 1; if ($this->last) { return; } int32 $i = 0; while ($i < 20) { Table::$all[$i] = Entry(true); $i = $i + 1; } }
+}
+Table::$all[1] = Entry(false);
+Table::$all->clear();
+echo Table::$all->count();
+echo Table::$live;

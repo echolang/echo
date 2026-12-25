@@ -1,0 +1,9 @@
+mode: prove
+
+--- OUT --->
+proven  main/length_law_hands_on.eco::widened::size
+proven  main/length_law_hands_on.eco::room::below
+proven  main/length_law_hands_on.eco::widened::room
+proven  main/length_law_hands_on.eco::Window::constructor::inside
+proven  main/length_law_hands_on.eco::Window::$zero::inside
+5 laws proven

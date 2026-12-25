@@ -21,9 +21,10 @@ operator (const Named& $a) < (const Named& $b) : bool
 struct Box<T> : ordered<Box<T>>
 {
     public T $v;
+    public float64 $weight;
 }
 
 operator<T> (const Box<T>& $a) < (const Box<T>& $b) : bool
 {
-    return false;
+    return $a->weight < $b->weight;
 }

@@ -1,0 +1,20 @@
+mode: test
+flags: --prove
+expect: fail
+
+--- OUT --->
+[error] LawReachesUnprovable  law_static_not_const.eco:13:5
+
+  The law 'current::starts' cannot be checked: it reaches the static property '$count', which is not 'const': it is shared state any function may write in 'current'.
+
+  12 | 
+  13 | law current::starts() => current() == 0;
+     :     ^^^^^^^
+  14 | 
+
+   9 | {
+  10 |     return Counter::$count;
+     :                     ------ reached here
+  11 | }
+
+1 error, nothing was compiled.

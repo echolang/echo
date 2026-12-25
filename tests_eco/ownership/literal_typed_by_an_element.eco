@@ -1,0 +1,13 @@
+// an untyped literal takes its type from its first entry, an element of another container too
+function count(array<int32> $x) : int32 { return $x->count() as int32; }
+
+$a = [4, 5];
+$m = ["k" => 3, "z" => 5];
+$b = [$a[1]];
+$c = [$m["z"], 7];
+$d = ["q" => $a[0]];
+$e = [[$a[0]], [2]];
+$w = [[1, 2], [3]];
+$f = [$w[count([])][count([1])], count([1, 2, 3])];
+
+echo "{$b[0]} {$c[0]} {$c[1]} {$d["q"]} {$e[0][0]} {$e[1][0]} {$f[0]} {$f[1]}";

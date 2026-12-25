@@ -1,0 +1,44 @@
+// an expression tree. what a borrow of one may name was looked for down every path through it, six to the eighth of them
+
+enum Ex
+{
+    case lit(int64 $v);
+    case list(array<int64> $l);
+    indirect case neg(Ex $a);
+    indirect case add(Ex $a, Ex $b);
+    indirect case mul(Ex $a, Ex $b);
+    indirect case not(Ex $a);
+}
+
+function size(const Ex& $e) : uint64
+{
+    return match ($e) {
+        .lit($v) => 1,
+        .list($l) => 1,
+        .neg($a) => 1 + size($a),
+        .add($a, $b) => 1 + size($a) + size($b),
+        .mul($a, $b) => 1 + size($a) + size($b),
+        .not($a) => 1 + size($a),
+    };
+}
+
+function same(const Ex& $e) : Ex
+{
+    return match ($e) {
+        .lit($v) => .lit($v),
+        .list($l) => .list($l),
+        .neg($a) => .neg(same($a)),
+        .add($a, $b) => .add(same($a), same($b)),
+        .mul($a, $b) => .mul(same($a), same($b)),
+        .not($a) => .not(same($a)),
+    };
+}
+
+function swap(Ex& $a, Ex& $b) : void { $t = $a; $a = $b; $b = $t; }
+function swapped(int64 $x) : uint64 { Ex $a = .lit($x); Ex $b = .neg(.lit($x)); swap($a, $b); return size($a); }
+
+law same::one(int64 $v) => size(same(.lit($v))) == 1;
+law swapped::two(int64 $v) => swapped($v) == 2;
+
+echo size(same(.add(.lit(1), .neg(.lit(2)))));
+echo swapped(3);

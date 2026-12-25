@@ -892,6 +892,7 @@ static void parse_init(
     publish_member_attributes(payload, init_decl, struct_node, init_token);
     init_decl->doc_comment = doc;
 
+    init_decl->declared_in = AST::origin_at(payload.context);
     init_decl->ast_namespace = payload.context.current_namespace;
     init_decl->owner_type = &struct_node->complex_type();
     init_decl->type_parameters = struct_node->type_parameters();
@@ -1724,6 +1725,12 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                         keyword, keyword));
 
                 visibility.value = AST::Visibility::t_public;
+
+                if (cursor.is_type(Token::Type::t_identifier)) {
+                    refuse_member_shape(cursor.current(), "a 'law function'");
+                    skip_refused_function(payload);
+                    continue;
+                }
             }
 
             const FuncDeclKind func_kind = struct_node->complex_type().is_extern_interface_kind()
@@ -1805,9 +1812,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
             // by prepend_property_defaults. this walk runs in both passes so they agree on where the
             // property ends, and the discarded parse would otherwise add_funcdecl a second
             // FunctionDeclNode of the same mangled name. a `static` is not a recipe - its initializer
-            // is the live one OwnershipPass seats
-            AST::DeclarationPublishScope nested_decls(
-                payload.context, payload.cursor.is_type(Token::Type::t_static));
+            // is the live one OwnershipPass seats, and is published below once this pass's root is there
+            AST::DeclarationPublishScope nested_decls(payload.context, false);
 
             std::string property_doc = Parser::take_pending_doc(payload);
             auto var = parse_varexpr(payload, &structscope);
@@ -1849,9 +1855,19 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 AST::admit_instance_property(
                     payload.context.module, *struct_node, *var, payload.collector);
             }
-            else if (var != nullptr && !var->is_static() && var->init_expr != nullptr) {
+            else if (var != nullptr && var->init_expr != nullptr) {
                 // only the first walk keeps the node, so this parse's closures are a second set of decls
                 AST::forget_discarded_closures(payload.context.module.nodes, *var->init_expr);
+
+                // a generic type's are cloned and published per instance, where the static is seated
+                const auto kept = var->is_static() && !struct_node->complex_type().is_generic()
+                    ? struct_node->complex_type().find_static_property(var->name_full())
+                    : std::nullopt;
+
+                if (kept.has_value() && kept->second->init_expr != nullptr) {
+                    AST::publish_cloned_closures(
+                        *kept->second->init_expr, &payload.context.declaration_scope(), nullptr, {});
+                }
             }
         }
         else if (starts_operatordecl(cursor)) {

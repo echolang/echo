@@ -1,0 +1,16 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InvariantFieldWrite  invariant_field_lent_by_a_method.eco:15:14
+
+  'slot' answers a mutable 'int32&' from 'Clock', whose invariant 'in_a_day' every value keeps: a caller could write a field through it. Answer a 'const' address, or a copy.
+
+  14 | 
+  15 |     function slot() : int32&
+     :              ^^^^
+  16 |     {
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+1 error, nothing was compiled.

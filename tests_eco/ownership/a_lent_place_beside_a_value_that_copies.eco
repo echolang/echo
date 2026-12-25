@@ -1,0 +1,39 @@
+class Hub { public array<Row> $rows; public bool $on; }
+
+struct Part { public Gate $gate; public int32 $n; }
+
+struct Row { public array<int32> $cells; }
+
+struct Gate
+{
+    public int32 $n;
+    public Hub $hub;
+
+    constructor(int32 $n, Hub $hub) { $this->n = $n; $this->hub = $hub; }
+
+    constructor(const Gate& $other)
+    {
+        $this->n = $other->n;
+        $this->hub = $other->hub;
+
+        if ($this->hub->on) {
+            $this->hub->on = false;
+
+            for (int32 $i = 0; $i < 40; $i++) {
+                $this->hub->rows[] = Row([1, 2]);
+            }
+        }
+    }
+}
+
+function weigh(const array<int32>& $cells, Part $part) : int32
+{
+    return $cells->count() as int32 * 10 + $part->n;
+}
+
+Hub $hub = Hub([Row([1, 2])], false);
+Gate $gate = Gate(7, $hub);
+
+$hub->on = true;
+echo weigh($hub->rows[0]->cells, Part($gate, 4));
+$hub->rows = [];

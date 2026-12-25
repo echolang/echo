@@ -1,0 +1,10 @@
+function last(usize $of) : usize { return $of - 1; }
+function both(string& $s, array<string> $a) : void { $s->append("{$a->count()}"); }
+
+function f(array<string> $words) : void
+{
+    string& $word = $words[last($words->count())];
+    both($word, mv $words);
+}
+
+f(['a', 'b']);

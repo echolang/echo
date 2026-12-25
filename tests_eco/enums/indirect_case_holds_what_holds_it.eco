@@ -1,0 +1,34 @@
+// the cell of an indirect case is as wide as what it holds, whichever of the two types is laid out first
+struct Leaf { public Tree? $kid; public float32 $weight; }
+enum Tree { case none; indirect case some(Leaf $l); }
+
+struct Row { public int8 $first; public Cell $cell; public string $name; }
+struct Mid { public Row $row; public int8 $last; }
+enum Cell { case none; indirect case row(Row $r, int64 $n); indirect case mid(Mid $m); }
+
+$leaf = Leaf(null, 1.5);
+$t = Tree::some($leaf);
+$deep = Leaf($t, 2.5);
+$u = Tree::some($deep);
+
+match ($u) {
+    .none => { echo 'none'; },
+    .some($l) => {
+        echo $l->weight;
+        Tree $inner = guard $l->kid else { return; };
+        match ($inner) { .none => { echo 'none'; }, .some($m) => { echo $m->weight; } }
+    }
+}
+
+$row = Row(3, Cell::none, 'a name that is longer than the inline part');
+array<Cell> $cells = [Cell::row($row, 77), Cell::mid(Mid($row, 5))];
+$copy = $cells;
+$cells->clear();
+
+foreach ($copy as $c) {
+    match ($c) {
+        .none => { echo 'none'; },
+        .row($r, $n) => { echo $r->first; echo $r->name; echo $n; },
+        .mid($m) => { echo $m->last; echo $m->row->name; }
+    }
+}

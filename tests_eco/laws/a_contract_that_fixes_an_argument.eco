@@ -1,0 +1,161 @@
+// `tail64::padded` fixes `tail64`'s last argument, so it has one variable fewer than the function has
+// parameters: read at a call, its variables are what its own call binds, never the call's arguments in order
+law letter::undone(uint8 $v, bool $url) where $v < 64 => sextet(letter($v, $url), $url) == $v
+{
+    if ($v < 26) {
+    } else if ($v < 52) {
+    } else if ($v < 62) {
+    } else if ($url) {
+    } else {
+    }
+}
+
+law sextet::undone(uint8 $c, bool $url) => sextet($c, $url) != 255 ==> letter(sextet($c, $url), $url) == $c
+{
+    if ($c >= 65 && $c <= 90) {
+    } else if ($c >= 97 && $c <= 122) {
+    } else if ($c >= 48 && $c <= 57) {
+    } else if ($url) {
+    } else {
+    }
+}
+
+law letter::alphabets_agree(uint8 $v) where $v < 62 => letter($v, false) == letter($v, true);
+
+law encode64::size(string $raw, bool $url)
+    => encode64($raw, $url, true)->size() == ($raw->size() + 2) / 3 * 4
+{
+    groups64::size($raw, $url);
+    tail64::padded($raw, $url);
+}
+
+law groups64::size(string $raw, bool $url) => groups64($raw, $url)->size() == $raw->size() / 3 * 4;
+
+law tail64::padded(string $raw, bool $url) => tail64($raw, $url, true)->size() == ($raw->size() + 2) / 3 * 4 - $raw->size() / 3 * 4;
+
+law function encoded(string::view $s, bool $url) : string
+{
+    if ($s->size < 3) {
+        return '';
+    }
+
+    $out = encoded($s->sub(0, $s->size - 3), $url);
+    uint32 $w = (($s->byte($s->size - 3) as uint32) << 16) | (($s->byte($s->size - 2) as uint32) << 8)
+        | ($s->byte($s->size - 1) as uint32);
+
+    $out->push(letter((($w >> 18) & 63) as uint8, $url));
+    $out->push(letter((($w >> 12) & 63) as uint8, $url));
+    $out->push(letter((($w >> 6) & 63) as uint8, $url));
+    $out->push(letter(($w & 63) as uint8, $url));
+    return $out;
+}
+
+function encode64(const string& $raw, bool $url, bool $pad) : string
+{
+    $out = groups64($raw, $url);
+    $out->append(tail64($raw, $url, $pad));
+    return $out;
+}
+
+function groups64(const string& $raw, bool $url) : string
+{
+    $out = '';
+    usize $n = $raw->size();
+    usize $i = 0;
+
+    $out->reserve(($n + 2) / 3 * 4);
+
+    while ($i + 3 <= $n) {
+        law::invariant($i <= $n && $i % 3 == 0);
+        law::invariant($out->size() == $i / 3 * 4);
+        law::invariant($out == encoded($raw->sub(0, $i), $url));
+        law::decreases($n - $i);
+        uint32 $w = (($raw->byte($i) as uint32) << 16) | (($raw->byte($i + 1) as uint32) << 8) | ($raw->byte($i + 2) as uint32);
+        $out->push(letter((($w >> 18) & 63) as uint8, $url));
+        $out->push(letter((($w >> 12) & 63) as uint8, $url));
+        $out->push(letter((($w >> 6) & 63) as uint8, $url));
+        $out->push(letter(($w & 63) as uint8, $url));
+        $i = $i + 3;
+    }
+
+    return $out;
+}
+
+function tail64(const string& $raw, bool $url, bool $pad) : string
+{
+    $out = '';
+    usize $n = $raw->size();
+    usize $i = $n - $n % 3;
+
+    if ($n - $i == 1) {
+        uint32 $w = ($raw->byte($i) as uint32) << 16;
+        $out->push(letter((($w >> 18) & 63) as uint8, $url));
+        $out->push(letter((($w >> 12) & 63) as uint8, $url));
+        if ($pad) {
+            $out->append('==');
+        }
+    }
+    if ($n - $i == 2) {
+        uint32 $w = (($raw->byte($i) as uint32) << 16) | (($raw->byte($i + 1) as uint32) << 8);
+        $out->push(letter((($w >> 18) & 63) as uint8, $url));
+        $out->push(letter((($w >> 12) & 63) as uint8, $url));
+        $out->push(letter((($w >> 6) & 63) as uint8, $url));
+        if ($pad) {
+            $out->append('=');
+        }
+    }
+
+    return $out;
+}
+
+function sextet(uint8 $c, bool $url) : uint8
+{
+    if ($c >= 65 && $c <= 90) {
+        return $c - 65;
+    }
+    if ($c >= 97 && $c <= 122) {
+        return $c - 71;
+    }
+    if ($c >= 48 && $c <= 57) {
+        return $c + 4;
+    }
+    if ($url) {
+        if ($c == 45) {
+            return 62;
+        }
+        if ($c == 95) {
+            return 63;
+        }
+        return 255;
+    }
+    if ($c == 43) {
+        return 62;
+    }
+    if ($c == 47) {
+        return 63;
+    }
+    return 255;
+}
+
+function letter(uint8 $v, bool $url) : uint8
+{
+    if ($v < 26) {
+        return $v + 65;
+    }
+    if ($v < 52) {
+        return $v + 71;
+    }
+    if ($v < 62) {
+        return $v - 4;
+    }
+    if ($v == 62) {
+        if ($url) {
+            return 45;
+        }
+        return 43;
+    }
+    if ($url) {
+        return 95;
+    }
+    return 47;
+}

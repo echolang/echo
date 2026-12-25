@@ -1,0 +1,2 @@
+// an argument does not, though its type was known first
+$m = map<string, int64>(); int32 $i = 5; $m->set("k", $i); echo $m["k"];

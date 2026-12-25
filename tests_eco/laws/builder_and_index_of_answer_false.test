@@ -1,0 +1,66 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+refuted  main/builder_and_index_of_answer_false.eco::kept::forgets_the_taken
+refuted  main/builder_and_index_of_answer_false.eco::kept::never_emptied
+refuted  main/builder_and_index_of_answer_false.eco::where_is::always_there
+refuted  main/builder_and_index_of_answer_false.eco::where_is::the_last
+refuted  main/builder_and_index_of_answer_false.eco::where_is::never_before
+0 laws proven, 5 not proven
+[error] LawRefuted  builder_and_index_of_answer_false.eco:11:5
+
+  The law 'kept::forgets_the_taken' is false.
+
+  10 | 
+  11 | law kept::forgets_the_taken(string $a) => kept($a) == 1;
+     :     ^^^^
+  12 | law kept::never_emptied(string $a) => kept($a) == $a->size() * 2 + 1;
+
+  note: it fails for $a = sequence<uint8>::push(sequence<uint8>::empty, 0)
+
+[error] LawRefuted  builder_and_index_of_answer_false.eco:12:5
+
+  The law 'kept::never_emptied' is false.
+
+  11 | law kept::forgets_the_taken(string $a) => kept($a) == 1;
+  12 | law kept::never_emptied(string $a) => kept($a) == $a->size() * 2 + 1;
+     :     ^^^^
+  13 | 
+
+  note: it fails for $a = sequence<uint8>::push(sequence<uint8>::empty, 0)
+
+[error] LawRefuted  builder_and_index_of_answer_false.eco:19:5
+
+  The law 'where_is::always_there' is false.
+
+  18 | 
+  19 | law where_is::always_there(string $a, uint8 $b) => where_is($a, $b, 0) < $a->size();
+     :     ^^^^^^^^
+  20 | law where_is::the_last(string $a, usize $i) where $i < $a->size() => $i <= where_is($a, $a->byte($i), 0);
+
+  note: it fails for $a = sequence<uint8>::empty, $b = 0
+
+[error] LawRefuted  builder_and_index_of_answer_false.eco:20:5
+
+  The law 'where_is::the_last' is false.
+
+  19 | law where_is::always_there(string $a, uint8 $b) => where_is($a, $b, 0) < $a->size();
+  20 | law where_is::the_last(string $a, usize $i) where $i < $a->size() => $i <= where_is($a, $a->byte($i), 0);
+     :     ^^^^^^^^
+  21 | law where_is::never_before(string $a, uint8 $b, usize $from) => where_is($a, $b, $from) >= $from;
+
+  note: it fails for $a = sequence<uint8>::push(sequence<uint8>::push(sequence<uint8>::empty, 0), 0), $i = 1
+
+[error] LawRefuted  builder_and_index_of_answer_false.eco:21:5
+
+  The law 'where_is::never_before' is false.
+
+  20 | law where_is::the_last(string $a, usize $i) where $i < $a->size() => $i <= where_is($a, $a->byte($i), 0);
+  21 | law where_is::never_before(string $a, uint8 $b, usize $from) => where_is($a, $b, $from) >= $from;
+     :     ^^^^^^^^
+  22 | 
+
+  note: it fails for $a = sequence<uint8>::empty, $from = 1, $b = 0
+
+5 errors, nothing was compiled.

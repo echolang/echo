@@ -46,6 +46,9 @@ namespace AST
     // per-statement half of scope_exit_kind. OwnershipPass uses it to ignore unreachable tails
     ExitKind statement_exit_kind(const NodeReference &statement);
 
+    // a `match` every arm of which leaves: no value ever arrives, so it fits wherever one is asked for
+    bool match_never_answers(const ExprNode &expr);
+
     // true when this expression is a never-returning builtin (`die`, `assert`, unwrap_abort).
     // MatchResolution and `??` skip its type; a bare `die` ends its scope
     bool expression_never_returns(const ExprNode &expr);

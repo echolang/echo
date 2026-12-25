@@ -488,6 +488,8 @@ void Parser::parse_enum_case(
                 return;
             }
 
+            // a payload nothing could be read of holds no field. it is reported already
+            std::erase(rebuilt, nullptr);
             constructor->replace_args(std::move(rebuilt));
         }
     }

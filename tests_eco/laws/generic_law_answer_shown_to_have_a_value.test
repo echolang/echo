@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_law_answer_shown_to_have_a_value.eco::w::total
+1 law proven

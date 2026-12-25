@@ -1,0 +1,15 @@
+// what the direct call is refused, a call through a function value, a closure and `&name(...)` are too
+struct Tree { public array<int32> $l; }
+
+function graft(Tree& $onto, Tree $t) : usize { $onto->l[] = 1; return $t->l->count(); }
+function gone(Tree $t) : int32 { return 1; }
+function grow(Tree& $onto, int32 $k) : int32 { $onto->l[] = $k; return $k; }
+
+function direct() : usize { $t = Tree([1]); return graft($t, mv $t); }
+function on_the_spot() : usize { $t = Tree([1]); return &graft($t, mv $t); }
+function valued() : usize { function<usize(Tree&, Tree)> $f = &graft; $t = Tree([1]); return $f($t, mv $t); }
+function closed() : usize { $f = function(Tree& $a, Tree $b) : usize { return $b->l->count(); }; $t = Tree([1]); return $f($t, mv $t); }
+function further_down() : int32 { $t = Tree([1]); return grow($t, gone(mv $t)); }
+function written_after() : void { $t = Tree([1]); $t->l[0] = gone(mv $t); }
+
+echo direct();

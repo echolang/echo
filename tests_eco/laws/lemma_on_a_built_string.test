@@ -1,0 +1,6 @@
+mode: prove
+timeout: 120000
+
+--- OUT --->
+proven  main/lemma_on_a_built_string.eco::spaces::within
+1 law proven

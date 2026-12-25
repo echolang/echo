@@ -1,0 +1,23 @@
+// the tag, a payload and a `T?`'s two slots are written by nobody but the compiler
+enum Two : int32 { case one = 1; case two = 2; }
+enum Either { case a(int32 $x); case b(int32 $k); }
+
+struct Mine
+{
+    public int32 $__value = 1;
+    public int32 $__cx = 2;
+
+    constructor(public int32 $__has) { }
+}
+
+$t = Two::one;
+$t->__tag = 0;
+
+$e = Either::b(-7);
+echo $e->__c0_x;
+
+int32? $o = null;
+echo $o->__value;
+$o->__has = true;
+
+foreach ([Two::one] as &$each) { $each->__tag = 9; }

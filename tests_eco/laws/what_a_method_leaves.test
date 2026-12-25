@@ -1,0 +1,55 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/what_a_method_leaves.eco::Tank::fill::stays_below
+proven  main/what_a_method_leaves.eco::Tank::fill::keeps_size
+proven  main/what_a_method_leaves.eco::thrice::below
+unproven  main/what_a_method_leaves.eco::Tank::fill::any
+unproven  main/what_a_method_leaves.eco::thrice::any
+refuted  main/what_a_method_leaves.eco::thrice::keeps_level
+3 laws proven, 3 not proven
+[error] LawInvariantNotShownAtStart  what_a_method_leaves.eco:46:5
+
+  The law 'Tank::fill::any' needs a loop invariant in 'fill' to hold where the loop starts, and nothing shows that it does.
+
+  45 | // false: a tank handed in over its size stays over it
+  46 | law Tank::fill::any(Tank $t, uint32 $by) => filled($t, $by)->level <= $t->size;
+     :     ^^^^
+  47 | law thrice::any(Tank $t, uint32 $a, uint32 $b, uint32 $c) => thrice($t, $a, $b, $c) <= $t->size;
+
+  13 |         while ($i < $by) {
+  14 |             law::invariant($i <= $by && $this->level <= $this->size);
+     :                            ---------------------------------------- not shown where the loop starts
+  15 | 
+
+  help: the values the loop starts from have to satisfy it: a `where` on the law can say so, or the invariant can claim less
+
+[error] LawInvariantNotShownAtStart  what_a_method_leaves.eco:47:5
+
+  The law 'thrice::any' needs a loop invariant in 'fill' to hold where the loop starts, and nothing shows that it does.
+
+  46 | law Tank::fill::any(Tank $t, uint32 $by) => filled($t, $by)->level <= $t->size;
+  47 | law thrice::any(Tank $t, uint32 $a, uint32 $b, uint32 $c) => thrice($t, $a, $b, $c) <= $t->size;
+     :     ^^^^^^
+  48 | 
+
+  13 |         while ($i < $by) {
+  14 |             law::invariant($i <= $by && $this->level <= $this->size);
+     :                            ---------------------------------------- not shown where the loop starts
+  15 | 
+
+  help: the values the loop starts from have to satisfy it: a `where` on the law can say so, or the invariant can claim less
+
+[error] LawRefuted  what_a_method_leaves.eco:50:5
+
+  The law 'thrice::keeps_level' is false.
+
+  49 | // false: the size is kept, the level is not
+  50 | law thrice::keeps_level(Tank $t, uint32 $a, uint32 $b, uint32 $c) where $t->level <= $t->size => thrice($t, $a, $b, $c) == $t->level;
+     :     ^^^^^^
+  51 | 
+
+  note: it fails for $t = Tank(0, 1, 0), $a = 1, $b = 0, $c = 0
+
+3 errors, nothing was compiled.

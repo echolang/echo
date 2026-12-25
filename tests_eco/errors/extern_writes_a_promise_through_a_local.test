@@ -1,0 +1,27 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] UnsafeExternWrite  extern_writes_a_promise_through_a_local.eco:29:1
+
+  a 'Pos' keeps a promise about its storage, and handing its address to an external function that may write through it is 'unsafe'.
+
+  28 | ptr<Pos> $q = &$p;
+  29 | memset($q, 255, 4);
+     : ^^^^^^
+  30 | memset((&$p) as ptr<Pos>, 255, 4);
+
+  help: inside 'unsafe { }' you assert that what the function writes keeps that promise; or hand it a 'ptr<const T>'
+
+[error] UnsafeExternWrite  extern_writes_a_promise_through_a_local.eco:30:1
+
+  a 'Pos' keeps a promise about its storage, and handing its address to an external function that may write through it is 'unsafe'.
+
+  29 | memset($q, 255, 4);
+  30 | memset((&$p) as ptr<Pos>, 255, 4);
+     : ^^^^^^
+  31 | echo read($p);
+
+  help: inside 'unsafe { }' you assert that what the function writes keeps that promise; or hand it a 'ptr<const T>'
+
+2 errors, nothing was compiled.

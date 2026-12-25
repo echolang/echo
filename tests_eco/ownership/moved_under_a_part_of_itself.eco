@@ -1,0 +1,79 @@
+// a value handed over beside a part of it that is only read: the usual way to fill an index. the key is right whatever
+// the callee does with the value before it looks at the key
+
+struct Tag { public string $label; public int32 $rank; }
+struct Job { public string $name; public int32 $id; public array<int32> $l; public Tag $tag; }
+class Node { public string $name; public int32 $id; }
+
+struct Crate
+{
+    public int32 $n;
+    destructor() { echo "end {$this->n}"; }
+}
+
+struct Holder { public Crate $crate; public string $key; }
+
+function job(int32 $k) : Job
+{
+    return Job("a name long enough for the heap {$k}", $k, [$k, $k], Tag("a label long enough for the heap {$k}", $k + 1));
+}
+
+function eaten(Job $j) : usize { return $j->l->count(); }
+
+function by_name(const string& $k, const Tag& $t, Job $j) : string
+{
+    $n = eaten(mv $j);
+    string $junk = "something else that wants the same block {$n}";
+    return "{$k}, {$t->label}, {$junk->size()}";
+}
+
+function whole(const Job& $a, Job $b) : string { $n = eaten(mv $b); return "{$a->name}, {$n}"; }
+function rank(const int32& $r, Job $b) : int32 { $n = eaten(mv $b); return $r; }
+
+map<string, Job> $by_name = [];
+map<int32, Job> $by_id = [];
+ordered_map<string, Job> $by_label = [];
+ordered_map<int32, Job> $by_rank = [];
+
+for (int32 $i = 0; $i < 40; $i++) {
+    Job $j = job($i);
+    $by_name[$j->name] = mv $j;
+
+    Job $k = job($i);
+    $by_id[$k->id] = mv $k;
+
+    Job $l = job($i);
+    $by_label[$l->tag->label] = mv $l;
+
+    Job $r = job($i);
+    $by_rank->set($r->tag->rank, mv $r);
+
+    // the key is there already, and the value under it ends
+    Job $again = job($i);
+    $by_name->set($again->name, mv $again);
+}
+
+echo $by_name->count();
+echo $by_name['a name long enough for the heap 7']->tag->label;
+echo $by_id[9]->name;
+echo $by_label['a label long enough for the heap 3']->id;
+echo $by_rank[5]->name;
+
+map<string, Node> $nodes = [];
+Node $a = Node('first node, long enough for the heap', 1);
+$nodes[$a->name] = mv $a;
+Node $b = Node('second node, long enough for the heap', 2);
+$nodes->set($b->name, $b);
+echo $nodes['first node, long enough for the heap']->id + $nodes[$b->name]->id;
+
+Job $one = job(100);
+echo by_name($one->name, $one->tag, mv $one);
+Job $two = job(101);
+echo whole($two, mv $two);
+Job $three = job(102);
+echo rank($three->id, mv $three);
+
+map<string, Holder> $held = [];
+Holder $h = Holder(Crate(1), 'k');
+$held[$h->key] = mv $h;
+echo $held['k']->crate->n;

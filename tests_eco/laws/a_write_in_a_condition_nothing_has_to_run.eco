@@ -1,0 +1,46 @@
+// an assert runs in a debug build only and a `law::` step never does, so what one writes is no fact of either
+function next(int32& $k) : int32
+{
+    $k = $k + 1;
+    return $k;
+}
+
+function asserted(int32 $k) : int32
+{
+    assert(next($k) > 0);
+    return $k;
+}
+
+function stepped(int32 $k) : int32
+{
+    law::assert(next($k) == $k);
+    return $k;
+}
+
+function invariant() : int32
+{
+    int32 $k = 3;
+
+    for (int32 $i = 0; $i < 1; $i = $i + 1) {
+        law::invariant(next($k) == $k);
+    }
+
+    return $k;
+}
+
+function decreasing(int32 $k) : int32
+{
+    int32 $seen = 0;
+
+    while ($k > 0) {
+        law::decreases(next($seen) as usize);
+        $k = $k - 1;
+    }
+
+    return $seen;
+}
+
+law asserted::one_on(int32 $k) => asserted($k) == $k + 1;
+law stepped::one_on(int32 $k) => stepped($k) == $k + 1;
+law invariant::four() => invariant() == 4;
+law decreasing::one(int32 $k) where $k == 1 => decreasing($k) == 1;

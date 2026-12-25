@@ -1,0 +1,30 @@
+// laws about functions that call each other, or whose claims do, are one component, and none of them
+// reads another's claim at a call: a verdict never depends on which of them was written first. `twice`
+// calls `sum_to`, and `sum_to::with_twice` speaks of `twice`, so `twice::doubles` cannot lean on
+// `sum_to::is_n`, and recursion it does not unroll stays unproven
+
+function sum_to(uint32 $n) : uint32
+{
+    if ($n == 0) {
+        return 0;
+    }
+
+    return 1 + sum_to($n - 1);
+}
+
+law sum_to::is_n(uint32 $n) => sum_to($n) == $n
+{
+    law::decreases($n);
+
+    if ($n != 0) {
+        sum_to::is_n($n - 1);
+    }
+}
+
+function twice(uint32 $n) : uint32
+{
+    return sum_to($n) + sum_to($n);
+}
+
+law sum_to::with_twice(uint32 $n) => twice($n) == sum_to($n) + sum_to($n);
+law twice::doubles(uint32 $n) => twice($n) == $n + $n;

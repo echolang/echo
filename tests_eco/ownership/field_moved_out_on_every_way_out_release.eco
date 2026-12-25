@@ -1,0 +1,85 @@
+// the same methods, whole again before every return or handed over on each of them
+struct item
+{
+    public int32 $id;
+    public array<int32> $data;
+
+    public constructor(int32 $id)
+    {
+        $this->id = $id;
+        $this->data = [$id, $id, $id];
+    }
+
+    destructor()
+    {
+        echo "end {$this->id}";
+    }
+}
+
+function eat(mv item $i) : int32
+{
+    return $i->data[1];
+}
+
+function use_first(int32 $id) : int32
+{
+    holder $h = holder($id);
+    return eat($h->take());
+}
+
+struct holder
+{
+    public item $i;
+    public item $other;
+
+    public constructor(int32 $id)
+    {
+        $this->i = item($id);
+        $this->other = item($id + 100);
+    }
+
+    public function take() : item
+    {
+        return mv $this->i;
+    }
+
+    public function either(bool $go) : int32
+    {
+        if ($go) {
+            return eat(mv $this->i);
+        }
+
+        return eat(mv $this->i) + 1;
+    }
+
+    public function swap(bool $go, int32 $id) : int32
+    {
+        if (!$go) {
+            return 0;
+        }
+
+        int32 $old = eat(mv $this->i);
+        $this->i = item($id);
+        return $old;
+    }
+}
+
+function rest() : void
+{
+    holder $h = holder(2);
+    echo $h->either(false);
+    echo 'left';
+}
+
+function swapped() : void
+{
+    array<holder> $all = [holder(3)];
+    echo $all[0]->swap(true, 4);
+    echo $all[0]->swap(false, 5);
+    echo $all[0]->i->id;
+}
+
+echo use_first(1);
+rest();
+swapped();
+echo mem::live_allocations();

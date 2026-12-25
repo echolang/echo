@@ -1,0 +1,7 @@
+// a borrow of an optional fits a parameter that takes one by value
+struct H { public int32? $a; public const function get() : const int32?& { return $this->a; } }
+function idx(string $a, int32? $b) : int32 { return $b ?? 0; }
+function idx(int32 $a, bool $b) : int32 { return 2; }
+$h = H(3);
+echo idx("q", $h->a);
+echo idx("q", $h->get());

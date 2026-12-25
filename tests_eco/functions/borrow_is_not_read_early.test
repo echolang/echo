@@ -1,0 +1,10 @@
+mode: build
+
+--- OUT --->
+8
+--- UNIT_IR --->
+# the load stays behind the test inside the loop. `dereferenceable` on the parameter hoisted it over the loop
+CHECK: @_fZZ
+CHECK: call void @free(
+CHECK: icmp eq i64
+CHECK: load i64, ptr %x

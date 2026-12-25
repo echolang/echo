@@ -1,0 +1,39 @@
+// what a push leaves of what was there: a prefix no longer than before, an element below the old
+// length, what is past an index, and a run joined after one that grew. the theory says each of
+// these of `grow`, the push the model reads, so a law about the start of a string a function built
+// by pushing onto what it was handed needs no induction
+
+function grown(const string& $s, uint8 $x) : string
+{
+    string $t = $s;
+    $t->push($x);
+    return $t;
+}
+
+function padded(const string& $s, uint8 $x) : string
+{
+    string $t = $s;
+    $t->push($x);
+    $t->push($x);
+    $t->append('==');
+    return $t;
+}
+
+law grown::prefix(string $s, uint8 $x, usize $n) where $n <= $s->size() => grown($s, $x)->sub(0, $n) == $s->sub(0, $n);
+
+law grown::element(string $s, uint8 $x, usize $i) where $i < $s->size() => grown($s, $x)->byte($i) == $s->byte($i);
+
+law grown::rest(string $s, uint8 $x, usize $k) where $k <= $s->size()
+    => grown($s, $x)->sub($k, $s->size() - $k + 1)->size() == $s->size() - $k + 1;
+
+law padded::keeps_the_start(string $s, uint8 $x) => padded($s, $x)->sub(0, $s->size()) == $s;
+
+test read_back_at_run_time
+{
+    string $s = 'abc';
+
+    assert(grown($s, 100)->sub(0, 2) == 'ab');
+    assert(grown($s, 100)->byte(2) == 99);
+    assert(padded($s, 100) == 'abcdd==');
+    assert(padded($s, 100)->sub(0, 3) == $s);
+}

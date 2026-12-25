@@ -73,7 +73,10 @@ void Parser::finish_place_statement(Parser::Payload &payload, AST::ScopeNode &sc
 
     const TokenReference assign_token = cursor.current();
 
-    if (!cursor.is_type(Token::Type::t_assign)) {
+    const bool steps = AST::place_outlives_statement(target)
+        && (cursor.is_type(Token::Type::t_op_inc) || cursor.is_type(Token::Type::t_op_dec));
+
+    if (!steps && !cursor.is_type(Token::Type::t_assign)) {
         payload.collect_unexpected_token(Token::Type::t_assign);
         cursor.try_skip_to_next_statement();
         return;
@@ -82,11 +85,13 @@ void Parser::finish_place_statement(Parser::Payload &payload, AST::ScopeNode &sc
     // **the same tail Parser::parse_varexpr runs** over a `$var`-rooted target: can this be written to,
     // and at what type. the only difference between the two statements is what the chain is rooted in -
     // a call rather than a name - which is not a difference either question acts on
-    if (target->get_node_type() == AST::NodeType::n_expr_index) {
+    if (!steps && target->get_node_type() == AST::NodeType::n_expr_index) {
         static_cast<AST::IndexExprNode *>(target)->bind_slot(/*assignment=*/true);
     }
 
-    AST::ExprNode *value = parse_assigned_value(payload, target, assign_token);
+    AST::ExprNode *value = steps
+        ? parse_incdec_of_place(payload, target)
+        : parse_assigned_value(payload, target, assign_token);
 
     if (value == nullptr) {
         return;
@@ -415,7 +420,9 @@ AST::ScopeNode & Parser::parse_scope(
         // because the root and everything after it is what parse_expr already reads - and then the
         // same tail the call-rooted branch below uses, which is what makes `stdout->write($t);` and
         // `first(&$o)->bump(1);` one statement form with two roots
-        else if (starts_constant_chain_statement(payload)) {
+        // or in a `strong(...)`, whose object is there for the statement
+        else if (starts_constant_chain_statement(payload)
+            || cursor.is_type_sequence(0, { Token::Type::t_strong, Token::Type::t_open_paren })) {
             if (auto *root = parse_expr(payload, nullptr)) {
                 finish_place_statement(payload, scope_node, root);
             }

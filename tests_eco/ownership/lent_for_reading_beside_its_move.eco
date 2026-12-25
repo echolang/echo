@@ -1,0 +1,36 @@
+// what a call may answer into is copied where the call only reads it, and the copy lives as long as the answer
+struct Job { public string $s; public array<string> $t; const function key() : const string& { return $this->s; } const function me() : const Job& { return $this; } }
+
+class Desk
+{
+    public map<string, string> $m;
+    public map<string, array<string>> $g;
+
+    constructor() { $this->m = ["1000000000000000001" => str::from(1000000000000000002)]; $this->g = ["1000000000000000001" => ["g"]]; }
+
+    function by(const string& $k) : string& { return $this->m[$k]; }
+    const function view_of(const string& $k) : string::view { return $this->m[$k]->view(); }
+    function list_of(const string& $k) : array<string>& { return $this->g[$k]; }
+}
+
+function job() : Job { return Job(str::from(1000000000000000001), [str::from(1000000000000000003)]); }
+function drop(Job $j) : string { { $q = mv $j; } return "gone"; }
+function add(string& $v, Job $j) : void { { $q = mv $j; } $v = "{$v}+"; }
+function push(array<string>& $v, Job $j) : void { { $q = mv $j; } $v[] = "n"; }
+function show(string::view $v, string $s) : void { echo "{$v} {$s}"; }
+function shown(string::view $v, Job $j) : void { { $q = mv $j; } echo "{$v}"; }
+
+function go() : void {
+    $d = Desk();
+    $j = job(); add($d->by($j->s), mv $j);
+    $j = job(); add($d->by($j->key()), mv $j);
+    $j = job(); show($d->view_of($j->s), drop(mv $j));
+    $j = job(); push($d->list_of($j->key()), mv $j);
+    echo $d->g["1000000000000000001"]->count();
+    $j = job(); shown($j->s, mv $j);
+    $j = job(); show($j->s->view(), drop(mv $j));
+    $j = job(); show($j->me()->t[0]->view(), drop(mv $j));
+}
+
+go();
+echo mem::live_allocations();

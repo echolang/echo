@@ -1,0 +1,75 @@
+// what a constructor or a method is moved is still written through a borrow taken before the move, by no
+// method of the type
+struct Made
+{
+    private array<int32> $a;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor(mv array<int32> $x)
+    {
+        if ($x->count() > 0) {
+            $x[0] = 1;
+        }
+
+        $this->a = mv $x;
+    }
+
+    const function first() : int32
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law made_first(Made $m) => $m->first() > 0;
+
+struct Given
+{
+    private array<int64> $a;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor()
+    {
+        $this->a = [1];
+    }
+
+    function set(mv array<int64> $x) : void
+    {
+        if ($x->count() > 0) {
+            $x[0] = 1;
+        }
+
+        $this->a = mv $x;
+    }
+
+    const function first() : int64
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law given_first(Given $g) => $g->first() > 0;
+
+array<int32> $q = [3, 2];
+$it = $q->iterate();
+$it->advance();
+int32& $e = $it->current();
+Made $m = Made(mv $q);
+$e = -7;
+echo $m->first();
+
+array<int64> $r = [3, 2];
+slice<int64> $s = $r->sub(0, 1);
+Given $g = Given();
+$g->set(mv $r);
+$s[0] = -8;
+echo $g->first();

@@ -1,0 +1,39 @@
+// a move hands the storage a view names to another owner, which may write it: a move is an end
+function moved() : uint8
+{
+    string $s;
+
+    for (int32 $i = 0; $i < 40; $i = $i + 1) {
+        $s->push(97);
+    }
+
+    string::view $v = $s->view();
+    string $t = mv $s;
+    $t->clear();
+    $t->push(120);
+    return $v->byte(0);
+}
+
+law moved::first() => moved() == 97;
+
+function eat(string::view $v, string $x) : uint8
+{
+    $x->clear();
+    $x->push(120);
+    return $v->byte(0);
+}
+
+// a last read a view still names is a copy, so the view reads what it named
+function copied() : uint8
+{
+    string $s;
+
+    for (int32 $i = 0; $i < 40; $i = $i + 1) {
+        $s->push(97);
+    }
+
+    string::view $v = $s->view();
+    return eat($v, $s);
+}
+
+law copied::first() => copied() == 97;

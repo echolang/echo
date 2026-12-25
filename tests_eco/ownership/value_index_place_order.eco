@@ -1,0 +1,13 @@
+// the value, then the indices from left to right, then the place
+function s(int32 $n) : int32 { echo "say {$n}"; return $n; }
+function u(usize $n) : usize { echo "idx {$n}"; return $n; }
+struct Row { public array<int32> $cells; public map<int32, int32> $m; }
+array<Row> $r = [Row([1, 2], []), Row([3, 4], [])];
+$r[u(1)]->cells[u(0)] = s(5);
+$r[u(0)]->m[s(1)] = s(6);
+$r[u(0)]->cells[] = s(7);
+map<int32, int32> $m = [];
+$m[s(1)] = s(2);
+int32[3] $f = [0, 0, 0];
+$f[u(1)] = s(3);
+echo $r[1]->cells[0] + $r[0]->m[1] + $r[0]->cells[2] + $m[1] + $f[1];

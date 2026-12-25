@@ -1,0 +1,29 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+refuted  main/zero_enum_is_the_case_of_tag_zero.eco::zero_value::is_red
+proven  main/zero_enum_is_the_case_of_tag_zero.eco::zero_value::is_green
+proven  main/zero_enum_is_the_case_of_tag_zero.eco::Dated::constructor::known
+proven  main/zero_enum_is_the_case_of_tag_zero.eco::Painted::constructor::never_green
+refuted  main/zero_enum_is_the_case_of_tag_zero.eco::Painted::$zero::never_green
+3 laws proven, 2 not proven
+[error] LawRefuted  zero_enum_is_the_case_of_tag_zero.eco:53:5
+
+  The law 'zero_value::is_red' is false.
+
+  52 | 
+  53 | law zero_value::is_red() => zero_value() == 5;
+     :     ^^^^^^^^^^
+  54 | law zero_value::is_green() => zero_value() == 0;
+
+[error] InvariantBroken  zero_enum_is_the_case_of_tag_zero.eco:41:8
+
+  The zero value a declaration with no initializer holds breaks the invariant 'never_green' of 'Painted'.
+
+  40 | 
+  41 | struct Painted
+     :        ^^^^^^^
+  42 | {
+
+2 errors, nothing was compiled.

@@ -1,0 +1,6 @@
+flags: --track-allocations
+
+--- OUT --->
+1 2 3 5 8 9
+pop on empty: none
+live 0

@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+v2
+act2
+v3
+id-v2
+0
+v!

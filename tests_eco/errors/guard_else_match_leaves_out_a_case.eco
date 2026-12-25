@@ -1,0 +1,25 @@
+// a case left out is reported at the match
+
+enum Kind { case plain; case named(string $name); }
+
+function pick(bool $yes, int32 $n) : int32?
+{
+    if ($yes) {
+        return $n;
+    }
+
+    return null;
+}
+
+function run(Kind $k, bool $yes) : int32
+{
+    int32 $v = guard pick($yes, 7) else {
+        match ($k) {
+            .named($name) => { return $name->size() as int32; },
+        };
+    };
+
+    return $v;
+}
+
+echo run(.plain, false);

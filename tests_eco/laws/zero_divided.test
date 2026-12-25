@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/zero_divided.eco::share::of_nothing
+proven  main/zero_divided.eco::zero_over
+proven  main/zero_divided.eco::zero_over_signed
+3 laws proven

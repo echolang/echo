@@ -1,0 +1,9 @@
+// a reserve the allocator cannot answer runs out of memory, which a law is not about, so a law over
+// one needs no premise ruling a large count out
+function reserved(array<int32> $a, usize $n) : usize
+{
+    $a->reserve($n);
+    return $a->count();
+}
+
+law reserved::unchanged(array<int32> $a, usize $n) => reserved($a, $n) == $a->count();

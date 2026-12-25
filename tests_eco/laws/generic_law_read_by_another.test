@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_law_read_by_another.eco::Seven::scale_keeps
+proven  main/generic_law_read_by_another.eco::Spinner::spun::width
+proven  main/generic_law_read_by_another.eco::Spinner::twice::zero
+proven  main/generic_law_read_by_another.eco::Spinner::spun::scales
+4 laws proven

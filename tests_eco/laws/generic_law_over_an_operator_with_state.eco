@@ -1,0 +1,28 @@
+// an operator answering a requirement is read as any answer is: one writing shared state puts its type
+// outside what a law about every type speaks for, its own laws waived or not
+struct Tick : contract::comparable<Tick>
+{
+    public int32 $n;
+    internal static int32 $calls = 0;
+
+    unsafe law irreflexive 'counted, and read by no law';
+    unsafe law transitive 'counted, and read by no law';
+}
+
+operator (const Tick& $a) < (const Tick& $b) : bool
+{
+    Tick::$calls = Tick::$calls + 1;
+    return $a->n < $b->n;
+}
+
+function earlier<T: contract::comparable<T>>(const T& $a, const T& $b) : bool
+{
+    return $a < $b;
+}
+
+law earlier::irreflexive<T: contract::comparable<T>>(T $a) => !earlier($a, $a)
+{
+    contract::comparable::irreflexive($a);
+}
+
+echo earlier(Tick(1), Tick(2));

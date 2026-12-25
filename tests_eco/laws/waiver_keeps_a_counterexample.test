@@ -2,6 +2,9 @@ mode: prove
 expect: fail
 
 --- OUT --->
+proven  main/waiver_keeps_a_counterexample.eco::Tag::irreflexive
+refuted  main/waiver_keeps_a_counterexample.eco::Tag::transitive
+1 law proven, 1 not proven
 [error] LawRefuted  waiver_keeps_a_counterexample.eco:2:8
 
   The law 'Tag::transitive' is false.

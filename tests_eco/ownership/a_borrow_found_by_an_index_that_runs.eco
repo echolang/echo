@@ -1,0 +1,57 @@
+struct Failure { public string $s; public array<string> $l; }
+struct Frame { public array<Failure> $held; public Failure $one; public map<string, Failure> $by; }
+
+struct Session
+{
+    static array<Frame> $frames = [];
+    static function last() : usize { return Session::$frames->count() - 1; }
+}
+
+function wrap(Failure $f) : Failure { return Failure("{$f->s}!", $f->l); }
+
+// the index is worked out ahead, in a local of its own, and names nothing the value could hand over
+function append(Failure $f) : void
+{
+    Frame& $top = Session::$frames[Session::$frames->count() - 1];
+    $top->held[] = mv $f;
+}
+
+function append_wrapped(Failure $f) : void
+{
+    Frame& $top = Session::$frames[Session::last()];
+    $top->held[] = wrap(mv $f);
+}
+
+function put(Failure $f) : void
+{
+    Frame& $top = Session::$frames[Session::last()];
+    $top->by['x'] = mv $f;
+}
+
+function put_wrapped(Failure $f) : void
+{
+    Frame& $top = Session::$frames[Session::last()];
+    $top->by['y'] = wrap(mv $f);
+}
+
+function set(Failure $f) : void
+{
+    Frame& $top = Session::$frames[Session::last()];
+    $top->one = wrap(mv $f);
+}
+
+Session::$frames[] = Frame([], Failure('', []), []);
+
+append(Failure('a', ['1']));
+append_wrapped(Failure('b', ['2']));
+put(Failure('c', ['3']));
+put_wrapped(Failure('d', ['4']));
+set(Failure('e', ['5']));
+
+Frame& $top = Session::$frames[0];
+
+foreach ($top->held as const &$f) {
+    echo "{$f->s} {$f->l[0]}";
+}
+
+echo "{$top->by['x']->s} {$top->by['y']->s} {$top->one->s}";

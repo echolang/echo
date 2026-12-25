@@ -321,6 +321,11 @@ std::optional<std::string> AST::c_function_ref_refusal(const AST::FunctionDeclNo
             "a generic function has no single symbol to take the address of.");
     }
 
+    if (decl.is_specification) {
+        return std::string(
+            "a 'law function' is written for laws and is never part of the program.");
+    }
+
     const FunctionEmission emission = function_emission_kind(&decl);
 
     if (emission == FunctionEmission::t_no_symbol) {
@@ -559,6 +564,22 @@ const AST::FunctionRefExprNode *AST::function_ref_of(const AST::ExprNode *expr)
     }
 
     return static_cast<const FunctionRefExprNode *>(written);
+}
+
+void AST::settle_function_ref(AST::FunctionRefExprNode &ref, AST::Collector &collector, const AST::Reach &reach)
+{
+    if (!ref.resolved) {
+        const auto candidates = function_ref_candidates(ref, collector, reach);
+
+        if (candidates.size() == 1) {
+            ref.decl = candidates[0];
+            ref.resolved = true;
+        }
+    }
+
+    if (!ref.destination.is_unknown()) {
+        bind_function_ref_to(&ref, ref.destination, collector, reach);
+    }
 }
 
 bool AST::bind_function_ref_to(

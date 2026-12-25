@@ -1,0 +1,68 @@
+// every way to lend what is written as well, one law each: what a law would read is not what a run answers.
+// the two that are proven are lent a value of their own, and a run prints it
+enum K { case a; case b; }
+function kind(int32 $k) : K { if ($k == 0) { return K::a; } return K::b; }
+struct Cell { public int32 $x; public int32? $m = null; }
+struct Row { public array<int32> $l; public Cell $c; function me() : Cell& { return &$this->c; } }
+function add(const int32& $x, int32& $y) : int32 { $y = $y + 100; return $x; }
+function both(const Cell& $x, Cell& $y) : int32 { $y->x = 50; return $x->x; }
+function runs(const slice<int32>& $x, array<int32>& $y) : int32 { $y[0] = 50; return $x[0]; }
+function grow(const string::view& $x, string& $y) : usize { $y = 'abcd'; return $x->count(); }
+
+function cast(int32 $a) : int32 { int32 $q = $a; return add((&$q) as const int32&, $q); }
+law cast::law() => cast(2) == 2;
+
+function field(int32 $a) : int32 { Cell $q = Cell($a); return add($q->x, $q->x); }
+law field::law() => field(2) == 2;
+
+function whole(int32 $a) : int32 { Row $q = Row([1], Cell($a)); return both($q->c, $q->c); }
+law whole::law() => whole(2) == 2;
+
+function part(int32 $a) : int32 { Cell $q = Cell($a); function_part($q); return add($q->x, $q->x) + both($q, $q); }
+function function_part(Cell& $c) : void { $c->x = 1; }
+law part::law() => part(2) == 2;
+
+function answered(int32 $a) : int32 { Row $q = Row([1], Cell($a)); return both($q->me(), $q->c); }
+law answered::law() => answered(2) == 2;
+
+function branch_part(int32 $a) : int32 { Row $q = Row([1], Cell(1)); Row $r = Row([1], Cell($a)); return both((match (kind($a)) { .a => $q, .b => $r, })->c, $r->c); }
+law branch_part::law() => branch_part(2) == 2;
+
+function branch_answered(int32 $a) : int32 { Cell $q = Cell(1); Row $r = Row([1], Cell($a)); return both(match (kind($a)) { .a => $q, .b => $r->me(), }, $r->c); }
+law branch_answered::law() => branch_answered(2) == 2;
+
+function nested(int32 $a) : int32 { int32 $p = 1; int32 $q = 2; return add(match (kind($a)) { .a => $p, .b => match (kind($a)) { .a => $p, .b => $q, }, }, $q); }
+law nested::law() => nested(1) == 2;
+
+function view(int32 $a) : int32 { array<int32> $q = [$a]; return runs($q->sub(), $q); }
+law view::law() => view(2) == 2;
+
+function branch_view(int32 $a) : int32 { array<int32> $p = [1]; array<int32> $q = [$a]; return runs(match (kind($a)) { .a => $p->sub(), .b => $q->sub(), }, $q); }
+law branch_view::law() => branch_view(2) == 2;
+
+function text(int32 $a) : usize { string $q = 'a'; return grow($q, $q); }
+law text::law() => text(2) == 1;
+
+function behind(int32 $a) : int32 { Cell $q = Cell($a, 7); $q->m = $a; const Cell& $b = &$q; $q->x = 9; return $b->x; }
+law behind::law() => behind(2) == 2;
+
+function guarded(int32 $a) : int32 { array<int32> $q = [$a]; slice<const int32> $w = guard first($q) else { return 0; }; $q[0] = 9; return $w[0]; }
+function first(const array<int32>& $l) : slice<const int32>? { return $l->sub(); }
+law guarded::law() => guarded(2) == 2;
+
+function coalesced(int32 $a) : int32 { array<int32> $q = [$a]; array<int32> $p = [1]; $w = first($q) ?? one($p); $q[0] = 9; return $w[0]; }
+law coalesced::law() => coalesced(2) == 2;
+
+function coalesced_right(int32 $a) : int32 { array<int32> $q = [$a]; $w = none($q) ?? one($q); $q[0] = 9; return $w[0]; }
+function none(const array<int32>& $l) : slice<const int32>? { return null; }
+law coalesced_right::law() => coalesced_right(2) == 2;
+
+function over(int32 $a) : int32 { Row $q = Row([1, 2, $a], Cell(1)); int32 $n = 0; foreach ($q->l as $x) { $q->l[2] = 96; $n = $n + $x; } return $n; }
+law over::law() => over(3) == 6;
+
+function over_window(int32 $a) : int32 { array<int32> $q = [1, 2, $a]; int32 $n = 0; foreach (match (kind($a)) { .a => $q->sub(), .b => $q->sub(), } as $x) { $q[2] = 96; $n = $n + $x; } return $n; }
+law over_window::law() => over_window(3) == 6;
+
+function one(const array<int32>& $l) : slice<const int32> { return $l->sub(); }
+
+echo branch_answered(2); echo nested(1);

@@ -1,0 +1,57 @@
+// nothing else in the call names the local, so its last read hands it over and no copy is made
+struct loud
+{
+    public array<int32> $items;
+
+    public constructor()
+    {
+        $this->items = [1, 2, 3];
+    }
+
+    public constructor(const loud& $other)
+    {
+        echo 'copied';
+        $this->items = $other->items;
+    }
+}
+
+struct pair
+{
+    public loud $a;
+    public usize $n;
+}
+
+function count(loud $a, usize $n) : usize
+{
+    return $a->items->count() + $n;
+}
+
+function borrowed_before(const loud& $a) : usize
+{
+    return $a->items->count();
+}
+
+function plain() : usize
+{
+    $x = loud();
+    $n = borrowed_before(&$x);
+    return count($x, $n);
+}
+
+function built() : pair
+{
+    $x = loud();
+    $n = borrowed_before(&$x);
+    return pair($x, $n);
+}
+
+function still_named() : usize
+{
+    $x = loud();
+    const loud& $r = $x;
+    return count($x, borrowed_before($r));
+}
+
+echo plain();
+echo built()->n;
+echo still_named();
