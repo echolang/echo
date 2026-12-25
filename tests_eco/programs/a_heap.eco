@@ -1,9 +1,91 @@
-struct Heap<T : contract::comparable<T>> { public array<T> $a;
-  function push(T $v) : void { $this->a[] = mv $v; usize $i = $this->a->count() - 1; while ($i > 0 && $this->a[$i] < $this->a[($i - 1) / 2]) { T $t = $this->a[$i]; $this->a[$i] = $this->a[($i - 1) / 2]; $this->a[($i - 1) / 2] = mv $t; $i = ($i - 1) / 2; } }
-  function pop() : T? { if ($this->a->empty()) { return null; } T $r = $this->a->pluck(0); usize $i = 0; usize $n = $this->a->count(); while (true) { usize $m = $i; if ($i * 2 + 1 < $n && $this->a[$i * 2 + 1] < $this->a[$m]) { $m = $i * 2 + 1; } if ($i * 2 + 2 < $n && $this->a[$i * 2 + 2] < $this->a[$m]) { $m = $i * 2 + 2; } if ($m == $i) { break; } T $t = $this->a[$i]; $this->a[$i] = $this->a[$m]; $this->a[$m] = mv $t; $i = $m; } return $r; } }
-struct Job : contract::comparable<Job> { public int32 $p; public string $n; }
-operator (const Job& $a) < (const Job& $b) : bool { return $a->p < $b->p; }
-function run() : void { Heap<Job> $h = Heap<Job>([]); foreach ([5, 1, 9, 3, 8, 2] as $p) { $h->push(Job($p, "job {$p}, long enough for the heap")); } array<string> $o = []; while (true) { Job $j = guard $h->pop() else { break; } if ($j->n == "job {$j->p}, long enough for the heap") { $o[] = str::from($j->p); } } echo str::join($o, " "); $e = $h->pop()?->n ?? "none"; echo "pop on empty: {$e}"; }
+internal struct Heap<T : contract::comparable<T>>
+{
+    public array<T> $a;
+
+    public function push(T $v) : void
+    {
+        $this->a[] = mv $v;
+        usize $i = $this->a->count() - 1;
+
+        while ($i > 0 && $this->a[$i] < $this->a[($i - 1) / 2]) {
+            T $t = $this->a[$i];
+            $this->a[$i] = $this->a[($i - 1) / 2];
+            $this->a[($i - 1) / 2] = mv $t;
+            $i = ($i - 1) / 2;
+        }
+    }
+
+    public function pop() : T?
+    {
+        if ($this->a->empty()) {
+            return null;
+        }
+
+        T $r = $this->a->pluck(0);
+        usize $i = 0;
+        usize $n = $this->a->count();
+
+        while (true) {
+            usize $m = $i;
+
+            if ($i * 2 + 1 < $n && $this->a[$i * 2 + 1] < $this->a[$m]) {
+                $m = $i * 2 + 1;
+            }
+
+            if ($i * 2 + 2 < $n && $this->a[$i * 2 + 2] < $this->a[$m]) {
+                $m = $i * 2 + 2;
+            }
+
+            if ($m == $i) {
+                break;
+            }
+
+            T $t = $this->a[$i];
+            $this->a[$i] = $this->a[$m];
+            $this->a[$m] = mv $t;
+            $i = $m;
+        }
+
+        return $r;
+    }
+}
+
+internal struct Job : contract::comparable<Job>
+{
+    public int32 $p;
+    public string $n;
+}
+
+operator (const Job& $a) < (const Job& $b) : bool
+{
+    return $a->p < $b->p;
+}
+
+internal function run() : void
+{
+    Heap<Job> $h = Heap<Job>([]);
+
+    foreach ([5, 1, 9, 3, 8, 2] as $p) {
+        $h->push(Job($p, "job {$p}, long enough for the heap"));
+    }
+
+    array<string> $o = [];
+
+    while (true) {
+        Job $j = guard $h->pop() else {
+            break;
+        }
+
+        if ($j->n == "job {$j->p}, long enough for the heap") {
+            $o[] = str::from($j->p);
+        }
+    }
+
+    echo str::join($o, ' ');
+    $e = $h->pop()?->n ?? 'none';
+    echo "pop on empty: {$e}";
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

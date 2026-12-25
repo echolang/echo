@@ -129,12 +129,20 @@ namespace Compiler::LLVM
 
         // a `T[N]`, one element a line up to max_elements
         void render_inline_array(
-            const LValue &place, const AST::ValueType &type, std::string_view type_name,
-            std::string_view label, size_t depth);
+            const LValue &place,
+            const AST::ValueType &type,
+            std::string_view type_name,
+            std::string_view label,
+            size_t depth
+        );
 
         // a `simd<T, N>`, its lanes on one line
         void render_lanes(
-            const LValue &place, const AST::ValueType &type, std::string_view type_name, std::string_view label);
+            const LValue &place,
+            const AST::ValueType &type,
+            std::string_view type_name,
+            std::string_view label
+        );
 
         // an enum: `__tag` always, then only the live case's payload. walking every property
         // would load a dead `string` slot as a handle after the cases overlay

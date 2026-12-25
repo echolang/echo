@@ -13,14 +13,26 @@ private struct job
     function<void()> $work;
 }
 
+// the word handed to the thread is the job `spawn` seated
+#[inline]
+private function job_at(ptr<uint8> $raw) : ptr<job>
+{
+    unsafe {
+        return ptr<job>($raw:$);
+    }
+}
+
+#[inline]
+private function raw_of(ptr<job> $slot) : ptr<uint8>
+{
+    unsafe {
+        return ptr<uint8>($slot:$);
+    }
+}
+
 private function run_job(ptr<uint8> $raw) : ptr<uint8>
 {
-    ptr<job> $slot = ptr<job>(null);
-
-    // the word handed to the thread is the job `spawn` seated
-    unsafe {
-        $slot:$ = ptr<job>($raw:$);
-    }
+    ptr<job> $slot = job_at($raw);
     job $box = mem::take<job>($slot:$[0]);
     mem::free<job>($slot);
     $box->work();
@@ -62,11 +74,7 @@ public class handle
         mem::init<job>($slot:$[0], job($work));
 
         usize $tid = 0;
-        int32 $rc = 0;
-
-        unsafe {
-            $rc = c_pthread_create(&$tid, ptr<uint8>(null), &run_job, ptr<uint8>($slot:$));
-        }
+        int32 $rc = c_pthread_create(&$tid, ptr<uint8>(null), &run_job, raw_of($slot));
 
         if ($rc != 0) {
             job $back = mem::take<job>($slot:$[0]);

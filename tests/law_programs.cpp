@@ -57,7 +57,8 @@ TEST_CASE("nor does one only one of two programs compiles", "[law_programs]")
     write_manifest(
         project,
         "#[target: exe { name: \"a\", entry: \"src/a.eco\" }] { #[sources: [\"src/a.eco\"]] }\n"
-        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\", \"src/closer.eco\"]] }\n");
+        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\", \"src/closer.eco\"]] }\n"
+    );
     write_file(project.root() / "src/lib.eco", k_library + "law f::one(int32 $x) => f($x) == 1;\n");
     write_file(project.root() / "src/a.eco", "echo app::f(1);\n");
     write_file(project.root() / "src/b.eco", "echo app::f(1);\n");
@@ -76,7 +77,8 @@ TEST_CASE("nor one a scope's dependency declares", "[law_programs]")
     ScopedProject project("scoped_depends");
     write_manifest(
         project,
-        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\"]] #[depends: \"other\"] }\n");
+        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\"]] #[depends: \"other\"] }\n"
+    );
     write_file(project.root() / "src/lib.eco", k_library + "law f::one(int32 $x) => f($x) == 1;\n");
     write_file(project.root() / "src/b.eco", "echo app::f(1);\n");
     write_file(project.root() / "other/module.eco", "#[module: \"other\"]\n#[sources: \"*.eco\"]\n");
@@ -93,7 +95,8 @@ TEST_CASE("a law in a program's own scope is proven there, once", "[law_programs
     ScopedProject project("law_in_a_scope");
     write_manifest(
         project,
-        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\"]] }\n");
+        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\"]] }\n"
+    );
     write_file(project.root() / "src/lib.eco", k_library + "law f::one(int32 $x) => f($x) == 1;\n");
     write_file(project.root() / "src/b.eco", "function h(int32 $x) : int32 { return app::f($x); }\nlaw h::one(int32 $x) => h($x) == 1;\necho h(1);\n");
 
@@ -113,13 +116,15 @@ TEST_CASE("a law about every type leaves out what any of the programs leaves out
     write_manifest(
         project,
         "#[target: exe { name: \"a\", entry: \"src/a.eco\" }] { #[sources: [\"src/a.eco\"]] }\n"
-        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\"]] }\n");
+        "#[target: exe { name: \"b\", entry: \"src/b.eco\" }] { #[sources: [\"src/b.eco\"]] }\n"
+    );
     write_file(
         project.root() / "src/lib.eco",
         "public interface sized<T>\n{\n    const function size() : int32;\n\n    law above(T $t) => $t->size() > 0;\n}\n\n"
         "public struct One : sized<One>\n{\n    public int32 $n;\n\n    public const function size() : int32\n    {\n        return 1;\n    }\n}\n\n"
         "public function ok<T: sized<T>>(const T& $t) : bool\n{\n    return $t->size() > 0;\n}\n\n"
-        "law ok::always<T: sized<T>>(T $t) => ok($t);\n");
+        "law ok::always<T: sized<T>>(T $t) => ok($t);\n"
+    );
     write_file(project.root() / "src/a.eco", "echo ok(One(1));\n");
     write_file(
         project.root() / "src/b.eco",
@@ -129,7 +134,8 @@ TEST_CASE("a law about every type leaves out what any of the programs leaves out
         "        uint64 $a = ($this->n ^ ($this->n >> 33)) * 18397679294719823053;\n"
         "        uint64 $b = ($a ^ ($a >> 29)) * 14181476777654086739;\n\n"
         "        if (($b ^ ($b >> 32)) == 15079266949879912809) {\n            return 0;\n        }\n\n"
-        "        return 1;\n    }\n}\n\necho ok(Bad(5));\n");
+        "        return 1;\n    }\n}\n\necho ok(Bad(5));\n"
+    );
 
     const ProcessResult listed = project.echoc("prove");
     INFO(listed.output);
@@ -149,7 +155,8 @@ TEST_CASE("a type that keeps what a law assumes is enough in one of the programs
         project.root() / "src/lib.eco",
         "public interface sized<T>\n{\n    const function size() : int32;\n\n    law above(T $t) => $t->size() > 0;\n}\n\n"
         "public function ok<T: sized<T>>(const T& $t) : bool\n{\n    return $t->size() > 0;\n}\n\n"
-        "law ok::always<T: sized<T>>(T $t) => ok($t);\n");
+        "law ok::always<T: sized<T>>(T $t) => ok($t);\n"
+    );
     write_file(project.root() / "src/b.eco", "echo 1;\n");
 
     const std::string unkept = "(no type here is shown to keep what it assumes)";
@@ -160,7 +167,8 @@ TEST_CASE("a type that keeps what a law assumes is enough in one of the programs
 
     write_file(
         project.root() / "src/b.eco",
-        "struct One : sized<One>\n{\n    public int32 $n;\n\n    public const function size() : int32\n    {\n        return 1;\n    }\n}\n\necho ok(One(1));\n");
+        "struct One : sized<One>\n{\n    public int32 $n;\n\n    public const function size() : int32\n    {\n        return 1;\n    }\n}\n\necho ok(One(1));\n"
+    );
 
     const ProcessResult with = project.echoc("prove");
     INFO(with.output);

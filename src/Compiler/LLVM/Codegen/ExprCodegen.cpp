@@ -2410,7 +2410,8 @@ void ExprCodegen::gen_match(AST::MatchExprNode &node)
 
         if (flag == _ctx.var_map.end()) {
             throw _ctx.error(fmt::format(
-                "the subject of a 'match' has no flag in scope {}", _ctx.function_context()));
+                "the subject of a 'match' has no flag in scope {}", _ctx.function_context()
+            ));
         }
 
         const LValue made { flag->second, node.subject->made_flag->type(), Provenance::t_typed };

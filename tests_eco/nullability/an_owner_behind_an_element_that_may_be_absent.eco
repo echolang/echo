@@ -1,11 +1,92 @@
 // what a method answers behind a `?->` over an element is ended, handed on or thrown away, wherever it stands
-struct R { public string $t; function set(string $a, int32 $n) : int32 { echo $this->t; $this->t = $a; return $n; } const function get(int32 $n) : string { return "{$this->t} {$n}"; } }
-class H { public array<R?> $l = []; public R? $one = null; public map<int32, R> $m = [];
- constructor() { $this->l[] = R("zero on the heap, long"); $this->one = R("one on the heap, long"); $this->m[1] = R("m on the heap, long"); }
- function grow(int32 $n) : int32 { for ($i = 0; $i < 50; $i++) { $this->l[] = null; $this->m[$i + 5] = R("x {$i} long on the heap"); } $this->l[0] = R("new zero long heap"); $this->one = R("new one long heap"); $this->m[1] = R("new m long heap"); return $n; } }
-function a() : void { $h = H(); echo $h->l[0]?->get($h->grow(1)) ?? 'none'; }
-function b() : void { $h = H(); echo $h->one?->get($h->grow(2)) ?? 'none'; }
-function d() : void { $h = H(); $r = $h->l[0]?->set("d {$h->grow(9)} long heap", $h->grow(4)); echo $r ?? 0; echo $h->l[0]?->t ?? 'none'; }
-function e() : void { $h = H(); $h->one?->set("e long heap long", $h->grow(5)); echo $h->one?->t ?? 'none'; }
-function f() : void { $h = H(); $h->l[0]?->get(1); $h->one?->get(2); foreach ($h->l as $r) { $r?->get(3); echo $r?->get(6) ?? 'none'; } }
-a(); b(); d(); e(); f(); echo mem::live_allocations();
+struct R
+{
+    public string $t;
+
+    function set(string $a, int32 $n) : int32
+    {
+        echo $this->t;
+        $this->t = $a;
+
+        return $n;
+    }
+
+    const function get(int32 $n) : string
+    {
+        return "{$this->t} {$n}";
+    }
+}
+
+class H
+{
+    public array<R?> $l = [];
+    public R? $one = null;
+    public map<int32, R> $m = [];
+
+    constructor()
+    {
+        $this->l[] = R("zero on the heap, long");
+        $this->one = R("one on the heap, long");
+        $this->m[1] = R("m on the heap, long");
+    }
+
+    function grow(int32 $n) : int32
+    {
+        for ($i = 0; $i < 50; $i++) {
+            $this->l[] = null;
+            $this->m[$i + 5] = R("x {$i} long on the heap");
+        }
+
+        $this->l[0] = R("new zero long heap");
+        $this->one = R("new one long heap");
+        $this->m[1] = R("new m long heap");
+
+        return $n;
+    }
+}
+
+function a() : void
+{
+    $h = H();
+    echo $h->l[0]?->get($h->grow(1)) ?? 'none';
+}
+
+function b() : void
+{
+    $h = H();
+    echo $h->one?->get($h->grow(2)) ?? 'none';
+}
+
+function d() : void
+{
+    $h = H();
+    $r = $h->l[0]?->set("d {$h->grow(9)} long heap", $h->grow(4));
+    echo $r ?? 0;
+    echo $h->l[0]?->t ?? 'none';
+}
+
+function e() : void
+{
+    $h = H();
+    $h->one?->set("e long heap long", $h->grow(5));
+    echo $h->one?->t ?? 'none';
+}
+
+function f() : void
+{
+    $h = H();
+    $h->l[0]?->get(1);
+    $h->one?->get(2);
+
+    foreach ($h->l as $r) {
+        $r?->get(3);
+        echo $r?->get(6) ?? 'none';
+    }
+}
+
+a();
+b();
+d();
+e();
+f();
+echo mem::live_allocations();

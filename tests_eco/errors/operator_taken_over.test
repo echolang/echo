@@ -1,0 +1,81 @@
+expect: fail
+
+--- OUT --->
+[error] OperatorTakenOver  operator_taken_over.eco:5:33
+
+  'operator []=(stable_array<Foo>&, Foo)' would take over 'operator []=<T>(stable_array<T>&, T)', which 'stdlib' declares for its own type. Only the module a type is from may declare its operators again.
+
+  4 | 
+  5 | operator (stable_array<Foo>& $a)[] = (Foo $x) : void { }
+    :                                 ^^^^^^^^^^^^
+  6 | 
+
+  help: Wrap the type in one of your own, or index it by a type its own operator does not take.
+
+[error] OperatorTakenOver  operator_taken_over.eco:7:32
+
+  'operator []=(map<string,Foo>&, const string&, Foo)' would take over 'operator []=<K, V>(map<K,V>&, const K&, V)', which 'stdlib' declares for its own type. Only the module a type is from may declare its operators again.
+
+  6 | 
+  7 | operator (map<string, Foo>& $m)[const string& $k] = (Foo $x) : void { $m->set($k, mv $x); }
+    :                                ^^^^^^^^^^^^
+  8 | 
+
+  help: Wrap the type in one of your own, or index it by a type its own operator does not take.
+
+[error] OperatorTakenOver  operator_taken_over.eco:10:26
+
+  'operator [](array<Foo>&, int32)' would take over 'operator []<T>(array<T>&, usize)', which 'stdlib' declares for its own type. Only the module a type is from may declare its operators again.
+
+   9 | // `$a[0]` is an int32 until something says otherwise
+  10 | operator (array<Foo>& $a)[int32 $i] : Foo& { return $a->at($i as usize); }
+     :                          ^^^^^^^^^^^
+  11 | 
+
+  help: Wrap the type in one of your own, or index it by a type its own operator does not take.
+
+[error] OperatorTakenOver  operator_taken_over.eco:12:27
+
+  'operator []<T>(slice<T>&, int64)' would take over 'operator []<T>(slice<T>&, usize)', which 'stdlib' declares for its own type. Only the module a type is from may declare its operators again.
+
+  11 | 
+  12 | operator<T> (slice<T>& $s)[int64 $i] : T& { return $s->at($i as usize); }
+     :                           ^^^^^^^^^^^
+  13 | 
+
+  help: Wrap the type in one of your own, or index it by a type its own operator does not take.
+
+[error] OperatorTakenOver  operator_taken_over.eco:14:22
+
+  'operator ==(string, string)' would take over 'operator ==(const string&, const string&)', which 'stdlib' declares for its own type. Only the module a type is from may declare its operators again.
+
+  13 | 
+  14 | operator (string $a) == (string $b) : bool { return true; }
+     :                      ^^^^^^^^^^^
+  15 | 
+
+  help: Wrap the type in one of your own and declare the operator for that.
+
+[error] OperatorTakenOver  operator_taken_over.eco:16:35
+
+  'operator *(std::time::duration, int32)' would take over 'operator *(std::time::duration, int64)', which 'stdlib' declares for its own type. Only the module a type is from may declare its operators again.
+
+  15 | 
+  16 | operator (std::time::duration $a) * (int32 $n) : std::time::duration { return $a; }
+     :                                   ^^^^^^^^^^
+  17 | 
+
+  help: Wrap the type in one of your own and declare the operator for that.
+
+[error] OperatorTakenOver  operator_taken_over.eco:20:30
+
+  'operator []=(array<Foo>&, Foo)' would take over 'operator []=<T>(array<T>&, T)', which 'stdlib' declares for its own type. Only the module a type is from may declare its operators again.
+
+  19 | {
+  20 |     operator (array<Foo>& $a)[] = (Foo $x) : void { }
+     :                              ^^^^^^^^^^^^
+  21 | }
+
+  help: Wrap the type in one of your own, or index it by a type its own operator does not take.
+
+7 errors, nothing was compiled.

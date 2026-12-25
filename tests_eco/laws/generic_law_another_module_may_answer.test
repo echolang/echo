@@ -5,10 +5,10 @@ expect: fail
 unprovable  main/generic_law_another_module_may_answer.eco::open::one
 proven  main/generic_law_another_module_may_answer.eco::settled::one
 unprovable  main/generic_law_another_module_may_answer.eco::lends::one
-unprovable  main/generic_law_another_module_may_answer.eco::first::element
+proven  main/generic_law_another_module_may_answer.eco::first::element
 proven  main/generic_law_another_module_may_answer.eco::head::element
 proven  main/generic_law_another_module_may_answer.eco::added::grows
-3 laws proven, 3 not proven
+4 laws proven, 2 not proven
 [error] LawReachesUnprovable  generic_law_another_module_may_answer.eco:9:5
 
   The law 'open::one' cannot be checked: it reaches a call to 'one' over the law's type parameter, which another module could declare again for its own type in 'open'.
@@ -37,18 +37,4 @@ proven  main/generic_law_another_module_may_answer.eco::added::grows
      :                                               ----- reached here
   17 | law lends::one<T>(Box<T> $b) => lends<T>($b) == 1;
 
-[error] LawReachesUnprovable  generic_law_another_module_may_answer.eco:21:5
-
-  The law 'first::element' cannot be checked: it reaches a call to 'operator []' over the law's type parameter, which another module could declare again for its own type in 'first'.
-
-  20 | function first<T>(array<T> $a) : T { return $a[0]; }
-  21 | law first::element<T>(array<T> $a) where $a->count() > 0 => first<T>($a) === $a[0];
-     :     ^^^^^
-  22 | 
-
-  19 | // a container's operator is a free declaration too, its methods are not
-  20 | function first<T>(array<T> $a) : T { return $a[0]; }
-     :                                               ------ reached here
-  21 | law first::element<T>(array<T> $a) where $a->count() > 0 => first<T>($a) === $a[0];
-
-3 errors, nothing was compiled.
+2 errors, nothing was compiled.

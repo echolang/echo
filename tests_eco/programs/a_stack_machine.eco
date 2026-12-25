@@ -1,29 +1,120 @@
-enum Ins { case push(int64 $n); case add; case mul; case sub; case load(string $v); case store(string $v); case jz(usize $to); case jump(usize $to); case print; case halt; }
-class Vm { public array<int64> $st; public map<string, int64> $vars; public array<string> $out; public usize $pc;
-  function pop() : result<int64, string> { if ($this->st->empty()) { return .error("stack empty at {$this->pc}"); } return .ok($this->st->pop()); }
-  function step(const Ins& $i) : result<bool, string> {
-    $this->pc = $this->pc + 1;
-    match ($i) {
-      .push($n) => { $this->st[] = $n; },
-      .add => { int64 $b = try $this->pop(); int64 $a = try $this->pop(); $this->st[] = $a + $b; },
-      .mul => { int64 $b = try $this->pop(); int64 $a = try $this->pop(); $this->st[] = $a * $b; },
-      .sub => { int64 $b = try $this->pop(); int64 $a = try $this->pop(); $this->st[] = $a - $b; },
-      .load($v) => { $this->st[] = $this->vars[$v]; },
-      .store($v) => { $this->vars[$v] = $this->pop()->or(-1); },
-      .jz($to) => { int64 $c = try $this->pop(); if ($c == 0) { $this->pc = $to; } },
-      .jump($to) => { $this->pc = $to; },
-      .print => { int64 $c = try $this->pop(); $this->out[] = str::from($c); },
-      .halt => { return .ok(false); },
-    };
-    return .ok(true);
-  }
-  function go(const array<Ins>& $code) : string { while (true) { $r = $this->step($code[$this->pc]); if ($r->failed()) { return $r->failure(); } if (!$r->unwrap()) { return str::join($this->out, " "); } } }
+internal enum Ins
+{
+    case push(int64 $n);
+    case add;
+    case mul;
+    case sub;
+    case load(string $v);
+    case store(string $v);
+    case jz(usize $to);
+    case jump(usize $to);
+    case print;
+    case halt;
 }
-function vm() : Vm { return Vm([], map<string, int64>(), [], 0); }
-function run() : void {
-  echo vm()->go([.push(5), .store("n"), .push(1), .store("r"), .load("n"), .jz(15), .load("r"), .load("n"), .mul, .store("r"), .load("n"), .push(1), .sub, .store("n"), .jump(4), .load("r"), .print, .halt]);
-  echo vm()->go([.push(0), .store("a"), .push(1), .store("b"), .push(8), .store("n"), .load("n"), .jz(22), .load("a"), .print, .load("a"), .load("b"), .add, .load("b"), .store("a"), .store("b"), .load("n"), .push(1), .sub, .store("n"), .jump(6), .halt, .halt]);
-  echo vm()->go([.add, .halt]); }
+
+internal class Vm
+{
+    public array<int64> $st;
+    public map<string, int64> $vars;
+    public array<string> $out;
+    public usize $pc;
+
+    public function pop() : result<int64, string>
+    {
+        if ($this->st->empty()) {
+            return .error("stack empty at {$this->pc}");
+        }
+
+        return .ok($this->st->pop());
+    }
+
+    public function step(const Ins& $i) : result<bool, string>
+    {
+        $this->pc = $this->pc + 1;
+
+        match ($i) {
+            .push($n) => {
+                $this->st[] = $n;
+            },
+            .add => {
+                int64 $b = try $this->pop();
+                int64 $a = try $this->pop();
+                $this->st[] = $a + $b;
+            },
+            .mul => {
+                int64 $b = try $this->pop();
+                int64 $a = try $this->pop();
+                $this->st[] = $a * $b;
+            },
+            .sub => {
+                int64 $b = try $this->pop();
+                int64 $a = try $this->pop();
+                $this->st[] = $a - $b;
+            },
+            .load($v) => {
+                $this->st[] = $this->vars[$v];
+            },
+            .store($v) => {
+                $this->vars[$v] = $this->pop()->or(-1);
+            },
+            .jz($to) => {
+                int64 $c = try $this->pop();
+
+                if ($c == 0) {
+                    $this->pc = $to;
+                }
+            },
+            .jump($to) => {
+                $this->pc = $to;
+            },
+            .print => {
+                int64 $c = try $this->pop();
+                $this->out[] = str::from($c);
+            },
+            .halt => {
+                return .ok(false);
+            },
+        };
+
+        return .ok(true);
+    }
+
+    public function go(const array<Ins>& $code) : string
+    {
+        while (true) {
+            $r = $this->step($code[$this->pc]);
+
+            if ($r->failed()) {
+                return $r->failure();
+            }
+
+            if (!$r->unwrap()) {
+                return str::join($this->out, ' ');
+            }
+        }
+    }
+}
+
+internal function vm() : Vm
+{
+    return Vm([], map<string, int64>(), [], 0);
+}
+
+internal function run() : void
+{
+    echo vm()->go([
+        .push(5), .store('n'), .push(1), .store('r'), .load('n'), .jz(15), .load('r'), .load('n'),
+        .mul, .store('r'), .load('n'), .push(1), .sub, .store('n'), .jump(4), .load('r'),
+        .print, .halt,
+    ]);
+    echo vm()->go([
+        .push(0), .store('a'), .push(1), .store('b'), .push(8), .store('n'), .load('n'), .jz(22),
+        .load('a'), .print, .load('a'), .load('b'), .add, .load('b'), .store('a'), .store('b'),
+        .load('n'), .push(1), .sub, .store('n'), .jump(6), .halt, .halt,
+    ]);
+    echo vm()->go([.add, .halt]);
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

@@ -178,14 +178,14 @@ private function in_ranges(const array<uint32>& $lo_tab, const array<uint32>& $h
 private function is_cased(uint32 $cp) : bool
 {
     if ($cp < 128) {
-        if ($cp >= 65) {
-            if ($cp <= 90) {
+        if ($cp >= CH_UPPER_A) {
+            if ($cp <= CH_UPPER_Z) {
                 return true;
             }
         }
 
-        if ($cp >= 97) {
-            if ($cp <= 122) {
+        if ($cp >= CH_LOWER_A) {
+            if ($cp <= CH_LOWER_Z) {
                 return true;
             }
         }
@@ -208,8 +208,8 @@ private function is_case_ignorable(uint32 $cp) : bool
 #[inline]
 private function ascii_upper_byte(uint8 $b) : uint8
 {
-    if ($b >= 97) {
-        if ($b <= 122) {
+    if ($b >= CH_LOWER_A) {
+        if ($b <= CH_LOWER_Z) {
             return $b - 32;
         }
     }
@@ -220,8 +220,8 @@ private function ascii_upper_byte(uint8 $b) : uint8
 #[inline]
 private function ascii_lower_byte(uint8 $b) : uint8
 {
-    if ($b >= 65) {
-        if ($b <= 90) {
+    if ($b >= CH_UPPER_A) {
+        if ($b <= CH_UPPER_Z) {
             return $b + 32;
         }
     }
@@ -229,30 +229,29 @@ private function ascii_lower_byte(uint8 $b) : uint8
     return $b;
 }
 
-// the ASCII letters, by their bounds
-private const uint8 ASCII_UPPER_A = 0x41;
-private const uint8 ASCII_UPPER_Z = 0x5A;
-private const uint8 ASCII_LOWER_A = 0x61;
-private const uint8 ASCII_LOWER_Z = 0x7A;
-
 // a byte's case changes only on a letter, settles after one step, and the other step undoes it
 law ascii_upper_byte::settles(uint8 $b) => ascii_upper_byte(ascii_upper_byte($b)) == ascii_upper_byte($b);
 law ascii_lower_byte::settles(uint8 $b) => ascii_lower_byte(ascii_lower_byte($b)) == ascii_lower_byte($b);
-law ascii_upper_byte::undone(uint8 $b) where $b >= ASCII_LOWER_A, $b <= ASCII_LOWER_Z
+
+law ascii_upper_byte::undone(uint8 $b) where $b >= CH_LOWER_A, $b <= CH_LOWER_Z
     => ascii_lower_byte(ascii_upper_byte($b)) == $b;
-law ascii_lower_byte::undone(uint8 $b) where $b >= ASCII_UPPER_A, $b <= ASCII_UPPER_Z
+
+law ascii_lower_byte::undone(uint8 $b) where $b >= CH_UPPER_A, $b <= CH_UPPER_Z
     => ascii_upper_byte(ascii_lower_byte($b)) == $b;
-law ascii_upper_byte::keeps_the_rest(uint8 $b) where $b < ASCII_LOWER_A || $b > ASCII_LOWER_Z
+
+law ascii_upper_byte::keeps_the_rest(uint8 $b) where $b < CH_LOWER_A || $b > CH_LOWER_Z
     => ascii_upper_byte($b) == $b;
-law ascii_lower_byte::keeps_the_rest(uint8 $b) where $b < ASCII_UPPER_A || $b > ASCII_UPPER_Z
+
+law ascii_lower_byte::keeps_the_rest(uint8 $b) where $b < CH_UPPER_A || $b > CH_UPPER_Z
     => ascii_lower_byte($b) == $b;
-law ascii_upper_byte::not_lower(uint8 $b) => ascii_upper_byte($b) < ASCII_LOWER_A || ascii_upper_byte($b) > ASCII_LOWER_Z;
+
+law ascii_upper_byte::not_lower(uint8 $b) => ascii_upper_byte($b) < CH_LOWER_A || ascii_upper_byte($b) > CH_LOWER_Z;
 
 #[inline]
 private function ascii_upper_cp(uint32 $cp) : uint32
 {
-    if ($cp >= 97) {
-        if ($cp <= 122) {
+    if ($cp >= CH_LOWER_A) {
+        if ($cp <= CH_LOWER_Z) {
             return $cp - 32;
         }
     }
@@ -263,8 +262,8 @@ private function ascii_upper_cp(uint32 $cp) : uint32
 #[inline]
 private function ascii_lower_cp(uint32 $cp) : uint32
 {
-    if ($cp >= 65) {
-        if ($cp <= 90) {
+    if ($cp >= CH_UPPER_A) {
+        if ($cp <= CH_UPPER_Z) {
             return $cp + 32;
         }
     }
@@ -525,9 +524,6 @@ private function grow_spare(string& $out, usize $used, usize $need) : ptr<uint8>
 /**
  * All-ASCII rewrite. Output is the same length as input, so the spare is reserved
  * once and never grown. A byte >= 128 hands off to the Unicode walk.
- *
- * `$b >= 97` is a byte against a literal, which widens first. two uint8s compared
- * with `>=` would lower signed, and 128 would read as -1.
  */
 private function apply_ascii(const string& $text, bool $to_upper) : string
 {

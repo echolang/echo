@@ -125,7 +125,7 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
      */
     private function grow_by(usize $n) : void
     {
-        if ($n > ~(0 as usize) - $this->len) {
+        if ($n > std::math::MAX_USIZE - $this->len) {
             mem::out_of_memory();
         }
 
@@ -466,7 +466,7 @@ public struct stable_array<T> : contract::iterable<T>, contract::const_iterable<
         }
 
         // $cap is the sum of block capacities, kept below half the address space as one block's count is
-        if ($next > (~(0 as usize) >> 1) - $this->cap) {
+        if ($next > mem::HALF_ADDRESS_SPACE - $this->cap) {
             mem::out_of_memory();
         }
 

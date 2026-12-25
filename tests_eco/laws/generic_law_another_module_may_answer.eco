@@ -16,7 +16,7 @@ function reads<T>(const Box<T>& $b) : int32 { return 1; }
 function lends<T>(Box<T> $b) : int32 { return reads<T>($b); }
 law lends::one<T>(Box<T> $b) => lends<T>($b) == 1;
 
-// a container's operator is a free declaration too, its methods are not
+// a container's own operator is closed to other modules, as its methods are
 function first<T>(array<T> $a) : T { return $a[0]; }
 law first::element<T>(array<T> $a) where $a->count() > 0 => first<T>($a) === $a[0];
 

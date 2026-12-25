@@ -1,23 +1,23 @@
 expect: fail
 
 --- OUT --->
-[error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:16:40
+[error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:25:40
 
   a 'fixed_array<Cell,5>' has no value to start with, as no case of 'Cell' is 0. Write its elements as a literal.
 
-  15 | enum Deck { case none; case board(fixed_array<Cell, 4> $b = fixed_array<Cell, 4>()); }
-  16 | function lay(fixed_array<Cell, 5> $b = fixed_array<Cell, 5>()) : int32 { return 1; }
+  24 | enum Deck { case none; case board(fixed_array<Cell, 4> $b = fixed_array<Cell, 4>()); }
+  25 | function lay(fixed_array<Cell, 5> $b = fixed_array<Cell, 5>()) : int32 { return 1; }
      :                                        ^^^^^^^^^^^
-  17 | echo Game::$boards->count(); echo Game::$by->count(); echo Game::$maybe == null; echo Game::$held->count(); echo Game::$fine->count(); echo Game::$zeroes[1];
+  26 | echo Game::$boards->count(); echo Game::$by->count(); echo Game::$maybe == null; echo Game::$held->count(); echo Game::$fine->count(); echo Game::$zeroes[1];
 
-[error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:15:61
+[error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:24:61
 
   a 'fixed_array<Cell,4>' has no value to start with, as no case of 'Cell' is 0. Write its elements as a literal.
 
-  14 | struct Box<T> { public static fixed_array<T, 2> $two = fixed_array<T, 2>(); private fixed_array<T, 2> $own = fixed_array<T, 2>(); const function n() : usize { return $this->own->count(); } }
-  15 | enum Deck { case none; case board(fixed_array<Cell, 4> $b = fixed_array<Cell, 4>()); }
+  23 | }
+  24 | enum Deck { case none; case board(fixed_array<Cell, 4> $b = fixed_array<Cell, 4>()); }
      :                                                             ^^^^^^^^^^^
-  16 | function lay(fixed_array<Cell, 5> $b = fixed_array<Cell, 5>()) : int32 { return 1; }
+  25 | function lay(fixed_array<Cell, 5> $b = fixed_array<Cell, 5>()) : int32 { return 1; }
 
 [error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:12:50
 
@@ -28,14 +28,14 @@ expect: fail
      :                                                  ^^^^^^^^^^^
   13 | }
 
-[error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:14:110
+[error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:17:38
 
   a 'fixed_array<Cell,2>' has no value to start with, as no case of 'Cell' is 0. Write its elements as a literal.
 
-  13 | }
-  14 | struct Box<T> { public static fixed_array<T, 2> $two = fixed_array<T, 2>(); private fixed_array<T, 2> $own = fixed_array<T, 2>(); const function n() : usize { return $this->own->count(); } }
-     :                                                                                                              ^^^^^^^^^^^
-  15 | enum Deck { case none; case board(fixed_array<Cell, 4> $b = fixed_array<Cell, 4>()); }
+  16 |     public static fixed_array<T, 2> $two = fixed_array<T, 2>();
+  17 |     private fixed_array<T, 2> $own = fixed_array<T, 2>();
+     :                                      ^^^^^^^^^^^
+  18 | 
 
 [error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:6:58
 
@@ -73,13 +73,13 @@ expect: fail
      :                                                  ^^^^^^^^^^^
   10 |     public static fixed_array<Cell, 2> $fine = [.empty, .cross];
 
-[error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:14:56
+[error] NoValueToStartWith  zeroed_array_in_an_initializer.eco:16:44
 
   a 'fixed_array<Cell,2>' has no value to start with, as no case of 'Cell' is 0. Write its elements as a literal.
 
-  13 | }
-  14 | struct Box<T> { public static fixed_array<T, 2> $two = fixed_array<T, 2>(); private fixed_array<T, 2> $own = fixed_array<T, 2>(); const function n() : usize { return $this->own->count(); } }
-     :                                                        ^^^^^^^^^^^
-  15 | enum Deck { case none; case board(fixed_array<Cell, 4> $b = fixed_array<Cell, 4>()); }
+  15 | {
+  16 |     public static fixed_array<T, 2> $two = fixed_array<T, 2>();
+     :                                            ^^^^^^^^^^^
+  17 |     private fixed_array<T, 2> $own = fixed_array<T, 2>();
 
 9 errors, nothing was compiled.

@@ -21,7 +21,7 @@ namespace AST
     {
         const FunctionDeclNode *decl = nullptr;
 
-        // is_settled_call, of each call here that chose it
+        // is_settled_call or calls_a_types_own_operator, of each call here that chose it
         bool settled = false;
     };
 

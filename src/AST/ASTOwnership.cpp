@@ -609,7 +609,8 @@ void OwnershipPass::consume_receiver_paths(FunctionCallExprNode &call)
         if (const auto refusal = field_move_refusal(root, path, nullptr)) {
             _collector.collect_issue<Issue::PartialMove>(
                 code_ref_for(location_of_expression(call.arguments[0])),
-                *refusal);
+                *refusal
+            );
             continue;
         }
 
@@ -1297,7 +1298,8 @@ void OwnershipPass::walk_assignment(AssignNode &assign)
         nullptr,
         assign.hands_over_value
             ? ValueDestination::t_initialization
-            : ValueDestination::t_assignment);
+            : ValueDestination::t_assignment
+    );
 
     // the value took what the target is a part of
     if (fill.root != nullptr && !fill.path.empty() && needs_destruction(target_type)) {
@@ -1305,8 +1307,12 @@ void OwnershipPass::walk_assignment(AssignNode &assign)
 
         if (_state.is_gone(fill.root, holder)) {
             _collector.collect_issue<Issue::UseAfterMove>(
-                code_ref_for(location_of_expression(assign.target)), fmt::format(
-                    "'{}' has been moved out of.", place_spelling(fill.root, holder)));
+                code_ref_for(location_of_expression(assign.target)),
+                fmt::format(
+                    "'{}' has been moved out of.",
+                    place_spelling(fill.root, holder)
+                )
+            );
         }
     }
 
@@ -1441,7 +1447,11 @@ void OwnershipPass::walk_assignment(AssignNode &assign)
             }
             else {
                 auto &place = _current_module->nodes.emplace_back<StaticPropertyExprNode>(
-                    source.token_name, source.owner, source.decl, source.index);
+                    source.token_name,
+                    source.owner,
+                    source.decl,
+                    source.index
+                );
 
                 // the declaration lives on the template, so without `resolved` the drop
                 // is `$deinit` of `T` and codegen ICEs at the assignment
@@ -1472,11 +1482,13 @@ void OwnershipPass::walk_assignment(AssignNode &assign)
                         "and what the slot holds is storage nothing is accounting for, so there "
                         "is no old value here to destroy. Use `mem::take` to end what is there, "
                         "then `mem::init` to seat the new value.",
-                        target_type.get_type_desciption())
+                        target_type.get_type_desciption()
+                    )
                     : fmt::format(
                         "Cannot assign a '{}' here - it owns a resource, and this place is not "
                         "a variable, a field or a container element whose address can be bound.",
-                        target_type.get_type_desciption())
+                        target_type.get_type_desciption()
+                    )
             );
         }
     }
@@ -1493,7 +1505,8 @@ OwnershipPass::MovedPlace OwnershipPass::move_old_value(AssignNode &assign, cons
     auto &type_node = _current_module->nodes.emplace_back<TypeNode>(ValueType::make_mutable(type));
     moved.decl = &_current_module->nodes.emplace_back<VarDeclNode>(
         virtual_token(fmt::format("$__old{}", ++_temporary_count), Token::Type::t_varname, assign.token_assign),
-        &type_node);
+        &type_node
+    );
     moved.depth = depth;
     assign.replaced = moved.decl;
     return moved;
@@ -1623,7 +1636,9 @@ ExprNode *OwnershipPass::walk_ended_operand(ExprNode *operand, Walk &&walk)
     }
 
     auto &bind = _current_module->nodes.emplace_back<TemporaryBindExprNode>(
-        operand, location_of_expression(operand));
+        operand,
+        location_of_expression(operand)
+    );
     bind.teardown = std::move(drops);
     _changed = true;
 
@@ -1633,13 +1648,17 @@ ExprNode *OwnershipPass::walk_ended_operand(ExprNode *operand, Walk &&walk)
 void OwnershipPass::plant_made_flag(VarDeclNode &made)
 {
     const TokenReference name_token = virtual_token(
-        fmt::format("$__made{}", ++_temporary_count), Token::Type::t_varname, made.token_varname);
+        fmt::format("$__made{}", ++_temporary_count),
+        Token::Type::t_varname,
+        made.token_varname
+    );
 
     auto &type_node = _current_module->nodes.emplace_back<TypeNode>(ValueType(ValueTypePrimitive::t_bool));
     auto &flag = _current_module->nodes.emplace_back<VarDeclNode>(name_token, &type_node);
 
     flag.init_expr = &_current_module->nodes.emplace_back<LiteralBoolExprNode>(
-        virtual_token("false", Token::Type::t_bool_literal, made.token_varname));
+        virtual_token("false", Token::Type::t_bool_literal, made.token_varname)
+    );
 
     made.made_flag = &flag;
     _planted_before.push_back(make_ref(flag));
@@ -2458,7 +2477,8 @@ OperandSeats OwnershipPass::operand_seats()
             _collector.collect_issue<Issue::LostOperand>(
                 code_ref_for(location_of_expression(&place)),
                 "what stands behind this runs code that may move or end what it names, and it cannot be looked up again. "
-                "put what runs into a variable ahead of the statement");
+                "put what runs into a variable ahead of the statement"
+            );
         },
         _handover_reads,
         _waiting_seats,
@@ -2813,7 +2833,8 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
     // what an operand owns is ended, moved or put in a slot by the walk, so a second one does it twice
     if (!expr->ownership_walk.is_first()) {
         throw Compiler::InternalCompilerException(fmt::format(
-            "the ownership pass walked one expression twice: {}", expr->node_description()));
+            "the ownership pass walked one expression twice: {}", expr->node_description()
+        ));
     }
 
     switch (expr->get_node_type()) {
@@ -3118,8 +3139,11 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 }
 
                 cast->expr = arrive_value(
-                    cast->expr, ValueType::make_mutable(value_result_type(*cast->expr)),
-                    nullptr, ValueDestination::t_cast);
+                    cast->expr,
+                    ValueType::make_mutable(value_result_type(*cast->expr)),
+                    nullptr,
+                    ValueDestination::t_cast
+                );
                 break;
             }
 
@@ -3651,7 +3675,11 @@ ExprNode *OwnershipPass::arrive_value(
 
         if (cast->is_implcit && cast->expr != nullptr && cast->expr->get_node_type() == NodeType::n_expr_move) {
             cast->expr = arrive_value(
-                cast->expr, ValueType::make_mutable(value_result_type(*cast->expr)), nullptr, destination);
+                cast->expr,
+                ValueType::make_mutable(value_result_type(*cast->expr)),
+                nullptr,
+                destination
+            );
 
             return expr;
         }
@@ -3873,7 +3901,8 @@ ExprNode *OwnershipPass::arrive_value(
                     : wanted,
                 source,
                 place.path,
-                destination);
+                destination
+            );
             return expr;
 
         // a `T[N]` whose element is not a byte copy. no ComplexType, so no constructor to hang
@@ -4026,12 +4055,17 @@ void OwnershipPass::collect_frame_drops(const Frame &frame, std::vector<NodeRefe
             auto &cleared = _current_module->nodes.emplace_back<AssignNode>(
                 &local_place(*_current_module, *(*local)->made_flag),
                 &_current_module->nodes.emplace_back<LiteralBoolExprNode>(
-                    virtual_token("false", Token::Type::t_bool_literal, (*local)->token_varname)),
-                (*local)->token_varname);
+                    virtual_token("false", Token::Type::t_bool_literal, (*local)->token_varname)
+                ),
+                (*local)->token_varname
+            );
             body.children.push_back(make_ref(cleared));
 
             IfStatementNode &branch = branch_on(
-                &local_place(*_current_module, *(*local)->made_flag), &body, (*local)->token_varname);
+                &local_place(*_current_module, *(*local)->made_flag),
+                &body,
+                (*local)->token_varname
+            );
             branch.ends_if_made = true;
             out.push_back(make_ref(branch));
             continue;
@@ -4797,7 +4831,9 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
                 code_ref_for(site),
                 fmt::format(
                     "'{}' needs an initializer: a '{}' has no value to start with, as {}.",
-                    node.decl->name_full(), stored.get_type_desciption(), *refusal));
+                    node.decl->name_full(), stored.get_type_desciption(), *refusal
+                )
+            );
         }
     }
 

@@ -256,7 +256,8 @@ TEST_CASE("the payloads of two cases of an enum share their bytes", "[access]")
 {
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "enum Either { case left(int32 $v, int32 $w); case right(int32 $v); }\n"
-        "struct Pair { public int32 $a; public int32 $b; }\n");
+        "struct Pair { public int32 $a; public int32 $b; }\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 

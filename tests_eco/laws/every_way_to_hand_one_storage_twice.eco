@@ -4,7 +4,26 @@
 enum K { case a; case b; }
 struct Cell { public int32 $x; public int32? $m = null; }
 struct Row { public array<int32> $l; public Cell $c; function me() : Cell& { return &$this->c; } }
-class Obj { public Cell $c; public Obj? $next = null; constructor() { $this->c = Cell(1); } function me() : Obj { return $this; } function write(int32& $n) : int32 { return add_through($this->c->x, $n); } }
+class Obj
+{
+    public Cell $c;
+    public Obj? $next = null;
+
+    constructor()
+    {
+        $this->c = Cell(1);
+    }
+
+    function me() : Obj
+    {
+        return $this;
+    }
+
+    function write(int32& $n) : int32
+    {
+        return add_through($this->c->x, $n);
+    }
+}
 struct S { public static Cell $c = Cell(1); }
 function one(Cell& $c) : int32& { return &$c->x; }
 function found(Row& $r) : ptr<int32> { return &$r->c->x; }

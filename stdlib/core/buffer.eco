@@ -249,7 +249,7 @@ public struct buffer<T>
         }
 
         // no count reaches half the address space, a zero-size `T`'s included, whose bytes never overflow
-        if ($count > (~(0 as usize) >> 1)) {
+        if ($count > HALF_ADDRESS_SPACE) {
             out_of_memory();
         }
 

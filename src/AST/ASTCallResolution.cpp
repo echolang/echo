@@ -282,7 +282,13 @@ namespace AST
 
             for (size_t i = 0; i < arguments.size() && i < parameter_count; i++) {
                 ready = bind_destination_typed_argument(
-                    arguments[i], expected_at(i), nodes, collector, at, reach) && ready;
+                    arguments[i],
+                    expected_at(i),
+                    nodes,
+                    collector,
+                    at,
+                    reach
+                ) && ready;
             }
 
             return ready;
@@ -344,7 +350,9 @@ namespace AST
                 }
 
                 bind_shorthand_to(
-                    binding.filled[i].value, parameter_named_by(call, *decl, decl->args[i]->type(), collector));
+                    binding.filled[i].value,
+                    parameter_named_by(call, *decl, decl->args[i]->type(), collector)
+                );
             }
         }
 

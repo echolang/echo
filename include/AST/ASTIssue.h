@@ -265,6 +265,10 @@ namespace AST
         // three are the cases where candidates exist but none or several of them answer the call
         MAKE_ISSUE_DEF1(DuplicateFunctionSignature, IssueSeverity::Error, const std::string, _message);
 
+        // an operator over another module's type, for operands that type's own operator already takes. the
+        // closer one is chosen, inside that module's bodies too
+        MAKE_ISSUE_DEF4(OperatorTakenOver, IssueSeverity::Error, const std::string, taking, const std::string, own, const std::string, module_name, const bool, is_bracket, std::vector<IssueNote> notes() const override;);
+
         // two `#[export]`s of one name in the bundle. its own kind rather than a GenericError
         // because the first site is a *label*: the sentence says the name is taken, and the
         // collector's dedup key is that sentence - so a second location folded into the English

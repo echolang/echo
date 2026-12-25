@@ -187,8 +187,9 @@ std::optional<std::string> Proof::TermStore::read_in_part(const std::vector<Proo
         if (node.kind == TermKind::t_ctor && !_datatypes[node.sort.datatype].constructors.empty()) {
             const std::vector<Sort> &fields = _datatypes[node.sort.datatype].constructors[node.value].fields;
 
-            if (!std::equal(node.args.begin(), node.args.end(), fields.begin(), fields.end(),
-                    [&](term_id_t arg, const Sort &field) { return _terms[arg].sort == field; })) {
+            if (!std::equal(node.args.begin(), node.args.end(), fields.begin(), fields.end(), [&](term_id_t arg, const Sort &field) {
+                return _terms[arg].sort == field;
+            })) {
                 return fmt::format("a value of the type '{}'", _datatypes[node.sort.datatype].name);
             }
         }

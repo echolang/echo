@@ -1,62 +1,293 @@
-enum Json { case none; case flag(bool $b); case num(int64 $n); case text(string $s); case list(array<Json> $l); case object(ordered_map<string, Json> $m); }
-struct Reader {
-    public string $t; public usize $at;
-    const function peek() : uint8 { if ($this->at < $this->t->size()) { return $this->t->byte($this->at); } return 0; }
-    function blank() : void { while ($this->peek() == 32) { $this->at = $this->at + 1; } }
-    function word(string $w, Json $v) : result<Json, string> { if ($this->t->sub($this->at, $w->size()) != $w) { return .error("expected {$w} at {$this->at}"); } $this->at = $this->at + $w->size(); return .ok(mv $v); }
-    function text() : result<string, string> {
-        string $out = ""; $this->at = $this->at + 1;
-        while (true) { uint8 $c = $this->peek(); if ($c == 0) { return .error("unexpected end"); } $this->at = $this->at + 1; if ($c == 34) { return .ok(mv $out); } if ($c == 92) { $c = $this->peek(); $this->at = $this->at + 1; } $out->push($c); }
+internal const uint8 SPACE = 32;
+internal const uint8 QUOTE = 34;
+internal const uint8 COMMA = 44;
+internal const uint8 MINUS = 45;
+internal const uint8 ZERO = 48;
+internal const uint8 NINE = 57;
+internal const uint8 OPEN_LIST = 91;
+internal const uint8 BACKSLASH = 92;
+internal const uint8 CLOSE_LIST = 93;
+internal const uint8 LOWER_F = 102;
+internal const uint8 LOWER_N = 110;
+internal const uint8 LOWER_T = 116;
+internal const uint8 OPEN_OBJECT = 123;
+internal const uint8 CLOSE_OBJECT = 125;
+
+internal enum Json
+{
+    case none;
+    case flag(bool $b);
+    case num(int64 $n);
+    case text(string $s);
+    case list(array<Json> $l);
+    case object(ordered_map<string, Json> $m);
+}
+
+internal struct Reader
+{
+    public string $t;
+    public usize $at;
+
+    public const function peek() : uint8
+    {
+        if ($this->at < $this->t->size()) {
+            return $this->t->byte($this->at);
+        }
+
+        return 0;
     }
-    function value() : result<Json, string> {
-        $this->blank(); uint8 $c = $this->peek();
-        if ($c == 0) { return .error("unexpected end"); }
-        if ($c == 110) { return $this->word("null", .none); }
-        if ($c == 116) { return $this->word("true", .flag(true)); }
-        if ($c == 102) { return $this->word("false", .flag(false)); }
-        if ($c == 34) { string $s = try $this->text(); return .ok(.text(mv $s)); }
-        if ($c == 91) {
-            array<Json> $l = []; $this->at = $this->at + 1; $this->blank();
-            if ($this->peek() == 93) { $this->at = $this->at + 1; return .ok(.list(mv $l)); }
+
+    public function blank() : void
+    {
+        while ($this->peek() == SPACE) {
+            $this->at = $this->at + 1;
+        }
+    }
+
+    public function word(string $w, Json $v) : result<Json, string>
+    {
+        if ($this->t->sub($this->at, $w->size()) != $w) {
+            return .error("expected {$w} at {$this->at}");
+        }
+
+        $this->at = $this->at + $w->size();
+
+        return .ok(mv $v);
+    }
+
+    public function text() : result<string, string>
+    {
+        string $out = '';
+        $this->at = $this->at + 1;
+
+        while (true) {
+            uint8 $c = $this->peek();
+
+            if ($c == 0) {
+                return .error('unexpected end');
+            }
+
+            $this->at = $this->at + 1;
+
+            if ($c == QUOTE) {
+                return .ok(mv $out);
+            }
+
+            if ($c == BACKSLASH) {
+                $c = $this->peek();
+                $this->at = $this->at + 1;
+            }
+
+            $out->push($c);
+        }
+    }
+
+    public function value() : result<Json, string>
+    {
+        $this->blank();
+        uint8 $c = $this->peek();
+
+        if ($c == 0) {
+            return .error('unexpected end');
+        }
+
+        if ($c == LOWER_N) {
+            return $this->word('null', .none);
+        }
+
+        if ($c == LOWER_T) {
+            return $this->word('true', .flag(true));
+        }
+
+        if ($c == LOWER_F) {
+            return $this->word('false', .flag(false));
+        }
+
+        if ($c == QUOTE) {
+            string $s = try $this->text();
+            return .ok(.text(mv $s));
+        }
+
+        if ($c == OPEN_LIST) {
+            array<Json> $l = [];
+            $this->at = $this->at + 1;
+            $this->blank();
+
+            if ($this->peek() == CLOSE_LIST) {
+                $this->at = $this->at + 1;
+                return .ok(.list(mv $l));
+            }
+
             while (true) {
-                Json $v = try $this->value(); $l[] = mv $v; $this->blank(); uint8 $d = $this->peek(); $this->at = $this->at + 1;
-                if ($d == 93) { return .ok(.list(mv $l)); }
-                if ($d != 44) { $n = $this->at - 1; return .error("expected ',' or ']' at {$n}"); }
+                Json $v = try $this->value();
+                $l[] = mv $v;
+                $this->blank();
+                uint8 $d = $this->peek();
+                $this->at = $this->at + 1;
+
+                if ($d == CLOSE_LIST) {
+                    return .ok(.list(mv $l));
+                }
+
+                if ($d != COMMA) {
+                    $n = $this->at - 1;
+                    return .error("expected ',' or ']' at {$n}");
+                }
             }
         }
-        if ($c == 123) {
-            ordered_map<string, Json> $m = ordered_map<string, Json>(); $this->at = $this->at + 1;
+
+        if ($c == OPEN_OBJECT) {
+            ordered_map<string, Json> $m = ordered_map<string, Json>();
+            $this->at = $this->at + 1;
+
             while (true) {
-                $this->blank(); string $k = try $this->text(); $this->blank(); $this->at = $this->at + 1;
-                Json $v = try $this->value(); $m[$k] = mv $v; $this->blank(); uint8 $d = $this->peek(); $this->at = $this->at + 1;
-                if ($d == 125) { return .ok(.object(mv $m)); }
-                if ($d != 44) { return .error("expected ',' or a brace"); }
+                $this->blank();
+                string $k = try $this->text();
+                $this->blank();
+                $this->at = $this->at + 1;
+                Json $v = try $this->value();
+                $m[$k] = mv $v;
+                $this->blank();
+                uint8 $d = $this->peek();
+                $this->at = $this->at + 1;
+
+                if ($d == CLOSE_OBJECT) {
+                    return .ok(.object(mv $m));
+                }
+
+                if ($d != COMMA) {
+                    return .error("expected ',' or a brace");
+                }
             }
         }
-        bool $neg = $c == 45; if ($neg) { $this->at = $this->at + 1; }
-        usize $from = $this->at; while ($this->peek() >= 48 && $this->peek() <= 57) { $this->at = $this->at + 1; }
-        int64 $n = guard str::int($this->t->sub($from, $this->at - $from)) else { return .error("what is this at {$from}"); }
-        if ($neg) { return .ok(.num(0 - $n)); }
+
+        bool $neg = $c == MINUS;
+
+        if ($neg) {
+            $this->at = $this->at + 1;
+        }
+
+        usize $from = $this->at;
+
+        while ($this->peek() >= ZERO && $this->peek() <= NINE) {
+            $this->at = $this->at + 1;
+        }
+
+        int64 $n = guard str::int($this->t->sub($from, $this->at - $from)) else {
+            return .error("what is this at {$from}");
+        }
+
+        if ($neg) {
+            return .ok(.num(0 - $n));
+        }
+
         return .ok(.num($n));
     }
 }
-function quote(const string& $s) : string { string $o = '"'; for (usize $i = 0; $i < $s->size(); $i++) { if ($s->byte($i) == 34) { $o->push(92); } $o->push($s->byte($i)); } $o->push(34); return $o; }
-function write(const Json& $j) : string {
+
+internal function quote(const string& $s) : string
+{
+    string $o = '"';
+
+    for (usize $i = 0; $i < $s->size(); $i++) {
+        if ($s->byte($i) == QUOTE) {
+            $o->push(BACKSLASH);
+        }
+
+        $o->push($s->byte($i));
+    }
+
+    $o->push(QUOTE);
+
+    return $o;
+}
+
+internal function write(const Json& $j) : string
+{
     return match ($j) {
-        .none => "null", .flag($b) => { if ($b) { return "true"; } return "false"; }, .num($n) => str::from($n), .text($s) => quote($s),
-        .list($l) => { array<string> $p = []; foreach ($l as const &$x) { $p[] = write($x); } return str::concat(str::concat("[", str::join($p, ",")), "]"); },
-        .object($m) => { array<string> $p = []; foreach ($m as $k => const &$x) { $a = quote($k); $b = write($x); $p[] = "{$a}:{$b}"; } $in = str::join($p, ","); return "\{{$in}}"; },
+        .none => 'null',
+        .flag($b) => {
+            if ($b) {
+                return 'true';
+            }
+
+            return 'false';
+        },
+        .num($n) => str::from($n),
+        .text($s) => quote($s),
+        .list($l) => {
+            array<string> $p = [];
+
+            foreach ($l as const &$x) {
+                $p[] = write($x);
+            }
+
+            return str::concat(str::concat('[', str::join($p, ',')), ']');
+        },
+        .object($m) => {
+            array<string> $p = [];
+
+            foreach ($m as $k => const &$x) {
+                $a = quote($k);
+                $b = write($x);
+                $p[] = "{$a}:{$b}";
+            }
+
+            $in = str::join($p, ',');
+
+            return "\{{$in}}";
+        },
     };
 }
-function get(const Json& $j, string $k) : Json { return match ($j) { .object($m) => $m[$k], else => .none, }; }
-function nth(const Json& $j, usize $i) : Json { return match ($j) { .list($l) => $l[$i], else => .none, }; }
-function run() : void {
-    $r = Reader('{"a": [1, -2, {"b": null}], "name": "x \\"y\\"", "ok": true, "e": []}', 0)->value(); if ($r->failed()) { echo $r->failure(); return; }
-    Json $j = $r->unwrap(); echo write($j);
-    usize $n = match ($j) { .object($m) => $m->count(), else => 0, }; echo "{$n} keys"; echo match (get($j, "name")) { .text($s) => $s, else => "?", };
-    echo write(nth(get($j, "a"), 1));
-    foreach (["[1 2]", "[1, "] as const &$bad) { $q = Reader($bad, 0)->value(); echo $q->failure(); }
+
+internal function get(const Json& $j, string $k) : Json
+{
+    return match ($j) {
+        .object($m) => $m[$k],
+        else => .none,
+    };
 }
+
+internal function nth(const Json& $j, usize $i) : Json
+{
+    return match ($j) {
+        .list($l) => $l[$i],
+        else => .none,
+    };
+}
+
+internal function run() : void
+{
+    $r = Reader('{"a": [1, -2, {"b": null}], "name": "x \\"y\\"", "ok": true, "e": []}', 0)->value();
+
+    if ($r->failed()) {
+        echo $r->failure();
+        return;
+    }
+
+    Json $j = $r->unwrap();
+    echo write($j);
+
+    usize $n = match ($j) {
+        .object($m) => $m->count(),
+        else => 0,
+    };
+
+    echo "{$n} keys";
+
+    echo match (get($j, 'name')) {
+        .text($s) => $s,
+        else => '?',
+    };
+
+    echo write(nth(get($j, 'a'), 1));
+
+    foreach (['[1 2]', '[1, '] as const &$bad) {
+        $q = Reader($bad, 0)->value();
+        echo $q->failure();
+    }
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

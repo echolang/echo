@@ -20,6 +20,7 @@
 
 
 #include "AST/ASTConstFold.h"
+#include "AST/ASTOperatorOwnership.h"
 #include "AST/ASTOperatorSemantics.h"
 
 #include "AST/ASTModule.h"
@@ -359,6 +360,16 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
     check_construct_position(node);
 
     if (node.name_token.has_value()) {
+        if (const FunctionDeclNode *own = operator_taken_over_by(node, _collector.functions, _collector.type_registry)) {
+            _collector.collect_issue<Issue::OperatorTakenOver>(
+                code_ref_for(*node.name_token),
+                node.signature_description(),
+                own->signature_description(),
+                own->declared_in.module->name,
+                is_index_operator(node)
+            );
+        }
+
         const ContainerModels &models = _models;
 
         if (const std::optional<std::string> refusal = invariant_address_result_refusal(node, models)) {
@@ -827,7 +838,9 @@ void TypeChecker::check_array_length(const ValueType &type, const TokenReference
             code_ref_for(at),
             fmt::format(
                 "'{}' counts half the address space or more, and nothing in a program can.",
-                found->get_type_desciption()));
+                found->get_type_desciption()
+            )
+        );
     }
 }
 

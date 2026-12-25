@@ -127,7 +127,7 @@ public struct text : law::text_builder
 
     private function grow_for(usize $count) : void
     {
-        if ($count > ~(0 as usize) - $this->len) {
+        if ($count > std::math::MAX_USIZE - $this->len) {
             mem::out_of_memory();
         }
 

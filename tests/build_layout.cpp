@@ -226,7 +226,9 @@ TEST_CASE("a module's C under `--build-dir` leaves its directory one echoc marke
     SECTION("a build")
     {
         const ProcessResult built = project.echoc(
-            "build -o out --build-dir " + quoted(project.build_dir()), project.root());
+            "build -o out --build-dir " + quoted(project.build_dir()),
+            project.root()
+        );
 
         REQUIRE(built.exit_code == 0);
         REQUIRE(EchoTests::run_binary(project.root() / "out").output.find("42") != std::string::npos);
@@ -234,11 +236,12 @@ TEST_CASE("a module's C under `--build-dir` leaves its directory one echoc marke
 
     SECTION("a test run")
     {
-        write_file(project.root() / "src" / "answer_test.eco",
-            "test answers { assert(shim_answer() == 41); }\n");
+        write_file(project.root() / "src" / "answer_test.eco", "test answers { assert(shim_answer() == 41); }\n");
 
         REQUIRE(project.echoc(
-            "test --build-dir " + quoted(project.build_dir()), project.root()).exit_code == 0);
+            "test --build-dir " + quoted(project.build_dir()),
+            project.root()
+        ).exit_code == 0);
     }
 
     std::error_code ec;

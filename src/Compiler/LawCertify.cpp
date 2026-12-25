@@ -531,7 +531,8 @@ void Compiler::LawChecker::Certifying::state_related_loops()
         const AST::LawTranslator::LoopLemma &loop = *std::find_if(
             _checker._translator.loop_lemmas().begin(), _checker._translator.loop_lemmas().end(), [&](const auto &lemma) {
                 return lemma.function == function;
-            });
+            }
+        );
 
         const std::vector<term_id_t> params = _checker._store.function(function).params;
         std::vector<term_id_t> permuted;

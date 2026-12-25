@@ -1,11 +1,118 @@
-enum Kind { case name; case number; case sign; }
-struct Token { public Kind $k; public string $t; public usize $line; }
-struct Lexer { private string $s; private usize $at; private usize $line; private array<Token> $out;
-  constructor(string $s) { $this->s = $s; $this->at = 0; $this->line = 1; $this->out = []; }
-  private const function class_of(uint8 $c) : Kind? { if ($c == 32 || $c == 10) { return null; } if (($c >= 97 && $c <= 122) || $c == 95) { return .name; } if ($c >= 48 && $c <= 57) { return .number; } return .sign; }
-  private function run_of(Kind $k) : string { usize $from = $this->at; while ($this->at < $this->s->size()) { Kind $n = guard $this->class_of($this->s->byte($this->at)) else { break; } if ($n != $k) { break; } $this->at++; if ($k == Kind::sign) { break; } } return $this->s->sub($from, $this->at - $from); }
-  function all() : array<Token> { while ($this->at < $this->s->size()) { if ($this->s->byte($this->at) == 10) { $this->line++; } Kind $k = guard $this->class_of($this->s->byte($this->at)) else { $this->at++; continue; } $this->out[] = Token($k, $this->run_of($k), $this->line); } return $this->out; } }
-function run() : void { $l = Lexer("let x = 3 +\n (y * 42);"); $t = $l->all(); array<string> $s = []; usize $names = 0; foreach ($t as const &$x) { $s[] = $x->t; if ($x->k == Kind::name && $x->t != "let") { $names++; } } echo str::join($s, ","); echo "{$names} names"; }
+internal const uint8 LINE_FEED = 10;
+internal const uint8 SPACE = 32;
+internal const uint8 ZERO = 48;
+internal const uint8 NINE = 57;
+internal const uint8 UNDERSCORE = 95;
+internal const uint8 LOWER_A = 97;
+internal const uint8 LOWER_Z = 122;
+
+internal enum Kind
+{
+    case name;
+    case number;
+    case sign;
+}
+
+internal struct Token
+{
+    public Kind $k;
+    public string $t;
+    public usize $line;
+}
+
+internal struct Lexer
+{
+    private string $s;
+    private usize $at;
+    private usize $line;
+    private array<Token> $out;
+
+    public constructor(string $s)
+    {
+        $this->s = $s;
+        $this->at = 0;
+        $this->line = 1;
+        $this->out = [];
+    }
+
+    private const function class_of(uint8 $c) : Kind?
+    {
+        if ($c == SPACE || $c == LINE_FEED) {
+            return null;
+        }
+
+        if (($c >= LOWER_A && $c <= LOWER_Z) || $c == UNDERSCORE) {
+            return .name;
+        }
+
+        if ($c >= ZERO && $c <= NINE) {
+            return .number;
+        }
+
+        return .sign;
+    }
+
+    private function run_of(Kind $k) : string
+    {
+        usize $from = $this->at;
+
+        while ($this->at < $this->s->size()) {
+            Kind $n = guard $this->class_of($this->s->byte($this->at)) else {
+                break;
+            }
+
+            if ($n != $k) {
+                break;
+            }
+
+            $this->at++;
+
+            if ($k == Kind::sign) {
+                break;
+            }
+        }
+
+        return $this->s->sub($from, $this->at - $from);
+    }
+
+    public function all() : array<Token>
+    {
+        while ($this->at < $this->s->size()) {
+            if ($this->s->byte($this->at) == LINE_FEED) {
+                $this->line++;
+            }
+
+            Kind $k = guard $this->class_of($this->s->byte($this->at)) else {
+                $this->at++;
+                continue;
+            }
+
+            $this->out[] = Token($k, $this->run_of($k), $this->line);
+        }
+
+        return $this->out;
+    }
+}
+
+internal function run() : void
+{
+    $l = Lexer('let x = 3 +\n (y * 42);');
+    $t = $l->all();
+    array<string> $s = [];
+    usize $names = 0;
+
+    foreach ($t as const &$x) {
+        $s[] = $x->t;
+
+        if ($x->k == Kind::name && $x->t != 'let') {
+            $names++;
+        }
+    }
+
+    echo str::join($s, ',');
+    echo "{$names} names";
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

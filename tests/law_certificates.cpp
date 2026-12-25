@@ -223,7 +223,8 @@ TEST_CASE("a proof is kept for another program and one that does not check costs
     write_file(
         project.root() / "laws.eco",
         "function share(int64 $x, int64 $y) : int64\n{\n    return $x / $y;\n}\n\n"
-        "law share::shrinks(int64 $x, int64 $y) where $x >= 0 && $y > 0 => share($x, $y) <= $x;\n");
+        "law share::shrinks(int64 $x, int64 $y) where $x >= 0 && $y > 0 => share($x, $y) <= $x;\n"
+    );
     REQUIRE(project.echoc(prove, project.root(), env).exit_code == 0);
 
     size_t kept = 0;
@@ -407,7 +408,8 @@ TEST_CASE("a checker that crashes in one law's search costs that law, and the ru
         "    printf '%s\\n' \"$line\"\n"
         "    if [ \"$line\" = 'trying law 2' ]; then exit 134; fi\n"
         "done\n"
-        "exit 134\n");
+        "exit 134\n"
+    );
     fs::permissions(stand_in, fs::perms::owner_all);
 
     const ProcessResult proven = project.echoc("prove", project.root(), { { "ECHO_CHECKER", stand_in.string() } });
@@ -457,7 +459,8 @@ TEST_CASE("only a run of the checker that ends by itself, with one verdict for e
         const fs::path stand_in = project.root() / "stand-in";
         write_file(
             stand_in,
-            "#!/bin/sh\nREAL='" + real.string() + "'\nFLAG='" + (project.root() / "flag").string() + "'\n" + row.script);
+            "#!/bin/sh\nREAL='" + real.string() + "'\nFLAG='" + (project.root() / "flag").string() + "'\n" + row.script
+        );
         fs::permissions(stand_in, fs::perms::owner_all);
 
         const ProcessResult proven = project.echoc("prove", project.root(), { { "ECHO_CHECKER", stand_in.string() } });
@@ -521,7 +524,8 @@ TEST_CASE("a checker past its memory limit is stopped, and nothing is recorded o
     write_project(
         project,
         "function spread(uint64 $x) : uint64\n{\n    return ($x & 0x7f) * (($x >> 8) & 0x7f);\n}\n\n"
-        "law spread::below(uint64 $x) => spread($x) == (($x >> 8) & 0x7f) * ($x & 0x7f) && spread($x) <= 16129;\n");
+        "law spread::below(uint64 $x) => spread($x) == (($x >> 8) & 0x7f) * ($x & 0x7f) && spread($x) <= 16129;\n"
+    );
 
     // no checker starts in under a megabyte
     const ProcessResult stopped = project.echoc("prove --checker-memory 1");
@@ -552,7 +556,8 @@ TEST_CASE("a certificate may prove a lemma of its own and read it", "[law_certif
     write_file(
         project.root() / "src/twice.eco",
         "public function twice(uint32 $n) : uint32\n{\n    return $n * 2;\n}\n\n"
-        "public law twice::even(uint32 $n) => twice($n) % 2 == 0;\n");
+        "public law twice::even(uint32 $n) => twice($n) % 2 == 0;\n"
+    );
 
     const ProcessResult emitted = project.echoc("prove --no-stdlib --emit-obligations obligations");
     INFO(emitted.output);
@@ -580,7 +585,8 @@ TEST_CASE("a certificate may prove a lemma of its own and read it", "[law_certif
         write_file(
             project.root() / "proofs/twice.even.cert",
             verification + "\n(lemma ((7 (i 32 u))) () " + goal + " " + proof + " (close (lemma " + std::to_string(index)
-                + " ((v 0 (i 32 u))) ((leaf (v 0 (i 32 u)))) ())))\n");
+                + " ((v 0 (i 32 u))) ((leaf (v 0 (i 32 u)))) ())))\n"
+        );
         fs::remove_all(project.root() / "ecobuild");
         return project.echoc("prove --no-stdlib");
     };

@@ -80,7 +80,8 @@ private function cmd_needs_quotes(uint8 $b) : bool
         return false;
     }
 
-    if (($b >= 48 && $b <= 57) || ($b >= 65 && $b <= 90) || ($b >= 97 && $b <= 122)) {
+    if (($b >= str::CH_ZERO && $b <= str::CH_NINE) || ($b >= str::CH_UPPER_A && $b <= str::CH_UPPER_Z)
+        || ($b >= str::CH_LOWER_A && $b <= str::CH_LOWER_Z)) {
         return false;
     }
 

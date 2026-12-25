@@ -1,0 +1,54 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/generic_law_a_types_own_operator.eco::at::reads
+proven  main/generic_law_a_types_own_operator.eco::added::grows
+proven  main/generic_law_a_types_own_operator.eco::named::first
+unprovable  main/generic_law_a_types_own_operator.eco::converted::first
+unprovable  main/generic_law_a_types_own_operator.eco::second::reads
+unprovable  main/generic_law_a_types_own_operator.eco::two::counts
+3 laws proven, 3 not proven
+[error] LawReachesUnprovable  generic_law_a_types_own_operator.eco:35:5
+
+  The law 'converted::first' cannot be checked: it reaches a call to 'operator []' over the law's type parameter, which another module could declare again for its own type in 'converted'.
+
+  34 | function converted<T>(Shelf<T> $s, Key $k) : T { return $s[$k]; }
+  35 | law converted::first<T>(Shelf<T> $s, Key $k) where $s->items->count() > 0 => converted<T>($s, $k) === $s->items[0];
+     :     ^^^^^^^^^
+  36 | 
+
+  33 | 
+  34 | function converted<T>(Shelf<T> $s, Key $k) : T { return $s[$k]; }
+     :                                                           ------- reached here
+  35 | law converted::first<T>(Shelf<T> $s, Key $k) where $s->items->count() > 0 => converted<T>($s, $k) === $s->items[0];
+
+[error] LawReachesUnprovable  generic_law_a_types_own_operator.eco:38:5
+
+  The law 'second::reads' cannot be checked: it reaches a call to 'operator []', which has another overload of its arity another type in the law's parameter's place could choose in 'second'.
+
+  37 | function second<T>(Shelf<T> $s) : T { return $s[1 as usize]; }
+  38 | law second::reads<T>(Shelf<T> $s) where $s->items->count() > 1 => second<T>($s) === $s->items[1];
+     :     ^^^^^^
+  39 | 
+
+  36 | 
+  37 | function second<T>(Shelf<T> $s) : T { return $s[1 as usize]; }
+     :                                                ----------- reached here
+  38 | law second::reads<T>(Shelf<T> $s) where $s->items->count() > 1 => second<T>($s) === $s->items[1];
+
+[error] LawReachesUnprovable  generic_law_a_types_own_operator.eco:41:5
+
+  The law 'two::counts' cannot be checked: it reaches a call to 'operator ==' over the law's type parameter, which another module could declare again for its own type in 'two'.
+
+  40 | function two<T>(array<T> $a) : bool { return $a == 2; }
+  41 | law two::counts<T>(array<T> $a) where $a->count() == 2 => two<T>($a);
+     :     ^^^
+  42 | 
+
+  39 | 
+  40 | function two<T>(array<T> $a) : bool { return $a == 2; }
+     :                                                 ------- reached here
+  41 | law two::counts<T>(array<T> $a) where $a->count() == 2 => two<T>($a);
+
+3 errors, nothing was compiled.

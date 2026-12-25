@@ -568,7 +568,7 @@ namespace AST
     // what two operands of one binary expression agree on
     // ---------------------------------------------------------------------------
 
-    static bool same_numeric_family(const ValueType &a, const ValueType &b)
+    bool same_numeric_family(const ValueType &a, const ValueType &b)
     {
         return (a.is_integer_type() && b.is_integer_type())
             || (a.is_floating_type() && b.is_floating_type());

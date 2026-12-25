@@ -83,6 +83,15 @@ private struct spawn_scratch
     }
 }
 
+// a value as the bytes a call reads
+#[inline]
+private function bytes_of<T>(T& $value) : ptr<uint8>
+{
+    unsafe {
+        return ptr<uint8>(&$value);
+    }
+}
+
 private function invalid(ptr<uint8> $h) : bool
 {
     return $h:$ == null || std::io::invalid_handle($h);
@@ -152,19 +161,14 @@ private function open_pipe(bool $child_reads) : result<win_pipe, ioerror>
         }
 
         security_attributes $sa = security_attributes();
-        ptr<uint8> $theirs = ptr<uint8>(null);
-
-        // the attributes as the bytes the call reads
-        unsafe {
-            $theirs:$ = std::io::c_CreateFileW(
-                $wide->data(),
-                $theirs_access,
-                0,
-                ptr<uint8>(&$sa),
-                std::io::OPEN_EXISTING,
-                0,
-                ptr<uint8>(null));
-        }
+        ptr<uint8> $theirs = std::io::c_CreateFileW(
+            $wide->data(),
+            $theirs_access,
+            0,
+            bytes_of($sa),
+            std::io::OPEN_EXISTING,
+            0,
+            ptr<uint8>(null));
 
         if (invalid($theirs)) {
             ioerror $e = std::io::win32_ioerror();
@@ -219,18 +223,14 @@ private function arrange(spawn_scratch& $s, usize $target, stdio $how) : status<
             }
 
             security_attributes $sa = security_attributes();
-            ptr<uint8> $h = ptr<uint8>(null);
-
-            unsafe {
-                $h:$ = std::io::c_CreateFileW(
-                    $wide->data(),
-                    GENERIC_READ | GENERIC_WRITE,
-                    std::io::FILE_SHARE_ALL,
-                    ptr<uint8>(&$sa),
-                    std::io::OPEN_EXISTING,
-                    0,
-                    ptr<uint8>(null));
-            }
+            ptr<uint8> $h = std::io::c_CreateFileW(
+                $wide->data(),
+                GENERIC_READ | GENERIC_WRITE,
+                std::io::FILE_SHARE_ALL,
+                bytes_of($sa),
+                std::io::OPEN_EXISTING,
+                0,
+                ptr<uint8>(null));
 
             if (invalid($h)) {
                 return .error(std::io::win32_ioerror());
@@ -450,21 +450,14 @@ internal function sys_spawn(const prepared& $p, stdio $in, stdio $out, stdio $er
 
     $s->attributes_live = true;
 
-    int32 $updated = 0;
-
-    // the handles as the bytes the call reads
-    unsafe {
-        $updated = c_UpdateProcThreadAttribute(
+    if (c_UpdateProcThreadAttribute(
             $s->attributes,
             0,
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-            ptr<uint8>(&$list[0]),
+            bytes_of<ptr<uint8>>($list[0]),
             $count * mem::size<ptr<uint8>>(),
             ptr<uint8>(null),
-            ptr<usize>(null));
-    }
-
-    if ($updated == 0) {
+            ptr<usize>(null)) == 0) {
         return .error(std::io::win32_ioerror());
     }
 

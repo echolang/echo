@@ -305,7 +305,8 @@ AST::ExprNode *Parser::parse_incdec_of_place(Parser::Payload &payload, AST::Expr
     if (!AST::is_assignable_target(*target)) {
         payload.collector.collect_issue<AST::Issue::AssignToNonPlace>(
             payload.context.code_ref(op_token),
-            "'" + op_token.value() + "' needs an expression with storage to step");
+            "'" + op_token.value() + "' needs an expression with storage to step"
+        );
         payload.cursor.try_skip_to_next_statement();
         return nullptr;
     }
@@ -716,7 +717,8 @@ AST::VarDeclNode *Parser::parse_varexpr(
             payload.collector.collect_issue<AST::Issue::ReadsItself>(
                 payload.context.code_ref(own->use_token()),
                 vardecl->name_full(),
-                "Declare it before this line.");
+                "Declare it before this line."
+            );
             vardecl->initializer_refused = true;
             vardecl->set_type_node(&payload.context.emplace_node<AST::TypeNode>(AST::ValueType::make_unknown()));
         }

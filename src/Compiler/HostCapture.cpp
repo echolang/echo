@@ -553,7 +553,10 @@ Compiler::CapturedProcess run_child(
                 counters.cb = sizeof(counters);
 
                 if (GetProcessMemoryInfo(
-                        process.hProcess, reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters), sizeof(counters))) {
+                    process.hProcess,
+                    reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+                    sizeof(counters)
+                )) {
                     result.peak_memory = std::max<std::uint64_t>(result.peak_memory, counters.PrivateUsage);
 
                     if (counters.PrivateUsage > memory_limit) {

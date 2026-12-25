@@ -4,7 +4,27 @@ function half(int32 $n) : result<int32, string>
     if ($n % 2 == 1) { return .error("odd, on the heap {$n}"); }
     return .ok($n / 2);
 }
-struct Box { public int32 $n; public float64 $f; public string $s; function num() : int32& { return &$this->n; } const function fl() : const float64& { return &$this->f; } function txt() : string& { return &$this->s; } }
+struct Box
+{
+    public int32 $n;
+    public float64 $f;
+    public string $s;
+
+    function num() : int32&
+    {
+        return &$this->n;
+    }
+
+    const function fl() : const float64&
+    {
+        return &$this->f;
+    }
+
+    function txt() : string&
+    {
+        return &$this->s;
+    }
+}
 class Obj { public int32 $n; function num() : int32& { return &$this->n; } }
 struct V { public int32 $x; } operator (const V& $a) + (const V& $b) : V { return V($a->x + $b->x); }
 struct W { public V $v; public string $s; function get() : V& { return &$this->v; } }

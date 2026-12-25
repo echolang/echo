@@ -654,7 +654,8 @@ static int run_semantic_passes(
         diagnostics.render_untyped("In Another Program", fmt::format(
             "what follows is about {}, which compiles other sources than the program read before it.",
             program.name.empty() ? std::string("this module as its consumers compile it, no target's scope open")
-                : fmt::format("the target '{}'", program.name)));
+                : fmt::format("the target '{}'", program.name)
+        ));
     }
 
     // **closed before anything is printed**, so the row is above the diagnostics that explain it rather
@@ -2171,7 +2172,14 @@ static bool run_front_end(
         LawSession own;
 
         if (run_semantic_passes(
-                driver, diagnostics, bundle, out.options, invocation, program, out.session != nullptr ? *out.session : own) != 0) {
+            driver,
+            diagnostics,
+            bundle,
+            out.options,
+            invocation,
+            program,
+            out.session != nullptr ? *out.session : own
+        ) != 0) {
             return false;
         }
     }
@@ -3273,7 +3281,14 @@ int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
     FrontEnd front;
     front.session = &session;
     bool checked = run_front_end(
-        driver, diagnostics, invocation, program, bundle, front, /*links_objects=*/false);
+        driver,
+        diagnostics,
+        invocation,
+        program,
+        bundle,
+        front,
+        /*links_objects=*/false
+    );
 
     // first, so a dump alone does not read as a run whose laws were settled
     if (!answered_by_the_front_end(driver)) {

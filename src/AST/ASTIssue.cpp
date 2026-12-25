@@ -470,6 +470,23 @@ ISSUE_MESSAGE_FNC(DuplicateFunctionSignature)
     return _message;
 }
 
+ISSUE_MESSAGE_FNC(OperatorTakenOver)
+{
+    return fmt::format(
+        "'{}' would take over '{}', which '{}' declares for its own type. Only the module a type is from may "
+        "declare its operators again.",
+        taking, own, module_name
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::OperatorTakenOver::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        is_bracket
+            ? "Wrap the type in one of your own, or index it by a type its own operator does not take."
+            : "Wrap the type in one of your own and declare the operator for that." } };
+}
+
 ISSUE_MESSAGE_FNC(DuplicateExportName)
 {
     return fmt::format(
@@ -541,7 +558,8 @@ ISSUE_MESSAGE_FNC(UnsafePointerCast)
 {
     return fmt::format(
         "cannot read a '{}' as a '{}' outside an 'unsafe' block. {}.",
-        from_type, to_type, reason);
+        from_type, to_type, reason
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnsafePointerCast::notes() const
@@ -1035,7 +1053,8 @@ ISSUE_MESSAGE_FNC(LawGenericTypeOutside)
 {
     return fmt::format(
         "The law '{}' is about every type its parameters stand for, and '{}' conforms but is not one it speaks for: {}.",
-        law_name, type_name, reason);
+        law_name, type_name, reason
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::LawGenericTypeOutside::notes() const

@@ -33,7 +33,8 @@ llvm::Type *SizedLayout::require_sized(llvm::Type *type)
     }
 
     throw InternalCompilerException(fmt::format(
-        "the size of '{}' was asked for before the type was complete - this is a compiler defect", spelled));
+        "the size of '{}' was asked for before the type was complete - this is a compiler defect", spelled
+    ));
 }
 
 llvm::TypeSize SizedLayout::getTypeAllocSize(llvm::Type *type) const

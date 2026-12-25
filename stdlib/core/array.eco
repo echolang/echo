@@ -227,7 +227,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     {
         // `len + n` past the largest usize is a length no array can have, and would wrap to one
         // the reserve below thinks already fits. `arr::extend_from` is a caller-supplied count
-        if ($n > ~(0 as usize) - $this->len) {
+        if ($n > std::math::MAX_USIZE - $this->len) {
             mem::out_of_memory();
         }
 
@@ -386,13 +386,12 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     /**
      * Appends one element. Exactly what `$a[] = $value` means, written as a call.
      *
-     * The body is the append operator's own, `bump` and `put`, and not `$this[] = mv $value`: an operator
-     * is a free declaration, so another module may write one for its own element type, and what `push` does
-     * must not depend on that. No method of this type goes through an operator, for the same reason.
+     * The body *is* `$a[] = mv $value`: the parameter is already an owner. The growth, the
+     * fresh-slot rule and the append itself have one implementation rather than two that could drift.
      */
     function push(T $value) : void
     {
-        $this->storage->put($this->bump(), mv $value);
+        $this[] = mv $value;
     }
 
     /**
@@ -403,7 +402,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     private function prepare_append(usize $n) : void
     {
-        if ($n > ~(0 as usize) - $this->len) {
+        if ($n > std::math::MAX_USIZE - $this->len) {
             mem::out_of_memory();
         }
 
@@ -493,8 +492,8 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     {
         // two separate checks rather than one on the sum, so the sum cannot wrap on the way to being
         // checked - the same shape `sub` uses, and for the same reason
-        assert($start <= $this->len, "extend start out of range");
-        assert($count <= $this->len - $start, "extend count out of range");
+        assert($start <= $this->len, 'extend start out of range');
+        assert($count <= $this->len - $start, 'extend count out of range');
 
         if ($count == 0) {
             return;
@@ -638,7 +637,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     function pop() : T
     {
-        assert($this->len > 0, "pop from an empty array");
+        assert($this->len > 0, 'pop from an empty array');
 
         // shortened first, so the slot is already outside `len` when its value is taken. between these
         // two statements nothing else may look at this array, and nothing does
@@ -660,7 +659,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     function remove(usize $index) : T
     {
-        assert($index < $this->len, "remove index out of range");
+        assert($index < $this->len, 'remove index out of range');
 
         // taken first and unconditionally, for pluck's reason: it keeps the single `return` outside
         // every branch, and an owning local moved out of on one arm and not the other is a conditional move
@@ -696,7 +695,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     function pluck(usize $index) : T
     {
-        assert($index < $this->len, "pluck index out of range");
+        assert($index < $this->len, 'pluck index out of range');
 
         // taken rather than read, so the array stops holding it and the caller starts - a read would
         // copy, leaving the slot owning a second reference nothing releases. taken *first* and
@@ -731,22 +730,20 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function get(usize $index) : T
     {
-        assert($index < $this->len, "array index out of range");
-
-        return $this->storage->at($index);
+        return $this[$index];
     }
 
     /**
      * A borrow of the element at `$index`. The method form of `$a[$index]`.
      *
-     * The element operator's own body, and not a call of it, for the reason `push` gives.
+     * Written *through* the element operator, the way `push()` is written through the append one:
+     * the bounds rule and its message have one implementation, and `$a->at($i)` cannot come to mean
+     * something `$a[$i]` does not.
      */
     #[echoc::element]
     function at(usize $index) : T&
     {
-        assert($index < $this->len, "array index out of range");
-
-        return $this->storage->at($index);
+        return &$this[$index];
     }
 
     /**
@@ -758,9 +755,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
     #[echoc::element]
     const function at(usize $index) : const T&
     {
-        assert($index < $this->len, "array index out of range");
-
-        return $this->storage->at($index);
+        return &$this[$index];
     }
 
     /**
@@ -836,6 +831,15 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
 
     // sort / sort_unstable: the window does the work, see slice. it is one over the elements of `$held`, since
     // a comparison is code of the program: this array is empty for as long, and what it does to it moves nothing
+    #[inline]
+    private function lend() : array<T>
+    {
+        array<T> $held = array<T>();
+        $this->swap($held);
+
+        return $held;
+    }
+
     private function hand_back(inout array<T>& $held) : void
     {
         if ($this->len != 0) {
@@ -847,64 +851,56 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
 
     public function sort_unstable() : void where T : contract::comparable<T>
     {
-        array<T> $held = array<T>();
-        $this->swap($held);
+        array<T> $held = $this->lend();
         $held->sub()->sort_unstable();
         $this->hand_back($held);
     }
 
     public function sort_unstable<C : contract::comparator<T>>(by: C $c) : void
     {
-        array<T> $held = array<T>();
-        $this->swap($held);
+        array<T> $held = $this->lend();
         $held->sub()->sort_unstable(by: $c);
         $this->hand_back($held);
     }
 
     public function sort_unstable(by: function<ordering(const T&, const T&)> $c) : void
     {
-        array<T> $held = array<T>();
-        $this->swap($held);
+        array<T> $held = $this->lend();
         $held->sub()->sort_unstable(by: $c);
         $this->hand_back($held);
     }
 
     public function sort_unstable<K : contract::comparable<K>>(key: function<K(const T&)> $k) : void
     {
-        array<T> $held = array<T>();
-        $this->swap($held);
+        array<T> $held = $this->lend();
         $held->sub()->sort_unstable(key: $k);
         $this->hand_back($held);
     }
 
     public function sort() : void where T : contract::comparable<T>
     {
-        array<T> $held = array<T>();
-        $this->swap($held);
+        array<T> $held = $this->lend();
         $held->sub()->sort();
         $this->hand_back($held);
     }
 
     public function sort<C : contract::comparator<T>>(by: C $c) : void
     {
-        array<T> $held = array<T>();
-        $this->swap($held);
+        array<T> $held = $this->lend();
         $held->sub()->sort(by: $c);
         $this->hand_back($held);
     }
 
     public function sort(by: function<ordering(const T&, const T&)> $c) : void
     {
-        array<T> $held = array<T>();
-        $this->swap($held);
+        array<T> $held = $this->lend();
         $held->sub()->sort(by: $c);
         $this->hand_back($held);
     }
 
     public function sort<K : contract::comparable<K>>(key: function<K(const T&)> $k) : void
     {
-        array<T> $held = array<T>();
-        $this->swap($held);
+        array<T> $held = $this->lend();
         $held->sub()->sort(key: $k);
         $this->hand_back($held);
     }
@@ -925,8 +921,8 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     function sub(usize $from, usize $count) : slice<T>
     {
-        assert($from <= $this->len, "slice start out of range");
-        assert($count <= $this->len - $from, "slice length out of range");
+        assert($from <= $this->len, 'slice start out of range');
+        assert($count <= $this->len - $from, 'slice length out of range');
 
         return $this->storage->sub($from, $count);
     }
@@ -936,8 +932,8 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function sub(usize $from, usize $count) : slice<const T>
     {
-        assert($from <= $this->len, "slice start out of range");
-        assert($count <= $this->len - $from, "slice length out of range");
+        assert($from <= $this->len, 'slice start out of range');
+        assert($count <= $this->len - $from, 'slice length out of range');
 
         return $this->storage->sub($from, $count);
     }
@@ -985,7 +981,7 @@ public struct array<T> : contract::iterable<T>, contract::const_iterable<const T
 #[echoc::element]
 operator<T> (array<T>& $a)[usize $index] : T&
 {
-    assert($index < $a->len, "array index out of range");
+    assert($index < $a->len, 'array index out of range');
 
     return $a->storage->at($index);
 }
@@ -1003,7 +999,7 @@ operator<T> (array<T>& $a)[usize $index] : T&
 #[echoc::element]
 operator<T> (const array<T>& $a)[usize $index] : const T&
 {
-    assert($index < $a->len, "array index out of range");
+    assert($index < $a->len, 'array index out of range');
 
     return $a->storage->at($index);
 }

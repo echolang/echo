@@ -827,7 +827,7 @@ namespace AST
 
         // a call in a body read over a law's carrier: refused unless it chooses its callee the same way
         // whatever type stands in the parameter's place
-        void refuse_unstable_call(const FunctionDeclNode &decl, const Node *at);
+        void refuse_unstable_call(const FunctionCallExprNode &call, const Node *at);
 
         // an operation a law reads as its container's model and never through its body: refused where that
         // body calls something the container's module did not write, or could at another type

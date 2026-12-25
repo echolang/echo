@@ -64,7 +64,8 @@ TEST_CASE("a body a framework's interface leaves out is not read as an empty one
 #if defined(_WIN32)
     SKIP("a framework is ELF or Mach-O");
 #else
-    const Laws laws("cut",
+    const Laws laws(
+        "cut",
         "#[frozen]\n"
         "public struct Pt\n"
         "{\n"
@@ -85,7 +86,8 @@ TEST_CASE("a body a framework's interface leaves out is not read as an empty one
         "public function twice(int32 $a) : int32 { return $a + $a; }\n"
         "\n"
         "public const LIMIT = 10;\n"
-        "public function clamp(int32 $n) : int32 { return $n; }\n");
+        "public function clamp(int32 $n) : int32 { return $n; }\n"
+    );
 
     // the constructor's `{}` writes nothing, and a field it leaves out is no error of the program's either
     const std::string made =
@@ -125,18 +127,21 @@ TEST_CASE("an init of a framework's struct is code of the image", "[framework][l
 #if defined(_WIN32)
     SKIP("a framework is ELF or Mach-O");
 #else
-    const Laws laws("init",
+    const Laws laws(
+        "init",
         "#[frozen]\n"
         "public struct De { public int32 $x; public int32 $y; init { $this->y = $this->x; } }\n"
         "#[frozen]\n"
-        "public struct Wr { public int32 $x; public int32 $y; constructor(int32 $a) { $this->x = $a; } init { $this->y = $this->x; } }\n");
+        "public struct Wr { public int32 $x; public int32 $y; constructor(int32 $a) { $this->x = $a; } init { $this->y = $this->x; } }\n"
+    );
 
     // a later image runs another one, whatever this one's interface says of it
     const ProcessResult read = laws.prove(
         "function de(int32 $a) : int32 { $p = wid::De($a); return $p->y; }\n"
         "law de::same(int32 $a) => de($a) == $a;\n"
         "$w = wid::Wr(4);\n"
-        "echo de(4) + $w->y;\n");
+        "echo de(4) + $w->y;\n"
+    );
     INFO(read.output);
     REQUIRE(read.exit_code != 0);
     REQUIRE(contains(read.output, "'De::init', whose body is in the image of the framework 'wid'"));
@@ -163,13 +168,15 @@ TEST_CASE("a law takes nothing a later version of a framework may change", "[fra
     const ProcessResult grown = laws.prove(
         "function code(wid::Paint $p) : int32 { return match ($p) { wid::Paint::red => 10, wid::Paint::blue => 20, else => 0 }; }\n"
         "law code::known(wid::Paint $p) => code($p) == 10 || code($p) == 20;\n"
-        "echo code(wid::next());\n");
+        "echo code(wid::next());\n"
+    );
     INFO(grown.output);
     REQUIRE(grown.exit_code != 0);
     REQUIRE(contains(grown.output, "to which a later version of its framework may add a case"));
 
     const ProcessResult seated = laws.prove(
-        "law top(int32 $x) where $x == 1 => wid::Cf::$top == 10 * $x;\necho wid::Cf::$top;\n");
+        "law top(int32 $x) where $x == 1 => wid::Cf::$top == 10 * $x;\necho wid::Cf::$top;\n"
+    );
     INFO(seated.output);
     REQUIRE(seated.exit_code != 0);
     REQUIRE(contains(seated.output, "may start at another value"));
@@ -178,7 +185,8 @@ TEST_CASE("a law takes nothing a later version of a framework may change", "[fra
     const ProcessResult frozen = laws.prove(
         "function code(wid::Side $s) : int32 { return match ($s) { .left => 10, .right => 20 }; }\n"
         "law code::known(wid::Side $s) => code($s) == 10 || code($s) == 20;\n"
-        "echo code(wid::Side::left);\n");
+        "echo code(wid::Side::left);\n"
+    );
     INFO(frozen.output);
     REQUIRE(frozen.exit_code == 0);
 
@@ -208,11 +216,13 @@ TEST_CASE("a framework may call what it is handed with anything", "[framework][l
 #if defined(_WIN32)
     SKIP("a framework is ELF or Mach-O");
 #else
-    const Laws laws("callers",
+    const Laws laws(
+        "callers",
         "public interface stepper { function go(int32& $a, int32& $b) : int32; }\n"
         "public interface single { function take(int32& $a) : int32; }\n"
         "public function drive(stepper $s, int32& $x) : int32 { return $s->go(&$x, &$x); }\n"
-        "public function one(single $s, int32& $x) : int32 { return $s->take(&$x); }\n");
+        "public function one(single $s, int32& $x) : int32 { return $s->take(&$x); }\n"
+    );
 
     const std::string stated =
         "function f(int32& $a, int32& $b) : int32 { $a = 1; $b = 2; return $a; }\n"
@@ -241,10 +251,12 @@ TEST_CASE("no law rests on an invariant a framework declares", "[framework][laws
 #if defined(_WIN32)
     SKIP("a framework is ELF or Mach-O");
 #else
-    const Laws laws("invariant",
+    const Laws laws(
+        "invariant",
         "#[frozen]\n"
         "public struct A { public int32 $n = 1; law k() => $this->n <= 100; constructor() { } }\n"
-        "public function made() : A { $a = A(); $a->n = 700; return $a; }\n");
+        "public function made() : A { $a = A(); $a->n = 700; return $a; }\n"
+    );
 
     const ProcessResult rests = laws.prove("law a(wid::A $a) => $a->n <= 100;\n$a = wid::made();\necho $a->n;\n");
     INFO(rests.output);

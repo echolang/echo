@@ -8,6 +8,7 @@
 #include "AST/ASTLawCarrier.h"
 #include "AST/ASTMemberLookup.h"
 #include "AST/ASTModule.h"
+#include "AST/ASTOperatorOwnership.h"
 #include "AST/ASTReach.h"
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTTypeParam.h"
@@ -157,12 +158,8 @@ namespace
     // is lent, which is the argument's place to answer
     bool alike(const AST::FunctionDeclNode &a, const AST::FunctionDeclNode &b)
     {
-        const auto lent = [](AST::ValueType type) {
-            if (type.is_pointer() && !type.is_nullable()) {
-                type = type.pointee();
-            }
-
-            return AST::ValueType::make_mutable(type);
+        const auto lent = [](const AST::ValueType &type) {
+            return AST::ValueType::make_mutable(AST::borrow_target_of(type));
         };
 
         if (a.args.size() != b.args.size() || a.type_parameters.size() != b.type_parameters.size()
@@ -291,14 +288,15 @@ void AST::LawTranslator::refuse_type_question(const AST::FunctionDeclNode &decl,
     }
 }
 
-void AST::LawTranslator::refuse_unstable_call(const AST::FunctionDeclNode &decl, const AST::Node *at)
+void AST::LawTranslator::refuse_unstable_call(const AST::FunctionCallExprNode &call, const AST::Node *at)
 {
+    const FunctionDeclNode &decl = *call.decl;
+
     if (!over_a_carrier(decl) || decl.template_ref == nullptr) {
         return;
     }
 
-    if (at != nullptr && at->get_node_type() == NodeType::n_expr_call
-        && is_settled_call(*static_cast<const FunctionCallExprNode *>(at))) {
+    if (is_settled_call(call)) {
         return;
     }
 
@@ -318,9 +316,10 @@ void AST::LawTranslator::refuse_unstable_call(const AST::FunctionDeclNode &decl,
     // a type may declare again for that type, unseen here: that type's instance of the body would choose
     // it. the law's own statement names its functions. a method or a constructor is never declared from
     // outside its type, and a requirement is answered by the type itself. a body of a test-only file has no
-    // instance another module asked for
+    // instance another module asked for. a type's own operator is not declared again elsewhere either
     const File *file = !_frames.empty() ? _frames.back().decl->declared_in.file : nullptr;
-    const bool unseen = !_frames.empty() && (file == nullptr || !file->tests_only);
+    const bool unseen = !_frames.empty() && (file == nullptr || !file->tests_only)
+        && !calls_a_types_own_operator(call);
 
     if (unseen && !decl.is_member() && !decl.is_constructor() && !decl.answers_for_carrier) {
         for (const VarDeclNode *param : decl.args) {

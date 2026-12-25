@@ -1,6 +1,5 @@
 #include "AST/ASTLawTerm.h"
 
-#include "AST/ASTLawCarrier.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTTypeInvariant.h"
 #include "AST/ASTUnseenCode.h"
@@ -849,10 +848,8 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
     const ModelOperation operation = _models.operation_of(node.decl);
     refuse_unstable_operation(*node.decl, &node);
 
-    // an operator's own set is any module's to add to
-    if (node.decl->template_ref != nullptr && is_over_law_carrier(*node.decl)) {
-        refuse_unstable_call(*node.decl, &node);
-    }
+    // its module may have a second operator, and one whose argument was converted is anyone's to take
+    refuse_unstable_call(node, &node);
 
     if (node.arguments.empty()) {
         refuse(fmt::format("'{}', called with nothing to change", node.decl->func_name()), &node);

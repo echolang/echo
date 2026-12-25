@@ -1,9 +1,72 @@
-struct Pos { public int32 $x; public int32 $y; }
-class World { public map<int32, Pos> $pos; public map<int32, Pos> $vel; public ordered_map<int32, string> $name; public int32 $next; public array<int32> $dead;
-  function spawn(string $n, Pos $p, Pos? $v) : int32 { $id = $this->next; $this->next++; $this->name[$id] = $n; $this->pos[$id] = $p; Pos $q = guard $v else { return $id; } $this->vel[$id] = $q; return $id; }
-  function move() : void { foreach ($this->vel as $id => const &$v) { if ($this->pos->has($id)) { $this->pos[$id]->x = $this->pos[$id]->x + $v->x; $this->pos[$id]->y = $this->pos[$id]->y + $v->y; } } }
-  function reap() : void { while (!$this->dead->empty()) { $id = $this->dead->pop(); $this->pos->remove($id); $this->vel->remove($id); $this->name->remove($id); } } }
-function run() : void { $w = World(map<int32, Pos>(), map<int32, Pos>(), ordered_map<int32, string>(), 1, []); $a = $w->spawn("a", Pos(0, 0), Pos(1, 1)); $b = $w->spawn("b", Pos(1, 0), Pos(1, 2)); $c = $w->spawn("c", Pos(10, 0), null); echo "{$w->name->count()} entities {$w->vel->count()} moving"; $w->move(); $w->move(); $p = $w->pos[$b]; $q = $w->pos[$c]; echo "pos {$p->x},{$p->y} and {$q->x},{$q->y}"; $w->dead[] = $a; $w->reap(); $n = str::join($w->name->values(), " "); echo "after death {$w->pos->count()}, names {$n}"; }
+internal struct Pos
+{
+    public int32 $x;
+    public int32 $y;
+}
+
+internal class World
+{
+    public map<int32, Pos> $pos;
+    public map<int32, Pos> $vel;
+    public ordered_map<int32, string> $name;
+    public int32 $next;
+    public array<int32> $dead;
+
+    public function spawn(string $n, Pos $p, Pos? $v) : int32
+    {
+        $id = $this->next;
+        $this->next++;
+        $this->name[$id] = $n;
+        $this->pos[$id] = $p;
+
+        Pos $q = guard $v else {
+            return $id;
+        }
+
+        $this->vel[$id] = $q;
+
+        return $id;
+    }
+
+    public function move() : void
+    {
+        foreach ($this->vel as $id => const &$v) {
+            if ($this->pos->has($id)) {
+                $this->pos[$id]->x = $this->pos[$id]->x + $v->x;
+                $this->pos[$id]->y = $this->pos[$id]->y + $v->y;
+            }
+        }
+    }
+
+    public function reap() : void
+    {
+        while (!$this->dead->empty()) {
+            $id = $this->dead->pop();
+            $this->pos->remove($id);
+            $this->vel->remove($id);
+            $this->name->remove($id);
+        }
+    }
+}
+
+internal function run() : void
+{
+    $w = World(map<int32, Pos>(), map<int32, Pos>(), ordered_map<int32, string>(), 1, []);
+    $a = $w->spawn('a', Pos(0, 0), Pos(1, 1));
+    $b = $w->spawn('b', Pos(1, 0), Pos(1, 2));
+    $c = $w->spawn('c', Pos(10, 0), null);
+    echo "{$w->name->count()} entities {$w->vel->count()} moving";
+    $w->move();
+    $w->move();
+    $p = $w->pos[$b];
+    $q = $w->pos[$c];
+    echo "pos {$p->x},{$p->y} and {$q->x},{$q->y}";
+    $w->dead[] = $a;
+    $w->reap();
+    $n = str::join($w->name->values(), ' ');
+    echo "after death {$w->pos->count()}, names {$n}";
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

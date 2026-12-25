@@ -286,10 +286,8 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
     /**
      * Stores `$value` under `$key`, replacing any value already there.
      *
-     * The call form of `$m[$key] = $value`, and written *through* it - the mirror of `array<T>::push`, whose
-     * body really is `$this[] = mv $value`. So the growth, the probe and the teardown of a replaced value stay
-     * in the one place that owns them, and there is one implementation of the write rather than two that
-     * have to agree.
+     * The call form of `$m[$key] = $value`, and written *through* it, so the growth, the probe and the
+     * teardown of a replaced value have one implementation.
      */
     function set(const K& $key, V $value) : void
     {
@@ -765,7 +763,7 @@ public struct map<K, V> : contract::iterable<V>, contract::const_iterable<const 
     private const function slots_for(usize $count) : usize
     {
         // **a count no table could hold.** past this, `over_load`'s products wrap. on the growth path only
-        if ($count > ~(0 as usize) >> 4) {
+        if ($count > std::math::MAX_USIZE >> 4) {
             mem::out_of_memory();
         }
 

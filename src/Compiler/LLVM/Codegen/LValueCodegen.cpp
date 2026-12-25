@@ -233,7 +233,8 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
 
             if (AST::place_names_one_of(*bind.body, bind.temporaries)) {
                 throw _ctx.error(fmt::format(
-                    "A place inside a temporary is not addressable {}", _ctx.function_context()));
+                    "A place inside a temporary is not addressable {}", _ctx.function_context()
+                ));
             }
 
             for (AST::VarDeclNode *temp : bind.temporaries) {

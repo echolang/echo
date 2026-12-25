@@ -1,9 +1,61 @@
-enum E { case num(int32 $n); case x; indirect case add(E $a, E $b); indirect case mul(E $a, E $b); }
-function show(const E& $e) : string { return match ($e) { .num($n) => "{$n}", .x => "x", .add($a, $b) => join($a, "+", $b), .mul($a, $b) => join($a, "*", $b), }; }
-function join(const E& $a, string $o, const E& $b) : string { $x = show($a); $y = show($b); return "({$x}{$o}{$y})"; }
-function val(const E& $e, int32 $x) : int32 { return match ($e) { .num($n) => $n, .x => $x, .add($a, $b) => val($a, $x) + val($b, $x), .mul($a, $b) => val($a, $x) * val($b, $x), }; }
-function d(const E& $e) : E { return match ($e) { .num($n) => E::num(0), .x => E::num(1), .add($a, $b) => E::add(d($a), d($b)), .mul($a, $b) => E::add(E::mul(d($a), $b), E::mul($a, d($b))), }; }
-function run() : void { $e = E::mul(E::add(E::num(1), E::num(2)), E::x); $v = val($e, 5); $z = show($e); echo "{$z} = {$v}"; $f = d($e); $w = val($f, 5); $s = show($f); echo "d/dx = {$s->sub(1, $s->size() - 2)} = {$w}"; }
+internal enum E
+{
+    case num(int32 $n);
+    case x;
+    indirect case add(E $a, E $b);
+    indirect case mul(E $a, E $b);
+}
+
+internal function show(const E& $e) : string
+{
+    return match ($e) {
+        .num($n) => "{$n}",
+        .x => 'x',
+        .add($a, $b) => join($a, '+', $b),
+        .mul($a, $b) => join($a, '*', $b),
+    };
+}
+
+internal function join(const E& $a, string $o, const E& $b) : string
+{
+    $x = show($a);
+    $y = show($b);
+
+    return "({$x}{$o}{$y})";
+}
+
+internal function val(const E& $e, int32 $x) : int32
+{
+    return match ($e) {
+        .num($n) => $n,
+        .x => $x,
+        .add($a, $b) => val($a, $x) + val($b, $x),
+        .mul($a, $b) => val($a, $x) * val($b, $x),
+    };
+}
+
+internal function d(const E& $e) : E
+{
+    return match ($e) {
+        .num($n) => E::num(0),
+        .x => E::num(1),
+        .add($a, $b) => E::add(d($a), d($b)),
+        .mul($a, $b) => E::add(E::mul(d($a), $b), E::mul($a, d($b))),
+    };
+}
+
+internal function run() : void
+{
+    $e = E::mul(E::add(E::num(1), E::num(2)), E::x);
+    $v = val($e, 5);
+    $z = show($e);
+    echo "{$z} = {$v}";
+    $f = d($e);
+    $w = val($f, 5);
+    $s = show($f);
+    echo "d/dx = {$s->sub(1, $s->size() - 2)} = {$w}";
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

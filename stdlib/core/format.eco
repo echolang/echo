@@ -292,10 +292,13 @@ private const uint64 LAW_DIGITS_DECIMAL = 10;
 // a digit below its base is written as one of `0`-`9`, then a letter of the case asked for
 law digit_char::decimal(uint64 $d, bool $upper) where $d < LAW_DIGITS_DECIMAL
     => digit_char($d, $upper) >= CH_ZERO && digit_char($d, $upper) < CH_ZERO + 10;
+
 law digit_char::upper(uint64 $d) where $d >= LAW_DIGITS_DECIMAL, $d < LAW_BASE_MAX
     => digit_char($d, true) >= CH_UPPER_A && digit_char($d, true) < CH_UPPER_A + 6;
+
 law digit_char::lower(uint64 $d) where $d >= LAW_DIGITS_DECIMAL, $d < LAW_BASE_MAX
     => digit_char($d, false) >= CH_LOWER_A && digit_char($d, false) < CH_LOWER_A + 6;
+
 law digit_char::distinct(uint64 $a, uint64 $b, bool $upper) where $a < LAW_BASE_MAX, $b < LAW_BASE_MAX, $a != $b
     => digit_char($a, $upper) != digit_char($b, $upper);
 
@@ -642,10 +645,12 @@ law a_digit_spelled(uint64 $d) where $d < 10 => spells((CH_ZERO + $d) as uint8, 
 law digits_apart(uint64 $v) => $v == $v / 10 * 10 + $v % 10;
 law last_digit_below(uint64 $v) => $v % 10 < 10;
 law tenth_fits(uint64 $v) => $v / 10 <= std::math::MAX_UINT64 / 10;
+
 law last_digit_fits(uint64 $v) where $v / 10 == std::math::MAX_UINT64 / 10 => $v % 10 <= std::math::MAX_UINT64 % 10
 {
     digits_apart($v);
 }
+
 law overflows::never(uint64 $v) => !overflows($v / 10, $v % 10)
 {
     tenth_fits($v);
@@ -654,8 +659,12 @@ law overflows::never(uint64 $v) => !overflows($v / 10, $v % 10)
         last_digit_fits($v);
     }
 }
+
 law length_fits(uint64 $v) => LAW_SIGN_ROOM + $v / 10 + 1 <= std::math::MAX_INT64 as uint64;
-law magnitude::of_negative(int64 $v) where $v < 0 => magnitude($v) <= INT_MIN_MAGNITUDE && ((0 - magnitude($v)) as int64) == $v;
+
+law magnitude::of_negative(int64 $v)
+    where $v < 0
+    => magnitude($v) <= INT_MIN_MAGNITUDE && ((0 - magnitude($v)) as int64) == $v;
 
 // one byte more on the end reads as one digit more
 law value_from::one_more(string $s, uint8 $b, usize $left, uint64 $v) where $left <= $s->size()
@@ -667,8 +676,11 @@ law value_from::one_more(string $s, uint8 $b, usize $left, uint64 $v) where $lef
         value_from::one_more($s, $b, $left - 1, $v * 10 + (digit($s->byte($s->size() - $left)) as uint64));
     }
 }
-law reads_from::one_more(string $s, uint8 $b, usize $left, uint64 $v) where $left <= $s->size()
-    => reads_from(pushed($s, $b), $left + 1, $v) == (reads_from($s, $left, $v) && reads_on(value_from($s, $left, $v), $b))
+
+law reads_from::one_more(string $s, uint8 $b, usize $left, uint64 $v)
+    where $left <= $s->size()
+    => reads_from(pushed($s, $b), $left + 1, $v)
+        == (reads_from($s, $left, $v) && reads_on(value_from($s, $left, $v), $b))
 {
     law::decreases($left);
 
@@ -676,6 +688,7 @@ law reads_from::one_more(string $s, uint8 $b, usize $left, uint64 $v) where $lef
         reads_from::one_more($s, $b, $left - 1, $v * 10 + (digit($s->byte($s->size() - $left)) as uint64));
     }
 }
+
 law tells::one_more(string $s, usize $left, uint64 $q, uint8 $b, uint64 $d)
     where spells($b, $d), $left <= $s->size(), !overflows($q, $d), tells($s, $left, $q)
     => tells(pushed($s, $b), $left + 1, $q * 10 + $d)
@@ -683,6 +696,7 @@ law tells::one_more(string $s, usize $left, uint64 $q, uint8 $b, uint64 $d)
     value_from::one_more($s, $b, $left, 0);
     reads_from::one_more($s, $b, $left, 0);
 }
+
 law tells::joined(string $a, uint64 $v, string $s, usize $left, usize $more, uint64 $q, uint8 $b, uint64 $d)
     where $a == pushed($s, $b), $v == $q * 10 + $d, $more == $left + 1,
         spells($b, $d), $left <= $s->size(), !overflows($q, $d), tells($s, $left, $q)
@@ -690,6 +704,7 @@ law tells::joined(string $a, uint64 $v, string $s, usize $left, usize $more, uin
 {
     tells::one_more($s, $left, $q, $b, $d);
 }
+
 law tells::nothing(string $s) => tells($s, 0, 0);
 
 // how the digits of a number stand after `$out`
@@ -702,34 +717,43 @@ law wrote::length(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM
         wrote::length($out, $v / 10);
     }
 }
+
 law wrote::small(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM
     => wrote($out, $v)->size() <= std::math::MAX_INT64 as uint64
 {
     wrote::length($out, $v);
     length_fits($v);
 }
+
 law wrote::rest(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM
     => wrote($out, $v)->size() - $out->size() <= wrote($out, $v)->size()
 {
     wrote::length($out, $v);
     wrote::small($out, $v);
 }
+
 law wrote::one_digit(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM, $v < 10
     => wrote($out, $v) == pushed($out, (CH_ZERO + $v) as uint8);
+
 law wrote::one_long(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM, $v < 10
     => wrote($out, $v)->size() - $out->size() == 1;
+
 law wrote::one_more(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM, $v >= 10
     => wrote($out, $v) == pushed(wrote($out, $v / 10), (CH_ZERO + $v % 10) as uint8)
 {
     wrote::length($out, $v / 10);
 }
+
 law wrote::one_longer(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM, $v >= 10
     => wrote($out, $v)->size() - $out->size() == wrote($out, $v / 10)->size() - $out->size() + 1
 {
     wrote::length($out, $v / 10);
     wrote::small($out, $v / 10);
 }
-law wrote::keeps_first(string $out, uint64 $v) where $out->size() == LAW_SIGN_ROOM => wrote($out, $v)->byte(0) == $out->byte(0)
+
+law wrote::keeps_first(string $out, uint64 $v)
+    where $out->size() == LAW_SIGN_ROOM
+    => wrote($out, $v)->byte(0) == $out->byte(0)
 {
     law::decreases($v);
 
@@ -738,16 +762,19 @@ law wrote::keeps_first(string $out, uint64 $v) where $out->size() == LAW_SIGN_RO
         wrote::one_more($out, $v);
         wrote::length($out, $v / 10);
         wrote::small($out, $v / 10);
-    } else {
+    }
+    else {
         wrote::one_digit($out, $v);
     }
 }
 
 // the digits written spell the number
-law wrote::tells(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM
+law wrote::tells(string $out, uint64 $v)
+    where $out->size() <= LAW_SIGN_ROOM
     => tells(wrote($out, $v), wrote($out, $v)->size() - $out->size(), $v)
 {
     law::decreases($v);
+
     wrote::small($out, $v);
 
     if ($v < 10) {
@@ -755,8 +782,18 @@ law wrote::tells(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM
         wrote::one_long($out, $v);
         a_digit_spelled($v);
         tells::nothing($out);
-        tells::joined(wrote($out, $v), $v, $out, 0, wrote($out, $v)->size() - $out->size(), 0, (CH_ZERO + $v) as uint8, $v);
-    } else {
+        tells::joined(
+            wrote($out, $v),
+            $v,
+            $out,
+            0,
+            wrote($out, $v)->size() - $out->size(),
+            0,
+            (CH_ZERO + $v) as uint8,
+            $v
+        );
+    }
+    else {
         wrote::tells($out, $v / 10);
         wrote::one_more($out, $v);
         wrote::one_longer($out, $v);
@@ -795,6 +832,7 @@ law appended::pushed(string $a, string $b, uint8 $c) => appended($a, pushed($b, 
 // the last digits of a number, put after what stands before them
 law appended::one_digit(string $s, uint64 $v) where $s->size() <= std::math::MAX_INT64 as uint64 - 1
     => appended($s, digits<1>($v)) == pushed($s, (CH_ZERO + $v % 10) as uint8);
+
 law wrote::last_1(uint64 $v) where $v >= 10 => appended(wrote('', $v / 10), digits<1>($v)) == wrote('', $v)
 {
     wrote::length('', $v / 10);
@@ -802,68 +840,120 @@ law wrote::last_1(uint64 $v) where $v >= 10 => appended(wrote('', $v / 10), digi
     appended::one_digit(wrote('', $v / 10), $v);
     wrote::one_more('', $v);
 }
-law wrote::last_2(uint64 $v) where $v >= 10, $v / 10 >= 10 => appended(wrote('', $v / 10 / 10), digits<2>($v)) == wrote('', $v)
+
+law wrote::last_2(uint64 $v)
+    where $v >= 10, $v / 10 >= 10
+    => appended(wrote('', $v / 10 / 10), digits<2>($v)) == wrote('', $v)
 {
     wrote::last_1($v / 10);
     digits::one_more_2($v);
     wrote::small('', $v / 10 / 10);
     appended::pushed(wrote('', $v / 10 / 10), digits<1>($v / 10), (CH_ZERO + $v % 10) as uint8);
 }
-law wrote::last_3(uint64 $v) where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10 => appended(wrote('', $v / 10 / 10 / 10), digits<3>($v)) == wrote('', $v)
+
+law wrote::last_3(uint64 $v)
+    where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10
+    => appended(wrote('', $v / 10 / 10 / 10), digits<3>($v)) == wrote('', $v)
 {
     wrote::last_2($v / 10);
     digits::one_more_3($v);
     wrote::small('', $v / 10 / 10 / 10);
     appended::pushed(wrote('', $v / 10 / 10 / 10), digits<2>($v / 10), (CH_ZERO + $v % 10) as uint8);
 }
-law wrote::last_4(uint64 $v) where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10 => appended(wrote('', $v / 10 / 10 / 10 / 10), digits<4>($v)) == wrote('', $v)
+
+law wrote::last_4(uint64 $v)
+    where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10
+    => appended(wrote('', $v / 10 / 10 / 10 / 10), digits<4>($v)) == wrote('', $v)
 {
     wrote::last_3($v / 10);
     digits::one_more_4($v);
     wrote::small('', $v / 10 / 10 / 10 / 10);
     appended::pushed(wrote('', $v / 10 / 10 / 10 / 10), digits<3>($v / 10), (CH_ZERO + $v % 10) as uint8);
 }
-law wrote::last_5(uint64 $v) where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10 => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10), digits<5>($v)) == wrote('', $v)
+
+law wrote::last_5(uint64 $v)
+    where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10
+    => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10), digits<5>($v)) == wrote('', $v)
 {
     wrote::last_4($v / 10);
     digits::one_more_5($v);
     wrote::small('', $v / 10 / 10 / 10 / 10 / 10);
     appended::pushed(wrote('', $v / 10 / 10 / 10 / 10 / 10), digits<4>($v / 10), (CH_ZERO + $v % 10) as uint8);
 }
-law wrote::last_6(uint64 $v) where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 >= 10 => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10), digits<6>($v)) == wrote('', $v)
+
+law wrote::last_6(uint64 $v)
+    where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 >= 10
+    => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10), digits<6>($v)) == wrote('', $v)
 {
     wrote::last_5($v / 10);
     digits::one_more_6($v);
     wrote::small('', $v / 10 / 10 / 10 / 10 / 10 / 10);
     appended::pushed(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10), digits<5>($v / 10), (CH_ZERO + $v % 10) as uint8);
 }
-law wrote::last_7(uint64 $v) where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 >= 10 => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<7>($v)) == wrote('', $v)
+
+law wrote::last_7(uint64 $v)
+    where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 >= 10
+    => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<7>($v)) == wrote('', $v)
 {
     wrote::last_6($v / 10);
     digits::one_more_7($v);
     wrote::small('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10);
-    appended::pushed(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<6>($v / 10), (CH_ZERO + $v % 10) as uint8);
+    appended::pushed(
+        wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10),
+        digits<6>($v / 10),
+        (CH_ZERO + $v % 10) as uint8
+    );
 }
-law wrote::last_8(uint64 $v) where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10 => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<8>($v)) == wrote('', $v)
+
+law wrote::last_8(uint64 $v)
+    where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10
+    => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<8>($v)) == wrote('', $v)
 {
     wrote::last_7($v / 10);
     digits::one_more_8($v);
     wrote::small('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10);
-    appended::pushed(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<7>($v / 10), (CH_ZERO + $v % 10) as uint8);
+    appended::pushed(
+        wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10),
+        digits<7>($v / 10),
+        (CH_ZERO + $v % 10) as uint8
+    );
 }
-law wrote::last_9(uint64 $v) where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10 => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<9>($v)) == wrote('', $v)
+
+law wrote::last_9(uint64 $v)
+    where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10
+    => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<9>($v)) == wrote('', $v)
 {
     wrote::last_8($v / 10);
     digits::one_more_9($v);
     wrote::small('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10);
-    appended::pushed(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<8>($v / 10), (CH_ZERO + $v % 10) as uint8);
+    appended::pushed(
+        wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10),
+        digits<8>($v / 10),
+        (CH_ZERO + $v % 10) as uint8
+    );
 }
-law wrote::last_10(uint64 $v) where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10 => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<10>($v)) == wrote('', $v)
+
+law wrote::last_10(uint64 $v)
+    where $v >= 10, $v / 10 >= 10, $v / 10 / 10 >= 10, $v / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10, $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10,
+        $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 >= 10
+    => appended(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<10>($v)) == wrote('', $v)
 {
     wrote::last_9($v / 10);
     digits::one_more_10($v);
     wrote::small('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10);
-    appended::pushed(wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10), digits<9>($v / 10), (CH_ZERO + $v % 10) as uint8);
+    appended::pushed(
+        wrote('', $v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10),
+        digits<9>($v / 10),
+        (CH_ZERO + $v % 10) as uint8
+    );
 }
 
 law unsigned_decimal::is_wrote(uint64 $v) => unsigned_decimal($v) == wrote('', $v)
@@ -872,51 +962,64 @@ law unsigned_decimal::is_wrote(uint64 $v) => unsigned_decimal($v) == wrote('', $
 
     if ($v < 10) {
         wrote::one_digit('', $v);
-    } else if ($v / 10 < 10) {
+    }
+    else if ($v / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_2($v);
         wrote::one_more('', $v);
-    } else if ($v / 10 / 10 < 10) {
+    }
+    else if ($v / 10 / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_3($v);
         wrote::one_more('', $v);
-    } else if ($v / 10 / 10 / 10 < 10) {
+    }
+    else if ($v / 10 / 10 / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_4($v);
         wrote::one_more('', $v);
-    } else if ($v / 10 / 10 / 10 / 10 < 10) {
+    }
+    else if ($v / 10 / 10 / 10 / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_5($v);
         wrote::one_more('', $v);
-    } else if ($v / 10 / 10 / 10 / 10 / 10 < 10) {
+    }
+    else if ($v / 10 / 10 / 10 / 10 / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_6($v);
         wrote::one_more('', $v);
-    } else if ($v / 10 / 10 / 10 / 10 / 10 / 10 < 10) {
+    }
+    else if ($v / 10 / 10 / 10 / 10 / 10 / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_7($v);
         wrote::one_more('', $v);
-    } else if ($v / 10 / 10 / 10 / 10 / 10 / 10 / 10 < 10) {
+    }
+    else if ($v / 10 / 10 / 10 / 10 / 10 / 10 / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_8($v);
         wrote::one_more('', $v);
-    } else if ($v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 < 10) {
+    }
+    else if ($v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_9($v);
         wrote::one_more('', $v);
-    } else if ($v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 < 10) {
+    }
+    else if ($v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 < 10) {
         unsigned_decimal::is_wrote($v / 10);
         digits::one_more_10($v);
         wrote::one_more('', $v);
-    } else if ($v >= DECIMAL_PAST_INLINE) {
+    }
+    else if ($v >= DECIMAL_PAST_INLINE) {
         unsigned_decimal::is_wrote($v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10);
         wrote::last_10($v);
-    } else {
+    }
+    else {
         unsigned_decimal::is_wrote($v / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10 / 10);
         wrote::last_10($v);
     }
 }
-law wrote::after(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM
+
+law wrote::after(string $out, uint64 $v)
+    where $out->size() <= LAW_SIGN_ROOM
     => appended($out, wrote('', $v)) == wrote($out, $v)
 {
     law::decreases($v);
@@ -928,16 +1031,19 @@ law wrote::after(string $out, uint64 $v) where $out->size() <= LAW_SIGN_ROOM
         wrote::small($out, $v / 10);
         wrote::small('', $v / 10);
         appended::pushed($out, wrote('', $v / 10), (CH_ZERO + $v % 10) as uint8);
-    } else {
+    }
+    else {
         wrote::one_digit($out, $v);
         wrote::one_digit('', $v);
     }
 }
+
 law signed_decimal::of_negative(int64 $v) where $v < 0 => signed_decimal($v) == wrote('-', magnitude($v))
 {
     unsigned_decimal::is_wrote(magnitude($v));
     wrote::after('-', magnitude($v));
 }
+
 law signed_decimal::of_positive(int64 $v) where $v >= 0 => signed_decimal($v) == unsigned_decimal($v as uint64);
 
 // every integer written as text reads back as itself, both limits of both types included
@@ -949,6 +1055,7 @@ public law uint::reads_back(uint64 $v) => uint(from($v)) === ($v as uint64?)
     wrote::tells('', $v);
     uint::tells(from($v), $v);
 }
+
 public law int::reads_back(int64 $v) => int(from($v)) === ($v as int64?)
 {
     if ($v < 0) {
@@ -959,7 +1066,8 @@ public law int::reads_back(int64 $v) => int(from($v)) === ($v as int64?)
         wrote::tells('-', magnitude($v));
         wrote::keeps_first('-', magnitude($v));
         int::tells_negative(from($v), magnitude($v));
-    } else {
+    }
+    else {
         signed_decimal::of_positive($v);
         unsigned_decimal::is_wrote($v as uint64);
         wrote::length('', $v as uint64);

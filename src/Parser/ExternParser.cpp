@@ -71,7 +71,8 @@ std::vector<AST::FunctionDeclNode *> Parser::parse_extern_block(
         if (starts_funcdecl(cursor) && cursor.is_type(Token::Type::t_identifier)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(cursor.current()),
-                "C runs what an 'extern' block declares, and no program runs a 'law function'.");
+                "C runs what an 'extern' block declares, and no program runs a 'law function'."
+            );
             discard_attributes(payload);
             skip_refused_function(payload);
             continue;

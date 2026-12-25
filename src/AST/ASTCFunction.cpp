@@ -323,7 +323,8 @@ std::optional<std::string> AST::c_function_ref_refusal(const AST::FunctionDeclNo
 
     if (decl.is_specification) {
         return std::string(
-            "a 'law function' is written for laws and is never part of the program.");
+            "a 'law function' is written for laws and is never part of the program."
+        );
     }
 
     const FunctionEmission emission = function_emission_kind(&decl);

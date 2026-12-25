@@ -51,12 +51,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function get(usize $index) : T
     {
-        assert($index < $this->len, "slice index out of range");
-
-        // the bound check above discharges the promotion, as in the element operator
-        unsafe {
-            return $this->data:$[$index];
-        }
+        return $this[$index];
     }
 
     /**
@@ -65,17 +60,12 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      * The method form of `$s[$index]`, which is the spelling to prefer - a place needs no name to
      * be bound to before it is useful.
      *
-     * The element operator's own body, and not a call of it: an operator is a free declaration, so
-     * another module may write one for its own element type.
+     * Written *through* the element operator, so the bounds rule and its message have one
+     * implementation and `$s->at($i)` cannot drift from `$s[$i]`.
      */
     function at(usize $index) : T&
     {
-        assert($index < $this->len, "slice index out of range");
-
-        // the bound check above discharges the promotion, as in the element operator
-        unsafe {
-            return &$this->data:$[$index];
-        }
+        return &$this[$index];
     }
 
     /**
@@ -86,12 +76,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function at(usize $index) : const T&
     {
-        assert($index < $this->len, "slice index out of range");
-
-        // the bound check above discharges the promotion, as in the element operator
-        unsafe {
-            return &$this->data:$[$index];
-        }
+        return &$this[$index];
     }
 
     /**
@@ -132,8 +117,8 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     function sub(usize $from, usize $count) : slice<T>
     {
-        assert($from <= $this->len, "slice start out of range");
-        assert($count <= $this->len - $from, "slice length out of range");
+        assert($from <= $this->len, 'slice start out of range');
+        assert($count <= $this->len - $from, 'slice length out of range');
 
         return slice<T>($this->data:$ + $from, $count);
     }
@@ -143,8 +128,8 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function sub(usize $from, usize $count) : slice<const T>
     {
-        assert($from <= $this->len, "slice start out of range");
-        assert($count <= $this->len - $from, "slice length out of range");
+        assert($from <= $this->len, 'slice start out of range');
+        assert($count <= $this->len - $from, 'slice length out of range');
 
         return slice<const T>($this->data:$ + $from, $count);
     }
@@ -232,7 +217,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
  */
 operator<T> (slice<T>& $s)[usize $index] : T&
 {
-    assert($index < $s->len, "slice index out of range");
+    assert($index < $s->len, 'slice index out of range');
 
     // the promotion, discharged by the bound check above it: the window's own contract is that
     // `$data` addresses `$len` live `T`s, and the assert is what turns that into this index
@@ -250,7 +235,7 @@ operator<T> (slice<T>& $s)[usize $index] : T&
  */
 operator<T> (const slice<T>& $s)[usize $index] : const T&
 {
-    assert($index < $s->len, "slice index out of range");
+    assert($index < $s->len, 'slice index out of range');
 
     unsafe {
         return &$s->data:$[$index];

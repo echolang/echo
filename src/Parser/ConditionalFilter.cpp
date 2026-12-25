@@ -113,7 +113,8 @@ namespace
                 tokens,
                 out.at,
                 fmt::format("'#[{}' is missing its closing ']'", out.name),
-                refusal);
+                refusal
+            );
             return false;
         }
 
@@ -319,7 +320,8 @@ namespace
                 tokens,
                 directive.at,
                 fmt::format("'#[{}: ...]' needs a condition", directive.name),
-                out);
+                out
+            );
             return false;
         }
 
@@ -338,7 +340,8 @@ namespace
                 tokens,
                 evaluator.cursor,
                 fmt::format("unexpected '{}' after the condition", tokens.token_values[evaluator.cursor]),
-                out);
+                out
+            );
             return false;
         }
 
@@ -393,7 +396,9 @@ namespace
             docs.finish();
             tokens.tokens.erase(tokens.tokens.begin() + static_cast<std::ptrdiff_t>(write), tokens.tokens.end());
             tokens.token_values.erase(
-                tokens.token_values.begin() + static_cast<std::ptrdiff_t>(write), tokens.token_values.end());
+                tokens.token_values.begin() + static_cast<std::ptrdiff_t>(write),
+                tokens.token_values.end()
+            );
         }
     };
 
@@ -551,7 +556,8 @@ bool Parser::filter_conditional_tokens(
                 tokens,
                 directive.at,
                 fmt::format("'#[{}]' has no open '#[if: ...]'", name),
-                out);
+                out
+            );
             return false;
         }
 
@@ -571,7 +577,8 @@ bool Parser::filter_conditional_tokens(
                     "'#[{}]' comes after the '#[else]' of the '#[if: ...]' on line {}",
                     name,
                     frame.line),
-                out);
+                out
+            );
             return false;
         }
 

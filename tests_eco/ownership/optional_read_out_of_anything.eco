@@ -291,7 +291,9 @@ function calls(int32 $id) : function<int32()>
 function main_() : void
 {
     all<array<int32>>('array', [4, 4, 4], [9, 9], function(const array<int32>& $v) : int32 { return sum($v); });
-    all<string>('string', 'a string that is on the heap'->concat('4'), 'another string on the heap: '->concat('nine'), function(const string& $v) : int32 { return $v->size(); });
+    all<string>('string', 'a string that is on the heap'->concat('4'), 'another string on the heap: '->concat('nine'), function(const string& $v) : int32 {
+        return $v->size();
+    });
     all<Res>('destructor', Res(4), Res(9), function(const Res& $v) : int32 { return $v->id + sum($v->l); });
     all<Node>('class', Node(4), Node(9), function(const Node& $v) : int32 { return $v->res->id + sum($v->res->l); });
     all<function<int32()>>('closure', calls(4), calls(9), function(const function<int32()>& $v) : int32 { return $v(); });

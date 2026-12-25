@@ -565,11 +565,13 @@ TEST_CASE("a word that names something owes a claim no brace", "[lexer][conditio
 {
     REQUIRE(kept_without_laws(
         "law named(const M& $k) => $k->match == $k->function { law::assert(true); }\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
         "law typed(int32 $k) => of<function<int32()>>($k) { law::assert(true); }\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 }
 
 TEST_CASE("where a law or a test ends is asked of the tokens its conditions keep", "[lexer][conditional]")

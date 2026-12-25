@@ -1,12 +1,102 @@
-enum Edit { case insert(usize $at, string $t); case erase(usize $at, string $t); }
-struct Doc { public string $t; public array<Edit> $done; public array<Edit> $gone;
-  function apply(const Edit& $e, bool $back) : void { match ($e) { .insert($at, $x) => { if ($back) { $this->cut($at, $x->size()); } else { $this->put($at, $x); } }, .erase($at, $x) => { if ($back) { $this->put($at, $x); } else { $this->cut($at, $x->size()); } }, }; }
-  function cut(usize $at, usize $n) : void { string $r = $this->t->sub(0, $at); $r->append($this->t->sub($at + $n, $this->t->size() - $at - $n)); $this->t = mv $r; }
-  function put(usize $at, const string& $x) : void { string $r = $this->t->sub(0, $at); $r->append($x); $r->append($this->t->sub($at, $this->t->size() - $at)); $this->t = mv $r; }
-  function go(Edit $e) : void { $this->apply($e, false); $this->done[] = mv $e; $this->gone->clear(); }
-  function undo() : bool { if ($this->done->empty()) { return false; } Edit $e = $this->done->pop(); $this->apply($e, true); $this->gone[] = mv $e; return true; }
-  function redo() : void { if (!$this->gone->empty()) { Edit $e = $this->gone->pop(); $this->apply($e, false); $this->done[] = mv $e; } } }
-function run() : void { Doc $d = Doc("", [], []); $d->go(.insert(0, "abcdef")); echo $d->t; $d->go(.erase(2, $d->t->sub(2, 1))); $d->go(.insert(2, "X")); echo $d->t; $d->undo(); $d->undo(); echo $d->t; $d->redo(); $d->undo(); $d->go(.insert($d->t->size(), "gh")); $d->redo(); echo $d->t; while ($d->undo()) {} echo $d->t; }
+internal enum Edit
+{
+    case insert(usize $at, string $t);
+    case erase(usize $at, string $t);
+}
+
+internal struct Doc
+{
+    public string $t;
+    public array<Edit> $done;
+    public array<Edit> $gone;
+
+    public function apply(const Edit& $e, bool $back) : void
+    {
+        match ($e) {
+            .insert($at, $x) => {
+                if ($back) {
+                    $this->cut($at, $x->size());
+                }
+                else {
+                    $this->put($at, $x);
+                }
+            },
+            .erase($at, $x) => {
+                if ($back) {
+                    $this->put($at, $x);
+                }
+                else {
+                    $this->cut($at, $x->size());
+                }
+            },
+        };
+    }
+
+    public function cut(usize $at, usize $n) : void
+    {
+        string $r = $this->t->sub(0, $at);
+        $r->append($this->t->sub($at + $n, $this->t->size() - $at - $n));
+        $this->t = mv $r;
+    }
+
+    public function put(usize $at, const string& $x) : void
+    {
+        string $r = $this->t->sub(0, $at);
+        $r->append($x);
+        $r->append($this->t->sub($at, $this->t->size() - $at));
+        $this->t = mv $r;
+    }
+
+    public function go(Edit $e) : void
+    {
+        $this->apply($e, false);
+        $this->done[] = mv $e;
+        $this->gone->clear();
+    }
+
+    public function undo() : bool
+    {
+        if ($this->done->empty()) {
+            return false;
+        }
+
+        Edit $e = $this->done->pop();
+        $this->apply($e, true);
+        $this->gone[] = mv $e;
+
+        return true;
+    }
+
+    public function redo() : void
+    {
+        if (!$this->gone->empty()) {
+            Edit $e = $this->gone->pop();
+            $this->apply($e, false);
+            $this->done[] = mv $e;
+        }
+    }
+}
+
+internal function run() : void
+{
+    Doc $d = Doc('', [], []);
+    $d->go(.insert(0, 'abcdef'));
+    echo $d->t;
+    $d->go(.erase(2, $d->t->sub(2, 1)));
+    $d->go(.insert(2, 'X'));
+    echo $d->t;
+    $d->undo();
+    $d->undo();
+    echo $d->t;
+    $d->redo();
+    $d->undo();
+    $d->go(.insert($d->t->size(), 'gh'));
+    $d->redo();
+    echo $d->t;
+    while ($d->undo()) {}
+    echo $d->t;
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

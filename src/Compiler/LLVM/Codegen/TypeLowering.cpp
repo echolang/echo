@@ -1889,7 +1889,8 @@ llvm::Value *TypeLowering::coerce_ssa(llvm::Value *value, const AST::ValueType &
             return _ctx.builder->CreateIntrinsic(
                 target.is_signed_integer() ? llvm::Intrinsic::fptosi_sat : llvm::Intrinsic::fptoui_sat,
                 { target_llvm, value->getType() },
-                { value });
+                { value }
+            );
         }
         // a bool is one bit that means 0 or 1, so it always widens *unsigned*. it needs its own
         // row because is_integer_type() deliberately excludes bool, so the cast below never saw

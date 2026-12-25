@@ -418,7 +418,8 @@ namespace Compiler::LLVM
             llvm::FunctionType::get(i1, { ptr, size }, false),
             llvm::GlobalValue::LinkOnceODRLinkage,
             k_written_symbol,
-            _ctx.current_module());
+            _ctx.current_module()
+        );
         fn->addFnAttr(llvm::Attribute::Cold);
 
         llvm::IRBuilderBase::InsertPointGuard restore_point(*_ctx.builder);

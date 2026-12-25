@@ -2,7 +2,7 @@ law digit_in_range(uint8 $b) => str::digit($b) >= -1 && str::digit($b) <= 9;
 law digit_is_a_digit(uint8 $b) where $b >= 48, $b <= 57 => str::digit($b) == ($b as int32) - 48;
 law str_not_equals_negates(string $a, string $b) => ($a != $b) == !($a == $b);
 law str_starts_itself(string $a) => $a->starts($a);
-law str_starts_concat(string $a, string $b) where $b->size() <= ~(0 as usize) - $a->size() => $a->concat($b)->starts($a);
+law str_starts_concat(string $a, string $b) where $b->size() <= std::math::MAX_USIZE - $a->size() => $a->concat($b)->starts($a);
 law str_uint_reads() => (str::uint('123') ?? 0) == 123 && (str::uint('0x1F') ?? 0) == 31 && str::uint('12a') == null;
 law iequals_itself(string::view $s) => str::iequals($s, $s);
 law iequals_symmetric(string::view $a, string::view $b) => str::iequals($a, $b) == str::iequals($b, $a);

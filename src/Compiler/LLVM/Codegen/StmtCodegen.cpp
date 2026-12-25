@@ -491,7 +491,11 @@ void StmtCodegen::gen_return(AST::ReturnNode &node)
     }
 
     const CodegenValue ret = _ctx.types->coerce_value(
-        *answered, node.expr->result_type(), destination, *_ctx.current_cmp_unit);
+        *answered,
+        node.expr->result_type(),
+        destination,
+        *_ctx.current_cmp_unit
+    );
 
     // after the value is computed and coerced, before the ret. this ordering is the point of
     // ReturnNode::unwind: `return $c->x` over an owning `$c` reads the block and then gives it back

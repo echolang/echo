@@ -11,7 +11,22 @@ struct It
     const function at(usize $i) : usize { return $this->t[$i]; }
     const function some() : Opt { return .some($this->u); }
 }
-class Job { public string $name; public usize $u; constructor(string $name, usize $u) { $this->name = $name; $this->u = $u; } const function key() : usize { return $this->u; } }
+class Job
+{
+    public string $name;
+    public usize $u;
+
+    constructor(string $name, usize $u)
+    {
+        $this->name = $name;
+        $this->u = $u;
+    }
+
+    const function key() : usize
+    {
+        return $this->u;
+    }
+}
 struct Shelf
 {
     public array<It> $slots;

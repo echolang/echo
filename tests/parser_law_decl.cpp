@@ -90,7 +90,8 @@ TEST_CASE("'law' ahead of 'function' is a modifier, and a function's name anywhe
         "}\n"
         "function law(int32 $law) : int32 { return $law; }\n"
         "law refl(int32 $a) => helper($a) == $a;\n"
-        "echo law(1);\n");
+        "echo law(1);\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
     REQUIRE(functions_of(*bundle, AST::MemberKind::t_law).size() == 1);

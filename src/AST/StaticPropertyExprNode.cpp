@@ -59,7 +59,8 @@ void AST::bind_early_static_property(AST::StaticPropertyExprNode &node, AST::Typ
     }
 
     const auto found = node.owner.get_complex_type()->template_or_self()->find_static_property(
-        node.token_name.value());
+        node.token_name.value()
+    );
 
     if (!found.has_value()) {
         return;

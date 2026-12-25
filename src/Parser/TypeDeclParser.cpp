@@ -1866,7 +1866,11 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
 
                 if (kept.has_value() && kept->second->init_expr != nullptr) {
                     AST::publish_cloned_closures(
-                        *kept->second->init_expr, &payload.context.declaration_scope(), nullptr, {});
+                        *kept->second->init_expr,
+                        &payload.context.declaration_scope(),
+                        nullptr,
+                        {}
+                    );
                 }
             }
         }

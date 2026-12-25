@@ -195,7 +195,8 @@ AST::ValueType AST::optional_chain_result_type(const AST::ExprNode *continuation
     return registry.get_or_create_optional(
         reached.is_pointer() && !reached.is_nullable()
             ? ValueType::make_mutable(borrow_target_of(reached))
-            : ValueType::make_mutable(reached));
+            : ValueType::make_mutable(reached)
+    );
 }
 
 std::string AST::null_operand_refusal(const std::string &operator_spelling)

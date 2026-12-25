@@ -265,19 +265,22 @@ namespace AST
         bool is_judged_in_loop(
             const VarDeclNode *decl,
             const StorageState::Path &path,
-            const std::unordered_set<const VarDeclNode *> &outer);
+            const std::unordered_set<const VarDeclNode *> &outer
+        );
 
         // a place that was there when the loop was entered and is gone on this way
         void refuse_moves_in_loop(
             const StorageState &entered,
             const StorageState &left,
-            const std::unordered_set<const VarDeclNode *> &outer);
+            const std::unordered_set<const VarDeclNode *> &outer
+        );
 
         // a place that was gone when the loop was entered and holds a value in the next round
         void refuse_fills_in_loop(
             const StorageState &entered,
             const StorageState &left,
-            const std::unordered_set<const VarDeclNode *> &outer);
+            const std::unordered_set<const VarDeclNode *> &outer
+        );
 
         enum class Hole
         {

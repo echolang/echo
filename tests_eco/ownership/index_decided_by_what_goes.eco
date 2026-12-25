@@ -11,6 +11,17 @@ function c() : void { $x = st(); $z = [st(), st()]; $z[($x->n ?? 0) as usize] = 
 function d() : void { $x = st(); $z = [st(), st()]; $z[$x->l[0] as usize] = mv $x; echo $z[1]->s; }
 function e() : void { $x = ob(); $z = [ob(), ob()]; $z[(match ($x->e) { .a($s, $i) => $i, else => 0 }) as usize] = mv $x; echo $z[1]->s; }
 function f() : void { $x = ob(); $z = [ob(), ob()]; $z[($x->p?->l[0] ?? 1) as usize] = mv $x; echo $z[1]->s; }
-function h() : void { $x = st(); map<string, St> $m = []; $m[match ($x->e) { .a($s, $i) => $s, else => "n" }] = mv $x; echo $m["a string that is long enough"]->s; }
+function h() : void
+{
+    $x = st();
+    map<string, St> $m = [];
+
+    $m[match ($x->e) {
+        .a($s, $i) => $s,
+        else => "n"
+    }] = mv $x;
+
+    echo $m["a string that is long enough"]->s;
+}
 function i() : void { $x = st(); map<string, St> $m = []; $m[$x->o ?? "n"] = mv $x; echo $m["third that is long enough"]->s; }
 a(); b(); c(); d(); e(); f(); h(); i(); echo mem::live_allocations();

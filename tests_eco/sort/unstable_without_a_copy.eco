@@ -1,7 +1,20 @@
 // a type that cannot be copied is sorted in place
 #[unique] struct U { public int32 $n; public string $s; destructor() { } }
 function ok(const array<U>& $a) : bool { usize $i = 1; while ($i < $a->count()) { if ($a[$i]->n < $a[$i - 1]->n) { return false; } $i = $i + 1; } return true; }
-function fill(int32 $m) : array<U> { array<U> $a = []; int32 $x = 7; int32 $i = 0; while ($i < 3000) { $x = ($x * 1103 + 12345) % 65521; $a[] = U($x % $m, "text number {$i} on the heap"); $i = $i + 1; } return mv $a; }
+function fill(int32 $m) : array<U>
+{
+    array<U> $a = [];
+    int32 $x = 7;
+    int32 $i = 0;
+
+    while ($i < 3000) {
+        $x = ($x * 1103 + 12345) % 65521;
+        $a[] = U($x % $m, "text number {$i} on the heap");
+        $i = $i + 1;
+    }
+
+    return mv $a;
+}
 $a = fill(100000);
 $a->sort_unstable(key: (const U& $u) : int32 => $u->n);
 echo ok($a);

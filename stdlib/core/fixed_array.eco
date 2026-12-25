@@ -83,9 +83,7 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
      */
     const function get(usize $index) : T
     {
-        assert($index < N, "fixed_array index out of range");
-
-        return $this->items[$index];
+        return $this[$index];
     }
 
     /**
@@ -93,9 +91,7 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
      */
     function at(usize $index) : T&
     {
-        assert($index < N, "fixed_array index out of range");
-
-        return &$this->items[$index];
+        return &$this[$index];
     }
 
     /**
@@ -103,9 +99,7 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
      */
     const function at(usize $index) : const T&
     {
-        assert($index < N, "fixed_array index out of range");
-
-        return &$this->items[$index];
+        return &$this[$index];
     }
 
     /**
@@ -171,8 +165,8 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
      */
     function sub(usize $from, usize $count) : slice<T>
     {
-        assert($from <= N, "slice start out of range");
-        assert($count <= N - $from, "slice length out of range");
+        assert($from <= N, 'slice start out of range');
+        assert($count <= N - $from, 'slice length out of range');
 
         return slice<T>(&$this->items[$from], $count);
     }
@@ -182,8 +176,8 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
      */
     const function sub(usize $from, usize $count) : slice<const T>
     {
-        assert($from <= N, "slice start out of range");
-        assert($count <= N - $from, "slice length out of range");
+        assert($from <= N, 'slice start out of range');
+        assert($count <= N - $from, 'slice length out of range');
 
         return slice<const T>(&$this->items[$from], $count);
     }
@@ -220,7 +214,7 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
  */
 operator<T, const usize N> (fixed_array<T, N>& $a)[usize $index] : T&
 {
-    assert($index < N, "fixed_array index out of range");
+    assert($index < N, 'fixed_array index out of range');
 
     return &$a->items[$index];
 }
@@ -230,7 +224,7 @@ operator<T, const usize N> (fixed_array<T, N>& $a)[usize $index] : T&
  */
 operator<T, const usize N> (const fixed_array<T, N>& $a)[usize $index] : const T&
 {
-    assert($index < N, "fixed_array index out of range");
+    assert($index < N, 'fixed_array index out of range');
 
     return &$a->items[$index];
 }

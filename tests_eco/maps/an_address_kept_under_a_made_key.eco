@@ -5,4 +5,19 @@ E& $e = $l[$k + 1]; $e = .i(9);  match ($e) { .i($x) => { echo $x; }, .n => { } 
 
 $s = ["a" => "text a, on the heap"];
 match ($l[1]) { .i($x) => { echo $x; }, .n => { } }
-function f() : void { $k = 1; $s = ["a1" => "text a, on the heap"]; string& $t = $s["a{$k}"]; $t->append("!"); echo $s["a1"]; for (int32 $i = 0; $i < 2; $i++) { const string& $u = $s["a{$k}"]; echo $u; } } f(); echo mem::live_allocations();
+function f() : void
+{
+    $k = 1;
+    $s = ["a1" => "text a, on the heap"];
+    string& $t = $s["a{$k}"];
+    $t->append("!");
+    echo $s["a1"];
+
+    for (int32 $i = 0; $i < 2; $i++) {
+        const string& $u = $s["a{$k}"];
+        echo $u;
+    }
+}
+
+f();
+echo mem::live_allocations();

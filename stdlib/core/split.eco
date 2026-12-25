@@ -45,7 +45,7 @@ private function walk_to(const string::view& $v, uint8 $b, usize $from) : usize
  */
 public function split(const string& $text, const string& $sep) : parts
 {
-    return split($text, $sep, ~(0 as usize));
+    return split($text, $sep, std::math::MAX_USIZE);
 }
 
 /**
@@ -104,7 +104,7 @@ public function split(const string& $text, const string& $sep, usize $limit) : p
  * A one byte separator is a byte scan of its own: fields are short, and a walk beats a search there.
  */
 #[inline]
-function next_cut(const string::view& $all, string::view $needle, usize $start) : usize
+private function next_cut(const string::view& $all, string::view $needle, usize $start) : usize
 {
     if ($needle->size == 1) {
         return walk_to($all, $needle->byte(0), $start);
@@ -115,32 +115,64 @@ function next_cut(const string::view& $all, string::view $needle, usize $start) 
 
 // what the next cut answers: `split` reads these, never the search under it
 law one_byte_same(string $a, string $b) where $a->size() == 1, $b->size() == 1, $a->byte(0) == $b->byte(0) => $a == $b;
-law stands::one_byte(string $t, string $n, usize $at) where $n->size() == 1, $at < $t->size(), $t->byte($at) == $n->byte(0) => stands($t, $n, $at)
-{ of_a_sub($t, $at, 1, 0); one_byte_same($t->sub($at, 1), $n); }
-law walk_to::tells(string $t, uint8 $b, usize $from) where $from <= $t->size()
-    => walk_to($t, $b, $from) <= $t->size() && (walk_to($t, $b, $from) < $t->size() ==> $from <= walk_to($t, $b, $from) && $t->byte(walk_to($t, $b, $from)) == $b);
-law next_cut_tells(string $t, string $n, usize $start) where $n->size() > 0, $start <= $t->size()
-    => next_cut($t, $n, $start) <= $t->size() && (next_cut($t, $n, $start) < $t->size() ==> $start <= next_cut($t, $n, $start) && stands($t, $n, next_cut($t, $n, $start)))
+
+law stands::one_byte(string $t, string $n, usize $at)
+    where $n->size() == 1, $at < $t->size(), $t->byte($at) == $n->byte(0)
+    => stands($t, $n, $at)
+{
+    of_a_sub($t, $at, 1, 0);
+    one_byte_same($t->sub($at, 1), $n);
+}
+
+law walk_to::tells(string $t, uint8 $b, usize $from)
+    where $from <= $t->size()
+    => walk_to($t, $b, $from) <= $t->size()
+        && (walk_to($t, $b, $from) < $t->size() ==> $from <= walk_to($t, $b, $from)
+            && $t->byte(walk_to($t, $b, $from)) == $b);
+
+law next_cut_tells(string $t, string $n, usize $start)
+    where $n->size() > 0, $start <= $t->size()
+    => next_cut($t, $n, $start) <= $t->size()
+        && (next_cut($t, $n, $start) < $t->size() ==> $start <= next_cut($t, $n, $start)
+            && stands($t, $n, next_cut($t, $n, $start)))
 {
     if ($n->size() == 1) {
         walk_to::tells($t, $n->byte(0), $start);
-        if (walk_to($t, $n->byte(0), $start) < $t->size()) { stands::one_byte($t, $n, walk_to($t, $n->byte(0), $start)); }
-    } else { find_from::tells($t, $n, $start); }
+
+        if (walk_to($t, $n->byte(0), $start) < $t->size()) {
+            stands::one_byte($t, $n, walk_to($t, $n->byte(0), $start));
+        }
+    }
+    else {
+        find_from::tells($t, $n, $start);
+    }
 }
-law stands_fits(string $t, string $n, usize $at) where stands($t, $n, $at) => $n->size() <= $t->size() && $at <= $t->size() - $n->size();
+
+law stands_fits(string $t, string $n, usize $at)
+    where stands($t, $n, $at)
+    => $n->size() <= $t->size() && $at <= $t->size() - $n->size();
+
 law tiles_with(string $t, string $n, array<part> $spans, usize $start, usize $at)
     where $start <= $at, $at <= $t->size(), $start <= $t->size(), stands($t, $n, $at), tiles($t, $n, $spans, $start)
     => tiles($t, $n, with_part($spans, part($start, $at - $start)), $at + $n->size());
-law next_cut::fits(string $t, string $n, usize $start) where $n->size() > 0, $start <= $t->size()
-    => next_cut($t, $n, $start) <= $t->size() && (next_cut($t, $n, $start) < $t->size() ==> $start <= next_cut($t, $n, $start)
-        && next_cut($t, $n, $start) + $n->size() <= $t->size())
+
+law next_cut::fits(string $t, string $n, usize $start)
+    where $n->size() > 0, $start <= $t->size()
+    => next_cut($t, $n, $start) <= $t->size()
+        && (next_cut($t, $n, $start) < $t->size() ==> $start <= next_cut($t, $n, $start)
+            && next_cut($t, $n, $start) + $n->size() <= $t->size())
 {
     next_cut_tells($t, $n, $start);
-    if (next_cut($t, $n, $start) < $t->size()) { stands_fits($t, $n, next_cut($t, $n, $start)); }
+
+    if (next_cut($t, $n, $start) < $t->size()) {
+        stands_fits($t, $n, next_cut($t, $n, $start));
+    }
 }
+
 law next_cut::lays(string $t, string $n, usize $start, array<part> $spans)
     where $n->size() > 0, $start <= $t->size(), tiles($t, $n, $spans, $start), next_cut($t, $n, $start) < $t->size()
-    => tiles($t, $n, with_part($spans, part($start, next_cut($t, $n, $start) - $start)), next_cut($t, $n, $start) + $n->size())
+    => tiles($t, $n, with_part($spans, part($start, next_cut($t, $n, $start) - $start)),
+        next_cut($t, $n, $start) + $n->size())
 {
     next_cut_tells($t, $n, $start);
     tiles_with($t, $n, $spans, $start, next_cut($t, $n, $start));
@@ -191,7 +223,7 @@ public function lines(const string& $text) : parts
  */
 public function replace(const string& $text, const string& $from, const string& $to) : string
 {
-    return replace_upto($text, $from, $to, ~(0 as usize));
+    return replace_upto($text, $from, $to, std::math::MAX_USIZE);
 }
 
 /**
@@ -244,7 +276,7 @@ private function replace_upto(const string& $text, const string& $from, const st
     usize $to_n = $to->size();
     usize $kept = $n - $count * $from_n;
 
-    if ($to_n > 0 && $count > (~(0 as usize) - $kept) / $to_n) {
+    if ($to_n > 0 && $count > (std::math::MAX_USIZE - $kept) / $to_n) {
         mem::out_of_memory();
     }
 

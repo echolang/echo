@@ -79,7 +79,7 @@ public class buf
     {
         // `used + count` past the largest usize is a length no string can have, and would wrap to one the
         // reserve below thinks already fits
-        if ($count > ~(0 as usize) - $this->used) {
+        if ($count > std::math::MAX_USIZE - $this->used) {
             mem::out_of_memory();
         }
 
@@ -177,11 +177,11 @@ private extern {
 // takes its type from where it lands - which is why they are `uint8` here and still fine on the
 // right of an `int32` subtraction.
 //
-// **Split by who reads them, not by what they spell.** TAB, PLUS, UPPER_Z are `private`;
-// LF and CR are `internal` because split.eco reads them; the rest are `internal` because format.eco
-// is written on them too - a spec's letters and its digits are the same table. Neither group is a
-// surface: a program spelling `str::CH_DOT` is reading this file's implementation, and `'.'->byte(0)`
-// is what it should write instead.
+// **Split by who reads them, not by what they spell.** What only this file reads is `private`.
+// The rest are `internal`: split.eco, format.eco and case.eco are written on them too, and so are
+// the letters and digits of `std::fs` paths and `std::process` quoting.
+// Neither group is a surface: a program spelling `str::CH_DOT` is reading this file's
+// implementation, and `'.'->byte(0)` is what it should write instead.
 private const uint8 CH_TAB = 9;
 internal const uint8 CH_LF = 10;
 internal const uint8 CH_CR = 13;
@@ -191,11 +191,13 @@ internal const uint8 CH_MINUS = 45;
 internal const uint8 CH_SPACE = 32;
 internal const uint8 CH_DOT = 46;
 internal const uint8 CH_ZERO = 48;
+internal const uint8 CH_NINE = 57;
 internal const uint8 CH_LT = 60;
 internal const uint8 CH_GT = 62;
 internal const uint8 CH_UPPER_A = 65;
+private const uint8 CH_UPPER_F = 70;
 internal const uint8 CH_UPPER_X = 88;
-private const uint8 CH_UPPER_Z = 90;
+internal const uint8 CH_UPPER_Z = 90;
 internal const uint8 CH_CARET = 94;
 internal const uint8 CH_LOWER_A = 97;
 internal const uint8 CH_B = 98;
@@ -203,6 +205,7 @@ internal const uint8 CH_E = 101;
 internal const uint8 CH_F = 102;
 internal const uint8 CH_O = 111;
 internal const uint8 CH_X = 120;
+internal const uint8 CH_LOWER_Z = 122;
 
 /**
  * Is this byte one of the four ASCII whitespace characters?
@@ -279,10 +282,17 @@ private function hex_digit(uint8 $b) : int32
 
 // a digit's value or the sentinel, and a value for exactly the hexadecimal digits
 law hex_digit::in_range(uint8 $b) => hex_digit($b) >= -1 && hex_digit($b) <= 15;
+
 law hex_digit::exactly_the_digits(uint8 $b)
-    => (hex_digit($b) >= 0) == (($b >= 48 && $b <= 57) || ($b >= 65 && $b <= 70) || ($b >= 97 && $b <= 102));
-law hex_digit::upper(uint8 $b) where $b >= 65, $b <= 70 => hex_digit($b) == ($b as int32) - 55;
-law hex_digit::lower(uint8 $b) where $b >= 97, $b <= 102 => hex_digit($b) == ($b as int32) - 87;
+    => (hex_digit($b) >= 0)
+        == (($b >= CH_ZERO && $b <= CH_NINE) || ($b >= CH_UPPER_A && $b <= CH_UPPER_F)
+            || ($b >= CH_LOWER_A && $b <= CH_F));
+
+law hex_digit::upper(uint8 $b)
+    where $b >= CH_UPPER_A, $b <= CH_UPPER_F
+    => hex_digit($b) == ($b as int32) - CH_UPPER_A + 10;
+
+law hex_digit::lower(uint8 $b) where $b >= CH_LOWER_A, $b <= CH_F => hex_digit($b) == ($b as int32) - CH_LOWER_A + 10;
 
 /**
  * A window over a NUL-terminated C string, without copying it.
@@ -453,8 +463,11 @@ private function fold_ascii(uint8 $b) : int32
 }
 
 // A-Z move to a-z and nothing else moves, so folding twice is folding once
-law fold_ascii::moves_letters(uint8 $b) where $b >= 65, $b <= 90 => fold_ascii($b) == ($b as int32) + 32;
-law fold_ascii::keeps_the_rest(uint8 $b) where $b < 65 || $b > 90 => fold_ascii($b) == ($b as int32);
+law fold_ascii::moves_letters(uint8 $b)
+    where $b >= CH_UPPER_A, $b <= CH_UPPER_Z
+    => fold_ascii($b) == ($b as int32) + 32;
+
+law fold_ascii::keeps_the_rest(uint8 $b) where $b < CH_UPPER_A || $b > CH_UPPER_Z => fold_ascii($b) == ($b as int32);
 law fold_ascii::settles(uint8 $b) => fold_ascii(fold_ascii($b) as uint8) == fold_ascii($b);
 
 /**
@@ -609,7 +622,7 @@ public struct parts : contract::iterable<string::view>, contract::const_iterable
  * One span of a `str::parts`. A function of its own so a law can say of it where it lies.
  */
 #[inline]
-function span_at(const array<part>& $spans, usize $i) : part
+internal function span_at(const array<part>& $spans, usize $i) : part
 {
     return $spans[$i];
 }
@@ -775,10 +788,17 @@ public function rpad(const string& $text, usize $width, uint8 $fill) : string
 // applies by name
 public law lpad::widens(string $t, usize $w, uint8 $f) where $t->size() < $w, $w < std::math::MAX_USIZE
     => lpad($t, $w, $f)->size() == $w;
-public law lpad::keeps_wide(string $t, usize $w, uint8 $f) where $t->size() >= $w => lpad($t, $w, $f)->size() == $t->size();
+
+public law lpad::keeps_wide(string $t, usize $w, uint8 $f)
+    where $t->size() >= $w
+    => lpad($t, $w, $f)->size() == $t->size();
+
 public law rpad::widens(string $t, usize $w, uint8 $f) where $t->size() < $w, $w < std::math::MAX_USIZE
     => rpad($t, $w, $f)->size() == $w;
-public law rpad::keeps_wide(string $t, usize $w, uint8 $f) where $t->size() >= $w => rpad($t, $w, $f)->size() == $t->size();
+
+public law rpad::keeps_wide(string $t, usize $w, uint8 $f)
+    where $t->size() >= $w
+    => rpad($t, $w, $f)->size() == $t->size();
 
 // the most digits read so far may come to before one more passes `uint64`, and the last digit that
 // still fits after exactly that
@@ -973,12 +993,19 @@ internal law function tells(string $t, usize $left, uint64 $value) : bool
 
 // a digit is refused exactly when it would take the number past the largest `uint64`
 law room_for_a_digit(uint64 $d) where $d <= UINT_LAST_DIGIT => (std::math::MAX_UINT64 - $d) / 10 == UINT_BY_TEN;
-law no_room_for_a_digit(uint64 $d) where $d > UINT_LAST_DIGIT, $d < 10 => (std::math::MAX_UINT64 - $d) / 10 == UINT_BY_TEN - 1;
-law overflows::exactly(uint64 $v, uint64 $d) where $d < 10 => overflows($v, $d) == ($v > (std::math::MAX_UINT64 - $d) / 10)
+
+law no_room_for_a_digit(uint64 $d)
+    where $d > UINT_LAST_DIGIT, $d < 10
+    => (std::math::MAX_UINT64 - $d) / 10 == UINT_BY_TEN - 1;
+
+law overflows::exactly(uint64 $v, uint64 $d)
+    where $d < 10
+    => overflows($v, $d) == ($v > (std::math::MAX_UINT64 - $d) / 10)
 {
     if ($d <= UINT_LAST_DIGIT) {
         room_for_a_digit($d);
-    } else {
+    }
+    else {
         no_room_for_a_digit($d);
     }
 }
@@ -986,11 +1013,17 @@ law overflows::exactly(uint64 $v, uint64 $d) where $d < 10 => overflows($v, $d) 
 // decimal text reads exactly when it is not empty and each byte of it is a digit that does not overflow,
 // and then as the number those digits spell
 law decimal_from::empty(string $t, usize $from) where $from >= $t->size() => decimal_from($t, $from) == null;
-law decimal_from::rejects(string $t, usize $from) where !reads_from($t, $t->size() - $from, 0) => decimal_from($t, $from) == null;
+
+law decimal_from::rejects(string $t, usize $from)
+    where !reads_from($t, $t->size() - $from, 0)
+    => decimal_from($t, $from) == null;
+
 law decimal_from::refuses(string $t, usize $from) where decimal_from($t, $from) == null, $from < $t->size()
     => !reads_from($t, $t->size() - $from, 0);
+
 law decimal_from::answers(string $t, usize $from)
     => decimal_from($t, $from) == null || (decimal_from($t, $from) ?? 0) == value_from($t, $t->size() - $from, 0);
+
 law decimal_from::tells(string $t, usize $from, uint64 $v) where $from < $t->size(), tells($t, $t->size() - $from, $v)
     => decimal_from($t, $from) != null && (decimal_from($t, $from) ?? 0) == $v
 {
@@ -1003,12 +1036,15 @@ law decimal_from::tells(string $t, usize $from, uint64 $v) where $from < $t->siz
 
 // one digit off the front of what is left
 law reads_from::next(string $t, usize $left, uint64 $v, uint64 $w)
-    where $left > 0, $left <= $t->size(), reads_from($t, $left, $v), $w == $v * 10 + (digit($t->byte($t->size() - $left)) as uint64)
+    where $left > 0, $left <= $t->size(), reads_from($t, $left, $v),
+        $w == $v * 10 + (digit($t->byte($t->size() - $left)) as uint64)
     => reads_on($v, $t->byte($t->size() - $left)) && reads_from($t, $left - 1, $w);
+
 law reads_from::first(string $t) where $t->size() > 0, reads_from($t, $t->size(), 0) => digit($t->byte(0)) >= 0
 {
     reads_from::next($t, $t->size(), 0, digit($t->byte(0)) as uint64);
 }
+
 law reads_from::second(string $t) where $t->size() >= 2, reads_from($t, $t->size(), 0), $t->byte(0) == CH_ZERO
     => digit($t->byte(1)) >= 0
 {
@@ -1047,12 +1083,15 @@ law uint::tells(string $t, uint64 $v) where $t->size() > 0, tells($t, $t->size()
     has_hex_prefix::not_digits($t);
     decimal_from::tells($t, 0, $v);
 }
-law int::tells(string $t, uint64 $v) where $t->size() > 0, tells($t, $t->size(), $v), $v <= std::math::MAX_INT64 as uint64
+
+law int::tells(string $t, uint64 $v)
+    where $t->size() > 0, tells($t, $t->size(), $v), $v <= std::math::MAX_INT64 as uint64
     => int($t) === ($v as int64 as int64?)
 {
     reads_from::first($t);
     decimal_from::tells($t, 0, $v);
 }
+
 law int::tells_negative(string $t, uint64 $v)
     where $t->size() > 1, $t->byte(0) == CH_MINUS, tells($t, $t->size() - 1, $v), $v <= INT_MIN_MAGNITUDE
     => int($t) === ((0 - $v) as int64 as int64?)
@@ -1061,37 +1100,49 @@ law int::tells_negative(string $t, uint64 $v)
 }
 
 // nothing but digits is a number: one other byte anywhere, past a sign, and there is none
-public law uint::rejects(string $t, usize $i) where $i < $t->size(), !has_hex_prefix($t), digit($t->byte($i)) < 0 => uint($t) == null
+public law uint::rejects(string $t, usize $i)
+    where $i < $t->size(), !has_hex_prefix($t), digit($t->byte($i)) < 0
+    => uint($t) == null
 {
     if (reads_from($t, $t->size(), 0)) {
         reads_from::digits($t, $t->size(), 0, $i);
-    } else {
+    }
+    else {
         decimal_from::rejects($t, 0);
     }
 }
-public law int::rejects(string $t, usize $i) where 0 < $i, $i < $t->size(), digit($t->byte($i)) < 0 => int($t) == null
+
+public law int::rejects(string $t, usize $i)
+    where 0 < $i, $i < $t->size(), digit($t->byte($i)) < 0
+    => int($t) == null
 {
     if (reads_from($t, $t->size(), 0)) {
         reads_from::digits($t, $t->size(), 0, $i);
-    } else {
+    }
+    else {
         decimal_from::rejects($t, 0);
     }
 
     if (reads_from($t, $t->size() - 1, 0)) {
         reads_from::digits($t, $t->size() - 1, 0, $i);
-    } else {
+    }
+    else {
         decimal_from::rejects($t, 1);
     }
 }
-public law int::rejects_first(string $t) where $t->size() > 0, digit($t->byte(0)) < 0, $t->byte(0) != CH_MINUS, $t->byte(0) != CH_PLUS
+
+public law int::rejects_first(string $t)
+    where $t->size() > 0, digit($t->byte(0)) < 0, $t->byte(0) != CH_MINUS, $t->byte(0) != CH_PLUS
     => int($t) == null
 {
     if (reads_from($t, $t->size(), 0)) {
         reads_from::first($t);
-    } else {
+    }
+    else {
         decimal_from::rejects($t, 0);
     }
 }
+
 public law uint::empty() => uint('') == null;
 public law int::empty() => int('') == null && int('-') == null && int('+') == null;
 
@@ -1143,7 +1194,7 @@ public function float(const string& $text) : float64?
 #[inline]
 internal function text_block(usize $capacity) : ptr<uint8>
 {
-    if ($capacity >= ~(0 as usize) >> 1) {
+    if ($capacity >= mem::HALF_ADDRESS_SPACE) {
         mem::out_of_memory();
     }
 
@@ -1162,7 +1213,7 @@ internal function text_block(usize $capacity) : ptr<uint8>
 #[inline]
 internal function text_regrow(ptr<uint8> $block, usize $capacity) : ptr<uint8>
 {
-    if ($capacity >= ~(0 as usize) >> 1) {
+    if ($capacity >= mem::HALF_ADDRESS_SPACE) {
         mem::out_of_memory();
     }
 

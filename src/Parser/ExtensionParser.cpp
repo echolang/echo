@@ -211,7 +211,8 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(cursor.current()),
                     "an 'extension' gives a type what programs run, and no program runs a 'law function'. "
-                    "declare it at file scope or in the type itself");
+                    "declare it at file scope or in the type itself"
+                );
                 Parser::discard_attributes(payload);
                 Parser::skip_refused_function(payload);
                 continue;

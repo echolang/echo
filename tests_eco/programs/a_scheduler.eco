@@ -1,11 +1,101 @@
-enum State { case ready; case waiting(int32 $until); case done; }
-class Task { public string $name; public State $st; public int32 $left; public int32 $n;
-  function step(int32 $now) : string { $this->n++; $this->left--; if ($this->left == 0) { $this->st = .done; } else { $this->st = .waiting($now + 2); } return "{$this->name}:{$this->n}"; }
-  const function can(int32 $now) : bool { return match ($this->st) { .ready => true, .waiting($u) => $u <= $now, .done => false, }; } }
-class Sched { public array<Task> $all; public array<string> $log; public array<string> $done;
-  function tick(int32 $now) : void { foreach ($this->all->clone() as $t) { if ($t->can($now)) { $this->log[] = $t->step($now); if (match ($t->st) { .done => true, else => false, }) { $this->done[] = $t->name; } } } usize $i = 0; while ($i < $this->all->count()) { if ($this->all[$i]->left == 0) { $this->all->remove($i); } else { $i++; } } }
-  function go() : int32 { int32 $now = 0; while (!$this->all->empty()) { $this->tick($now); $now++; } return $now; } }
-function run() : void { $a = Task("a", .ready, 2, 0); $s = Sched([$a, Task("b", .ready, 3, 0)], [], []); $r = mem::refs($a); echo "t0 r1 r{$r}"; $s->go(); $l = str::join($s->log, " "); echo $l; $d = str::join($s->done, " "); echo "done {$d}"; }
+internal enum State
+{
+    case ready;
+    case waiting(int32 $until);
+    case done;
+}
+
+internal class Task
+{
+    public string $name;
+    public State $st;
+    public int32 $left;
+    public int32 $n;
+
+    public function step(int32 $now) : string
+    {
+        $this->n++;
+        $this->left--;
+
+        if ($this->left == 0) {
+            $this->st = .done;
+        }
+        else {
+            $this->st = .waiting($now + 2);
+        }
+
+        return "{$this->name}:{$this->n}";
+    }
+
+    public const function can(int32 $now) : bool
+    {
+        return match ($this->st) {
+            .ready => true,
+            .waiting($u) => $u <= $now,
+            .done => false,
+        };
+    }
+}
+
+internal class Sched
+{
+    public array<Task> $all;
+    public array<string> $log;
+    public array<string> $done;
+
+    public function tick(int32 $now) : void
+    {
+        foreach ($this->all->clone() as $t) {
+            if ($t->can($now)) {
+                $this->log[] = $t->step($now);
+
+                if (match ($t->st) {
+                    .done => true,
+                    else => false,
+                }) {
+                    $this->done[] = $t->name;
+                }
+            }
+        }
+
+        usize $i = 0;
+
+        while ($i < $this->all->count()) {
+            if ($this->all[$i]->left == 0) {
+                $this->all->remove($i);
+            }
+            else {
+                $i++;
+            }
+        }
+    }
+
+    public function go() : int32
+    {
+        int32 $now = 0;
+
+        while (!$this->all->empty()) {
+            $this->tick($now);
+            $now++;
+        }
+
+        return $now;
+    }
+}
+
+internal function run() : void
+{
+    $a = Task('a', .ready, 2, 0);
+    $s = Sched([$a, Task('b', .ready, 3, 0)], [], []);
+    $r = mem::refs($a);
+    echo "t0 r1 r{$r}";
+    $s->go();
+    $l = str::join($s->log, ' ');
+    echo $l;
+    $d = str::join($s->done, ' ');
+    echo "done {$d}";
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

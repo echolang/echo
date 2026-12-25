@@ -1822,7 +1822,11 @@ namespace
             for (const AST::FunctionDeclNode *callee : called[i]) {
                 if (const auto site = overlapping.find(callee); site != overlapping.end()) {
                     _bundle.collector.collect_issue<AST::Issue::LawArgumentsOverlap>(
-                        _sites[i].value(), _results[i].name, callee->func_name(), site->second);
+                        _sites[i].value(),
+                        _results[i].name,
+                        callee->func_name(),
+                        site->second
+                    );
                     _results[i].verdict = LawVerdict::t_not_proven;
                     break;
                 }

@@ -515,6 +515,8 @@ private function partition_cyclic_le<T, L>(ptr<T> $data, usize $n, usize $pivot_
  * Swap-based Lomuto. Pivot parked at the end, then each smaller element swapped
  * onto the write cursor. `$i` runs to `$n - 1` and no further, so a broken `$less`
  * still finishes: the result is an unspecified permutation, never a walk off the end.
+ *
+ * For an element that is only its bytes, so the pivot is a copy the loop can keep in a register.
  */
 #[inline]
 private function partition_bytes_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
@@ -541,6 +543,7 @@ private function partition_bytes_by<T, L>(ptr<T> $data, usize $n, usize $pivot_p
     }
 }
 
+// the pivot compared where it lies: a copy of it would be an owner's, and may not exist
 #[inline]
 private function partition_swap_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
 {
@@ -590,6 +593,7 @@ private function partition_bytes_le_by<T, L>(ptr<T> $data, usize $n, usize $pivo
     }
 }
 
+// as above, for `<=`
 #[inline]
 private function partition_swap_le_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
 {

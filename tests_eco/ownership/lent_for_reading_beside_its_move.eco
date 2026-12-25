@@ -1,5 +1,19 @@
 // what a call may answer into is copied where the call only reads it, and the copy lives as long as the answer
-struct Job { public string $s; public array<string> $t; const function key() : const string& { return $this->s; } const function me() : const Job& { return $this; } }
+struct Job
+{
+    public string $s;
+    public array<string> $t;
+
+    const function key() : const string&
+    {
+        return $this->s;
+    }
+
+    const function me() : const Job&
+    {
+        return $this;
+    }
+}
 
 class Desk
 {

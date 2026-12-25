@@ -3,11 +3,12 @@
 #include "AST/ASTBundle.h"
 #include "AST/ASTCollector.h"
 #include "AST/ASTConformance.h"
+#include "AST/ASTConstructForward.h"
 #include "AST/ASTCopy.h"
 #include "AST/ASTLawCarrier.h"
-#include "AST/ASTConstructForward.h"
 #include "AST/ASTLawTerm.h"
 #include "AST/ASTNamespace.h"
+#include "AST/ASTOperatorOwnership.h"
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTRunWalk.h"
 #include "AST/ASTRunningCode.h"
@@ -148,7 +149,8 @@ namespace
             }
 
             at[position_of(node)].push_back(decl);
-            (call != nullptr && AST::is_settled_call(*call) ? settled : unsettled).insert(decl);
+            const bool closed = call != nullptr && (AST::is_settled_call(*call) || AST::calls_a_types_own_operator(*call));
+            (closed ? settled : unsettled).insert(decl);
         }
 
         void runs_by_type(const AST::Node &) override { counts++; }

@@ -1,7 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include "Compiler/CompilerException.h"
-#include "Compiler/LLVM/Codegen/SizedLayout.h"
+#include <Compiler/CompilerException.h>
+#include <Compiler/LLVM/Codegen/SizedLayout.h>
 
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/LLVMContext.h>
@@ -9,7 +9,7 @@
 using Compiler::InternalCompilerException;
 using Compiler::LLVM::SizedLayout;
 
-TEST_CASE( "a size is refused until the type and every field of it has a body", "[codegen][layout]" )
+TEST_CASE("a size is refused until the type and every field of it has a body", "[codegen][layout]")
 {
     llvm::LLVMContext context;
     const SizedLayout layout{ llvm::DataLayout("e-i64:64-n32:64") };

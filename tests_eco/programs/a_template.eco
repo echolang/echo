@@ -1,8 +1,116 @@
-enum Part { case text(string $t); case hole(string $n); case each(string $n, array<Part> $in); }
-struct Data { public map<string, string> $v; public map<string, array<string>> $l; }
-function parse(const string& $s, usize& $at) : array<Part> { array<Part> $out = []; string $t = ""; while ($at < $s->size()) { uint8 $c = $s->byte($at); if ($c == 125) { $at++; break; } if ($c != 123) { $t->push($c); $at++; continue; } $at++; if (!$t->empty()) { $out[] = .text($t); $t = ""; } usize $f = $at; while ($s->byte($at) != 125 && $s->byte($at) != 58) { $at++; } string $n = $s->sub($f, $at - $f); $at++; if ($s->byte($at - 1) == 58) { $out[] = .each(mv $n, parse($s, $at)); } else { $out[] = .hole(mv $n); } } if (!$t->empty()) { $out[] = .text($t); } return $out; }
-function render(const array<Part>& $p, const Data& $d, string $it) : result<string, string> { string $o = ""; foreach ($p as const &$x) { match ($x) { .text($t) => { $o->append($t); }, .hole($n) => { if ($n == "it") { $o->append($it); } else if ($d->v->has($n)) { $o->append($d->v[$n]); } else { return .error("missing: {$n}"); } }, .each($n, $in) => { foreach ($d->l[$n] as const &$y) { string $z = try render($in, $d, $y); $o->append(mv $z); } }, }; } return .ok(mv $o); }
-function run() : void { map<string, string> $v = ["who" => "Ann", "sum" => "12", "n" => "3"]; map<string, array<string>> $l = ["things" => ["tea", "cake"]]; Data $d = Data(mv $v, mv $l); usize $at = 0; $p = parse("Dear \{who}, you owe \{sum} for \{n} things.\{things:\n- \{it}}", $at); $r = render($p, $d, ""); echo $r->unwrap(); $d->v->remove("who"); $q = render($p, $d, ""); echo $q->failure(); }
+internal const uint8 COLON = 58;
+internal const uint8 OPEN = 123;
+internal const uint8 CLOSE = 125;
+
+internal enum Part
+{
+    case text(string $t);
+    case hole(string $n);
+    case each(string $n, array<Part> $in);
+}
+
+internal struct Data
+{
+    public map<string, string> $v;
+    public map<string, array<string>> $l;
+}
+
+internal function parse(const string& $s, usize& $at) : array<Part>
+{
+    array<Part> $out = [];
+    string $t = '';
+
+    while ($at < $s->size()) {
+        uint8 $c = $s->byte($at);
+
+        if ($c == CLOSE) {
+            $at++;
+            break;
+        }
+
+        if ($c != OPEN) {
+            $t->push($c);
+            $at++;
+            continue;
+        }
+
+        $at++;
+
+        if (!$t->empty()) {
+            $out[] = .text($t);
+            $t = '';
+        }
+
+        usize $f = $at;
+
+        while ($s->byte($at) != CLOSE && $s->byte($at) != COLON) {
+            $at++;
+        }
+
+        string $n = $s->sub($f, $at - $f);
+        $at++;
+
+        if ($s->byte($at - 1) == COLON) {
+            $out[] = .each(mv $n, parse($s, $at));
+        }
+        else {
+            $out[] = .hole(mv $n);
+        }
+    }
+
+    if (!$t->empty()) {
+        $out[] = .text($t);
+    }
+
+    return $out;
+}
+
+internal function render(const array<Part>& $p, const Data& $d, string $it) : result<string, string>
+{
+    string $o = '';
+
+    foreach ($p as const &$x) {
+        match ($x) {
+            .text($t) => {
+                $o->append($t);
+            },
+            .hole($n) => {
+                if ($n == 'it') {
+                    $o->append($it);
+                }
+                else if ($d->v->has($n)) {
+                    $o->append($d->v[$n]);
+                }
+                else {
+                    return .error("missing: {$n}");
+                }
+            },
+            .each($n, $in) => {
+                foreach ($d->l[$n] as const &$y) {
+                    string $z = try render($in, $d, $y);
+                    $o->append(mv $z);
+                }
+            },
+        };
+    }
+
+    return .ok(mv $o);
+}
+
+internal function run() : void
+{
+    map<string, string> $v = ['who' => 'Ann', 'sum' => '12', 'n' => '3'];
+    map<string, array<string>> $l = ['things' => ['tea', 'cake']];
+    Data $d = Data(mv $v, mv $l);
+    usize $at = 0;
+    $p = parse('Dear \{who}, you owe \{sum} for \{n} things.\{things:\n- \{it}}', $at);
+    $r = render($p, $d, '');
+    echo $r->unwrap();
+    $d->v->remove('who');
+    $q = render($p, $d, '');
+    echo $q->failure();
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

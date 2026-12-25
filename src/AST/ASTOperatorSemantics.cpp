@@ -62,6 +62,11 @@ namespace AST
         return name;
     }
 
+    bool is_index_operator(const FunctionDeclNode &decl)
+    {
+        return decl.func_name() == index_operator_name() || decl.func_name() == index_write_operator_name();
+    }
+
     ValueType operator_receiver_type(const FunctionDeclNode &decl)
     {
         if (decl.args.empty()) {

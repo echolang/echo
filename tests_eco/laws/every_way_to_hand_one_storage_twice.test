@@ -16,195 +16,195 @@ unproven  main/every_way_to_hand_one_storage_twice.eco::add_guard::reads
 unproven  main/every_way_to_hand_one_storage_twice.eco::add_through::reads
 proven  main/every_way_to_hand_one_storage_twice.eco::add_question::reads
 1 law proven, 12 not proven
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:14:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:33:5
 
   The law 'add_match::reads' reads the arguments of 'add_match' as storage of their own, and this program calls it where two of them may be one.
 
-  13 | function two_match(int32 $a, int32 $b) : int32 { return add_match($a, $b); }
-  14 | law add_match::reads(int32 $a, int32 $b) => two_match($a, $b) == $a;
+  32 | function two_match(int32 $a, int32 $b) : int32 { return add_match($a, $b); }
+  33 | law add_match::reads(int32 $a, int32 $b) => two_match($a, $b) == $a;
      :     ^^^^^^^^^
-  15 | function by_match(K $k, int32 $p, int32 $q) : int32 { return add_match(match ($k) { .a => $p, .b => $q, }, $q); }
+  34 | function by_match(K $k, int32 $p, int32 $q) : int32 { return add_match(match ($k) { .a => $p, .b => $q, }, $q); }
 
-  14 | law add_match::reads(int32 $a, int32 $b) => two_match($a, $b) == $a;
-  15 | function by_match(K $k, int32 $p, int32 $q) : int32 { return add_match(match ($k) { .a => $p, .b => $q, }, $q); }
+  33 | law add_match::reads(int32 $a, int32 $b) => two_match($a, $b) == $a;
+  34 | function by_match(K $k, int32 $p, int32 $q) : int32 { return add_match(match ($k) { .a => $p, .b => $q, }, $q); }
      :                                                              --------- called here
-  16 | 
+  35 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:19:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:38:5
 
   The law 'add_nested::reads' reads the arguments of 'add_nested' as storage of their own, and this program calls it where two of them may be one.
 
-  18 | function two_nested(int32 $a, int32 $b) : int32 { return add_nested($a, $b); }
-  19 | law add_nested::reads(int32 $a, int32 $b) => two_nested($a, $b) == $a;
+  37 | function two_nested(int32 $a, int32 $b) : int32 { return add_nested($a, $b); }
+  38 | law add_nested::reads(int32 $a, int32 $b) => two_nested($a, $b) == $a;
      :     ^^^^^^^^^^
-  20 | function by_nested(K $k, K $j, int32 $p, int32 $q) : int32 { const int32& $r = match ($k) { .a => $p, .b => $q, }; return add_nested($r, $q); }
+  39 | function by_nested(K $k, K $j, int32 $p, int32 $q) : int32 { const int32& $r = match ($k) { .a => $p, .b => $q, }; return add_nested($r, $q); }
 
-  19 | law add_nested::reads(int32 $a, int32 $b) => two_nested($a, $b) == $a;
-  20 | function by_nested(K $k, K $j, int32 $p, int32 $q) : int32 { const int32& $r = match ($k) { .a => $p, .b => $q, }; return add_nested($r, $q); }
+  38 | law add_nested::reads(int32 $a, int32 $b) => two_nested($a, $b) == $a;
+  39 | function by_nested(K $k, K $j, int32 $p, int32 $q) : int32 { const int32& $r = match ($k) { .a => $p, .b => $q, }; return add_nested($r, $q); }
      :                                                                                                                           ---------- called here
-  21 | 
+  40 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:24:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:43:5
 
   The law 'add_call::reads' reads the arguments of 'add_call' as storage of their own, and this program calls it where two of them may be one.
 
-  23 | function two_call(int32 $a, int32 $b) : int32 { return add_call($a, $b); }
-  24 | law add_call::reads(int32 $a, int32 $b) => two_call($a, $b) == $a;
+  42 | function two_call(int32 $a, int32 $b) : int32 { return add_call($a, $b); }
+  43 | law add_call::reads(int32 $a, int32 $b) => two_call($a, $b) == $a;
      :     ^^^^^^^^
-  25 | function by_call(Cell $c) : int32 { return add_call(one($c), $c->x); }
+  44 | function by_call(Cell $c) : int32 { return add_call(one($c), $c->x); }
 
-  24 | law add_call::reads(int32 $a, int32 $b) => two_call($a, $b) == $a;
-  25 | function by_call(Cell $c) : int32 { return add_call(one($c), $c->x); }
+  43 | law add_call::reads(int32 $a, int32 $b) => two_call($a, $b) == $a;
+  44 | function by_call(Cell $c) : int32 { return add_call(one($c), $c->x); }
      :                                            -------- called here
-  26 | 
+  45 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:29:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:48:5
 
   The law 'add_row::reads' reads the arguments of 'add_row' as storage of their own, and this program calls it where two of them may be one.
 
-  28 | function two_row(int32 $a, int32 $b) : int32 { return add_row($a, $b); }
-  29 | law add_row::reads(int32 $a, int32 $b) => two_row($a, $b) == $a;
+  47 | function two_row(int32 $a, int32 $b) : int32 { return add_row($a, $b); }
+  48 | law add_row::reads(int32 $a, int32 $b) => two_row($a, $b) == $a;
      :     ^^^^^^^
-  30 | function by_row(Row $r) : int32 { return add_row($r->me()->x, $r->c->x); }
+  49 | function by_row(Row $r) : int32 { return add_row($r->me()->x, $r->c->x); }
 
-  29 | law add_row::reads(int32 $a, int32 $b) => two_row($a, $b) == $a;
-  30 | function by_row(Row $r) : int32 { return add_row($r->me()->x, $r->c->x); }
+  48 | law add_row::reads(int32 $a, int32 $b) => two_row($a, $b) == $a;
+  49 | function by_row(Row $r) : int32 { return add_row($r->me()->x, $r->c->x); }
      :                                          ------- called here
-  31 | 
+  50 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:34:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:53:5
 
   The law 'add_static::reads' reads the arguments of 'add_static' as storage of their own, and this program calls it where two of them may be one.
 
-  33 | function two_static(int32 $a, int32 $b) : int32 { return add_static($a, $b); }
-  34 | law add_static::reads(int32 $a, int32 $b) => two_static($a, $b) == $a;
+  52 | function two_static(int32 $a, int32 $b) : int32 { return add_static($a, $b); }
+  53 | law add_static::reads(int32 $a, int32 $b) => two_static($a, $b) == $a;
      :     ^^^^^^^^^^
-  35 | function by_static() : int32 { return add_static(S::$c->x, S::$c->x); }
+  54 | function by_static() : int32 { return add_static(S::$c->x, S::$c->x); }
 
-  34 | law add_static::reads(int32 $a, int32 $b) => two_static($a, $b) == $a;
-  35 | function by_static() : int32 { return add_static(S::$c->x, S::$c->x); }
+  53 | law add_static::reads(int32 $a, int32 $b) => two_static($a, $b) == $a;
+  54 | function by_static() : int32 { return add_static(S::$c->x, S::$c->x); }
      :                                       ---------- called here
-  36 | 
+  55 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:39:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:58:5
 
   The law 'add_object::reads' reads the arguments of 'add_object' as storage of their own, and this program calls it where two of them may be one.
 
-  38 | function two_object(int32 $a, int32 $b) : int32 { return add_object($a, $b); }
-  39 | law add_object::reads(int32 $a, int32 $b) => two_object($a, $b) == $a;
+  57 | function two_object(int32 $a, int32 $b) : int32 { return add_object($a, $b); }
+  58 | law add_object::reads(int32 $a, int32 $b) => two_object($a, $b) == $a;
      :     ^^^^^^^^^^
-  40 | function by_object(Obj $o) : int32 { return add_object($o->c->x, $o->me()->c->x); }
+  59 | function by_object(Obj $o) : int32 { return add_object($o->c->x, $o->me()->c->x); }
 
-  39 | law add_object::reads(int32 $a, int32 $b) => two_object($a, $b) == $a;
-  40 | function by_object(Obj $o) : int32 { return add_object($o->c->x, $o->me()->c->x); }
+  58 | law add_object::reads(int32 $a, int32 $b) => two_object($a, $b) == $a;
+  59 | function by_object(Obj $o) : int32 { return add_object($o->c->x, $o->me()->c->x); }
      :                                             ---------- called here
-  41 | 
+  60 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:44:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:63:5
 
   The law 'add_element::reads' reads the arguments of 'add_element' as storage of their own, and this program calls it where two of them may be one.
 
-  43 | function two_element(int32 $a, int32 $b) : int32 { return add_element($a, $b); }
-  44 | law add_element::reads(int32 $a, int32 $b) => two_element($a, $b) == $a;
+  62 | function two_element(int32 $a, int32 $b) : int32 { return add_element($a, $b); }
+  63 | law add_element::reads(int32 $a, int32 $b) => two_element($a, $b) == $a;
      :     ^^^^^^^^^^^
-  45 | function by_element(array<int32> $l) : int32 { return add_element($l[0], $l[0]); }
+  64 | function by_element(array<int32> $l) : int32 { return add_element($l[0], $l[0]); }
 
-  44 | law add_element::reads(int32 $a, int32 $b) => two_element($a, $b) == $a;
-  45 | function by_element(array<int32> $l) : int32 { return add_element($l[0], $l[0]); }
+  63 | law add_element::reads(int32 $a, int32 $b) => two_element($a, $b) == $a;
+  64 | function by_element(array<int32> $l) : int32 { return add_element($l[0], $l[0]); }
      :                                                       ----------- called here
-  46 | 
+  65 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:49:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:68:5
 
   The law 'add_value::reads' reads the arguments of 'add_value' as storage of their own, and this program calls it where two of them may be one.
 
-  48 | function two_value(int32 $a, int32 $b) : int32 { return add_value($a, $b); }
-  49 | law add_value::reads(int32 $a, int32 $b) => two_value($a, $b) == $a;
+  67 | function two_value(int32 $a, int32 $b) : int32 { return add_value($a, $b); }
+  68 | law add_value::reads(int32 $a, int32 $b) => two_value($a, $b) == $a;
      :     ^^^^^^^^^
-  50 | function by_value(Cell $c) : int32 { $f = &one; return add_value($f($c), $c->x); }
+  69 | function by_value(Cell $c) : int32 { $f = &one; return add_value($f($c), $c->x); }
 
-  49 | law add_value::reads(int32 $a, int32 $b) => two_value($a, $b) == $a;
-  50 | function by_value(Cell $c) : int32 { $f = &one; return add_value($f($c), $c->x); }
+  68 | law add_value::reads(int32 $a, int32 $b) => two_value($a, $b) == $a;
+  69 | function by_value(Cell $c) : int32 { $f = &one; return add_value($f($c), $c->x); }
      :                                                        --------- called here
-  51 | 
+  70 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:54:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:73:5
 
   The law 'add_closure::reads' reads the arguments of 'add_closure' as storage of their own, and this program calls it where two of them may be one.
 
-  53 | function two_closure(int32 $a, int32 $b) : int32 { return add_closure($a, $b); }
-  54 | law add_closure::reads(int32 $a, int32 $b) => two_closure($a, $b) == $a;
+  72 | function two_closure(int32 $a, int32 $b) : int32 { return add_closure($a, $b); }
+  73 | law add_closure::reads(int32 $a, int32 $b) => two_closure($a, $b) == $a;
      :     ^^^^^^^^^^^
-  55 | function by_closure(Cell $c) : int32 { $f = function(Cell& $d) : int32& { return &$d->x; }; return add_closure($f($c), $c->x); }
+  74 | function by_closure(Cell $c) : int32 { $f = function(Cell& $d) : int32& { return &$d->x; }; return add_closure($f($c), $c->x); }
 
-  54 | law add_closure::reads(int32 $a, int32 $b) => two_closure($a, $b) == $a;
-  55 | function by_closure(Cell $c) : int32 { $f = function(Cell& $d) : int32& { return &$d->x; }; return add_closure($f($c), $c->x); }
+  73 | law add_closure::reads(int32 $a, int32 $b) => two_closure($a, $b) == $a;
+  74 | function by_closure(Cell $c) : int32 { $f = function(Cell& $d) : int32& { return &$d->x; }; return add_closure($f($c), $c->x); }
      :                                                                                                    ----------- called here
-  56 | 
+  75 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:59:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:78:5
 
   The law 'add_binding::reads' reads the arguments of 'add_binding' as storage of their own, and this program calls it where two of them may be one.
 
-  58 | function two_binding(int32 $a, int32 $b) : int32 { return add_binding($a, $b); }
-  59 | law add_binding::reads(int32 $a, int32 $b) => two_binding($a, $b) == $a;
+  77 | function two_binding(int32 $a, int32 $b) : int32 { return add_binding($a, $b); }
+  78 | law add_binding::reads(int32 $a, int32 $b) => two_binding($a, $b) == $a;
      :     ^^^^^^^^^^^
-  60 | function by_binding(Row $r) : int32 { int32 $n = 0; foreach ($r->l as &$x) { $n = $n + add_binding($x, $r->l[0]); } return $n; }
+  79 | function by_binding(Row $r) : int32 { int32 $n = 0; foreach ($r->l as &$x) { $n = $n + add_binding($x, $r->l[0]); } return $n; }
 
-  59 | law add_binding::reads(int32 $a, int32 $b) => two_binding($a, $b) == $a;
-  60 | function by_binding(Row $r) : int32 { int32 $n = 0; foreach ($r->l as &$x) { $n = $n + add_binding($x, $r->l[0]); } return $n; }
+  78 | law add_binding::reads(int32 $a, int32 $b) => two_binding($a, $b) == $a;
+  79 | function by_binding(Row $r) : int32 { int32 $n = 0; foreach ($r->l as &$x) { $n = $n + add_binding($x, $r->l[0]); } return $n; }
      :                                                                                        ----------- called here
-  61 | 
+  80 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:64:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:83:5
 
   The law 'add_guard::reads' reads the arguments of 'add_guard' as storage of their own, and this program calls it where two of them may be one.
 
-  63 | function two_guard(int32 $a, int32 $b) : int32 { return add_guard($a, $b); }
-  64 | law add_guard::reads(int32 $a, int32 $b) => two_guard($a, $b) == $a;
+  82 | function two_guard(int32 $a, int32 $b) : int32 { return add_guard($a, $b); }
+  83 | law add_guard::reads(int32 $a, int32 $b) => two_guard($a, $b) == $a;
      :     ^^^^^^^^^
-  65 | function by_guard(Row $r) : int32 { $x = guard found($r) else { return 0; }; return add_guard($x, $r->c->x); }
+  84 | function by_guard(Row $r) : int32 { $x = guard found($r) else { return 0; }; return add_guard($x, $r->c->x); }
 
-  64 | law add_guard::reads(int32 $a, int32 $b) => two_guard($a, $b) == $a;
-  65 | function by_guard(Row $r) : int32 { $x = guard found($r) else { return 0; }; return add_guard($x, $r->c->x); }
+  83 | law add_guard::reads(int32 $a, int32 $b) => two_guard($a, $b) == $a;
+  84 | function by_guard(Row $r) : int32 { $x = guard found($r) else { return 0; }; return add_guard($x, $r->c->x); }
      :                                                                                     --------- called here
-  66 | 
+  85 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 
-[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:69:5
+[error] LawArgumentsOverlap  every_way_to_hand_one_storage_twice.eco:88:5
 
   The law 'add_through::reads' reads the arguments of 'add_through' as storage of their own, and this program calls it where two of them may be one.
 
-  68 | function two_through(int32 $a, int32 $b) : int32 { return add_through($a, $b); }
-  69 | law add_through::reads(int32 $a, int32 $b) => two_through($a, $b) == $a;
+  87 | function two_through(int32 $a, int32 $b) : int32 { return add_through($a, $b); }
+  88 | law add_through::reads(int32 $a, int32 $b) => two_through($a, $b) == $a;
      :     ^^^^^^^^^^^
-  70 | function by_through(Obj? $o, Obj $p) : int32 { return $o?->write($p->c->x) ?? 0; }
+  89 | function by_through(Obj? $o, Obj $p) : int32 { return $o?->write($p->c->x) ?? 0; }
 
-  69 | law add_through::reads(int32 $a, int32 $b) => two_through($a, $b) == $a;
-  70 | function by_through(Obj? $o, Obj $p) : int32 { return $o?->write($p->c->x) ?? 0; }
+  88 | law add_through::reads(int32 $a, int32 $b) => two_through($a, $b) == $a;
+  89 | function by_through(Obj? $o, Obj $p) : int32 { return $o?->write($p->c->x) ?? 0; }
      :                                                            ----- called here
-  71 | 
+  90 | 
 
   help: hand one of them a copy at the call, or take the one the function only reads by value
 

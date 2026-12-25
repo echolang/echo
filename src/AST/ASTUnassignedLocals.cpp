@@ -258,7 +258,10 @@ namespace
         {
             if (seating != nullptr && node.is_var() && &node.get_var().decl() == seating && reported.insert(seating).second) {
                 collector.collect_issue<AST::Issue::ReadsItself>(
-                    code_ref(module, node.get_var().use_token()), seating->name_full(), "");
+                    code_ref(module, node.get_var().use_token()),
+                    seating->name_full(),
+                    ""
+                );
             }
 
             if (!in_release && node.is_var()) {
@@ -626,7 +629,9 @@ namespace
 
             if (read != unfit.end() && AST::zero_value_refusal(node.type()).has_value()) {
                 _collector.collect_issue<AST::Issue::ReadsItself>(
-                    code_ref(_module, *read->second), node.name_full(), ""
+                    code_ref(_module, *read->second),
+                    node.name_full(),
+                    ""
                 );
             }
         }

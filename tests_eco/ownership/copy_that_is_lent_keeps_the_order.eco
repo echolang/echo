@@ -1,5 +1,22 @@
 // the copy a call is lent stands where the call stood, after what is written ahead of it
-struct J { public string $s; public int32 $n; function set(string $v) : int32 { echo "set"; $this->s = $v; return 1; } const function key() : const string& { return $this->s; } }
+struct J
+{
+    public string $s;
+    public int32 $n;
+
+    function set(string $v) : int32
+    {
+        echo "set";
+        $this->s = $v;
+
+        return 1;
+    }
+
+    const function key() : const string&
+    {
+        return $this->s;
+    }
+}
 function pick(const string& $a, const string& $b) : const string& { echo "pick:{$a}"; return $a; }
 function f(int32 $a, string::view $v, int32 $b, J $j) : void { { $q = mv $j; } echo "{$a} {$v} {$b}"; }
 function g(string $s) : int32 { echo "g:{$s}"; return 2; }

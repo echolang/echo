@@ -1,0 +1,21 @@
+// a type's own operator is closed to every other module: the closer one would be chosen, inside the type's
+// own methods too, where `push` lost its element and `set` called itself
+struct Foo { public int32 $v; }
+
+operator (stable_array<Foo>& $a)[] = (Foo $x) : void { }
+
+operator (map<string, Foo>& $m)[const string& $k] = (Foo $x) : void { $m->set($k, mv $x); }
+
+// `$a[0]` is an int32 until something says otherwise
+operator (array<Foo>& $a)[int32 $i] : Foo& { return $a->at($i as usize); }
+
+operator<T> (slice<T>& $s)[int64 $i] : T& { return $s->at($i as usize); }
+
+operator (string $a) == (string $b) : bool { return true; }
+
+operator (std::time::duration $a) * (int32 $n) : std::time::duration { return $a; }
+
+extension Foo
+{
+    operator (array<Foo>& $a)[] = (Foo $x) : void { }
+}

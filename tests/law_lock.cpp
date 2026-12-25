@@ -316,7 +316,8 @@ void write_waiver(const ScopedProject &project, const std::string &claim, const 
     write_file(
         project.root() / "module.eco",
         "#[module: \"locked\"]\n"
-        "#[sources: \"src/*.eco\"]\n");
+        "#[sources: \"src/*.eco\"]\n"
+    );
     write_file(
         project.root() / "src/odd.eco",
         "interface ordered<T>\n"
@@ -331,7 +332,8 @@ void write_waiver(const ScopedProject &project, const std::string &claim, const 
         "operator (const Odd& $a) < (const Odd& $b) : bool\n"
         "{\n"
         "    return $a->n < $b->n;\n"
-        "}\n");
+        "}\n"
+    );
 }
 
 };

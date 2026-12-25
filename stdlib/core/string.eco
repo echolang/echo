@@ -699,7 +699,7 @@ public struct string : contract::comparable<string>, law::owned_text
         }
 
         // `$n + $extra` past the largest usize is a length no string can have, and would wrap to a small one
-        if ($extra > ~(0 as usize) - $n) {
+        if ($extra > std::math::MAX_USIZE - $n) {
             mem::out_of_memory();
         }
 
@@ -895,7 +895,7 @@ public struct string : contract::comparable<string>, law::owned_text
         // room left rather than room needed, so a count a caller computed cannot wrap `n + count` into a
         // size that already looks like it fits. `n <= cap()` always holds, so this cannot underflow
         if ($count > $this->cap() - $n) {
-            if ($count > ~(0 as usize) - $n) {
+            if ($count > std::math::MAX_USIZE - $n) {
                 mem::out_of_memory();
             }
 

@@ -4,7 +4,20 @@ struct P { public ptr<uint8> $raw; constructor(ptr<uint8> $r) { $this->raw:$ = $
 class F { public ptr<uint8> $raw; public array<uint8> $b; public array<ptr<uint8>> $l = []; public P $p; static ptr<uint8> $s = null;
  constructor() { $this->b = [97, 98]; $this->raw:$ = $this->b->data(); $this->p = P($this->raw); $this->l[] = $this->raw; F::$s:$ = $this->raw; } 
  function me(int32 $n) : F { return $this; } }
-function idx(F $f, int32 $n) : int32 { $f->p = P(null); for ($i = 0; $i < 40; $i++) { $f->l[] = null; } $f->l[0]:$ = null; $f->raw:$ = null; F::$s:$ = null; return $n; }
+function idx(F $f, int32 $n) : int32
+{
+    $f->p = P(null);
+
+    for ($i = 0; $i < 40; $i++) {
+        $f->l[] = null;
+    }
+
+    $f->l[0]:$ = null;
+    $f->raw:$ = null;
+    F::$s:$ = null;
+
+    return $n;
+}
 function take(ptr<uint8> $p, int32 $n) : void { if ($p:$ == null) { echo "null {$n}"; } else { echo "{$p as int32} {$n}"; } }
 function cons(ptr<const uint8> $p, int32 $n) : void { if ($p:$ == null) { echo "null {$n}"; } else { echo "{$p as int32} {$n}"; } }
 function lend(uint8& $p, int32 $n) : void { echo "{$p as int32} {$n}"; }

@@ -1,12 +1,113 @@
 // found once the arguments ran, which put another there. what a question found is held, and gets the call
-class Sched { public int32 $n = 0; constructor(int32 $n) { $this->n = $n; } destructor() { echo "end {$this->n}"; } public function tick(int32 $k) : int32 { return $this->n * 10 + $k; } const function look(const string& $k) : int32 { return $this->n; } }
-class Work { public Sched $s; public array<Sched> $l; public Sched? $o; public string $t = "text one, on the heap"; constructor() { $this->s = Sched(1); $this->l = [Sched(2)]; $this->o = Sched(3); }
-  public function swap(int32 $n) : int32 { $this->s = Sched($n); $this->l = [Sched($n + 1)]; $this->o = null; $this->t = "text two, on the heap"; return $n; } }
-class Rig { public Work $w; constructor() { $this->w = Work(); } public function work() : Work { return $this->w; } }
-function show(const string& $a, int32 $n) : string { return "{$a} {$n}"; }
-function f1() : void { $a = Rig(); echo $a->work()->s->tick($a->w->swap(5)); echo "-"; }
-function f2() : void { $a = Rig(); echo $a->work()->l[0]->tick($a->w->swap(5)); echo "-"; }
-function f3() : void { $a = Rig(); $v = $a->work()->o?->tick($a->w->swap(5)) ?? 0; echo $v; echo "-"; }
-function f4() : void { $a = Rig(); echo show($a->work()->t, $a->w->swap(5)); echo "-"; }
-function f5() : void { $a = Rig(); echo $a->work()->s->look("{$a->w->swap(6)}"); echo "-"; }
-f1(); f2(); f3(); f4(); f5(); echo mem::live_allocations();
+class Sched
+{
+    public int32 $n = 0;
+
+    constructor(int32 $n)
+    {
+        $this->n = $n;
+    }
+
+    destructor()
+    {
+        echo "end {$this->n}";
+    }
+
+    public function tick(int32 $k) : int32
+    {
+        return $this->n * 10 + $k;
+    }
+
+    const function look(const string& $k) : int32
+    {
+        return $this->n;
+    }
+}
+
+class Work
+{
+    public Sched $s;
+    public array<Sched> $l;
+    public Sched? $o;
+    public string $t = "text one, on the heap";
+
+    constructor()
+    {
+        $this->s = Sched(1);
+        $this->l = [Sched(2)];
+        $this->o = Sched(3);
+    }
+
+    public function swap(int32 $n) : int32
+    {
+        $this->s = Sched($n);
+        $this->l = [Sched($n + 1)];
+        $this->o = null;
+        $this->t = "text two, on the heap";
+
+        return $n;
+    }
+}
+
+class Rig
+{
+    public Work $w;
+
+    constructor()
+    {
+        $this->w = Work();
+    }
+
+    public function work() : Work
+    {
+        return $this->w;
+    }
+}
+
+function show(const string& $a, int32 $n) : string
+{
+    return "{$a} {$n}";
+}
+
+function f1() : void
+{
+    $a = Rig();
+    echo $a->work()->s->tick($a->w->swap(5));
+    echo "-";
+}
+
+function f2() : void
+{
+    $a = Rig();
+    echo $a->work()->l[0]->tick($a->w->swap(5));
+    echo "-";
+}
+
+function f3() : void
+{
+    $a = Rig();
+    $v = $a->work()->o?->tick($a->w->swap(5)) ?? 0;
+    echo $v;
+    echo "-";
+}
+
+function f4() : void
+{
+    $a = Rig();
+    echo show($a->work()->t, $a->w->swap(5));
+    echo "-";
+}
+
+function f5() : void
+{
+    $a = Rig();
+    echo $a->work()->s->look("{$a->w->swap(6)}");
+    echo "-";
+}
+
+f1();
+f2();
+f3();
+f4();
+f5();
+echo mem::live_allocations();

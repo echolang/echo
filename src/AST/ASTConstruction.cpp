@@ -894,12 +894,14 @@ void AST::check_construction_reads(FunctionDeclNode &ctor, Collector &collector,
 
         const std::string why = fmt::format(
             "a '{}' has no value to start with, as {}.",
-            field.get_type_desciption(), *zero_value_refusal(field));
+            field.get_type_desciption(), *zero_value_refusal(field)
+        );
 
         if (read.returned) {
             collector.collect_issue<Issue::NoValueToStartWith>(
                 code_ref(module, ctor.declaration_site_token()),
-                fmt::format("'${}' is not assigned on all paths of this constructor: {}", read.name, why));
+                fmt::format("'${}' is not assigned on all paths of this constructor: {}", read.name, why)
+            );
             continue;
         }
 
@@ -907,6 +909,7 @@ void AST::check_construction_reads(FunctionDeclNode &ctor, Collector &collector,
             code_ref(module, read.at),
             read.whole
                 ? fmt::format("'$this' is handed on before '${}' is assigned: {}", read.name, why)
-                : fmt::format("'${}' is read before it is assigned: {}", read.name, why));
+                : fmt::format("'${}' is read before it is assigned: {}", read.name, why)
+        );
     }
 }

@@ -19,12 +19,6 @@ private const uint8 PERCENT = 0x25;
 private const uint8 MINUS = 0x2D;
 private const uint8 UNDERSCORE = 0x5F;
 private const uint8 TILDE = 0x7E;
-private const uint8 ZERO = 0x30;
-private const uint8 NINE = 0x39;
-private const uint8 UPPER_A = 0x41;
-private const uint8 UPPER_Z = 0x5A;
-private const uint8 LOWER_A = 0x61;
-private const uint8 LOWER_Z = 0x7A;
 private const HEX_DIGITS = '0123456789ABCDEF';
 private const int32 HEX_NIBBLE = 16;
 private const usize UNIX_ROOT = 1;
@@ -127,7 +121,7 @@ private function is_absolute_raw(const string& $raw) : bool
 #[if: os == windows]
     if ($raw->size() >= DRIVE_ABS && $raw->byte(1) == COLON && is_separator($raw->byte(2))) {
         uint8 $d = $raw->byte(0);
-        bool $letter = ($d >= UPPER_A && $d <= UPPER_Z) || ($d >= LOWER_A && $d <= LOWER_Z);
+        bool $letter = ($d >= str::CH_UPPER_A && $d <= str::CH_UPPER_Z) || ($d >= str::CH_LOWER_A && $d <= str::CH_LOWER_Z);
 
         return $letter;
     }
@@ -196,17 +190,15 @@ private function fold_dotdot(array<string> $parts, const string& $root) : array<
 
 private function unreserved(uint8 $b) : bool
 {
-    int32 $wide = $b;
-
-    if ($wide >= UPPER_A && $wide <= UPPER_Z) {
+    if ($b >= str::CH_UPPER_A && $b <= str::CH_UPPER_Z) {
         return true;
     }
 
-    if ($wide >= LOWER_A && $wide <= LOWER_Z) {
+    if ($b >= str::CH_LOWER_A && $b <= str::CH_LOWER_Z) {
         return true;
     }
 
-    if ($wide >= ZERO && $wide <= NINE) {
+    if ($b >= str::CH_ZERO && $b <= str::CH_NINE) {
         return true;
     }
 
@@ -228,7 +220,8 @@ private const uint8 ASCII_END = 0x80;
 law unreserved::ascii(uint8 $b) => !unreserved($b) || $b < ASCII_END;
 law unreserved::never_a_separator(uint8 $b) => !(unreserved($b) && is_separator($b));
 law unreserved::letters_and_digits(uint8 $b)
-    where ($b >= ZERO && $b <= NINE) || ($b >= UPPER_A && $b <= UPPER_Z) || ($b >= LOWER_A && $b <= LOWER_Z)
+    where ($b >= str::CH_ZERO && $b <= str::CH_NINE) || ($b >= str::CH_UPPER_A && $b <= str::CH_UPPER_Z)
+        || ($b >= str::CH_LOWER_A && $b <= str::CH_LOWER_Z)
     => unreserved($b);
 law is_separator::only_slashes(uint8 $b) => !is_separator($b) || $b == SLASH || $b == BACKSLASH;
 law is_separator::slash() => is_separator(SLASH);

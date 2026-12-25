@@ -264,7 +264,9 @@ void Compiler::check_law_locks(
 
             const auto &now = parts.at(i);
             const auto [known, fresh] = kept.now.laws.try_emplace(
-                name, Compiler::LawLockEntry { now.identity, now.statement, now.definitions, now.targets, now.axioms });
+                name,
+                Compiler::LawLockEntry { now.identity, now.statement, now.definitions, now.targets, now.axioms }
+            );
 
             if (!fresh && known->second.identity != now.identity) {
                 kept.disagreeing.push_back(name);

@@ -30,8 +30,8 @@ function replaced<T>(array<T> $a, usize $i, T $x) : array<T>
 }
 
 law push_grows<T>(array<T> $a, T $x) => pushed($a, $x)->count() == $a->count() + 1;
-law push_appends<T>(array<T> $a, T $x) where $a->count() < ~(0 as usize) => pushed($a, $x)[$a->count()] === $x;
-law push_keeps<T>(array<T> $a, T $x, usize $i) where $a->count() < ~(0 as usize), $i < $a->count()
+law push_appends<T>(array<T> $a, T $x) where $a->count() < std::math::MAX_USIZE => pushed($a, $x)[$a->count()] === $x;
+law push_keeps<T>(array<T> $a, T $x, usize $i) where $a->count() < std::math::MAX_USIZE, $i < $a->count()
     => pushed($a, $x)[$i] === $a[$i];
 law pop_returns_pushed<T>(array<T> $a, T $x) => popped(pushed($a, $x)) === $x;
 law pop_restores<T>(array<T> $a, T $x) => rest(pushed($a, $x)) === $a;

@@ -289,7 +289,7 @@ std::vector<OperandSeats::SeatedOperand> OperandSeats::arguments_of(ExprNode &ca
         return operands;
     }
 
-    operands[0].is_container = callee->func_name() == index_operator_name() || callee->func_name() == index_write_operator_name();
+    operands[0].is_container = is_index_operator(*callee);
 
     // `$c[$k] = $v` runs as `$a[$i] = $v` does. an entry of a literal is written key first
     if (callee->func_name() == index_write_operator_name() && !static_cast<const FunctionCallExprNode &>(call).fills_literal

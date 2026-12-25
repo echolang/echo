@@ -22,6 +22,9 @@ namespace AST
     struct CodeRef;
     struct Operator;
 
+    // both integers, or both floating point, whatever their widths and signs
+    bool same_numeric_family(const ValueType &a, const ValueType &b);
+
     // **the three tokens the lexer produces for a written integer.** decimal, hex (`0x`), binary
     // (`0b`). the type grammar, an array length and a call's explicit type arguments all ask this,
     // so a `sized<0x10>` cannot scan as a type in one walk and fail to parse in the other

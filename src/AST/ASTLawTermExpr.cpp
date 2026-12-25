@@ -1,11 +1,9 @@
 #include "AST/ASTLawTerm.h"
 
-#include "AST/ASTLaw.h"
-#include "AST/ASTLawCarrier.h"
-
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTConstFold.h"
 #include "AST/ASTEnumMap.h"
+#include "AST/ASTLaw.h"
 #include "AST/ASTMemberLookup.h"
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTPlaceExpr.h"
@@ -59,9 +57,7 @@ Proof::term_id_t AST::LawTranslator::call(AST::FunctionCallExprNode &node, AST::
     }
 
     // over a law's carrier, a call reads the same for every type only where nothing else could be chosen
-    if (decl->template_ref != nullptr && AST::is_over_law_carrier(*decl)) {
-        refuse_unstable_call(*decl, &node);
-    }
+    refuse_unstable_call(node, &node);
 
     // a container changed in place, where the expression is read whatever happens: a loop's condition
     if (model_operation_writes(operation)) {

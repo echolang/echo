@@ -1103,14 +1103,10 @@ TEST_CASE("the model of a text builder answers what the compiled program does", 
         switch (pick(5)) {
             case 0: body += "    return ($t->size() * 100 + $s->size()) as int32;\n"; break;
             case 1:
-                body += fmt::format("    if ($t->view() == '{}') {{\n        return 1;\n    }}\n    return 0;\n",
-                    pick(2) == 0 ? bytes : word(3)
-                );
+                body += fmt::format("    if ($t->view() == '{}') {{\n        return 1;\n    }}\n    return 0;\n", pick(2) == 0 ? bytes : word(3));
                 break;
             case 2:
-                body += fmt::format("    if ($s == '{}') {{\n        return 1;\n    }}\n    return 0;\n",
-                    pick(2) == 0 ? taken : word(3)
-                );
+                body += fmt::format("    if ($s == '{}') {{\n        return 1;\n    }}\n    return 0;\n", pick(2) == 0 ? taken : word(3));
                 break;
             // from past the end answers the size, as from the end does
             case 3:
@@ -2240,7 +2236,8 @@ TEST_CASE("a library's law is not proven where a module using it answers a call 
         EchoTests::write_file(lib / "f.eco", fmt::format(
             "namespace {};\npublic function f<T>(T $x) : int32\n{{\n    n::Box<T> $b = n::Box<T>($x);\n    return {};\n}}\n"
             "public law f::one<T>(T $x) => f<T>($x) == 1;\n",
-            row.holds ? "n" : "n::m", row.called));
+            row.holds ? "n" : "n::m", row.called
+        ));
 
         EchoTests::write_file(app / "module.eco", "#[module: \"app\"]\n#[depends: \"../lib\"]\n#[sources: \"*.eco\"]\n");
         EchoTests::write_file(app / "foo.eco", "namespace main_;\npublic struct Foo\n{\n    public int32 $x;\n}\n");

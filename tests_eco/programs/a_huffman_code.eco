@@ -1,9 +1,108 @@
-class Huff { public int32 $w; public string $c; public Huff? $l; public Huff? $r; }
-function tree(const string& $s) : Huff { ordered_map<string, int32> $n = ordered_map<string, int32>(); foreach ($s->chars()->owned() as const &$c) { if ($n->has($c)) { $n[$c] = $n[$c] + 1; } else { $n[$c] = 1; } } array<Huff> $q = []; foreach ($n as $c => $w) { $q[] = Huff($w, $c, null, null); } while ($q->count() > 1) { $q->sort(by: function(const Huff& $a, const Huff& $b) : ordering { if ($a->w == $b->w) { return $b->c <=> $a->c; } return $b->w <=> $a->w; }); $a = $q->pop(); $b = $q->pop(); $q[] = Huff($a->w + $b->w, str::concat($b->c, $a->c), $b, $a); } return $q[0]; }
-function codes(Huff $h, string $pre, map<string, string>& $out) : void { Huff $l = guard $h->l else { $out[$h->c] = $pre; return; } codes($l, str::concat($pre, "0"), $out); Huff $r = guard $h->r; codes($r, str::concat($pre, "1"), $out); }
-function guard_(Huff? $m) : Huff { return guard_2($m); }
-function guard_2(Huff? $m) : Huff { Huff $n = guard $m; return $n; }
-function run() : void { $s = "aaaabbcd"; $t = tree($s); map<string, string> $c = map<string, string>(); codes($t, "", $c); array<string> $k = $c->keys(); $k->sort(); array<string> $o = []; foreach ($k as const &$x) { $n = $c[$x]->size(); $o[] = "{$x} {$n}"; } echo str::join($o, ", "); string $bits = ""; foreach ($s->chars()->owned() as const &$x) { $bits->append($c[$x]); } $avg = $bits->size() as float64 / $s->size() as float64; echo "bits {$avg:.2f}"; string $back = ""; Huff $at = $t; for (usize $i = 0; $i < $bits->size(); $i++) { Huff? $m = $at->r; if ($bits->byte($i) == 48) { $m = $at->l; } $at = guard_($m); if ($at->l == null) { $back->append($at->c); $at = $t; } } $y = ($back == $s) as int32; echo "back {$y}"; }
+internal const uint8 ZERO = 48;
+
+internal class Huff
+{
+    public int32 $w;
+    public string $c;
+    public Huff? $l;
+    public Huff? $r;
+}
+
+internal function tree(const string& $s) : Huff
+{
+    ordered_map<string, int32> $n = ordered_map<string, int32>();
+
+    foreach ($s->chars()->owned() as const &$c) {
+        if ($n->has($c)) {
+            $n[$c] = $n[$c] + 1;
+        }
+        else {
+            $n[$c] = 1;
+        }
+    }
+
+    array<Huff> $q = [];
+
+    foreach ($n as $c => $w) {
+        $q[] = Huff($w, $c, null, null);
+    }
+
+    while ($q->count() > 1) {
+        $q->sort(by: function(const Huff& $a, const Huff& $b) : ordering {
+            if ($a->w == $b->w) {
+                return $b->c <=> $a->c;
+            }
+
+            return $b->w <=> $a->w;
+        });
+
+        $a = $q->pop();
+        $b = $q->pop();
+        $q[] = Huff($a->w + $b->w, str::concat($b->c, $a->c), $b, $a);
+    }
+
+    return $q[0];
+}
+
+internal function codes(Huff $h, string $pre, map<string, string>& $out) : void
+{
+    Huff $l = guard $h->l else {
+        $out[$h->c] = $pre;
+        return;
+    }
+
+    codes($l, str::concat($pre, '0'), $out);
+    Huff $r = guard $h->r;
+    codes($r, str::concat($pre, '1'), $out);
+}
+
+internal function run() : void
+{
+    $s = 'aaaabbcd';
+    $t = tree($s);
+    map<string, string> $c = map<string, string>();
+    codes($t, '', $c);
+    array<string> $k = $c->keys();
+    $k->sort();
+    array<string> $o = [];
+
+    foreach ($k as const &$x) {
+        $n = $c[$x]->size();
+        $o[] = "{$x} {$n}";
+    }
+
+    echo str::join($o, ', ');
+    string $bits = '';
+
+    foreach ($s->chars()->owned() as const &$x) {
+        $bits->append($c[$x]);
+    }
+
+    $avg = $bits->size() as float64 / $s->size() as float64;
+    echo "bits {$avg:.2f}";
+    string $back = '';
+    Huff $at = $t;
+
+    for (usize $i = 0; $i < $bits->size(); $i++) {
+        Huff? $m = $at->r;
+
+        if ($bits->byte($i) == ZERO) {
+            $m = $at->l;
+        }
+
+        Huff $next = guard $m;
+        $at = $next;
+
+        if ($at->l == null) {
+            $back->append($at->c);
+            $at = $t;
+        }
+    }
+
+    $y = ($back == $s) as int32;
+    echo "back {$y}";
+}
+
 run();
 int64 $n0 = mem::live_allocations();
 echo "live {$n0}";

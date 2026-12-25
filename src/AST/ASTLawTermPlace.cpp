@@ -1,6 +1,5 @@
 #include "AST/ASTLawTerm.h"
 
-#include "AST/ASTLawCarrier.h"
 #include "AST/ASTLawModel.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ExprNode.h"
@@ -107,10 +106,7 @@ bool AST::LawTranslator::names_place(AST::ExprNode *expr) const
 void AST::LawTranslator::refuse_unstable_element(AST::FunctionCallExprNode &element, const AST::Node *at)
 {
     refuse_unstable_operation(*element.decl, at);
-
-    if (element.decl->template_ref != nullptr && is_over_law_carrier(*element.decl)) {
-        refuse_unstable_call(*element.decl, at);
-    }
+    refuse_unstable_call(element, at);
 }
 
 AST::LawTranslator::Place AST::LawTranslator::resolve(

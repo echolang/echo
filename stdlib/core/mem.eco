@@ -41,6 +41,9 @@ private function realloc_bytes(ptr<uint8> $p, usize $bytes) : ptr<uint8>;
 #[echoc::builtin: free_bytes]
 private function free_bytes(ptr<uint8> $p) : void;
 
+// no block is larger and no container counts further
+internal const usize HALF_ADDRESS_SPACE = std::math::MAX_USIZE >> 1;
+
 /**
  * `die` for a stdlib check that has to stay inlinable. Never returns. The message is a literal, and it
  * lowers to one cold stop per message: the happy path is a compare and a branch. No location, since the
@@ -233,7 +236,7 @@ private function bytes_for<T>(usize $count) : usize
     usize $bytes = $count * size<T>();
 
     if (overflows<T>($count)) {
-        $bytes = ~(0 as usize);
+        $bytes = std::math::MAX_USIZE;
     }
 
     return $bytes;
@@ -245,13 +248,13 @@ private function overflows<T>(usize $count) : bool
     const if (size<T>() == 0) {
         return false;
     } else {
-        return $count > (~(0 as usize) >> 1) / size<T>();
+        return $count > HALF_ADDRESS_SPACE / size<T>();
     }
 }
 
 // for every `T`: the bytes of a count that fits, the largest usize for one that does not
 law bytes_for::exact<T>(usize $count) where !overflows<T>($count) => bytes_for<T>($count) == $count * size<T>();
-law bytes_for::saturates<T>(usize $count) where overflows<T>($count) => bytes_for<T>($count) == ~(0 as usize);
+law bytes_for::saturates<T>(usize $count) where overflows<T>($count) => bytes_for<T>($count) == std::math::MAX_USIZE;
 
 /**
  * `$block`, or `null` when `$count` overflowed: **whatever the allocator answered**.

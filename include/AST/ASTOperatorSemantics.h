@@ -47,6 +47,9 @@ namespace AST
     // no fit rule in between
     const std::string &index_write_operator_name();
 
+    // is this declared as a bracket, read or written
+    bool is_index_operator(const FunctionDeclNode &decl);
+
     // **which type is this operator declared over?** an operator is a member of neither operand's type -
     // it registers in the root namespace and there is no `_methods` list to ask - so the first operand
     // *is* the receiver, and its declared type read as a value is the whole of the answer:

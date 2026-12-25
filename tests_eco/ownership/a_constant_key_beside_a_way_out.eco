@@ -12,10 +12,35 @@ function lent(const string& $k, T $t) : int32 { return $k->size() as int32 + 10;
 function number(const string& $k, int32 $n) : int32 { return $n; }
 
 function written(E $e) : int32 { map<string, T> $d; $d["a"] = match ($e) { .none => { return 88; }, .some($n) => T($n), }; return $d->count() as int32; }
-function both(E $e) : int32 { $d = ["a" => match ($e) { .none => { return 88; }, .some($n) => T($n), }, "b" => match ($e) { .none => { return 88; }, .some($n) => T($n), }]; return $d->count() as int32; }
+function both(E $e) : int32
+{
+    $d = ["a" => match ($e) {
+        .none => {
+            return 88;
+        },
+        .some($n) => T($n),
+    }, "b" => match ($e) {
+        .none => {
+            return 88;
+        },
+        .some($n) => T($n),
+    }];
+
+    return $d->count() as int32;
+}
 function first(E $e) : int32 { $d = ["a" => match ($e) { .none => { return 88; }, .some($n) => T($n), }, "b" => T(1)]; return $d->count() as int32; }
 function second(E $e) : int32 { $d = ["a" => T(1), "b" => match ($e) { .none => { return 88; }, .some($n) => T($n), }]; return $d->count() as int32; }
-function coalesced(E $e) : int32 { $d = ["a" => mk($e) ?? T(6), "b" => match ($e) { .none => { return 88; }, .some($n) => T($n), }]; return $d->count() as int32; }
+function coalesced(E $e) : int32
+{
+    $d = ["a" => mk($e) ?? T(6), "b" => match ($e) {
+        .none => {
+            return 88;
+        },
+        .some($n) => T($n),
+    }];
+
+    return $d->count() as int32;
+}
 function argument(E $e) : int32 { return lent('k', match ($e) { .none => { return 88; }, .some($n) => T($n), }); }
 
 function rounds(E $e) : int32
