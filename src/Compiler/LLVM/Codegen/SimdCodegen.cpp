@@ -397,7 +397,8 @@ namespace Compiler::LLVM
 
                 if (reduce == nullptr) {
                     throw _ctx.error(fmt::format(
-                        "cannot lower simd::bitmask: {}", failure
+                        "cannot lower simd::bitmask: {}",
+                        failure
                     ));
                 }
 

@@ -1,0 +1,19 @@
+/**
+ * Every type a law reads as a model and not through its bodies. **All of it is taken without proof.**
+ *
+ * The bodies are pointer code over storage the type allocated itself, which a law cannot follow. So this says what
+ * value they keep, and `tests/proof_differential.cpp` compares it with what a compiled program does. The other
+ * axioms say what an intrinsic computes, and stand beside it: `bits.eco` and `std/math/intrinsics.eco`.
+ *
+ * Every build reads these, since a type with a model is also one whose fields a program may not write.
+ */
+
+axiom array<T> : law::sequence<T>;
+axiom fixed_array<T, const usize N> : law::fixed_sequence<T>;
+
+axiom slice<T> : law::window<T>;
+axiom slice_iterator<T> : law::cursor<T>;
+
+axiom string : law::owned_text;
+axiom string::view : law::text;
+axiom str::text : law::text_builder;

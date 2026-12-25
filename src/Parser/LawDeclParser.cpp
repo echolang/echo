@@ -4,9 +4,10 @@
 #include "AST/ASTContext.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTLaw.h"
+#include "AST/ASTLawModel.h"
 #include "AST/ASTNamespace.h"
-#include "AST/ASTStringLiteral.h"
 #include "AST/ASTNodeReference.h"
+#include "AST/ASTStringLiteral.h"
 #include "AST/ASTValueType.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/ReturnNode.h"
@@ -26,7 +27,6 @@
 #include <fmt/core.h>
 
 #include <optional>
-
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,6 +36,9 @@ namespace
     constexpr const char *k_law_visibility_refusal =
         "A law in a type's body is reached through that type - an interface's by the types that conform, "
         "a proof or a waiver by nobody - so there is nothing for a modifier to narrow.";
+
+    constexpr const char *k_reserved_axiom =
+        "An axiom is taken without proof, so only the standard library states one. State a 'law', and prove it.";
 
     constexpr const char *k_law_never_ended = "this law is never ended - add ';' after its claim";
 
@@ -143,8 +146,6 @@ namespace
         return k_law_never_ended;
     }
 
-    // what follows a member's name: `(params) where ... => claim` and its `;` or proof, a proof's `{ }`,
-    // or a waiver's reason and `;`
     // `<...>` with what nests inside it, a `>>` closing two levels
     bool skip_angle_list(Parser::Cursor &cursor)
     {
@@ -171,6 +172,8 @@ namespace
         return false;
     }
 
+    // what follows a member's name: `(params) where ... => claim` and its `;` or proof, a proof's `{ }`,
+    // or a waiver's reason and `;`
     const char *skip_law_member_after_name(Parser::Cursor &cursor)
     {
         if (cursor.is_type(Token::Type::t_string_literal)) {
@@ -422,7 +425,8 @@ namespace
         Parser::Payload &payload,
         const Parser::LawSite &site,
         const LawName &name,
-        const std::vector<AST::AttributeNode *> *block_attributes
+        const std::vector<AST::AttributeNode *> *block_attributes,
+        bool is_axiom
     )
     {
         auto &cursor = payload.cursor;
@@ -531,6 +535,7 @@ namespace
         law->ast_namespace = payload.context.current_namespace;
         law->declared_in = AST::origin_at(payload.context);
         law->visibility = site.visibility;
+        law->is_axiom = is_axiom;
 
         // every segment before the last names what the law verifies, resolved once everything is declared
         law->law_targets.clear();
@@ -923,11 +928,40 @@ namespace
         Parser::Payload &payload,
         const Parser::LawSite &site,
         const std::optional<TokenReference> &unsafe_token,
-        const std::vector<AST::AttributeNode *> *block_attributes
+        const std::vector<AST::AttributeNode *> *block_attributes,
+        bool is_axiom
     )
     {
         auto &cursor = payload.cursor;
         const LawName name = read_law_name(cursor);
+
+        if (is_axiom) {
+            std::string refusal;
+
+            if (unsafe_token.has_value()) {
+                refusal = "It is already taken without proof, so 'unsafe' adds nothing.";
+            }
+            else if (cursor.is_type(Token::Type::t_open_brace)) {
+                refusal = "An axiom is accepted without proof, so it cannot have one.";
+            }
+            else if (!cursor.is_type({ Token::Type::t_open_paren, Token::Type::t_open_angle })) {
+                refusal = "It takes parameters and a claim, `axiom name(...) => ...;`.";
+            }
+            else if (site.owner != nullptr && !site.owner_states_laws) {
+                refusal = "What a type keeps is shown of it, never assumed - an axiom belongs at file scope.";
+            }
+
+            if (!refusal.empty()) {
+                payload.collector.collect_issue<AST::Issue::InvalidAxiom>(
+                    payload.context.code_ref(name.token),
+                    name.spelled,
+                    refusal
+                );
+                Parser::discard_attributes(payload);
+                skip_refused_member(cursor);
+                return;
+            }
+        }
 
         if (cursor.is_type(Token::Type::t_string_literal)) {
             parse_waiver(payload, site, unsafe_token, name);
@@ -954,9 +988,40 @@ namespace
             return;
         }
 
-        parse_law_statement_member(payload, site, name, block_attributes);
+        parse_law_statement_member(payload, site, name, block_attributes, is_axiom);
     }
 };
+
+Parser::LawDeclarationKind Parser::law_declaration_kind(const Cursor &cursor)
+{
+    const size_t at = cursor.is_type(Token::Type::t_unsafe) ? 2 : 1;
+
+    if (cursor.peek_is_type(at, Token::Type::t_open_brace)) {
+        return LawDeclarationKind::t_block;
+    }
+
+    const size_t after = at + law_name_length(cursor, at);
+
+    if (cursor.peek_is_type(after, Token::Type::t_open_brace)) {
+        return LawDeclarationKind::t_proof;
+    }
+
+    if (cursor.peek_is_type(after, Token::Type::t_string_literal)) {
+        return LawDeclarationKind::t_waiver;
+    }
+
+    if (cursor.peek(at - 1).value() == k_axiom_word) {
+        Cursor scan = cursor;
+        scan.skip(after);
+
+        if ((!scan.is_type(Token::Type::t_open_angle) || skip_angle_list(scan))
+            && !scan.is_done() && scan.is_type(Token::Type::t_colon)) {
+            return LawDeclarationKind::t_model;
+        }
+    }
+
+    return LawDeclarationKind::t_statement;
+}
 
 const char *Parser::skip_law_declaration(Cursor &cursor)
 {
@@ -964,7 +1029,7 @@ const char *Parser::skip_law_declaration(Cursor &cursor)
         cursor.skip();
     }
 
-    cursor.skip(); // `law`
+    cursor.skip(); // `law` or `axiom`
 
     if (!cursor.is_type(Token::Type::t_open_brace)) {
         return skip_law_member(cursor);
@@ -999,9 +1064,161 @@ const char *Parser::skip_law_declaration(Cursor &cursor)
     return nullptr;
 }
 
+namespace
+{
+    // the type `name` spells: a declared one in sight, or one nested in it, or one of the namespace before it
+    AST::TypeDeclNode *modelled_type(Parser::Payload &payload, const LawName &name)
+    {
+        const auto declaration = [](const AST::Symbol *symbol) -> AST::TypeDeclNode * {
+            return symbol != nullptr && symbol->type() == AST::SymbolType::t_type
+                ? symbol->node.unsafe_ptr<AST::TypeDeclNode>()
+                : nullptr;
+        };
+
+        const AST::NamespaceManager &namespaces = payload.collector.namespaces;
+        AST::TypeDeclNode *found = declaration(
+            Parser::find_unqualified_type(payload, name.segments.front(), *payload.context.current_namespace)
+        );
+
+        if (found != nullptr) {
+            for (size_t i = 1; found != nullptr && i < name.segments.size(); i++) {
+                found = found->complex_type().find_member_type_decl(name.segments[i]);
+            }
+
+            return found;
+        }
+
+        const std::vector<std::string> path(name.segments.begin(), name.segments.end() - 1);
+        const AST::Namespace *home = path.empty() ? nullptr : namespaces.get(path);
+
+        return home != nullptr ? declaration(namespaces.find_symbol(name.segments.back(), *home, payload.reach())) : nullptr;
+    }
+
+    // `<T, const usize N>` as the type itself declares it: the same names and kinds in the same order
+    bool repeats_parameters(const std::vector<Parser::ParsedTypeParam> &written, const std::vector<AST::TypeParamDecl *> &declared)
+    {
+        if (written.size() != declared.size()) {
+            return false;
+        }
+
+        for (size_t i = 0; i < written.size(); i++) {
+            if (written[i].name() != declared[i]->name || written[i].param_kind != declared[i]->param_kind) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    void parse_allowed_model_axiom(Parser::Payload &payload)
+    {
+        auto &cursor = payload.cursor;
+        const LawName name = read_law_name(cursor);
+
+        const auto refuse = [&](std::string sentence) {
+            payload.collector.collect_issue<AST::Issue::InvalidModelAxiom>(payload.context.code_ref(name.token), std::move(sentence));
+        };
+
+        const std::vector<Parser::ParsedTypeParam> written = Parser::parse_type_param_list(payload);
+        AST::TypeDeclNode *subject = modelled_type(payload, name);
+
+        if (subject == nullptr) {
+            refuse(fmt::format("There is no type '{}' for an axiom to speak of.", name.spelled));
+            return;
+        }
+
+        AST::ComplexType &layout = subject->complex_type();
+
+        if (layout.kind != AST::ComplexTypeKind::t_struct) {
+            refuse(fmt::format("A law reads a 'struct' as a model, and '{}' is not one.", name.spelled));
+            return;
+        }
+
+        if (!layout.declared_in.same_module(AST::origin_at(payload.context))) {
+            refuse(fmt::format("'{}' is another module's, so what a law reads it as is that module's to say.", name.spelled));
+            return;
+        }
+
+        if (!repeats_parameters(written, subject->type_parameters())) {
+            refuse(fmt::format("An axiom repeats the type parameters of '{}' as the type declares them.", name.spelled));
+            return;
+        }
+
+        cursor.skip(); // `:`
+
+        const AST::TypeParamScope parameters(payload.context, subject->type_parameters());
+        const AST::TypeNode *model = Parser::parse_type(payload);
+
+        if (model == nullptr) {
+            return;
+        }
+
+        if (!AST::is_container_model(payload.collector.core_types, model->type)) {
+            refuse(fmt::format("'{}' is not a model a law reads a container as.", model->type.get_type_desciption()));
+            return;
+        }
+
+        if (subject->law_model.has_value()) {
+            refuse(fmt::format(
+                "A law already reads '{}' as '{}', and a type has one model.",
+                name.spelled,
+                subject->law_model->interface.get_type_desciption()
+            ));
+            return;
+        }
+
+        subject->law_model.emplace(AST::TypeDeclNode::LawModel { name.token, model->type });
+    }
+
+    // `in_place` is whether it stands at file or namespace scope, the one place it is taken
+    void parse_model_axiom(Parser::Payload &payload, bool in_place, const Parser::VisibilityPrefix &visibility)
+    {
+        auto &cursor = payload.cursor;
+        const TokenReference at = cursor.current();
+
+        // the body pass reads it: by then every type it may name is declared, whichever file holds it
+        if (payload.pass != Parser::Pass::t_declarations) {
+            Parser::refuse_visibility_prefix(
+                payload,
+                visibility,
+                "An axiom about a type is read wherever the type is, so there is nobody for a modifier to describe."
+            );
+
+            if (!payload.context.module.writes_compiler_attributes) {
+                payload.collector.collect_issue<AST::Issue::ReservedAxiom>(payload.context.code_ref(at), k_reserved_axiom);
+            }
+            else if (cursor.is_type(Token::Type::t_unsafe)) {
+                payload.collector.collect_issue<AST::Issue::InvalidModelAxiom>(
+                    payload.context.code_ref(at),
+                    "An axiom is already taken without proof, so 'unsafe' adds nothing."
+                );
+            }
+            else if (!in_place) {
+                payload.collector.collect_issue<AST::Issue::InvalidModelAxiom>(
+                    payload.context.code_ref(at),
+                    "An axiom about a type belongs at file or namespace scope."
+                );
+            }
+            else {
+                cursor.skip(); // `axiom`
+                parse_allowed_model_axiom(payload);
+            }
+        }
+
+        Parser::discard_attributes(payload);
+        cursor.try_skip_to_next_statement();
+    }
+};
+
 void Parser::parse_law_declaration(Payload &payload, const LawSite &written, const VisibilityPrefix &visibility)
 {
     auto &cursor = payload.cursor;
+
+    if (law_declaration_kind(cursor) == LawDeclarationKind::t_model) {
+        parse_model_axiom(payload, !written.block_token.has_value() && written.owner == nullptr, visibility);
+        return;
+    }
+
     const DroppableRead read(payload);
 
     // at file scope a proof of any module the word admits applies the law by name, as a call names a function
@@ -1022,7 +1239,7 @@ void Parser::parse_law_declaration(Payload &payload, const LawSite &written, con
 
         payload.collector.collect_issue<AST::Issue::LawOutsideDeclarationScope>(
             payload.context.code_ref(reported),
-            reported.type() == Token::Type::t_open_brace ? std::string("law") : reported.value()
+            reported.type() == Token::Type::t_open_brace ? cursor.peek(name_at - 1).value() : reported.value()
         );
         Parser::discard_attributes(payload);
 
@@ -1038,11 +1255,21 @@ void Parser::parse_law_declaration(Payload &payload, const LawSite &written, con
         cursor.skip();
     }
 
-    cursor.skip(); // `law`
+    const TokenReference word = cursor.current();
+    const bool is_axiom = word.value() == k_axiom_word;
+
+    if (is_axiom && !payload.context.module.writes_compiler_attributes) {
+        payload.collector.collect_issue<AST::Issue::ReservedAxiom>(payload.context.code_ref(word), k_reserved_axiom);
+        Parser::discard_attributes(payload);
+        skip_law_declaration(cursor);
+        return;
+    }
+
+    cursor.skip(); // `law` or `axiom`
 
     // one member, the attributes above it its own
     if (!cursor.is_type(Token::Type::t_open_brace)) {
-        parse_law_member(payload, site, unsafe_token, nullptr);
+        parse_law_member(payload, site, unsafe_token, nullptr, is_axiom);
         return;
     }
 
@@ -1080,7 +1307,7 @@ void Parser::parse_law_declaration(Payload &payload, const LawSite &written, con
             continue;
         }
 
-        parse_law_member(payload, site, unsafe_token, &block_attributes);
+        parse_law_member(payload, site, unsafe_token, &block_attributes, is_axiom);
     }
 
     cursor.skip(); // `}`

@@ -236,7 +236,8 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
 
             if (AST::place_names_one_of(*bind.body, bind.temporaries)) {
                 throw _ctx.error(fmt::format(
-                    "A place inside a temporary is not addressable {}", _ctx.function_context()
+                    "A place inside a temporary is not addressable {}",
+                    _ctx.function_context()
                 ));
             }
 
@@ -268,7 +269,8 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
 
             if (it == _ctx.chain_base_slots.end()) {
                 throw _ctx.error(fmt::format(
-                    "a chain base marker was addressed outside a '?->' chain {}", _ctx.function_context()
+                    "a chain base marker was addressed outside a '?->' chain {}",
+                    _ctx.function_context()
                 ));
             }
 
@@ -277,7 +279,8 @@ LValue LValueCodegen::gen_lvalue(AST::ExprNode &expr)
 
         default:
             throw _ctx.error(fmt::format(
-                "Expression is not addressable {}", _ctx.function_context()
+                "Expression is not addressable {}",
+                _ctx.function_context()
             ));
     }
 }

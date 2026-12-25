@@ -41,7 +41,6 @@ namespace
     constexpr unsigned k_on_function = site_bit(AST::AttributeSite::t_function);
     constexpr unsigned k_on_type = site_bit(AST::AttributeSite::t_type);
     constexpr unsigned k_on_test = site_bit(AST::AttributeSite::t_test);
-    constexpr unsigned k_on_law = site_bit(AST::AttributeSite::t_law);
 
     struct DeclarationAttribute
     {
@@ -73,7 +72,6 @@ namespace
         { AST::compiler_attribute::intrinsic, k_on_function },
         { AST::compiler_attribute::cold,      k_on_function },
         { AST::compiler_attribute::element,   k_on_function },
-        { AST::compiler_attribute::axiom,     k_on_law },
     };
 
     // and the manifest's ten, which reach this parser too: a `module.eco` is **Echo**, read by the real
@@ -309,7 +307,8 @@ std::optional<std::string> AST::attribute_site_refusal(std::string_view name, AS
     }
 
     return fmt::format(
-        "'#[{}]' cannot be written on {}. It belongs on {}.", name, site_noun(site), site_list(row->sites)
+        "'#[{}]' cannot be written on {}. It belongs on {}.",
+        name, site_noun(site), site_list(row->sites)
     );
 }
 

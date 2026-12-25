@@ -10,6 +10,13 @@ proven  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::sound_size::in_a
 5 laws proven
 
 axioms
+  array<T> is read as law::sequence<T>
+  fixed_array<T, N> is read as law::fixed_sequence<T>
+  slice<T> is read as law::window<T>
+  slice_iterator<T> is read as law::cursor<T>
+  string is read as law::owned_text
+  string::view is read as law::text
+  str::text is read as law::text_builder
 proven under axioms
 proven of every type that keeps
   main/a_law_says_that_no_type_keeps_what_it_assumes.eco::torn_size::anything  (torn::above, torn::below)  no type here is shown to

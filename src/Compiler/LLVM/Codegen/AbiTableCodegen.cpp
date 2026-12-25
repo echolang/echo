@@ -177,7 +177,8 @@ const AST::ComplexType *AbiCodegen::subject(AST::FunctionCallExprNode &node, con
 
     if (ct == nullptr || !ct->is_extern_interface_kind()) {
         throw _ctx.error(fmt::format(
-            "'{}' needs an extern interface {}", name, _ctx.function_context()
+            "'{}' needs an extern interface {}",
+            name, _ctx.function_context()
         ));
     }
 
@@ -219,7 +220,8 @@ void AbiCodegen::gen_slot_symbol(AST::FunctionCallExprNode &node)
 
     if (node.arguments.size() != 1 || node.arguments[0] == nullptr) {
         throw _ctx.error(fmt::format(
-            "'abi::slot_symbol' takes one index {}", _ctx.function_context()
+            "'abi::slot_symbol' takes one index {}",
+            _ctx.function_context()
         ));
     }
 
@@ -279,7 +281,8 @@ void AbiCodegen::gen_bind_unchecked(AST::FunctionCallExprNode &node)
 
     if (node.arguments.size() != 2 || node.arguments[0] == nullptr || node.arguments[1] == nullptr) {
         throw _ctx.error(fmt::format(
-            "'abi::bind_unchecked' takes slots and an image {}", _ctx.function_context()
+            "'abi::bind_unchecked' takes slots and an image {}",
+            _ctx.function_context()
         ));
     }
 
@@ -300,7 +303,8 @@ void AbiCodegen::gen_bind_unchecked(AST::FunctionCallExprNode &node)
 
         if (prop == nullptr) {
             throw _ctx.error(fmt::format(
-                "'{}' has no property '{}' to bind {}", ct->namespaced_name(), name, _ctx.function_context()
+                "'{}' has no property '{}' to bind {}",
+                ct->namespaced_name(), name, _ctx.function_context()
             ));
         }
 

@@ -403,7 +403,8 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
 
         if (!_ctx.source_location_layout.has_value()) {
             throw _ctx.error(fmt::format(
-                "the declared #[echoc::core: source_location] is unusable: {}", layout_error
+                "the declared #[echoc::core: source_location] is unusable: {}",
+                layout_error
             ));
         }
     }
@@ -486,7 +487,8 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
     Compiler::LLVM::CmpUnit *main_cmp_unit = _ctx.main_cmp_unit();
     if (!main_cmp_unit) {
         throw Compiler::InternalCompilerException(fmt::format(
-            "no entry module '{}' in the bundle", _ctx.entry_module_name
+            "no entry module '{}' in the bundle",
+            _ctx.entry_module_name
         ), nullptr);
     }
 
@@ -542,7 +544,8 @@ void LLVMCompiler::compile_bundle(const AST::Bundle &bundle, const std::set<std:
     llvm::raw_string_ostream error_stream(error_str);
     if (llvm::verifyModule(*main_cmp_unit->llvm_module, &error_stream)) {
         throw Compiler::InternalCompilerException(fmt::format(
-            "LLVM IR verification failed for main module:\n{}", error_str
+            "LLVM IR verification failed for main module:\n{}",
+            error_str
         ));
     }
 

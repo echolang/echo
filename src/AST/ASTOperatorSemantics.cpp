@@ -671,12 +671,14 @@ namespace AST
 
             if (kind == nullptr) {
                 return fmt::format(
-                    "operator '{}' is not supported on vectors", op->spelling
+                    "operator '{}' is not supported on vectors",
+                    op->spelling
                 );
             }
 
             return fmt::format(
-                "operator '{}' is not supported on {} vectors", op->spelling, kind
+                "operator '{}' is not supported on {} vectors",
+                op->spelling, kind
             );
         }
 
@@ -781,7 +783,8 @@ namespace AST
 
         return fmt::format(
             "this shifts a '{}' by {} or more bits, which at runtime is undefined; here it is simply "
-            "refused.", shifted.get_type_desciption(), bits
+            "refused.",
+            shifted.get_type_desciption(), bits
         );
     }
 

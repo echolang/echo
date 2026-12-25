@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] ReservedAxiom  model_axiom_reserved_in_run.eco:7:1
+
+  An axiom is taken without proof, so only the standard library states one. State a 'law', and prove it.
+
+  6 | 
+  7 | axiom bag : law::fixed_sequence<int32>;
+    : ^^^^^
+  8 | 
+
+1 error, nothing was compiled.

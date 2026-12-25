@@ -261,7 +261,8 @@ TEST_CASE("the kernel folds an integer operation to what the compiled program pr
             }
 
             program += fmt::format(
-                "{{ {0} $a = {1}; single_{0}($a); }}\n", width.name, spelled(store, a, width.sort)
+                "{{ {0} $a = {1}; single_{0}($a); }}\n",
+                width.name, spelled(store, a, width.sort)
             );
 
             expect(store.op(Op::t_neg, width.sort, { left }));
@@ -670,7 +671,8 @@ TEST_CASE("a zero divided and a signed shift right read as the compiled program 
             const term_id_t by = store.integer(b, sort);
 
             program += fmt::format(
-                "{{ {0} $a = 0; {0} $b = {1}; echo $a / $b == 0; echo $a % $b == 0; }}\n", width.name, spelled(store, b, sort)
+                "{{ {0} $a = 0; {0} $b = {1}; echo $a / $b == 0; echo $a % $b == 0; }}\n",
+                width.name, spelled(store, b, sort)
             );
 
             readings.push_back(store.eq(store.op(Op::t_div, sort, { zero, by }), zero));
@@ -1205,11 +1207,13 @@ TEST_CASE("a prefix of text and the element after it answer what the compiled pr
             case 0: body += fmt::format("    if ($a->sub(0, {}) == $b->sub(0, {})) {{\n        return 1;\n    }}\n    return 0;\n", i + 1, i + 1); break;
             case 1:
                 body += fmt::format("    if ($a->sub(0, {}) == $b->sub(0, {}) && $a->byte({}) == $b->byte({})) {{\n        return 1;\n    }}\n"
-                    "    return 0;\n", i, i, i, i);
+                    "    return 0;\n",
+                    i, i, i, i);
                 break;
             default:
                 body += fmt::format("    string $p = $a->sub(0, {});\n    $p->push($b->byte({}));\n    if ($p == $a) {{\n        return 1;\n    }}\n"
-                    "    return 0;\n", a.size() - 1, a.size() - 1);
+                    "    return 0;\n",
+                    a.size() - 1, a.size() - 1);
                 break;
         }
 
@@ -2357,7 +2361,8 @@ namespace
             const size_t under = depth == 0 ? 0 : depth - 1;
             const std::string left = value(type, under);
             std::string test = fmt::format(
-                "({} {} {})", left, std::vector<const char *> { "<", "<=", ">", ">=", "==", "!=" }[below(6)], value(type, under)
+                "({} {} {})",
+                left, std::vector<const char *> { "<", "<=", ">", ">=", "==", "!=" }[below(6)], value(type, under)
             );
 
             if (depth > 0 && below(3) == 0) {
@@ -2404,7 +2409,8 @@ TEST_CASE("every comparison, cast and shift between two integer types answers wh
         for (const Width &other : k_every_width) {
             rows += fmt::format("function cast_{0}_{1}({0} $a) : {1}\n{{\n    return $a as {1};\n}}\n\n", width.name, other.name);
             rows += fmt::format(
-                "function moved_{0}_{1}({0} $a, {1} $by) : {0}\n{{\n    return ($a << $by) ^ ($a >> $by);\n}}\n\n", width.name, other.name
+                "function moved_{0}_{1}({0} $a, {1} $by) : {0}\n{{\n    return ($a << $by) ^ ($a >> $by);\n}}\n\n",
+                width.name, other.name
             );
 
             std::vector<std::string> between;

@@ -473,8 +473,7 @@ TEST_CASE("a law outside test and prove never reaches pass 1", "[lexer][conditio
         == "function after ( ) { }");
 
     REQUIRE(kept_without_laws(
-        "#[echoc::axiom]\n"
-        "law ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
+        "axiom ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
         "echo 1;\n"
     ) == "echo 1 ;");
 
@@ -484,13 +483,29 @@ TEST_CASE("a law outside test and prove never reaches pass 1", "[lexer][conditio
     ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
-        "#[echoc::axiom]\n"
-        "law {\n"
+        "public axiom {\n"
         "    ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
         "    #[inline] twos(uint64 $x) => count_ones($x) == count_ones($x);\n"
         "}\n"
         "echo 1;\n"
     ) == "echo 1 ;");
+}
+
+TEST_CASE("an axiom about a type is never dropped", "[lexer][conditional]")
+{
+    // every build reads it: the type's fields are nobody else's to write
+    REQUIRE(kept_without_laws(
+        "axiom array<T> : law::sequence<T>;\n"
+        "axiom ones(uint64 $x) => count_ones($x) == count_ones($x);\n"
+        "axiom str::text : law::text_builder;\n"
+    ) == "axiom array < T > : law :: sequence < T > ; axiom str :: text : law :: text_builder ;");
+}
+
+TEST_CASE("a declaration named law or axiom is no law", "[lexer][conditional]")
+{
+    REQUIRE(kept_without_laws("struct axiom {\n    int32 $law;\n}\n") == "struct axiom { int32 $law ; }");
+    REQUIRE(kept_without_laws("struct law {\n    int32 $axiom;\n}\n") == "struct law { int32 $axiom ; }");
+    REQUIRE(kept_without_laws("function axiom() {}\nfunction law() {}\n") == "function axiom ( ) { } function law ( ) { }");
 }
 
 TEST_CASE("a law's claim may hold the braces of a match or a closure", "[lexer][conditional]")

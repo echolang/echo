@@ -282,6 +282,15 @@ namespace AST
         // generic implementor is checked on its template - see the note there
         void check_conformances(TypeDeclNode &node);
 
+        // does `node` answer every requirement of `interface`, as `claim`, written `at`, says it does. `claim`
+        // is worded with the type and the interface, and only for a report
+        void check_answers_interface(
+            TypeDeclNode &node,
+            const ValueType &interface,
+            const TokenReference &at,
+            const char *claim
+        );
+
         // two conformances offering a default of one name the type does not declare
         void check_default_ambiguity(TypeDeclNode &node);
 

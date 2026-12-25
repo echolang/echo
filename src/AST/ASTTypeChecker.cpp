@@ -1329,88 +1329,105 @@ void TypeChecker::visitType(TypeNode &node)
 
 void TypeChecker::check_conformances(TypeDeclNode &node)
 {
-    const AST::ComplexType &ct = node.complex_type();
+    for (const ValueType &interface : node.complex_type().conformances()) {
+        check_answers_interface(node, interface, node.declaration_site_token(), "'{}' says it conforms to '{}'");
+    }
 
-    for (const ValueType &interface : ct.conformances()) {
-        // **the binding is reported first, and that ordering matters.** a failed solve leaves the
-        // associated type unsubstituted, so first_unmet_requirement's wanted_signature would render
-        // `iterate() : Iter` - naming a type the implementor's author never wrote and cannot act on,
-        // which is exactly what that signature was made substituted to avoid
-        const AST::ConformanceBinding binding =
-            AST::conformance_bindings(&ct, interface, _collector.type_registry);
-
-        if (binding.failure != AST::ConformanceBinding::Failure::t_none) {
-            std::string detail;
-
-            if (binding.failure == AST::ConformanceBinding::Failure::t_ambiguous) {
-                detail = fmt::format(
-                    "two of its members disagree about what '{}' is - one says '{}', another '{}'",
-                    binding.associated->name,
-                    binding.first.get_type_desciption(),
-                    binding.second.get_type_desciption()
-                );
-            }
-            else {
-                detail = fmt::format(
-                    "'{}' would be '{}', which does not satisfy '{}'",
-                    binding.associated->name,
-                    binding.first.get_type_desciption(),
-                    binding.constraint_spelling
-                );
-            }
-
-            _collector.collect_issue<Issue::UnmetInterfaceRequirement>(
-                code_ref_for(node.declaration_site_token()),
-                fmt::format("'{}' says it conforms to '{}', but {}.", node.type_name(), interface.get_type_desciption(), detail)
-            );
-
-            continue;
-        }
-
-        auto unmet = AST::first_unmet_requirement(
-            &ct,
-            interface,
-            _collector.type_registry,
-            &_collector.functions
-        );
-
-        if (!unmet.has_value()) {
-            continue;
-        }
-
-        // located on the *implementor's* name, not on the requirement: the type is what has to change,
-        // and the interface may well be in another file the author does not own
-        //
-        // an operator is worded apart from a method because it is not a member of anything: what is
-        // missing is a *file scope* declaration over this type, not something the type failed to declare
-        std::string detail;
-
-        if (unmet->requirement->is_operator()) {
-            detail = fmt::format(
-                "no '{}' over '{}' is declared at file scope",
-                unmet->requirement->func_name(), node.type_name()
-            );
-        }
-        else if (unmet->found_signature.empty()) {
-            detail = fmt::format("it declares no '{}'", unmet->requirement->func_name());
-        }
-        else {
-            detail = fmt::format("the closest it declares is '{}'", unmet->found_signature);
-        }
-
-        _collector.collect_issue<Issue::UnmetInterfaceRequirement>(
-            code_ref_for(node.declaration_site_token()),
-            fmt::format(
-                "'{}' says it conforms to '{}' but does not satisfy '{}' - {}.",
-                node.type_name(),
-                interface.get_type_desciption(),
-                unmet->wanted_signature,
-                detail
-            )
-        );
+    // nothing reads the bodies an axiom speaks of, so an operation it promises has to be there
+    if (node.law_model.has_value()) {
+        check_answers_interface(node, node.law_model->interface, node.law_model->token, "This axiom reads '{}' as '{}'");
     }
 
     check_default_ambiguity(node);
+}
+
+void TypeChecker::check_answers_interface(
+    TypeDeclNode &node,
+    const ValueType &interface,
+    const TokenReference &at,
+    const char *claim
+)
+{
+    const AST::ComplexType &ct = node.complex_type();
+    const auto worded = [&] {
+        return fmt::format(fmt::runtime(claim), node.type_name(), interface.get_type_desciption());
+    };
+
+    // **the binding is reported first, and that ordering matters.** a failed solve leaves the
+    // associated type unsubstituted, so first_unmet_requirement's wanted_signature would render
+    // `iterate() : Iter` - naming a type the implementor's author never wrote and cannot act on,
+    // which is exactly what that signature was made substituted to avoid
+    const AST::ConformanceBinding binding =
+        AST::conformance_bindings(&ct, interface, _collector.type_registry);
+
+    if (binding.failure != AST::ConformanceBinding::Failure::t_none) {
+        std::string detail;
+
+        if (binding.failure == AST::ConformanceBinding::Failure::t_ambiguous) {
+            detail = fmt::format(
+                "two of its members disagree about what '{}' is - one says '{}', another '{}'",
+                binding.associated->name,
+                binding.first.get_type_desciption(),
+                binding.second.get_type_desciption()
+            );
+        }
+        else {
+            detail = fmt::format(
+                "'{}' would be '{}', which does not satisfy '{}'",
+                binding.associated->name,
+                binding.first.get_type_desciption(),
+                binding.constraint_spelling
+            );
+        }
+
+        _collector.collect_issue<Issue::UnmetInterfaceRequirement>(
+            code_ref_for(at),
+            fmt::format("{}, but {}.", worded(), detail)
+        );
+
+        return;
+    }
+
+    auto unmet = AST::first_unmet_requirement(
+        &ct,
+        interface,
+        _collector.type_registry,
+        &_collector.functions
+    );
+
+    if (!unmet.has_value()) {
+        return;
+    }
+
+    // located on the *implementor's* name, not on the requirement: the type is what has to change,
+    // and the interface may well be in another file the author does not own
+    //
+    // an operator is worded apart from a method because it is not a member of anything: what is
+    // missing is a *file scope* declaration over this type, not something the type failed to declare
+    std::string detail;
+
+    if (unmet->requirement->is_operator()) {
+        detail = fmt::format(
+            "no '{}' over '{}' is declared at file scope",
+            unmet->requirement->func_name(), node.type_name()
+        );
+    }
+    else if (unmet->found_signature.empty()) {
+        detail = fmt::format("it declares no '{}'", unmet->requirement->func_name());
+    }
+    else {
+        detail = fmt::format("the closest it declares is '{}'", unmet->found_signature);
+    }
+
+    _collector.collect_issue<Issue::UnmetInterfaceRequirement>(
+        code_ref_for(at),
+        fmt::format(
+            "{} but does not satisfy '{}' - {}.",
+            worded(),
+            unmet->wanted_signature,
+            detail
+        )
+    );
 }
 
 void TypeChecker::check_default_ambiguity(TypeDeclNode &node)
@@ -2200,7 +2217,8 @@ void TypeChecker::check_ref_count_argument(FunctionCallExprNode &node)
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(node.token_function_name),
             fmt::format("'{}' needs a class handle, not '{}' - only a class carries a "
-                "reference count", name, handle_type.get_type_desciption())
+                "reference count",
+                name, handle_type.get_type_desciption())
         );
     }
 }

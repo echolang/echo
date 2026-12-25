@@ -1,0 +1,14 @@
+stdlib: off
+expect: fail
+
+--- OUT --->
+[error] UnmetInterfaceRequirement  model_axiom_unanswered.eco:2:7
+
+  This axiom reads 'walk' as 'cursor<T>' but does not satisfy 'advance() : bool' - it declares no 'advance'.
+
+  1 | // a type is read as a model only when it answers all of it. the axiom may stand before the type
+  2 | axiom walk<T> : cursor<T>;
+    :       ^^^^
+  3 | 
+
+1 error, nothing was compiled.

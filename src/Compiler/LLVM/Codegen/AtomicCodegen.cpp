@@ -22,14 +22,16 @@ namespace Compiler::LLVM
     {
         if (node.arguments.size() != arity) {
             throw _ctx.error(fmt::format(
-                "'{}' takes exactly {} argument(s) {}", name, arity, _ctx.function_context()
+                "'{}' takes exactly {} argument(s) {}",
+                name, arity, _ctx.function_context()
             ));
         }
 
         for (const auto &argument : node.arguments) {
             if (argument == nullptr) {
                 throw _ctx.error(fmt::format(
-                    "'{}' has a null argument {}", name, _ctx.function_context()
+                    "'{}' has a null argument {}",
+                    name, _ctx.function_context()
                 ));
             }
         }

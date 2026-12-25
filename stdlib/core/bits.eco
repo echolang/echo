@@ -54,8 +54,7 @@ public function count_ones(uint32 $x) : uint32;
 // what the scans compute, for a law: each is its value at zero and one step down the word. everything
 // else about them is proven from that
 
-#[echoc::axiom]
-public law
+public axiom
 {
     ones_u64_of_zero(uint64 $x) where $x == 0 => count_ones($x) == 0;
     ones_u64_step(uint64 $x) => count_ones($x) == ($x & 1) + count_ones($x >> 1);

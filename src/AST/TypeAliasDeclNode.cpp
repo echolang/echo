@@ -6,18 +6,7 @@
 
 const std::string AST::TypeAliasDeclNode::node_description()
 {
-    std::string params;
-
-    for (const TypeParamDecl *param : type_parameters) {
-        params += params.empty() ? "<" : ", ";
-        params += param->name;
-    }
-
-    if (!params.empty()) {
-        params += ">";
-    }
-
-    return "typealias(" + name() + params + ") = "
+    return "typealias(" + name() + type_parameter_names(type_parameters) + ") = "
         + (target != nullptr ? target->node_description() : "unresolved");
 }
 

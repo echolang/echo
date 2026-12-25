@@ -104,7 +104,8 @@ namespace
 
                 if (*name != "death") {
                     reader.refuse(value.span, fmt::format(
-                        "'{}' is not a tests expectation, expected one of: death.", *name
+                        "'{}' is not a tests expectation, expected one of: death.",
+                        *name
                     ));
                     return std::nullopt;
                 }

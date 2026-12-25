@@ -352,7 +352,8 @@ void fill_body(
 
     if (!fill_aggregate_llvm_type(body_of().llvm_struct, type, context, layout, throwing_lower)) {
         throw ctx.error(fmt::format(
-            "'{}' has no layout - this is a compiler defect", type.name.value_or("<anonymous>")
+            "'{}' has no layout - this is a compiler defect",
+            type.name.value_or("<anonymous>")
         ));
     }
 

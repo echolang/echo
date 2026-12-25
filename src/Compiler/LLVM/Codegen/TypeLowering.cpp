@@ -1825,7 +1825,8 @@ llvm::Type *TypeLowering::get_llvm_type(const AST::ValueType &type, const Compil
     }
 
     throw _ctx.error(fmt::format(
-        "Unsupported type '{}' {}", type.get_type_desciption(), _ctx.function_context()
+        "Unsupported type '{}' {}",
+        type.get_type_desciption(), _ctx.function_context()
     ));
 }
 

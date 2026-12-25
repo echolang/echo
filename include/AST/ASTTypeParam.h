@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,9 @@ namespace AST
 
     // the sentence TypeParamDecl::allows' reporters use, matching AST::type_literal_at's overflow wording
     std::string const_generic_overflow_sentence(const ValueType &dest, uint64_t bits);
+
+    // `<T, N>`, the names alone. empty without a parameter
+    std::string type_parameter_names(std::span<TypeParamDecl *const> params);
 
     // UnsatisfiedTypeConstraint: parser, TypeChecker, and the monomorphizer all report this
     std::string unsatisfied_constraint_sentence(

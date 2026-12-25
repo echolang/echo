@@ -54,13 +54,15 @@ namespace
 
         if (runtime) {
             return fmt::format(
-                "cannot export as '{}' - that name is a compiler runtime symbol", name
+                "cannot export as '{}' - that name is a compiler runtime symbol",
+                name
             );
         }
 
         if (name_is_listed(reserved_wasm_crt, name)) {
             return fmt::format(
-                "cannot export as '{}' - that name is a wasm C runtime symbol", name
+                "cannot export as '{}' - that name is a wasm C runtime symbol",
+                name
             );
         }
 
@@ -413,7 +415,8 @@ void AST::check_exports(
 )
 {
     const std::string export_without_declaration = fmt::format(
-        "'#[export]' has no declaration after it. It belongs on {}.", attribute_site_list("export")
+        "'#[export]' has no declaration after it. It belongs on {}.",
+        attribute_site_list("export")
     );
 
     auto attr_ref = [](const Module &module, const AttributeNode &attr) {

@@ -1,0 +1,9 @@
+// an ordinary build drops an axiom about an intrinsic like a law, and still reads one about a type
+struct bag
+{
+    int32 $n;
+}
+
+axiom bag : law::fixed_sequence<int32>;
+
+echo bag(1)->n;

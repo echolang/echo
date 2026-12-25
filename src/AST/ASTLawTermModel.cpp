@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <functional>
 
-// a container is read through the model its type conforms to, never through its body: which call is
+// a container is read through the model an axiom gives its type, never through its body: which call is
 // which operation is AST::ContainerModels', and the differential pins each one to the compiled program
 
 namespace

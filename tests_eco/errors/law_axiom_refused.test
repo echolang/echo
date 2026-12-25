@@ -3,51 +3,58 @@ mode: prove
 expect: fail
 
 --- OUT --->
-[error] MisplacedAttribute  law_axiom_refused.eco:28:3
+[error] InvalidAxiom  law_axiom_refused.eco:19:14
 
-  '#[echoc::axiom]' cannot be written on a function. It belongs on a law.
+  'in_doubt' cannot be an axiom. It is already taken without proof, so 'unsafe' adds nothing.
 
-  27 | 
-  28 | #[echoc::axiom]
-     :   ^^^^^^^^^^^^^
-  29 | function not_a_law() : void
-     : ^^^^^^^^
-  30 | {
+  18 | 
+  19 | unsafe axiom in_doubt(int32 $a) => smallest($a, $a) == $a;
+     :              ^^^^^^^^
+  20 | 
 
-[error] InvalidAxiom  law_axiom_refused.eco:11:5
+[error] InvalidAxiom  law_axiom_refused.eco:30:11
+
+  'least' cannot be an axiom. What a type keeps is shown of it, never assumed - an axiom belongs at file scope.
+
+  29 | 
+  30 |     axiom least() => smallest($this->a, $this->a) == $this->a;
+     :           ^^^^^
+  31 | }
+
+[error] InvalidAxiom  law_axiom_refused.eco:10:7
 
   'about_a_body' cannot be an axiom. An axiom states what an intrinsic computes, and 'twice' is not one: a function with a body is proven from that body.
 
-  10 | #[echoc::axiom]
-  11 | law about_a_body(int32 $a) => twice($a) == $a * 2;
-     :     ^^^^^^^^^^^^
-  12 | 
+   9 | 
+  10 | axiom about_a_body(int32 $a) => twice($a) == $a * 2;
+     :       ^^^^^^^^^^^^
+  11 | 
 
-[error] InvalidAxiom  law_axiom_refused.eco:14:5
+[error] InvalidAxiom  law_axiom_refused.eco:12:7
 
   'about_nothing' cannot be an axiom. An axiom states what an intrinsic computes, and this one names none.
 
-  13 | #[echoc::axiom]
-  14 | law about_nothing(int32 $a) => $a + 1 > $a;
-     :     ^^^^^^^^^^^^^
-  15 | 
+  11 | 
+  12 | axiom about_nothing(int32 $a) => $a + 1 > $a;
+     :       ^^^^^^^^^^^^^
+  13 | 
 
-[error] InvalidAxiom  law_axiom_refused.eco:17:5
+[error] InvalidAxiom  law_axiom_refused.eco:14:7
 
   'with_a_proof' cannot be an axiom. An axiom is accepted without proof, so it cannot have one.
 
-  16 | #[echoc::axiom]
-  17 | law with_a_proof(int32 $a) => smallest($a, $a) == $a
-     :     ^^^^^^^^^^^^
-  18 | {
+  13 | 
+  14 | axiom with_a_proof(int32 $a) => smallest($a, $a) == $a
+     :       ^^^^^^^^^^^^
+  15 | {
 
-[error] InvalidAxiom  law_axiom_refused.eco:25:9
+[error] InvalidAxiom  law_axiom_refused.eco:23:11
 
   'reflexive' cannot be an axiom. A law of an interface is owed by every conformer, so it cannot be assumed for them.
 
-  24 |     #[echoc::axiom]
-  25 |     law reflexive(int32 $a) => $a <= $a;
-     :         ^^^^^^^^^
-  26 | }
+  22 | {
+  23 |     axiom reflexive(int32 $a) => $a <= $a;
+     :           ^^^^^^^^^
+  24 | }
 
-5 errors, nothing was compiled.
+6 errors, nothing was compiled.

@@ -1,0 +1,13 @@
+// a type is read as a model only when it answers all of it. the axiom may stand before the type
+axiom walk<T> : cursor<T>;
+
+struct walk<T>
+{
+    int32 $at;
+}
+
+#[echoc::core: law_cursor]
+interface cursor<T>
+{
+    function advance() : bool;
+}

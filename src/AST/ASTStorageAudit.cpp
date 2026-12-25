@@ -1350,7 +1350,8 @@ void StorageAudit::fault(const std::string &what, const AST::Node *at)
 
     if (token != nullptr) {
         found.location = fmt::format(
-            "{}:{}", token->file() != nullptr ? token->file()->get_path().string() : "", token->line()
+            "{}:{}",
+            token->file() != nullptr ? token->file()->get_path().string() : "", token->line()
         );
     }
 
@@ -1959,7 +1960,8 @@ void StorageAudit::visitTypeCast(AST::TypeCastNode &node)
 
     if (!owns(from) && value.kind != ValueKind::t_free) {
         fault(fmt::format(
-            "a '{}' is made of a '{}', which owns nothing", to.get_type_desciption(), from.get_type_desciption()
+            "a '{}' is made of a '{}', which owns nothing",
+            to.get_type_desciption(), from.get_type_desciption()
         ), &node);
     }
 

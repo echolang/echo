@@ -1,6 +1,7 @@
 #include "Parser/ConditionalFilter.h"
 
 #include "Parser/DroppedDeclaration.h"
+#include "Parser/LawDeclParser.h"
 #include "Parser/TokenScan.h"
 
 #include <fmt/core.h>
@@ -252,7 +253,8 @@ namespace
                 }
 
                 return fail(fmt::format(
-                    "'{}' is not a name a condition can test", tokens.token_values[cursor]
+                    "'{}' is not a name a condition can test",
+                    tokens.token_values[cursor]
                 ));
             }
 
@@ -425,7 +427,7 @@ namespace
     bool names_a_dropped_declaration(const TokenCollection &tokens, size_t index)
     {
         return tokens.tokens[index].is_a(Token::Type::t_test)
-            || (tokens.tokens[index].is_a(Token::Type::t_identifier) && tokens.token_values[index] == "law");
+            || (tokens.tokens[index].is_a(Token::Type::t_identifier) && Parser::opens_a_law(tokens.token_values[index]));
     }
 
     // **the tests and laws this build does not compile, dropped once every `#[if:]` is settled**: where one

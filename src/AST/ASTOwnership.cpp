@@ -2198,7 +2198,8 @@ std::string OwnershipPass::describe_pending(ExprNode *owner) const
     // other way round every kind added later falls into the member arm and is cast to something it is not
     if (owner->get_node_type() == NodeType::n_member_access) {
         return fmt::format(
-            "its member '{}'", static_cast<MemberAccessNode *>(owner)->get_member_name().value()
+            "its member '{}'",
+            static_cast<MemberAccessNode *>(owner)->get_member_name().value()
         );
     }
 
@@ -2639,7 +2640,8 @@ void OwnershipPass::refuse_move_beside_borrow(const Handover &taken)
             taken.place.root->name_full()
         ),
         path.empty() ? "" : fmt::format(
-            "move '{}' into a variable, give the field a new value, and then make the call.", place_spelling(taken.place.root, path)
+            "move '{}' into a variable, give the field a new value, and then make the call.",
+            place_spelling(taken.place.root, path)
         )
     );
 }
@@ -2847,7 +2849,8 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
     // what an operand owns is ended, moved or put in a slot by the walk, so a second one does it twice
     if (!expr->ownership_walk.is_first()) {
         throw Compiler::InternalCompilerException(fmt::format(
-            "the ownership pass walked one expression twice: {}", expr->node_description()
+            "the ownership pass walked one expression twice: {}",
+            expr->node_description()
         ));
     }
 

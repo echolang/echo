@@ -28,9 +28,6 @@ namespace AST
         // no other type is ever written there, so its accesses are told apart from every other family's. only where
         // the block itself is reached: what passes such an answer on is read (AST::hands_out_element)
         inline constexpr std::string_view element = "echoc::element";
-
-        // a law accepted without proof: what a bodyless intrinsic computes, stated by whoever bound it
-        inline constexpr std::string_view axiom = "echoc::axiom";
     };
 
     enum class AttributeMedium
@@ -77,7 +74,7 @@ namespace AST
         t_type,
         t_property,
         t_test,
-        // only `#[echoc::axiom]` applies to a law
+        // no attribute applies to a law today
         t_law
     };
 

@@ -1,0 +1,86 @@
+stdlib: off
+expect: fail
+
+--- OUT --->
+[error] InvalidModelAxiom  model_axiom_refused.eco:33:5
+
+  An axiom about a type belongs at file or namespace scope.
+
+  32 | {
+  33 |     axiom walk<T> : cursor<T>;
+     :     ^^^^^
+  34 | }
+
+[error] InvalidModelAxiom  model_axiom_refused.eco:36:7
+
+  There is no type 'missing' for an axiom to speak of.
+
+  35 | 
+  36 | axiom missing : cursor<int32>;
+     :       ^^^^^^^
+  37 | axiom shared : cursor<int32>;
+
+[error] InvalidModelAxiom  model_axiom_refused.eco:37:7
+
+  A law reads a 'struct' as a model, and 'shared' is not one.
+
+  36 | axiom missing : cursor<int32>;
+  37 | axiom shared : cursor<int32>;
+     :       ^^^^^^
+  38 | axiom walk : cursor<int32>;
+
+[error] InvalidModelAxiom  model_axiom_refused.eco:38:7
+
+  An axiom repeats the type parameters of 'walk' as the type declares them.
+
+  37 | axiom shared : cursor<int32>;
+  38 | axiom walk : cursor<int32>;
+     :       ^^^^
+  39 | axiom walk<U> : cursor<U>;
+
+[error] InvalidModelAxiom  model_axiom_refused.eco:39:7
+
+  An axiom repeats the type parameters of 'walk' as the type declares them.
+
+  38 | axiom walk : cursor<int32>;
+  39 | axiom walk<U> : cursor<U>;
+     :       ^^^^
+  40 | axiom walk<T> : other;
+
+[error] InvalidModelAxiom  model_axiom_refused.eco:40:7
+
+  'other' is not a model a law reads a container as.
+
+  39 | axiom walk<U> : cursor<U>;
+  40 | axiom walk<T> : other;
+     :       ^^^^
+  41 | unsafe axiom walk<T> : cursor<T>;
+
+[error] InvalidModelAxiom  model_axiom_refused.eco:41:1
+
+  An axiom is already taken without proof, so 'unsafe' adds nothing.
+
+  40 | axiom walk<T> : other;
+  41 | unsafe axiom walk<T> : cursor<T>;
+     : ^^^^^^
+  42 | public axiom walk<T> : cursor<T>;
+
+[error] model_axiom_refused.eco:42:1
+
+  'public' cannot be written here. An axiom about a type is read wherever the type is, so there is nobody for a modifier to describe.
+
+  41 | unsafe axiom walk<T> : cursor<T>;
+  42 | public axiom walk<T> : cursor<T>;
+     : ^^^^^^
+  43 | axiom walk<T> : cursor<T>;
+
+[error] InvalidModelAxiom  model_axiom_refused.eco:43:7
+
+  A law already reads 'walk' as 'cursor<T>', and a type has one model.
+
+  42 | public axiom walk<T> : cursor<T>;
+  43 | axiom walk<T> : cursor<T>;
+     :       ^^^^
+  44 | 
+
+9 errors, nothing was compiled.

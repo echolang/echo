@@ -108,7 +108,6 @@ namespace AST
         t_law_sequence,
         t_law_fixed_sequence,
         t_law_window,
-        t_law_const_window,
         t_law_cursor,
         t_law_text,
         t_law_owned_text,

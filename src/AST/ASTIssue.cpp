@@ -1601,6 +1601,8 @@ ISSUE_MESSAGE_FNC(DeprecatedUse)
 
 ISSUE_MESSAGE_FNC(UnknownManifestAttribute) { return _message; }
 ISSUE_MESSAGE_FNC(ReservedAttributeNamespace) { return _message; }
+ISSUE_MESSAGE_FNC(ReservedAxiom) { return _message; }
+ISSUE_MESSAGE_FNC(InvalidModelAxiom) { return _message; }
 ISSUE_MESSAGE_FNC(RepeatedManifestAttribute) { return _message; }
 ISSUE_MESSAGE_FNC(MissingModuleAttribute) { return _message; }
 ISSUE_MESSAGE_FNC(UnusableModuleName) { return _message; }

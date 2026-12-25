@@ -1151,7 +1151,8 @@ void ExprCodegen::gen_builtin_call(AST::FunctionCallExprNode &node)
         case AST::BuiltinKind::t_crash_default_hook:
             if (node.arguments.empty() || node.arguments[0] == nullptr) {
                 throw _ctx.error(fmt::format(
-                    "'default_hook' has no info {}", _ctx.function_context()
+                    "'default_hook' has no info {}",
+                    _ctx.function_context()
                 ));
             }
             _ctx.abort->gen_default_hook(_ctx.gen_scalar(*node.arguments[0]));
@@ -1596,7 +1597,8 @@ void ExprCodegen::gen_type_query_builtin(AST::FunctionCallExprNode &node, AST::B
         case AST::BuiltinKind::t_source_caller:
         case AST::BuiltinKind::t_framework_available:
             throw _ctx.error(fmt::format(
-                "Builtin '{}' is not a type query {}", decl->builtin.value(), _ctx.function_context()
+                "Builtin '{}' is not a type query {}",
+                decl->builtin.value(), _ctx.function_context()
             ));
     }
 
@@ -1609,7 +1611,8 @@ LValue ExprCodegen::gen_raw_place(AST::FunctionCallExprNode &node, const char *n
     // invariant a settled call already carries
     if (node.arguments.size() != arity) {
         throw _ctx.error(fmt::format(
-            "'{}' takes exactly {} argument(s) {}", name, arity, _ctx.function_context()
+            "'{}' takes exactly {} argument(s) {}",
+            name, arity, _ctx.function_context()
         ));
     }
 
@@ -2251,7 +2254,8 @@ void ExprCodegen::gen_chain_base(AST::ChainBaseNode &node)
 
     if (it == _ctx.chain_base_slots.end()) {
         throw _ctx.error(fmt::format(
-            "a chain base marker was lowered outside a '?->' chain {}", _ctx.function_context()
+            "a chain base marker was lowered outside a '?->' chain {}",
+            _ctx.function_context()
         ));
     }
 
@@ -2342,7 +2346,8 @@ void ExprCodegen::gen_optional_chain(AST::OptionalChainExprNode &node)
 
     if (node.chain_base == nullptr) {
         throw _ctx.error(fmt::format(
-            "a '?->' chain has no marker {}", _ctx.function_context()
+            "a '?->' chain has no marker {}",
+            _ctx.function_context()
         ));
     }
 
@@ -2593,7 +2598,8 @@ void ExprCodegen::gen_match(AST::MatchExprNode &node)
 
         if (flag == _ctx.var_map.end()) {
             throw _ctx.error(fmt::format(
-                "the subject of a 'match' has no flag in scope {}", _ctx.function_context()
+                "the subject of a 'match' has no flag in scope {}",
+                _ctx.function_context()
             ));
         }
 
@@ -2612,7 +2618,8 @@ void ExprCodegen::gen_match(AST::MatchExprNode &node)
 
     if (slot == _ctx.var_map.end()) {
         throw _ctx.error(fmt::format(
-            "the subject of a 'match' has no allocation in scope {}", _ctx.function_context()
+            "the subject of a 'match' has no allocation in scope {}",
+            _ctx.function_context()
         ));
     }
 

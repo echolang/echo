@@ -1056,7 +1056,8 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
                     };
 
                     return fmt::format(
-                        "(bounded {} ({}) ({}))", lines.size() - 1, listed(law.bounded->premises), listed(law.bounded->handed)
+                        "(bounded {} ({}) ({}))",
+                        lines.size() - 1, listed(law.bounded->premises), listed(law.bounded->handed)
                     );
                 }) + "\n";
             }
@@ -1153,7 +1154,8 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
 
         if (instance.contract.has_value()) {
             rendered.contracts += fmt::format(
-                "(instance-contract {} {} {})\n", rendered.instances.size() - 1, numbering.function_index.at(instance.at_type), *instance.contract
+                "(instance-contract {} {} {})\n",
+                rendered.instances.size() - 1, numbering.function_index.at(instance.at_type), *instance.contract
             );
         }
     }
@@ -1251,7 +1253,8 @@ Compiler::KernelStatement::Rendered Compiler::KernelStatement::render() const
             const auto &[premises, claim] = lemma.stages[k];
             rendered.lemmas.push_back(shared_line([&](Sharing *sharing) {
                 return fmt::format(
-                    "(stage {} ({}) {})", index->second, spelled(premises, sharing), term(claim, scope, numbering, sharing)
+                    "(stage {} ({}) {})",
+                    index->second, spelled(premises, sharing), term(claim, scope, numbering, sharing)
                 );
             }) + "\n");
             rendered.lemma_functions.push_back(index->second);

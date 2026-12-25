@@ -341,8 +341,12 @@ namespace AST
         // *somewhere* is the file rather than the module, which is the half worth saying
         MAKE_ISSUE_DEF1(DuplicateTestName, IssueSeverity::Error, const std::string, test_name, std::vector<IssueNote> notes() const override;);
 
-        // `#[echoc::axiom]` where nothing may be assumed. AST::axiom_refusal is the sentence
+        // an `axiom` where nothing may be assumed. AST::axiom_refusal is the sentence
         MAKE_ISSUE_DEF2(InvalidAxiom, IssueSeverity::Error, const std::string, law_name, const std::string, reason);
+
+        // an `axiom` in a module that may not state one, or one that names no container and model
+        MAKE_ISSUE_DEF1(ReservedAxiom, IssueSeverity::Error, const std::string, _message);
+        MAKE_ISSUE_DEF1(InvalidModelAxiom, IssueSeverity::Error, const std::string, _message);
 
         // a law's name is its identity, so parameter types do not make an overload of it
         MAKE_ISSUE_DEF2(DuplicateLawName, IssueSeverity::Error, const std::string, law_name, const TokenReference, first_declaration, std::vector<IssueLabel> labels() const override;);

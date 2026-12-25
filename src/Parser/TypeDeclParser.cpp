@@ -1748,7 +1748,8 @@ AST::TypeDeclNode *Parser::parse_typedecl(Payload &payload)
                 continue;
             }
 
-            if (holds_any_requirements && !holds_echo_requirements && kind != LawDeclarationKind::t_waiver) {
+            if (holds_any_requirements && !holds_echo_requirements
+                && kind != LawDeclarationKind::t_waiver && kind != LawDeclarationKind::t_model) {
                 refuse_braced_member("a law");
                 continue;
             }

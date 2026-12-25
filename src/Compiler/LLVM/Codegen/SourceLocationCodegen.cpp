@@ -79,7 +79,8 @@ llvm::Value *SourceLocationCodegen::intern(const AST::SourceSite &site, const st
         Compiler::k_fnv_offset_basis
     );
     const std::string symbol = fmt::format(
-        "__eco_src_{}_{}_{}", site.line, site.column, Compiler::to_hex(digest)
+        "__eco_src_{}_{}_{}",
+        site.line, site.column, Compiler::to_hex(digest)
     );
 
     if (llvm::GlobalVariable *existing = _ctx.current_module()->getGlobalVariable(symbol, true)) {
@@ -139,7 +140,8 @@ void SourceLocationCodegen::gen_builtin(AST::FunctionCallExprNode &node, AST::Bu
         llvm::Value *ptr = caller_address();
         if (ptr == nullptr) {
             throw _ctx.error(fmt::format(
-                "'$__caller' has no allocation in scope {}", _ctx.function_context()
+                "'$__caller' has no allocation in scope {}",
+                _ctx.function_context()
             ));
         }
 

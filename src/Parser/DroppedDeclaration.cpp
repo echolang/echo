@@ -49,7 +49,7 @@ namespace
                 }
             }
 
-            return tokens.tokens[at].is_a(Token::Type::t_identifier) && tokens.token_values[at] == "law";
+            return tokens.tokens[at].is_a(Token::Type::t_identifier) && Parser::opens_a_law(tokens.token_values[at]);
         };
 
         const Token &token = tokens.tokens[index];
@@ -92,6 +92,22 @@ namespace
         // the brace the token about to be written at `write` sits directly inside
         Enclosure at(const TokenCollection &tokens, size_t write)
         {
+            advance(tokens, write);
+
+            return _open.empty() ? Enclosure::t_file : _open.back();
+        }
+
+        // may a declaration start there: `struct law {` and `function law(` name a thing
+        bool at_head(const TokenCollection &tokens, size_t write)
+        {
+            advance(tokens, write);
+
+            return _at_head;
+        }
+
+    private:
+        void advance(const TokenCollection &tokens, size_t write)
+        {
             while (_next < write) {
                 // an attribute's interior is data rather than structure, and a kept one is kept whole
                 if (!Parser::attribute_name_at(tokens, _next).empty()) {
@@ -110,11 +126,8 @@ namespace
 
                 step(tokens, _next++);
             }
-
-            return _open.empty() ? Enclosure::t_file : _open.back();
         }
 
-    private:
         void step(const TokenCollection &tokens, size_t index)
         {
             const Token &token = tokens.tokens[index];
@@ -188,8 +201,9 @@ namespace
         t_law_block
     };
 
-    // which law declaration starts at `head`, the parser's `law` or `unsafe law` having matched
-    DroppedKind dropped_law_kind(const Parser::Cursor &head)
+    // which law declaration starts at `head`, the parser's `law` or `unsafe law` having matched. none for an
+    // axiom about a type, which every build reads
+    std::optional<DroppedKind> dropped_law_kind(const Parser::Cursor &head)
     {
         switch (Parser::law_declaration_kind(head)) {
         case Parser::LawDeclarationKind::t_statement: {
@@ -209,9 +223,12 @@ namespace
 
         case Parser::LawDeclarationKind::t_block:
             return DroppedKind::t_law_block;
+
+        case Parser::LawDeclarationKind::t_model:
+            return std::nullopt;
         }
 
-        return DroppedKind::t_law;
+        return std::nullopt;
     }
 
     // is this a place the parser accepts one, mirroring its arms: a test or a law at file scope, a law
@@ -385,7 +402,7 @@ namespace
                 kind = DroppedKind::t_test;
             }
         }
-        else if (!facts.laws && Parser::starts_lawdecl(head)) {
+        else if (!facts.laws && Parser::starts_lawdecl(head) && enclosure.at_head(tokens, write)) {
             kind = dropped_law_kind(head);
         }
 

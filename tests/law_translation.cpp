@@ -417,7 +417,8 @@ function shares(Nat $n, int32 $d) : int32
                         mark(Feature::t_match);
 
                         return fmt::format(
-                            "match ({}) {{ Color::red => {}, Color::green => {}, Color::blue => {}, }}", subject, red, green, blue
+                            "match ({}) {{ Color::red => {}, Color::green => {}, Color::blue => {}, }}",
+                            subject, red, green, blue
                         );
                     }
 
@@ -439,7 +440,8 @@ function shares(Nat $n, int32 $d) : int32
                         _scope.resize(mark_at);
 
                         return fmt::format(
-                            "match ({}) {{ Shape::dot => {}, Shape::box({}, {}) => {}, }}", subject, dot, w, h, box
+                            "match ({}) {{ Shape::dot => {}, Shape::box({}, {}) => {}, }}",
+                            subject, dot, w, h, box
                         );
                     }
 
@@ -673,7 +675,8 @@ function shares(Nat $n, int32 $d) : int32
                     mark(Feature::t_struct);
                     const std::string name = fresh("p");
                     const std::string text = fmt::format(
-                        "{}Pair {} = Pair({}, {});", at, name, int_expr(Type::t_int16, 2), int_expr(Type::t_int16, 2)
+                        "{}Pair {} = Pair({}, {});",
+                        at, name, int_expr(Type::t_int16, 2), int_expr(Type::t_int16, 2)
                     );
 
                     _scope.push_back({ name, Type::t_pair, true });
@@ -691,7 +694,8 @@ function shares(Nat $n, int32 $d) : int32
                     const std::string from = source->name;
                     const std::string name = fresh("p");
                     const std::string text = fmt::format(
-                        "{0}Pair {1} = {2};\n{0}{1}->{3} = {4};", at, name, from, below(2) == 0 ? "x" : "y", int_expr(Type::t_int16, 2)
+                        "{0}Pair {1} = {2};\n{0}{1}->{3} = {4};",
+                        at, name, from, below(2) == 0 ? "x" : "y", int_expr(Type::t_int16, 2)
                     );
 
                     _scope.push_back({ name, Type::t_pair, true });
@@ -702,7 +706,8 @@ function shares(Nat $n, int32 $d) : int32
                     mark(Feature::t_constructor);
                     const std::string name = fresh("s");
                     const std::string text = fmt::format(
-                        "{}Span {} = Span({}, {});", at, name, int_expr(Type::t_int32, 2), int_expr(Type::t_int32, 2)
+                        "{}Span {} = Span({}, {});",
+                        at, name, int_expr(Type::t_int32, 2), int_expr(Type::t_int32, 2)
                     );
 
                     _scope.push_back({ name, Type::t_span, false });
@@ -927,7 +932,8 @@ function shares(Nat $n, int32 $d) : int32
             }
 
             out += fmt::format(
-                "law obs_{0}({1}) => {0}({2}) == {0}({2});\n", function.name, params, names
+                "law obs_{0}({1}) => {0}({2}) == {0}({2});\n",
+                function.name, params, names
             );
         }
 
@@ -1304,7 +1310,8 @@ function shares(Nat $n, int32 $d) : int32
             }
             else {
                 outcome.harness.push_back(fmt::format(
-                    "{} did not run on its own:\n{}", call_text(function, row), result.output.substr(0, 2000)
+                    "{} did not run on its own:\n{}",
+                    call_text(function, row), result.output.substr(0, 2000)
                 ));
             }
         }

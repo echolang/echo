@@ -44,8 +44,9 @@
  * synthesized copy copies the private words and retains a heap owner. The field is
  * `str::buf?` so that null is a value of the type, not a zero word the constructor forgot.
  */
+// a law reads it as a model and never through these bodies: laws/axioms.eco
 #[echoc::core: string]
-public struct string : contract::comparable<string>, law::owned_text
+public struct string : contract::comparable<string>
 {
     /**
      * A window over bytes someone else owns.
@@ -61,8 +62,9 @@ public struct string : contract::comparable<string>, law::owned_text
      * words and hides nothing, so a reader wanting the count writes `$v->size`. `string` has the
      * method because its count lives one level down, in the window.
      */
+    // a law reads it as a model and never through these bodies: laws/axioms.eco
     #[echoc::core: string_view]
-    struct view : contract::comparable<string::view>, law::text
+    struct view : contract::comparable<string::view>
     {
         ptr<const uint8> $bytes;
         usize $size;

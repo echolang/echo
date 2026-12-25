@@ -66,8 +66,8 @@ namespace AST
     // requirement with its own functions, so an instance verifies the bodies that type wrote
     LawTargets resolve_law_targets(Bundle &bundle, const FunctionDeclNode &law, const ComplexType *conformer);
 
-    // `#[echoc::axiom]`: accepted without proof. a compiler attribute, so only a module the compiler
-    // supplies can write one
+    // `axiom name(...) => claim;`: accepted without proof. the parser takes one only where
+    // Module::writes_compiler_attributes
     bool law_is_axiom(const FunctionDeclNode &law);
 
     // empty when this axiom may stand, otherwise the sentence. an axiom states what a bodyless

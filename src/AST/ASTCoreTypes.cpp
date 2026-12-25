@@ -29,7 +29,6 @@ namespace
             { "law_sequence", AST::CoreTypeKind::t_law_sequence },
             { "law_fixed_sequence", AST::CoreTypeKind::t_law_fixed_sequence },
             { "law_window", AST::CoreTypeKind::t_law_window },
-            { "law_const_window", AST::CoreTypeKind::t_law_const_window },
             { "law_cursor", AST::CoreTypeKind::t_law_cursor },
             { "law_text", AST::CoreTypeKind::t_law_text },
             { "law_owned_text", AST::CoreTypeKind::t_law_owned_text },

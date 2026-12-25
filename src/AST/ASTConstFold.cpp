@@ -159,7 +159,8 @@ namespace
 
         if (magnitude > AST::get_integer_size(type.get_primitive_type()).get_max_positive_value()) {
             return ConstFoldResult::refused(fmt::format(
-                "{} does not fit in a '{}'.", magnitude, type.get_type_desciption()
+                "{} does not fit in a '{}'.",
+                magnitude, type.get_type_desciption()
             ));
         }
 
@@ -181,7 +182,8 @@ namespace
         // `-128` for an int8 and refuses `-129`
         if (magnitude > static_cast<uint64_t>(size.get_max_positive_value()) + 1) {
             return ConstFoldResult::refused(fmt::format(
-                "-{} does not fit in a '{}'.", magnitude, type.get_type_desciption()
+                "-{} does not fit in a '{}'.",
+                magnitude, type.get_type_desciption()
             ));
         }
 
@@ -391,7 +393,8 @@ namespace
             default:
                 return ConstFoldResult::refused(fmt::format(
                     "'{}' is not something the compiler folds. `+ - * / % ** & | ^ << >>`, the comparisons "
-                    "and `&&`/`||` are.", spelling
+                    "and `&&`/`||` are.",
+                    spelling
                 ));
         }
     }
@@ -414,7 +417,8 @@ namespace
 
         if (!is_foldable_integer(type)) {
             return ConstFoldResult::refused(fmt::format(
-                "'{}' has no order over a '{}'.", spelling, type.get_type_desciption()
+                "'{}' has no order over a '{}'.",
+                spelling, type.get_type_desciption()
             ));
         }
 
@@ -585,7 +589,8 @@ namespace
 
             default:
                 return ConstFoldResult::refused(fmt::format(
-                    "'{}' is not a fact about a type.", call.decl->builtin.value()
+                    "'{}' is not a fact about a type.",
+                    call.decl->builtin.value()
                 ));
         }
     }
@@ -714,7 +719,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
             // here. anything else is a declared operator, which is the arm below
             if (unary.token_operator.type() != Token::Type::t_op_sub) {
                 return ConstFoldResult::refused(fmt::format(
-                    "'{}' is not an operator the compiler folds.", unary.token_operator.value()
+                    "'{}' is not an operator the compiler folds.",
+                    unary.token_operator.value()
                 ));
             }
 
@@ -917,7 +923,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
             if (!fits(cast.cast_to, operand.bits)) {
                 return ConstFoldResult::refused(fmt::format(
                     "this value does not survive being read as a '{}', so folding it would give a "
-                    "different answer from running it.", cast.cast_to.get_type_desciption()
+                    "different answer from running it.",
+                    cast.cast_to.get_type_desciption()
                 ));
             }
 

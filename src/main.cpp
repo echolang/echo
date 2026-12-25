@@ -607,7 +607,8 @@ static bool says_something_new(LawSession &session, const AST::Bundle &bundle)
         const std::string file = said.primary.file != nullptr ? said.primary.file->get_path().string() : "";
 
         is_new = session.shown_errors.insert(fmt::format(
-            "{}:{}:{} {} {}", file, said.primary.start.line, said.primary.start.column, said.code.value_or(""), said.message
+            "{}:{}:{} {} {}",
+            file, said.primary.start.line, said.primary.start.column, said.code.value_or(""), said.message
         )).second || is_new;
     }
 
@@ -3364,9 +3365,18 @@ static void print_law_listing(const std::vector<Compiler::LawResult> &laws)
 }
 
 // what the proven laws rest on: the axioms, which laws hold only under them, and what was waived
-static void print_law_audit(const std::vector<Compiler::LawResult> &laws)
+static void print_law_audit(const std::vector<Compiler::LawResult> &laws, const AST::Bundle &bundle)
 {
     std::cout << "\naxioms\n";
+
+    for (const auto &module : bundle.modules) {
+        for (const AST::TypeDeclNode *type : module->nodes.of_type<AST::TypeDeclNode>()) {
+            if (type->law_model.has_value()) {
+                std::cout << "  " << type->namespaced_type_name() << AST::type_parameter_names(type->type_parameters()) << " is read as "
+                          << type->law_model->interface.get_type_desciption() << "\n";
+            }
+        }
+    }
 
     for (const Compiler::LawResult &law : laws) {
         if (law.verdict == Compiler::LawVerdict::t_assumed) {
@@ -3530,7 +3540,7 @@ int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
             print_law_listing(session.laws);
 
             if (driver.audit) {
-                print_law_audit(session.laws);
+                print_law_audit(session.laws, bundle);
             }
         }
 
@@ -3540,7 +3550,7 @@ int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
     print_law_listing(session.laws);
 
     if (driver.audit) {
-        print_law_audit(session.laws);
+        print_law_audit(session.laws, bundle);
     }
 
     abandon_bundle_at_exit(owned_bundle);
@@ -3674,7 +3684,8 @@ int main_test(
         report_file.open(driver.report);
         if (!report_file) {
             diagnostics.render_untyped("Cannot Write Report", fmt::format(
-                "could not open '{}'", driver.report.string()
+                "could not open '{}'",
+                driver.report.string()
             ));
             return 1;
         }
@@ -4219,7 +4230,8 @@ static int main_print_manifest(
             diagnostics.render_untyped(
                 "No Such Manifest",
                 fmt::format("{}: no such manifest - expected a manifest file or a directory holding "
-                    "a 'module.eco'.", missing->string())
+                    "a 'module.eco'.",
+                    missing->string())
             );
         }
         else {
@@ -4268,7 +4280,8 @@ static bool settle_workspace_roots(
             diagnostics.render_untyped(
                 "No Such Manifest",
                 fmt::format("{}: no such manifest - expected a manifest file or a directory holding "
-                    "a 'module.eco'.", roots.front().string())
+                    "a 'module.eco'.",
+                    roots.front().string())
             );
         }
 
@@ -4281,7 +4294,8 @@ static bool settle_workspace_roots(
             "No Workspace",
             fmt::format(
                 "'{}' declares no workspace - list its members with '#[workspace: [\"<directory>\", ...]]' "
-                "in {}.", root.name, root.path.string()
+                "in {}.",
+                root.name, root.path.string()
             )
         );
         return false;

@@ -286,6 +286,17 @@ std::string AST::TypeParamDecl::owner_name() const
     return "";
 }
 
+std::string AST::type_parameter_names(std::span<TypeParamDecl *const> params)
+{
+    std::string names;
+
+    for (const TypeParamDecl *param : params) {
+        names += (names.empty() ? "<" : ", ") + param->name;
+    }
+
+    return names.empty() ? names : names + ">";
+}
+
 std::string AST::TypeParamDecl::describe() const
 {
     std::string owner = owner_name();

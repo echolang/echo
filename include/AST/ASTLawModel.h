@@ -13,22 +13,23 @@ namespace AST
     class CoreTypes;
     class FunctionDeclNode;
     class TypeRegistry;
+    class ValueType;
 
-    // what a law reads a container as: the `law::` interface its type conforms to, never its pointer-code body
+    // what a law reads a container as: the `law::` interface an `axiom` gives its type, never its pointer-code body
     enum class ContainerModel : uint8_t
     {
         t_none,
 
-        // owns its elements and may grow: `array<T> : law::sequence<T>`
+        // owns its elements and may grow: `axiom array<T> : law::sequence<T>`
         t_sequence,
 
-        // owns exactly its type's length of them: `fixed_array<T, N> : law::fixed_sequence`
+        // owns exactly its type's length of them: `law::fixed_sequence<T>`
         t_fixed_sequence,
 
         // borrows elements another value owns, and a law only reads through it: `slice<T> : law::window<T>`
         t_window,
 
-        // a window and how far along it a `foreach` has stepped: `slice_iterator<T> : law::cursor`
+        // a window and how far along it a `foreach` has stepped: `slice_iterator<T> : law::cursor<T>`
         t_cursor,
 
         // bytes, read as a sequence of `uint8` whatever owns them: `string : law::owned_text`,
@@ -110,10 +111,12 @@ namespace AST
         // seeded with none before a derivation, so a forwarder that reaches itself ends
         mutable Operations _known;
 
-        // keyed on the template: which requirement each of its methods answers, and what it is a model of
+        // keyed on the template: which requirement each of its methods answers
         mutable std::unordered_map<const ComplexType *, Operations> _slots;
-        mutable std::unordered_map<const ComplexType *, ContainerModel> _models;
     };
+
+    // is this one of the `law::` interfaces an `axiom` may give a type
+    bool is_container_model(const CoreTypes &core, const ValueType &interface);
 
     // does this operation change the container it is called on
     bool model_operation_writes(ModelOperation operation);

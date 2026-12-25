@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/law_and_axiom_as_names.eco::axiom_names::sum::commutes
+1 law proven

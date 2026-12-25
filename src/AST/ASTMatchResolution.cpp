@@ -347,7 +347,8 @@ void MatchResolution::resolve(MatchExprNode &node)
 
         if (covered[entry->ordinal]) {
             refuse(node, arm.token, fmt::format(
-                "'{}' is already covered by an earlier arm.", arm.case_name
+                "'{}' is already covered by an earlier arm.",
+                arm.case_name
             ));
             return;
         }

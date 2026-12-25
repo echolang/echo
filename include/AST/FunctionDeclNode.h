@@ -483,6 +483,9 @@ namespace AST
         // sit in `unsafe`. says nothing of the body, and is no part of the signature
         bool is_unsafe = false;
 
+        // a law written `axiom`, accepted without proof: AST::law_is_axiom
+        bool is_axiom = false;
+
         // `#[echoc::element]`: answers a borrow into a container's own block. see AST::compiler_attribute::element.
         // never read on its own: AST::hands_out_element is the question
         bool is_marked_element = false;

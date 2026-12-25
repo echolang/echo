@@ -9,6 +9,13 @@ proven  main/filed_laws.eco::Counter::next::grows
 4 laws proven
 
 axioms
+  array<T> is read as law::sequence<T>
+  fixed_array<T, N> is read as law::fixed_sequence<T>
+  slice<T> is read as law::window<T>
+  slice_iterator<T> is read as law::cursor<T>
+  string is read as law::owned_text
+  string::view is read as law::text
+  str::text is read as law::text_builder
 proven under axioms
 proven of every type that keeps
 vacuous

@@ -371,7 +371,8 @@ namespace
     )
     {
         return Compiler::AbiChange{ false, fmt::format(
-            "{} is {} now, and was {}: a program built before {} {}", subject, now, was, keeps, was
+            "{} is {} now, and was {}: a program built before {} {}",
+            subject, now, was, keeps, was
         ) };
     }
 
@@ -484,7 +485,8 @@ namespace
         }
         else if (was.contains("init_compiled_in") && was.value("init_compiled_in", Json()) != now.value("init_compiled_in", Json())) {
             out.push_back(Compiler::AbiChange{ false, fmt::format(
-                "the 'init' of {} changed, and a program built before keeps the one it compiled in", name
+                "the 'init' of {} changed, and a program built before keeps the one it compiled in",
+                name
             ) });
         }
     }
@@ -539,7 +541,8 @@ namespace
 
             if (found == after.end()) {
                 out.push_back(Compiler::AbiChange{ false, fmt::format(
-                    "the map {} was removed, and a program built before keeps the one it had", subject
+                    "the map {} was removed, and a program built before keeps the one it had",
+                    subject
                 ) });
                 continue;
             }
@@ -605,7 +608,8 @@ namespace
         // null too where a later image keeps the body to itself, and the program still has its own
         if (was.contains("compiled_in") && was.value("compiled_in", Json()) != now.value("compiled_in", Json())) {
             out.push_back(Compiler::AbiChange{ false, fmt::format(
-                "the body of {} changed, and a program built before keeps the one it compiled in", signature
+                "the body of {} changed, and a program built before keeps the one it compiled in",
+                signature
             ) });
         }
 
@@ -711,7 +715,8 @@ namespace
             for (const auto &[case_name, entry] : after) {
                 if (before.count(case_name) == 0) {
                     add(frozen_was, fmt::format(
-                        "{}::{} was added{}", name, case_name, frozen_was ? ", and the enum is '#[frozen]'" : ""
+                        "{}::{} was added{}",
+                        name, case_name, frozen_was ? ", and the enum is '#[frozen]'" : ""
                     ));
                 }
             }
@@ -795,7 +800,8 @@ bool Compiler::diff_framework_interfaces(
             if (moved != now.callables.end()) {
                 resymboled.insert(moved->first);
                 changes.push_back(AbiChange{ true, fmt::format(
-                    "{} is another symbol now, and a program built before calls the one it had", signature
+                    "{} is another symbol now, and a program built before calls the one it had",
+                    signature
                 ) });
                 continue;
             }
@@ -814,7 +820,8 @@ bool Compiler::diff_framework_interfaces(
 
         if (found == now.constants.end()) {
             changes.push_back(AbiChange{ false, fmt::format(
-                "{} was removed, and a program built before keeps the value it had", name
+                "{} was removed, and a program built before keeps the value it had",
+                name
             ) });
             continue;
         }

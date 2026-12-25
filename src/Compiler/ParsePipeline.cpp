@@ -716,7 +716,8 @@ std::optional<Compiler::FrontEndFailure> Compiler::parse_front_end_bundle(
     }
 
     step.summary(fmt::format(
-        "{} file{}", request.loose_sources.size(), request.loose_sources.size() == 1 ? "" : "s"
+        "{} file{}",
+        request.loose_sources.size(), request.loose_sources.size() == 1 ? "" : "s"
     ));
     step.detail(request.loose_sources);
 

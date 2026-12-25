@@ -7,6 +7,7 @@
 #include "Parser/VisibilityParser.h"
 
 #include <optional>
+#include <string_view>
 
 namespace AST
 {
@@ -33,13 +34,23 @@ namespace Parser
         return length;
     }
 
+    // the word a declaration taken without proof opens with, where one opening with `law` is proven
+    inline constexpr std::string_view k_axiom_word = "axiom";
+
+    // the two contextual words a law declaration opens with
+    inline bool opens_a_law(std::string_view word)
+    {
+        return word == "law" || word == k_axiom_word;
+    }
+
     // `law {`, or `law` and a name followed by `(`, `<`, `{` or a string, with an `unsafe` in front or
-    // not. contextual: `law` is an ordinary identifier everywhere else, `law::same` included
+    // not, and the same behind `axiom`, whose name a `:` may follow too. contextual: both are ordinary
+    // identifiers everywhere else, `law::same` included
     inline bool starts_lawdecl(const Cursor &cursor)
     {
         const size_t at = cursor.is_type(Token::Type::t_unsafe) ? 1 : 0;
 
-        if (!cursor.peek_is_type(at, Token::Type::t_identifier) || cursor.peek(at).value() != "law") {
+        if (!cursor.peek_is_type(at, Token::Type::t_identifier) || !opens_a_law(cursor.peek(at).value())) {
             return false;
         }
 
@@ -58,7 +69,8 @@ namespace Parser
         return cursor.peek_is_type(after, Token::Type::t_open_paren)
             || cursor.peek_is_type(after, Token::Type::t_open_angle)
             || cursor.peek_is_type(after, Token::Type::t_open_brace)
-            || cursor.peek_is_type(after, Token::Type::t_string_literal);
+            || cursor.peek_is_type(after, Token::Type::t_string_literal)
+            || (cursor.peek_is_type(after, Token::Type::t_colon) && cursor.peek(at).value() == k_axiom_word);
     }
 
     // which law declaration starts_lawdecl matched, by what follows its name
@@ -67,29 +79,14 @@ namespace Parser
         t_statement, // `law name(...) => claim;`
         t_proof,     // `law name { }`, an inherited law's proof
         t_waiver,    // `unsafe law name '...';`
-        t_block      // `law { ... }`
+        t_block,     // `law { ... }`
+
+        // `axiom array<T> : law::sequence<T>;`: a type a law reads as a model, never through its bodies. no law,
+        // and **never dropped with them**: every build asks what a container is
+        t_model
     };
 
-    inline LawDeclarationKind law_declaration_kind(const Cursor &cursor)
-    {
-        const size_t at = cursor.is_type(Token::Type::t_unsafe) ? 2 : 1;
-
-        if (cursor.peek_is_type(at, Token::Type::t_open_brace)) {
-            return LawDeclarationKind::t_block;
-        }
-
-        const size_t after = at + law_name_length(cursor, at);
-
-        if (cursor.peek_is_type(after, Token::Type::t_open_brace)) {
-            return LawDeclarationKind::t_proof;
-        }
-
-        if (cursor.peek_is_type(after, Token::Type::t_string_literal)) {
-            return LawDeclarationKind::t_waiver;
-        }
-
-        return LawDeclarationKind::t_statement;
-    }
+    LawDeclarationKind law_declaration_kind(const Cursor &cursor);
 
     // past a whole law declaration from its `law` or `unsafe law`: one member, or a `{ }` block of them.
     // null when it ends, otherwise the sentence for why it does not. the token filter drops one with

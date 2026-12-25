@@ -38,8 +38,9 @@
  * knows no method, no property and no shape of this type - everything below is looked up the way
  * your own code is.
  */
+// a law reads it as a model and never through these bodies: laws/axioms.eco
 #[echoc::core: array]
-public struct array<T> : contract::iterable<T>, contract::const_iterable<const T>, law::sequence<T>
+public struct array<T> : contract::iterable<T>, contract::const_iterable<const T>
 {
     // **the allocation, and the length that says how much of it is live.** two fields and not three,
     // because the address and the capacity are one thing - they are created together, they move

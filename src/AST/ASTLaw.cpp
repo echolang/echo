@@ -225,10 +225,7 @@ AST::LawStatement AST::law_statement_of(const AST::FunctionDeclNode &law)
 
 bool AST::law_is_axiom(const AST::FunctionDeclNode &law)
 {
-    // where the attribute was refused, the law is an ordinary one
-    return law.is_law_or_proof()
-        && law.declared_in.module != nullptr && law.declared_in.module->writes_compiler_attributes
-        && law.attributes.get_first(std::string(AST::compiler_attribute::axiom)) != nullptr;
+    return law.is_axiom;
 }
 
 std::optional<std::string> AST::axiom_refusal(const AST::FunctionDeclNode &law)
@@ -237,7 +234,7 @@ std::optional<std::string> AST::axiom_refusal(const AST::FunctionDeclNode &law)
         return std::nullopt;
     }
 
-    if (law.is_proof() || law.proof_decl != nullptr) {
+    if (law.proof_decl != nullptr) {
         return "An axiom is accepted without proof, so it cannot have one.";
     }
 
