@@ -184,11 +184,7 @@ TEST_CASE("a program built against an interface runs on the later image it was n
     REQUIRE(contains(on_two.output, "shine 42"));
 
     // the OS ships the older image: the program loads, and the guard keeps it off the newer function
-    std::error_code ec;
-    const fs::path older = shipped.root() / "v1" / shipped.image_name();
-    const fs::path shipping = shipped.sdk() / "widgets.ecoi" / shipped.image_name();
-    fs::copy_file(older, shipping, fs::copy_options::overwrite_existing, ec);
-    REQUIRE_FALSE(ec);
+    shipped.ship_image_of(shipped.root() / "v1");
 
     const ProcessResult on_one = shipped.run_app();
     INFO(on_one.output);
@@ -393,6 +389,104 @@ TEST_CASE("abi diff sees a change to a symbol that leaves its parameter types al
 namespace
 {
 
+// what a program compiled in beside the fields: one line for each version, and what the diff says of it
+struct Baked
+{
+    const char *was;
+    const char *now;
+    const char *said;
+};
+
+const Baked k_baked[] = {
+    { "#[frozen] public enum slot { case none; case one(int64 $x); }",
+      "#[frozen] public enum slot { case none; indirect case one(int64 $x); }",
+      "break   widgets::slot::one is 'indirect' now" },
+    { "#[frozen] public struct Total { public int32 $a; public static int32 $n = 1; }",
+      "#[frozen] public struct Total { public int32 $a; public static int64 $n = 1; }",
+      "break   widgets::Total::$n has another type" },
+    { "#[frozen] public struct Ends { public int32 $a; }",
+      "#[frozen] public struct Ends { public int32 $a; destructor() { $this->a = 0; } }",
+      "break   widgets::Ends has a destructor now" },
+    { "#[frozen] public struct Copied { public int32 $a; constructor(int32 $a) { $this->a = $a; } constructor(const Copied& $o) { $this->a = 0; } }",
+      "#[frozen] public struct Copied { public int32 $a; constructor(int32 $a) { $this->a = $a; } }",
+      "break   widgets::Copied has no copy constructor any more" },
+    { "#[frozen] public struct Once { public int32 $a; }",
+      "#[frozen] #[unique] public struct Once { public int32 $a; }",
+      "break   widgets::Once is declared otherwise: 'unique' differs" },
+    { "public class Shared { constructor() {} }",
+      "#[atomic] public class Shared { constructor() {} }",
+      "break   widgets::Shared is declared otherwise: 'atomic' differs" },
+    { "#[frozen] public struct Made { public int32 $a; }",
+      "#[frozen] public struct Made { public int32 $a; init { if ($this->a == 3) { die('three'); } } }",
+      "break   widgets::Made has an 'init' now" },
+    { "public interface Named { function name() : int32; } #[frozen] public struct Tag : Named { public int32 $a; public function name() : int32 { return 1; } }",
+      "public interface Named { function name() : int32; } #[frozen] public struct Tag { public int32 $a; public function name() : int32 { return 1; } }",
+      "break   widgets::Tag is no 'widgets::Named' any more" },
+    { "#[frozen] public struct Two { public string $a; public string $b; public function part() : string& { return $this->a; } }",
+      "#[frozen] public struct Two { public string $a; public string $b; public function part() : string& { return $this->b; } }",
+      "break   widgets::Two::part() answers another place of its receiver" },
+    { "#[frozen] public struct Out { public string $a; public string $b; public function take(mv $this) : string { return mv $this->a; } }",
+      "#[frozen] public struct Out { public string $a; public string $b; public function take(mv $this) : string { return mv $this->b; } }",
+      "break   widgets::Out::take() takes something else out of its receiver" },
+    { "#[frozen] struct Inner { public int32 $a; } #[frozen] public struct Outer { private Inner $i = Inner(1); }",
+      "#[frozen] struct Inner { public int64 $a; } #[frozen] public struct Outer { private Inner $i = Inner(1); }",
+      "break   the fields of widgets::Inner moved" },
+    { "public enum hue : int32 { case red = 1; map wire : int32 { .red = 10; } }",
+      "public enum hue : int32 { case red = 1; map wire : int32 { .red = 11; } }",
+      "change  widgets::hue::wire of 'red' is 11 now, and was 10" },
+    { "#[inline] public function twice(int32 $x) : int32 { return $x * 2; }",
+      "#[inline] public function twice(int32 $x) : int32 { return $x + $x; }",
+      "change  the body of widgets::twice(int32) changed" },
+    { "#[frozen] public struct Grown<T> { public T $v; public int32 $n; init { $this->n = 4; } }",
+      "#[frozen] public struct Grown<T> { public T $v; public int32 $n; init { $this->n = 5; } }",
+      "change  the 'init' of widgets::Grown changed" },
+    { "public interface Sided { const function a() : int32; const function b() : int32 { return $this->a() * 2; } }",
+      "public interface Sided { const function a() : int32; const function b() : int32 { return $this->a() * 3; } }",
+      "change  the body of widgets::Sided::b() const changed" },
+};
+
+};
+
+TEST_CASE("abi diff compares everything a program compiled in", "[framework]")
+{
+#if defined(_WIN32)
+    SKIP("a framework is ELF or Mach-O");
+#else
+    std::string was = "namespace widgets;\n";
+    std::string now = was;
+
+    for (const Baked &one : k_baked) {
+        was += std::string(one.was) + "\n";
+        now += std::string(one.now) + "\n";
+    }
+
+    Shipped shipped("baked");
+    shipped.release("0.1.0", was, shipped.root() / "v1");
+    shipped.release("0.2.0", now, shipped.root() / "v2");
+
+    const ProcessResult diffed = shipped.echoc(
+        "abi diff " + EchoTests::quoted(shipped.root() / "v1") + " " + EchoTests::quoted(shipped.root() / "v2")
+    );
+    INFO(diffed.output);
+    REQUIRE(diffed.exit_code == 1);
+
+    for (const Baked &one : k_baked) {
+        INFO(one.said);
+        CHECK(contains(diffed.output, one.said));
+    }
+
+    const ProcessResult same = shipped.echoc(
+        "abi diff " + EchoTests::quoted(shipped.root() / "v1") + " " + EchoTests::quoted(shipped.root() / "v1")
+    );
+    INFO(same.output);
+    REQUIRE(same.exit_code == 0);
+    REQUIRE(contains(same.output, "no change a program can see"));
+#endif
+}
+
+namespace
+{
+
 // a container whose add answers the view it was given, the UIKit shape: generic over a resilient class
 std::string group_source(bool later)
 {
@@ -462,14 +556,7 @@ TEST_CASE("a generic method of a framework class ships its body and survives a l
 
     // the later image moves both classes' fields; the program's copy of add calls only append
     shipped.release("0.2.0", group_source(true), shipped.root() / "v2");
-    std::error_code ec;
-    fs::copy_file(
-        shipped.root() / "v2" / shipped.image_name(),
-        shipped.sdk() / "widgets.ecoi" / shipped.image_name(),
-        fs::copy_options::overwrite_existing,
-        ec
-    );
-    REQUIRE_FALSE(ec);
+    shipped.ship_image_of(shipped.root() / "v2");
 
     const ProcessResult ran = shipped.run_app();
     INFO(ran.output);

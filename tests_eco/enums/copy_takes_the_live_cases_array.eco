@@ -1,0 +1,89 @@
+// a copy of an enum copies the array of the case it holds, and of no other. so does its end
+class Handle { public int32 $n = 3; }
+
+struct Own
+{
+    public static int32 $live = 0;
+    public string $s;
+    constructor(string $s) { $this->s = $s; Own::$live = Own::$live + 1; }
+    constructor(const Own& $o) { $this->s = $o->s; Own::$live = Own::$live + 1; }
+    destructor() { Own::$live = Own::$live - 1; }
+}
+
+enum Value
+{
+    case number(int64 $a, int64 $b, int64 $c);
+    case one(Handle $h);
+    case texts(string[2] $v);
+    case handles(Handle[2] $v);
+    case owns(Own[2] $v);
+    case lists(array<string>[2] $v);
+    case grid(string[2][2] $v);
+}
+
+enum Far
+{
+    case none;
+    case number(int64 $a);
+    indirect case texts(string[2] $v, int32 $n);
+    indirect case tree(Far[2] $two);
+}
+
+function say(const Value& $v) : void
+{
+    match ($v) {
+        .number($a, $b, $c) => { echo $a + $b + $c; },
+        .one($h) => { echo $h->n; },
+        .texts($t) => { echo $t[1]; },
+        .handles($t) => { echo $t[1]->n; },
+        .owns($t) => { echo $t[1]->s; },
+        .lists($t) => { echo $t[1][0]; },
+        .grid($t) => { echo $t[1][0]; }
+    }
+}
+
+function sum(const Far& $f) : int64
+{
+    return match ($f) {
+        .none => 0 as int64,
+        .number($a) => $a,
+        .texts($t, $n) => ($t[0]->size() as int64) + ($n as int64),
+        .tree($two) => sum($two[0]) * 10 + sum($two[1]),
+    };
+}
+
+function twice(Value $v) : void
+{
+    Value $copy = $v;
+    say($copy);
+    $copy = Value::number(4, 4, 4);
+    $copy = $v;
+    $v = Value::one(Handle());
+    say($copy);
+    $moved = mv $copy;
+    say($moved);
+}
+
+function run() : void
+{
+    twice(.number(5, 6, 7));
+    twice(.one(Handle()));
+    twice(.texts(['a', 'a text that is longer than the inline part']));
+    twice(.handles([Handle(), Handle()]));
+    twice(.owns([Own('o'), Own('p')]));
+    twice(.lists([['x'], ['y']]));
+    twice(.grid([['a', 'b'], ['c', 'd']]));
+
+    $t = Far::tree([Far::texts(['a text that is longer than the inline part', 'b'], 2), Far::number(7)]);
+    $u = $t;
+    $t = Far::none;
+    echo sum($u);
+    array<Far> $l = [$u, Far::number(1)];
+    $m = $l;
+    $l->clear();
+    echo sum($m[0]) + sum($m[1]);
+}
+
+run();
+echo Own::$live;
+echo mem::live_allocations();

@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+9
+9
+text a, on the heap!
+text a, on the heap!
+text a, on the heap!
+4

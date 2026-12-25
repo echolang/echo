@@ -1,0 +1,77 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_borrow_kept_past_a_move_into_an_invariant.eco::made_first
+unproven  main/a_borrow_kept_past_a_move_into_an_invariant.eco::given_first
+unproven  main/a_borrow_kept_past_a_move_into_an_invariant.eco::Made::constructor::positive
+unproven  main/a_borrow_kept_past_a_move_into_an_invariant.eco::Made::$zero::positive
+unproven  main/a_borrow_kept_past_a_move_into_an_invariant.eco::Given::constructor::positive
+unproven  main/a_borrow_kept_past_a_move_into_an_invariant.eco::Given::set::positive
+unproven  main/a_borrow_kept_past_a_move_into_an_invariant.eco::Given::$zero::positive
+0 laws proven, 7 not proven
+[error] LawBorrowKeptPastMove  a_borrow_kept_past_a_move_into_an_invariant.eco:7:9
+
+  The invariant 'positive' of 'Made' holds while only its own members write what it stores, and this program still uses '$e' naming storage after that storage changed hands.
+
+  6 | 
+  7 |     law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+    :         ^^^^^^^^^^^^
+  8 | 
+
+  65 | int32& $e = $it->current();
+  66 | Made $m = Made(mv $q);
+     :                   -- moved or given back here
+  67 | $e = -7;
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_borrow_kept_past_a_move_into_an_invariant.eco:34:9
+
+  The invariant 'positive' of 'Given' holds while only its own members write what it stores, and this program still uses '$s' naming storage after that storage changed hands.
+
+  33 | 
+  34 |     law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+     :         ^^^^^^^^^^^^
+  35 | 
+
+  72 | Given $g = Given();
+  73 | $g->set(mv $r);
+     :            -- moved or given back here
+  74 | $s[0] = -8;
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_borrow_kept_past_a_move_into_an_invariant.eco:28:5
+
+  The law 'made_first' holds where its 'Made' keeps the invariant 'positive', and this program still uses '$e' naming storage after that storage changed hands.
+
+  27 | 
+  28 | law made_first(Made $m) => $m->first() > 0;
+     :     ^^^^^^^^^^
+  29 | 
+
+  65 | int32& $e = $it->current();
+  66 | Made $m = Made(mv $q);
+     :                   -- moved or given back here
+  67 | $e = -7;
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_borrow_kept_past_a_move_into_an_invariant.eco:60:5
+
+  The law 'given_first' holds where its 'Given' keeps the invariant 'positive', and this program still uses '$s' naming storage after that storage changed hands.
+
+  59 | 
+  60 | law given_first(Given $g) => $g->first() > 0;
+     :     ^^^^^^^^^^^
+  61 | 
+
+  72 | Given $g = Given();
+  73 | $g->set(mv $r);
+     :            -- moved or given back here
+  74 | $s[0] = -8;
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+4 errors, nothing was compiled.

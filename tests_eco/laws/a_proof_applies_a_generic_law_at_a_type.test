@@ -1,0 +1,9 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_proof_applies_a_generic_law_at_a_type.eco::longest::not_below
+proven  main/a_proof_applies_a_generic_law_at_a_type.eco::both::hold
+proven  main/a_proof_applies_a_generic_law_at_a_type.eco::Rope::irreflexive
+proven  main/a_proof_applies_a_generic_law_at_a_type.eco::Rope::transitive
+proven  main/a_proof_applies_a_generic_law_at_a_type.eco::pick::not_below
+5 laws proven

@@ -1,0 +1,74 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/recursive_answers_that_may_be_one.eco::swap::swaps
+unproven  main/recursive_answers_that_may_be_one.eco::trade::swaps
+unproven  main/recursive_answers_that_may_be_one.eco::shift::swaps
+unproven  main/recursive_answers_that_may_be_one.eco::turn::swaps
+0 laws proven, 4 not proven
+[error] LawArgumentsOverlap  recursive_answers_that_may_be_one.eco:12:5
+
+  The law 'swap::swaps' reads the arguments of 'swap' as storage of their own, and this program calls it where two of them may be one.
+
+  11 | 
+  12 | law swap::swaps(int32 $x, int32 $y) => swapped($x, $y) == $y;
+     :     ^^^^
+  13 | law trade::swaps(int32 $x, int32 $y) => traded($x, $y) == $y;
+
+  41 | $t = Pair(1);
+  42 | swap($t->at(3), $t->at(2));
+     : ---- called here
+  43 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  recursive_answers_that_may_be_one.eco:13:5
+
+  The law 'trade::swaps' reads the arguments of 'trade' as storage of their own, and this program calls it where two of them may be one.
+
+  12 | law swap::swaps(int32 $x, int32 $y) => swapped($x, $y) == $y;
+  13 | law trade::swaps(int32 $x, int32 $y) => traded($x, $y) == $y;
+     :     ^^^^^
+  14 | law shift::swaps(int32 $x, int32 $y) => shifted($x, $y) == $y;
+
+  44 | $l = [1, 2];
+  45 | trade(even($l, 3), odd($l, 3));
+     : ----- called here
+  46 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  recursive_answers_that_may_be_one.eco:14:5
+
+  The law 'shift::swaps' reads the arguments of 'shift' as storage of their own, and this program calls it where two of them may be one.
+
+  13 | law trade::swaps(int32 $x, int32 $y) => traded($x, $y) == $y;
+  14 | law shift::swaps(int32 $x, int32 $y) => shifted($x, $y) == $y;
+     :     ^^^^^
+  15 | law turn::swaps(int32 $x, int32 $y) => turned($x, $y) == $y;
+
+  48 | int32 $y = 2;
+  49 | shift(pick($x, $y, 1), $y);
+     : ----- called here
+  50 | turn(deep(1 as int64, $x, 3), $x);
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  recursive_answers_that_may_be_one.eco:15:5
+
+  The law 'turn::swaps' reads the arguments of 'turn' as storage of their own, and this program calls it where two of them may be one.
+
+  14 | law shift::swaps(int32 $x, int32 $y) => shifted($x, $y) == $y;
+  15 | law turn::swaps(int32 $x, int32 $y) => turned($x, $y) == $y;
+     :     ^^^^
+  16 | 
+
+  49 | shift(pick($x, $y, 1), $y);
+  50 | turn(deep(1 as int64, $x, 3), $x);
+     : ---- called here
+  51 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+4 errors, nothing was compiled.

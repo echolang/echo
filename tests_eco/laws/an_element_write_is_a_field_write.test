@@ -1,0 +1,38 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InvariantFieldWrite  an_element_write_is_a_field_write.eco:15:14
+
+  'cells' is a field of 'Table', whose invariant 'wide' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  14 | Table $table = Table();
+  15 | $table->cells[0] = 3;
+     :              ^^^^^^^^
+  16 | set($table->cells[1]);
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  an_element_write_is_a_field_write.eco:16:18
+
+  'cells' is a field of 'Table', whose invariant 'wide' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  15 | $table->cells[0] = 3;
+  16 | set($table->cells[1]);
+     :                  ^^^^^
+  17 | int32& $held = $table->cells[0];
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  an_element_write_is_a_field_write.eco:17:29
+
+  'cells' is a field of 'Table', whose invariant 'wide' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  16 | set($table->cells[1]);
+  17 | int32& $held = $table->cells[0];
+     :                             ^^^^
+  18 | 
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+3 errors, nothing was compiled.

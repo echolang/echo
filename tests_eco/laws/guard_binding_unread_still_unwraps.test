@@ -1,0 +1,23 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/guard_binding_unread_still_unwraps.eco::f::five
+0 laws proven, 1 not proven
+[error] LawOperationNotShownDefined  guard_binding_unread_still_unwraps.eco:32:5
+
+  The law 'f::five' reaches a call that stops the program in 'unwrap', and nothing shows that it cannot happen.
+
+  31 | 
+  32 | law f::five(int32 $n) => f($n) == 5;
+     :     ^
+  33 | 
+
+  14 |         if ($this->v == 0) {
+  15 |             die('nothing to unwrap');
+     :             --- reached here
+  16 |         }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+1 error, nothing was compiled.

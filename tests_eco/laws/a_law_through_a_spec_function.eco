@@ -1,0 +1,44 @@
+// no program runs a `law function`, so a law through one speaks of what that one calls
+struct Tank
+{
+    public int32 $level;
+    public int32 $size;
+
+    function pour(const int32& $by) : int32 { $this->level = 9; return $by; }
+    function drain(const int32& $by) : int32 { $this->level = 0; return $by; }
+}
+
+law function poured(Tank $t, int32 $by) : int32 { return $t->pour($by); }
+law function poured_again(Tank $t, int32 $by) : int32 { return poured($t, $by); }
+law function drained(Tank $t, int32 $by) : int32 { return $t->drain($by); }
+
+law Tank::pour::answers(Tank $t, int32 $by) => poured($t, $by) == $by;
+law twice(Tank $t, int32 $by) => poured_again($t, $by) == $by;
+law Tank::drain::answers(Tank $t, int32 $by) => drained($t, $by) == $by;
+
+$t = Tank(1, 2);
+$level = &$t->level;
+
+// one storage lent twice, and beside it two of them
+echo $t->pour($level);
+echo $t->drain(4);
+
+struct Gauge
+{
+    private int32 $n = 1;
+    private int32 $seen = 0;
+
+    law kept() => $this->n <= 100;
+
+    constructor() { }
+
+    const function get() : int32 { return $this->n; }
+
+    // broken while `of` reads it
+    function put() : void { $this->n = 500; $this->seen = of($this); $this->n = 1; }
+}
+
+function of(const Gauge& $g) : int32 { return $g->get(); }
+law function says(Gauge $g) : int32 { return of($g); }
+
+law of::bounded(Gauge $g) => says($g) <= 100;

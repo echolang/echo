@@ -2,7 +2,9 @@
 
 #include "AST/ASTFile.h"
 #include "AST/ASTRegion.h"
+#include "AST/ASTArrayLiteral.h"
 #include "AST/ASTCollectionLiteral.h"
+#include "AST/ASTMapLiteral.h"
 #include "AST/ASTCollectionLiteralExpansion.h"
 #include "AST/ASTBundle.h"
 #include "AST/ASTCollector.h"
@@ -20,6 +22,7 @@
 #include "AST/ASTSourceToken.h"
 #include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
+#include "AST/ForeachNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/IfStatementNode.h"
 #include "AST/LiteralValueNode.h"
@@ -48,7 +51,7 @@ namespace AST
 {
 
 OperatorRewriter::OperatorRewriter(Bundle &bundle)
-    : _bundle(bundle), _collector(bundle.collector)
+    : RecursiveVisitor(WrittenTypes::t_passed_over), _bundle(bundle), _collector(bundle.collector)
 {
 }
 
@@ -104,7 +107,13 @@ FunctionCallExprNode &OperatorRewriter::build_operator_call(
 )
 {
     auto &call = build_operator_call_node(
-        *_current_module, _collector, spelling, fixity, at, std::move(operands));
+        *_current_module,
+        _collector,
+        spelling,
+        fixity,
+        at,
+        std::move(operands)
+    );
 
     _changed = true;
 
@@ -179,7 +188,8 @@ void OperatorRewriter::widen_binary_operands(BinaryExprNode &bin)
         bin.op_node != nullptr ? bin.op_node->op : nullptr,
         bin.lhs,
         bin.rhs,
-        _current_module->nodes);
+        _current_module->nodes
+    );
 
     report_binary_reconciliation(_collector, _current_module, reconciled);
 
@@ -224,7 +234,9 @@ bool OperatorRewriter::require_integer_index(IndexExprNode &index_expr, const Va
         fmt::format(
             "'{}' is indexed by an integer, not a '{}'",
             base_type.get_type_desciption(),
-            index_type.get_type_desciption()));
+            index_type.get_type_desciption()
+        )
+    );
     return false;
 }
 
@@ -253,7 +265,8 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(index_expr.token_bracket),
             "'$a[]' names the slot after the last one, so there is nothing there to read. Write to "
-            "it ('$a[] = ...'), borrow it ('&$a[]'), or index an existing element.");
+            "it ('$a[] = ...'), borrow it ('&$a[]'), or index an existing element."
+        );
         return;
     }
 
@@ -272,7 +285,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 fmt::format(
                     "'{}' is a pointer, and a pointer is indexed through ':$' - write '$p:$[...]'. "
                     "An unqualified '[' asks a collection for one of its elements.",
-                    base_type.get_type_desciption()));
+                    base_type.get_type_desciption()
+                )
+            );
             return;
         }
 
@@ -282,7 +297,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 fmt::format(
                     "a pointer takes exactly one index, but {} were written. Several indices are an "
                     "element contract a collection declares, not address arithmetic.",
-                    index_expr.indices.size()));
+                    index_expr.indices.size()
+                )
+            );
             return;
         }
 
@@ -302,7 +319,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 code_ref_for(index_expr.token_bracket),
                 fmt::format(
                     "'{}' has a fixed length, so '$a[] =' cannot grow it. Index an existing element.",
-                    base_type.get_type_desciption()));
+                    base_type.get_type_desciption()
+                )
+            );
             return;
         }
 
@@ -311,7 +330,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 code_ref_for(index_expr.token_bracket),
                 fmt::format(
                     "an inline array takes exactly one index, but {} were written.",
-                    index_expr.indices.size()));
+                    index_expr.indices.size()
+                )
+            );
             return;
         }
 
@@ -325,7 +346,8 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
     if (!base_type.has_complex_type()) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(index_expr.token_bracket),
-            fmt::format("'{}' cannot be indexed.", base_type.get_type_desciption()));
+            fmt::format("'{}' cannot be indexed.", base_type.get_type_desciption())
+        );
         return;
     }
 
@@ -346,7 +368,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
                 "compiler bug: '{}' declares an element-write contract and this bracket has an '=' behind "
                 "it, but the write was never rewritten - the assignment is not a scope's statement. See "
                 "AST::OperatorRewriter::resolve_index_write.",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
         return;
     }
 
@@ -359,7 +383,10 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
     // answerable without an overload set. the second is the ordinary NoMatchingOverload the
     // finalizing sweep reports, in the operator's own words
     const auto candidates = _collector.functions.overloads(
-        decorated_name, _collector.namespaces.root(), current_reach());
+        decorated_name,
+        _collector.namespaces.root(),
+        current_reach()
+    );
 
     if (candidates.empty()) {
         _collector.collect_issue<Issue::GenericError>(
@@ -367,7 +394,9 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
             fmt::format(
                 "'{}' has no element contract, so it cannot be indexed. Declare one, e.g. "
                 "'operator ({}& $c)[usize $i] : ...'.",
-                base_type.get_type_desciption(), base_type.get_type_desciption()));
+                base_type.get_type_desciption(), base_type.get_type_desciption()
+            )
+        );
         return;
     }
 
@@ -383,8 +412,11 @@ void OperatorRewriter::resolve_index(IndexExprNode &index_expr)
     }
 
     index_expr.element_call = &build_operator_call(
-        OperatorRegistry::bracket_spelling(), OpFixity::t_index, index_expr.token_bracket,
-        std::move(operands));
+        OperatorRegistry::bracket_spelling(),
+        OpFixity::t_index,
+        index_expr.token_bracket,
+        std::move(operands)
+    );
 
     // **the operands now belong to the call.** left here as well they would have two parents, and
     // AST::PointerAdjuster rewrites edges in place - so each one would collect a second deref
@@ -445,7 +477,9 @@ void OperatorRewriter::resolve_index_write(ScopeNode &scope, size_t index)
             fmt::format(
                 "cannot write to an element of '{}' - it is const, and the element contract that writes "
                 "takes the container as a mutable borrow",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
 
         bracket->resolution_decided = true;
         return;
@@ -465,7 +499,9 @@ void OperatorRewriter::resolve_index_write(ScopeNode &scope, size_t index)
             fmt::format(
                 "'{}' has no storage of its own, so writing to one of its elements would be lost - the "
                 "value is destroyed at the end of this statement. Bind it to a variable first.",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
 
         bracket->resolution_decided = true;
         return;
@@ -484,8 +520,12 @@ void OperatorRewriter::resolve_index_write(ScopeNode &scope, size_t index)
     operands.push_back(assign->value_expr);
 
     auto &call = build_operator_call(
-        OperatorRegistry::bracket_spelling(), OpFixity::t_index_write, bracket->token_bracket,
-        std::move(operands));
+        OperatorRegistry::bracket_spelling(),
+        OpFixity::t_index_write,
+        bracket->token_bracket,
+        std::move(operands)
+    );
+    call.fills_literal = assign->fills_literal;
 
     // **release what is kept, before collecting what is going.** every operand belongs to the call now,
     // and AST::forget_subtree's collector is total by construction - so an operand still hanging off the
@@ -533,7 +573,13 @@ ExprNode *OperatorRewriter::rewrite_value_edge(ExprNode *expr)
 
     if (collection_literal_of(expr) != nullptr) {
         CollectionLiteralExpansion expansion(
-            *_current_module, _collector, _current_file, _finalizing, _hoist_count, _detached);
+            *_current_module,
+            _collector,
+            _current_file,
+            _finalizing,
+            _hoist_count,
+            _detached
+        );
 
         if (ExprNode *place = expansion.expand_expression(expr, _hoisted)) {
             _changed = true;
@@ -568,13 +614,19 @@ ExprNode *OperatorRewriter::resolve_builtin_operator(ExprNode *expr)
             || (bin->lhs != nullptr && expression_produces_no_value(*bin->lhs))
             || (bin->rhs != nullptr && expression_produces_no_value(*bin->rhs))
             || binary_has_builtin_meaning(
-                bin->op_node->op, parse_time_operand(bin->lhs), parse_time_operand(bin->rhs))) {
+                bin->op_node->op,
+                parse_time_operand(bin->lhs),
+                parse_time_operand(bin->rhs)
+            )) {
             return expr;
         }
 
         return &build_operator_call(
-            bin->op_node->op->spelling, OpFixity::t_infix, bin->op_node->token_literal,
-            {bin->lhs, bin->rhs});
+            bin->op_node->op->spelling,
+            OpFixity::t_infix,
+            bin->op_node->token_literal,
+            {bin->lhs, bin->rhs}
+        );
     }
 
     if (expr->get_node_type() == NodeType::n_expr_unary) {
@@ -590,7 +642,11 @@ ExprNode *OperatorRewriter::resolve_builtin_operator(ExprNode *expr)
         }
 
         return &build_operator_call(
-            op->spelling, OpFixity::t_prefix, un->token_operator, {un->expr});
+            op->spelling,
+            OpFixity::t_prefix,
+            un->token_operator,
+            {un->expr}
+        );
     }
 
     return expr;
@@ -610,7 +666,13 @@ void OperatorRewriter::visitScope(ScopeNode &node)
     // child is rewritten - so the constructor and the appends it produces are walked by this same
     // pass rather than waiting a round. that ordering is this pass's, so the loop is too
     CollectionLiteralExpansion expansion(
-        *_current_module, _collector, _current_file, _finalizing, _hoist_count, _detached);
+        *_current_module,
+        _collector,
+        _current_file,
+        _finalizing,
+        _hoist_count,
+        _detached
+    );
 
     for (size_t i = 0; i < node.children.size(); i++) {
         // **ahead of both the literal expansion and the descent**, and see resolve_index_write for why
@@ -699,11 +761,39 @@ void OperatorRewriter::visitVarDecl(VarDeclNode &node)
     // a collection literal initializer belongs to the enclosing scope, which has already had its
     // turn at it above - descending here would report it as an expression in a position that cannot
     // hold one
-    if (collection_literal_of(node.init_expr)) {
+    if (CollectionLiteralExprNode *literal = collection_literal_of(node.init_expr)) {
+        if (!node.has_type() || is_undetermined_type(node.type())) {
+            settle_first_entry(*literal);
+        }
+
         return;
     }
 
     RecursiveVisitor::visitVarDecl(node);
+}
+
+void OperatorRewriter::settle_first_entry(CollectionLiteralExprNode &literal)
+{
+    const auto settle = [&](ExprNode *&entry) {
+        if (CollectionLiteralExprNode *inner = collection_literal_of(entry)) {
+            settle_first_entry(*inner);
+        }
+        else if (entry != nullptr && is_undetermined_type(value_result_type(*entry))) {
+            bind_value_if_hoisted(entry, literal.token_bracket);
+        }
+    };
+
+    if (ArrayLiteralExprNode *array = array_literal_of(&literal)) {
+        if (!array->elements.empty()) {
+            settle(array->elements.front());
+        }
+    }
+    else if (MapLiteralExprNode *map = map_literal_of(&literal)) {
+        if (!map->entries.empty()) {
+            settle(map->entries.front().key);
+            settle(map->entries.front().value);
+        }
+    }
 }
 
 void OperatorRewriter::visit_assign(AssignNode &node)
@@ -803,8 +893,10 @@ void OperatorRewriter::visit_guard(GuardNode &node)
 
     // `tested()` / `set_tested()`: the initializer stores the subject on the binding, the
     // statement form on `subject`. rewriting only `init_expr` left a substituted `weak<T>`
-    // un-upgraded on the new spelling
-    node.set_tested(upgrade_optional_operand(node.tested(), node.token));
+    // un-upgraded on the new spelling. behind a protocol's test it is the payload, which stays what it is
+    if (node.presence_test == nullptr) {
+        node.set_tested(upgrade_optional_operand(node.tested(), node.token));
+    }
 }
 
 ExprNode *OperatorRewriter::bind_expression_hoists(ExprNode *expr, const TokenReference &at)
@@ -842,6 +934,19 @@ bool OperatorRewriter::waiting_on_dest(ExprNode *expr) const
     return literal != nullptr && !literal->bound_type.has_value() && !_finalizing;
 }
 
+void OperatorRewriter::visit_foreach(ForeachNode &node)
+{
+    // what a loop goes over is typed by itself alone
+    const ExprNode *outside = std::exchange(_foreach_source, node.source);
+
+    if (CollectionLiteralExprNode *literal = collection_literal_of(node.source); literal != nullptr && !literal->bound_type.has_value()) {
+        settle_first_entry(*literal);
+    }
+
+    RecursiveVisitor::visit_foreach(node);
+    _foreach_source = outside;
+}
+
 void OperatorRewriter::visitReturn(ReturnNode &node)
 {
     if (waiting_on_dest(node.expr)) {
@@ -859,7 +964,7 @@ void OperatorRewriter::visit_match(MatchExprNode &node)
     for (MatchExprNode::Arm &arm : node.arms) {
         statement_edge(arm.scope);
 
-        if (arm.value == nullptr || waiting_on_dest(arm.value)) {
+        if (arm.value == nullptr || (&node != _foreach_source && waiting_on_dest(arm.value))) {
             continue;
         }
 
@@ -884,7 +989,8 @@ void OperatorRewriter::visit_match(MatchExprNode &node)
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(*at),
                     "an array literal fills storage, so it has to name it - write it as a "
-                    "declaration's initializer or as an assignment to a variable.");
+                    "declaration's initializer or as an assignment to a variable."
+                );
                 arm.value = bind_expression_hoists(arm.value, arm.token);
             }
         } else {
@@ -904,7 +1010,6 @@ void OperatorRewriter::visit_null_coalesce(NullCoalesceExprNode &node)
     // `$a ?? [1, 2]` evaluates its right side only when the left was null. wrap the RHS like `&&` / `||`
     value_edge(node.lhs);
     bind_value_if_hoisted(node.rhs, node.token);
-    value_edge(node.present_value);
 
     node.lhs = upgrade_optional_operand(node.lhs, node.token);
 }

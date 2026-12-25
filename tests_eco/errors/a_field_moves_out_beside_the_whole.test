@@ -1,0 +1,15 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  a_field_moves_out_beside_the_whole.eco:5:61
+
+  'mv' cannot hand '$q' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  4 | function eat(mv array<int32> $v) : int32 { return $v->count() as int32; }
+  5 | function one() : int32 { $q = R([8, 9]); return $q->add(eat(mv $q->c)); }
+    :                                                             ^^
+  6 | echo one();
+
+  help: move '$q->c' into a variable, give the field a new value, and then make the call.
+
+1 error, nothing was compiled.

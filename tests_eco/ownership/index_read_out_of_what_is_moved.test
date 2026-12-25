@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+made
+near 1
+done two,done four,done one,done six
+five
+done k
+0

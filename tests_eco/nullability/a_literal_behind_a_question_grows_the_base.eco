@@ -1,0 +1,29 @@
+// an entry of the literal moves what the question found
+struct Row
+{
+    public int32 $id;
+    public string $name;
+    public int32 $sum;
+
+    function add(const array<int32>& $xs) : int32
+    {
+        $this->sum = $this->sum + $xs[0];
+        return $this->id * 100 + $this->sum;
+    }
+}
+
+class Hub { public array<Row?> $rows; }
+
+function grow(Hub $h) : int32
+{
+    for (int32 $i = 0; $i < 100; $i++) {
+        $h->rows[] = Row($i, "row {$i}, a text on the heap", 0);
+    }
+
+    return 5;
+}
+
+$h = Hub([Row(7, "seven, a text on the heap", 0)]);
+echo $h->rows[0]?->add([grow($h)]) ?? -1;
+echo $h->rows[0]?->sum ?? -1;
+echo mem::live_allocations();

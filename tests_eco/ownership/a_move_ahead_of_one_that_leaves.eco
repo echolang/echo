@@ -1,0 +1,15 @@
+// an operand that gives an owner away runs ahead of the lent one after it, which may leave
+struct Gate { public int32 $n; destructor() { echo "end {$this->n}\n"; } }
+struct Pair { public Gate $a; public Gate $b; }
+enum E { case none; case one; }
+function close(mv Gate $g) : int32 { return $g->n; }
+function plus(int32 $n, const Gate& $g) : int32 { return $n + $g->n; }
+function go(E $e) : int32
+{
+    Pair $p = Pair(Gate(1), Gate(2));
+    return plus(close(mv $p->a), match ($e) { .none => { return 0; }, .one => Gate(8), });
+}
+int32 $a = go(E::none);
+echo "{$a}\n";
+int32 $b = go(E::one);
+echo "{$b}\n";

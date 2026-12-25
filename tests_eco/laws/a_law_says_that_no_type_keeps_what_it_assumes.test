@@ -1,0 +1,34 @@
+mode: prove
+flags: --audit
+
+--- OUT --->
+proven  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::One::above
+proven  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::torn_size::anything  (no type here is shown to keep what it assumes)
+proven  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::sound_size::above
+proven  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::alone_size::above  (no type here is shown to keep what it assumes)
+proven  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::sound_size::in_a_mix  (no type here is shown to keep what it assumes)
+5 laws proven
+
+axioms
+  array<T> is read as law::sequence<T>
+  fixed_array<T, N> is read as law::fixed_sequence<T>
+  slice<T> is read as law::window<T>
+  slice_iterator<T> is read as law::cursor<T>
+  string is read as law::owned_text
+  string::view is read as law::text
+  str::text is read as law::text_builder
+proven under axioms
+proven of every type that keeps
+  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::torn_size::anything  (torn::above, torn::below)  no type here is shown to
+  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::sound_size::above  (sound::above)
+  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::alone_size::above  (alone::above)  no type here is shown to
+  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::sound_size::in_a_mix  (sound::above, alone::above)  no type here is shown to
+vacuous
+premises not shown satisfiable
+waived
+specifications
+  55889b78dc054e9d  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::One::above
+  bc6c6985a72f912b  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::torn_size::anything  verifies torn_size
+  4467bd8a2469dbb3  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::sound_size::above  verifies sound_size
+  46617646df74c75d  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::alone_size::above  verifies alone_size
+  beb9d4a27b993b5d  main/a_law_says_that_no_type_keeps_what_it_assumes.eco::sound_size::in_a_mix  verifies sound_size

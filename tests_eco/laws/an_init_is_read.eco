@@ -1,0 +1,64 @@
+// an `init` is part of every construction: what it writes and where it stops is read with the constructor
+function clamp(int32& $x) : void { if ($x > 100) { $x = 100; } }
+
+struct Pt { public int32 $x; init { clamp($this->x); } }
+function pt(int32 $a) : int32 { $p = Pt($a); return $p->x; }
+law pt::same(int32 $a) => pt($a) == $a;
+law pt::small(int32 $a) => pt($a) <= 100;
+
+// a field it works out
+struct Half
+{
+    public int32 $x;
+    private int32 $y;
+    init { $this->y = $this->x / 2; }
+    public const function y() : int32 { return $this->y; }
+}
+law Half::half(int32 $x) => Half($x)->y() == $x / 2;
+law Half::third(int32 $x) => Half($x)->y() == $x / 3;
+
+// one that only stops
+struct Odd { public int32 $x; init { if ($this->x == 3) { die('three'); } } }
+function odd(int32 $a) : int32 { $p = Odd($a); return 5; }
+law odd::five(int32 $a) => odd($a) == 5;
+law odd::five_but_there(int32 $a) where $a != 3 => odd($a) == 5;
+
+// in a field, and in the default of one
+struct Next { public Odd $s; public int32 $k; init { $this->k = $this->s->x + 1; } }
+law Next::next(int32 $a) where $a < 100, $a != 3 => Next(Odd($a))->k == $a + 1;
+struct Holds { public Odd $s = Odd(3); }
+function holds() : int32 { $h = Holds(); return 1; }
+law holds::one() => holds() == 1;
+
+// through what the value holds
+struct Lent { public int32& $r; init { clamp($this->r); } }
+function lent(int32 $a) : int32 { $p = Lent(&$a); return $a; }
+law lent::same(int32 $a) => lent($a) == $a;
+
+// of an instance
+struct Gen<T> { public T $v; public int32 $n; init { $this->n = 7; } }
+function gen(int32 $a) : int32 { $g = Gen<int32>($a); return $g->n + $g->v; }
+law gen::seven(int32 $a) where $a < 100 => gen($a) == $a + 7;
+law gen::eight(int32 $a) where $a < 100 => gen($a) == $a + 8;
+
+// behind a written constructor, and kept by it alone
+struct Low
+{
+    private int32 $x;
+    constructor(int32 $x) { $this->x = $x; }
+    init { clamp($this->x); }
+    public const function x() : int32 { return $this->x; }
+    law low() => $this->x <= 100;
+}
+law Low::seen(int32 $a) => Low($a)->x() <= 100;
+
+// a stop of every build keeps one, an assertion does not
+struct Dies { public int32 $x; init { if ($this->x > 100) { die('no'); } } law low() => $this->x <= 100; }
+struct Asserts { public int32 $x; init { assert($this->x <= 100); } law low() => $this->x <= 100; }
+
+// it may not show the value before the invariant holds of it
+function seen(const Shown& $l) : int32 { return $l->x; }
+law seen::low(Shown $l) => seen($l) <= 100;
+struct Shown { public int32 $x; public int32 $was; init { $this->was = seen($this); clamp($this->x); } law low() => $this->x <= 100; }
+
+echo pt(400);

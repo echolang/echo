@@ -1,0 +1,42 @@
+// a law bounding the length of what a function answers also says, wherever the bound lies below half
+// the address space, that the answer is handed on as a law's argument is: its sequences fit and lie
+// below half, its type's invariant holds. here a field's length, so a struct an ordinary function
+// built is one a contract about its argument can be read at
+
+struct Window
+{
+    internal string $text;
+    internal usize $used;
+
+    law inside() => $this->used <= $this->text->size();
+
+    internal constructor(const string& $text, usize $used)
+    {
+        $this->text = $text;
+        $this->used = 0;
+        if ($used <= $text->size()) {
+            $this->used = $used;
+        }
+    }
+}
+
+function widened(const Window& $w) : Window
+{
+    string $t = $w->text;
+    $t->push(33);
+    return Window($t, $w->used);
+}
+
+law widened::size(const Window& $w) => widened($w)->text->size() == $w->text->size() + 1;
+
+function room(const Window& $w) : usize
+{
+    return $w->text->size() - $w->used;
+}
+
+law room::below(const Window& $w) => room($w) <= $w->text->size();
+
+// a text short enough that one more byte keeps it below half the address space
+const usize SHORT_TEXT = 16777216;
+
+law widened::room(const Window& $w) where $w->text->size() < SHORT_TEXT => room(widened($w)) <= $w->text->size() + 1;

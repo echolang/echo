@@ -1,0 +1,10 @@
+// the borrow names a field that is written before it is read
+enum K { case a; case b; }
+struct Bal { private int32 $l; private int32 $r;
+    law even() => $this->l == $this->r;
+    constructor(int32 $n) { $this->l = $n; $this->r = $n; }
+    function up(K $k) : void { const int32& $b = match ($k) { .a => $this->l, .b => $this->r, }; $this->l = $this->l + 1; $this->r = $b + 1; }
+    public const function d() : int32 { return $this->l - $this->r; }
+}
+law Bal::d::zero(const Bal& $b) => $b->d() == 0;
+Bal $b = Bal(1); $b->up(.a); echo $b->d();

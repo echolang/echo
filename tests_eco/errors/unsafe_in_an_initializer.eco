@@ -1,0 +1,15 @@
+// what is `unsafe` in a body is `unsafe` in a default and an initializer, which stand in bodies the compiler writes
+enum K : int32 { case a = 3; case b = 4; }
+enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+struct Table
+{
+    public static K $k = mem::bit_cast<K>(0);
+    public static uint32 $fine = mem::bit_cast<uint32>(1.5 as float32);
+    public K $f = mem::bit_cast<K>(0);
+    private K $g = mem::bit_cast<K>(0);
+    public string::view $v = string::view(null, 9);
+}
+class Obj { private K $g = mem::bit_cast<K>(0); }
+struct Gen<T> { public static T $k = mem::bit_cast<T>(0); private T $p = mem::bit_cast<T>(0); }
+echo take(); $p = Pay::one(); $q = Pay::view(); $t = Table(); echo Table::$k == K::a; $o = Obj(); $gg = Gen<K>(); echo Gen<K>::$k == K::a; echo Table::$fine;

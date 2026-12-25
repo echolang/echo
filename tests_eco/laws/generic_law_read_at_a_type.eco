@@ -1,0 +1,38 @@
+// a generic law proven at the carrier, read at a type of the program, is a contract there
+function pick<T: contract::comparable<T>>(T $a, T $b) : T
+{
+    if ($a < $b) {
+        return $b;
+    }
+
+    return $a;
+}
+
+law pick::not_below<T: contract::comparable<T>>(T $a, T $b) => !(pick($a, $b) < $a)
+{
+    if ($a < $b) {
+        if ($b < $a) {
+            contract::comparable::transitive($a, $b, $a);
+            contract::comparable::irreflexive($a);
+        }
+    }
+}
+
+struct Rope : contract::comparable<Rope>
+{
+    public int32 $n;
+}
+
+operator (const Rope& $a) < (const Rope& $b) : bool
+{
+    return $a->n < $b->n;
+}
+
+function longest(Rope $a, Rope $b) : Rope
+{
+    return pick($a, $b);
+}
+
+law longest::not_below(Rope $a, Rope $b) => !(longest($a, $b) < $a);
+
+echo longest(Rope(2), Rope(5))->n;

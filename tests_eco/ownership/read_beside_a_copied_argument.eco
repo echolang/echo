@@ -1,0 +1,33 @@
+// one `return` hands `$s` to `all` and reads it again under a field access: the second read counts, so the
+// first is given a copy
+struct span { usize $off; usize $len; }
+
+function all(array<span> $s) : usize
+{
+    return $s->count();
+}
+
+function last(array<span> $s) : span
+{
+    return $s->pop();
+}
+
+function add(usize $a, usize $b) : usize
+{
+    return $a + $b;
+}
+
+function by_call(array<span> $s) : usize
+{
+    return add(all($s), last($s)->len);
+}
+
+function by_index(array<span> $s) : usize
+{
+    return add(all($s), $s[0]->len);
+}
+
+array<span> $x = [span(0, 2), span(2, 5)];
+echo by_call($x);
+echo by_index($x);
+echo $x->count();

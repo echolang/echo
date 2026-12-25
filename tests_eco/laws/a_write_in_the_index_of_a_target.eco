@@ -1,0 +1,51 @@
+// a call in the brackets of what is assigned writes a local that something else names
+function up(int32& $x) : usize { $x = $x + 9; return 0; }
+function at(int32 $n) : usize { return 0; }
+
+function seen(int32 $a) : int32
+{
+    int32 $x = $a;
+    int32& $r = $x;
+    array<int32> $z = [0];
+    $z[up($x)] = 1;
+    return $r;
+}
+law seen::is_a(int32 $a) => seen($a) == $a;
+
+function last(int32 $a) : int32
+{
+    array<int32> $v = [$a, 5];
+    array<int32> $z = [0];
+    foreach ($v as &$x) { $z[up($v[1])] = $x; }
+    return $z[0];
+}
+law last::is_five(int32 $a) => last($a) == 5;
+
+struct Counter
+{
+    private int32 $n;
+    law small() => $this->n <= 5;
+
+    constructor() { $this->n = 0; }
+
+    public function step() : void
+    {
+        int32 $next = 1;
+        int32& $now = $next;
+        array<int32> $log = [0];
+        $log[up($next)] = 1;
+        $this->n = $now;
+    }
+}
+
+// one that writes nothing anybody names is read as ever
+function quiet(int32 $a) : int32
+{
+    int32 $x = $a;
+    int32& $r = $x;
+    array<int32> $z = [0];
+    $z[at($x)] = $r;
+    $z[up($x)] = 3;
+    return $z[0];
+}
+law quiet::is_three(int32 $a) => quiet($a) == 3;

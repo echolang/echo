@@ -1,0 +1,15 @@
+// a type that owns something is no exception: a cast to a borrow does not drop the const
+
+struct Named
+{
+    public array<int32> $l;
+    public int32 $n;
+}
+
+function through(const Named& $z) : int32
+{
+    $y = $z as Named&;
+    return $y->n;
+}
+
+echo through(Named([7, 7], 4));

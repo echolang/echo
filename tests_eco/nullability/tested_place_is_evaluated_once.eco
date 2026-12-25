@@ -1,0 +1,37 @@
+// `$l[next()] ?? $x` and a `guard` over one read the place once: the test and the copy are of one reading
+
+class Calls
+{
+    public static int32 $n = 0;
+}
+
+function at(usize $i) : usize
+{
+    Calls::$n = Calls::$n + 1;
+    return $i;
+}
+
+function bound(array<string?> $l) : string
+{
+    string $s = guard $l[at(0)] else { return 'gone'; }
+    return $s;
+}
+
+array<string?> $l = ['there'->concat('!'), null];
+map<string, string?> $m;
+$m['k'] = 'in a map'->concat('!');
+
+string $a = $l[at(0)] ?? 'gone';
+echo $a; echo Calls::$n;
+
+string $b = $l[at(1)] ?? 'gone';
+echo $b; echo Calls::$n;
+
+echo bound($l); echo Calls::$n;
+
+if ($l[at(0)] != null) {
+    echo Calls::$n;
+}
+
+string $c = $m['k'] ?? 'gone';
+echo $c;

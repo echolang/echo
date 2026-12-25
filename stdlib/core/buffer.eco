@@ -14,6 +14,9 @@ namespace mem;
  * elements are themselves pointers, and when the two containers have exactly the same type. That is
  * the fact `array<T>` is built on and the one an optimised kernel eventually rests on.
  *
+ * **What reaches a slot is an `unsafe function`**, since the buffer cannot check it: `$index` and every range
+ * lie within `capacity()`, and a slot that is read or taken holds a value.
+ *
  * It is deliberately not a container. It has no length, no bounds check and no iteration: how many of its slots are
  * live is its *owner's* business, and a buffer that tried to answer would be a second answer to the
  * question `array<T>::count()` already owns. Every slot it hands back is uninitialized storage - what
@@ -58,6 +61,10 @@ public struct buffer<T>
     destructor()
     {
         mem::free<T>($this->data);
+
+        // what is gone is empty: an append to a container whose end is over goes into a new block
+        $this->data:$ = null;
+        $this->cap = 0;
     }
 
     /**
@@ -85,7 +92,7 @@ public struct buffer<T>
      */
     function resize(usize $count) : void
     {
-        $this->data:$ = regrow<T>($this->data, $count);
+        $this->data:$ = buffer<T>::regrow($this->data, $count);
         $this->cap = $count;
     }
 
@@ -116,7 +123,7 @@ public struct buffer<T>
      * the raw address: a `slice<T>` is an address and a count together, so a caller cannot walk off
      * the end by arithmetic the buffer never saw.
      */
-    function sub(usize $from, usize $count) : slice<T>
+    unsafe function sub(usize $from, usize $count) : slice<T>
     {
         return slice<T>($this->data:$ + $from, $count);
     }
@@ -128,7 +135,7 @@ public struct buffer<T>
      * `slice<const T>` rather than a `const slice<T>`: the const belongs to the *elements* here, and a
      * window carries what it may do with them in its own type. See slice.eco's const `iterate()`.
      */
-    const function sub(usize $from, usize $count) : slice<const T>
+    unsafe const function sub(usize $from, usize $count) : slice<const T>
     {
         return slice<const T>($this->data:$ + $from, $count);
     }
@@ -145,9 +152,10 @@ public struct buffer<T>
      * the caller owns the question of what the two ranges mean afterwards. `array<T>` uses it to
      * repeat a range it is about to declare live.
      */
-    function copy(usize $to, usize $from, usize $count) : void
+    unsafe function copy(usize $to, usize $from, usize $count) : void
     {
-        mem::copy<T>($this->data:$ + $to, $this->data:$ + $from, $count);
+        // cast, so the call matches exactly and no other module's `mem::copy` can match it better
+        mem::copy<T>($this->data:$ + $to, ptr<const T>($this->data:$ + $from), $count);
     }
 
     /**
@@ -157,7 +165,7 @@ public struct buffer<T>
      * Nothing is duplicated and nothing is destroyed: each element ends up somewhere else, so the
      * count of owners is unchanged.
      */
-    function move(usize $to, usize $from, usize $count) : void
+    unsafe function move(usize $to, usize $from, usize $count) : void
     {
         mem::move<T>($this->data:$ + $to, $this->data:$ + $from, $count);
     }
@@ -170,9 +178,9 @@ public struct buffer<T>
      * buffer to itself is refused before it gets here: the receiver takes `inout` access and `$src`
      * takes `read`, and one value cannot be both.
      */
-    function copy(usize $to, const buffer<T>& $src, usize $from, usize $count) : void
+    unsafe function copy(usize $to, const buffer<T>& $src, usize $from, usize $count) : void
     {
-        mem::copy<T>($this->data:$ + $to, $src->data:$ + $from, $count);
+        mem::copy<T>($this->data:$ + $to, ptr<const T>($src->data:$ + $from), $count);
     }
 
     /**
@@ -183,7 +191,8 @@ public struct buffer<T>
      * one that can check; testing capacity here would be a bounds check that passes for exactly the
      * reads that are wrong.
      */
-    function at(usize $index) : T&
+    #[echoc::element]
+    unsafe function at(usize $index) : T&
     {
         // **the promotion, discharged here.** the caller gets an ordinary `T&` and inherits nothing:
         // what is asserted is that `$data` addresses `$cap` live, aligned, `T`-shaped slots, and that
@@ -194,7 +203,8 @@ public struct buffer<T>
         }
     }
 
-    const function at(usize $index) : const T&
+    #[echoc::element]
+    unsafe const function at(usize $index) : const T&
     {
         unsafe {
             return &$this->data:$[$index];
@@ -205,7 +215,7 @@ public struct buffer<T>
      * The value in the slot at `$index`, handed over, **unchecked**. The slot is left holding bytes that
      * own nothing. `mem::take` on `$b->at($index)` is refused: that borrow is a slot something still counts.
      */
-    function take(usize $index) : T
+    unsafe function take(usize $index) : T
     {
         return mem::take<T>($this->data:$[$index]);
     }
@@ -214,28 +224,33 @@ public struct buffer<T>
      * Fills the slot at `$index` with `$value`, **unchecked**, ending nothing. The slot is taken to hold
      * no value yet, as one fresh out of `resize` does. The mirror of `take`.
      */
-    function put(usize $index, T $value) : void
+    unsafe function put(usize $index, T $value) : void
     {
         mem::init<T>($this->data:$[$index], mv $value);
     }
-}
 
-/**
- * `$data` reallocated to `$count` elements, **never a block smaller than that**. A count whose bytes do
- * not fit, or an allocator that says no, stops the program rather than let `resize` record a capacity it
- * did not get. **Inline**, so LLVM can remove an allocation it can see is freed unused.
- */
-#[inline]
-private function regrow<T>(ptr<T> $data, usize $count) : ptr<T>
-{
-    ptr<T> $moved = mem::realloc<T>($data, $count);
+    /**
+     * `$data` reallocated to `$count` elements, **never a block smaller than that**. A count whose bytes do
+     * not fit, or an allocator that says no, stops the program rather than let `resize` record a capacity it
+     * did not get. **Inline**, so LLVM can remove an allocation it can see is freed unused.
+     */
+    #[inline]
+    private static function regrow(ptr<T> $data, usize $count) : ptr<T>
+    {
+        ptr<T> $moved = mem::realloc<T>($data, $count);
 
-    // `$count` is elements. a zero-size `T` asks the allocator for 0 bytes even at a
-    // positive count, and glibc / wasi-libc return null from `realloc(p, 0)` as a
-    // legitimate free. macOS often returns non-null, which is why this is easy to miss
-    if ($moved:$ == null && $count != 0 && mem::size<T>() != 0) {
-        out_of_memory();
+        // `$count` is elements. a zero-size `T` asks the allocator for 0 bytes even at a
+        // positive count, and glibc / wasi-libc return null from `realloc(p, 0)` as a
+        // legitimate free. macOS often returns non-null, which is why this is easy to miss
+        if ($moved:$ == null && $count != 0 && mem::size<T>() != 0) {
+            out_of_memory();
+        }
+
+        // no count reaches half the address space, a zero-size `T`'s included, whose bytes never overflow
+        if ($count > HALF_ADDRESS_SPACE) {
+            out_of_memory();
+        }
+
+        return $moved;
     }
-
-    return $moved;
 }

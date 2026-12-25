@@ -1,0 +1,32 @@
+// a substring, a window and an element of a window past their ends have no value: the model's take
+// and drop saturate and its window reaches into the storage behind it, so the bounds are owed as a
+// division's are, and none of the first three laws is proven
+
+function view_tail(string::view $v) : string::view
+{
+    return $v->sub(1, 5);
+}
+
+function sl_sub(slice<int32> $a) : usize
+{
+    return $a->sub(1, 5)->count();
+}
+
+function past(slice<int32> $a) : int32
+{
+    slice<int32> $w = $a->sub(0, 2);
+    return $w[3];
+}
+
+function inside(slice<int32> $a) : int32
+{
+    slice<int32> $w = $a->sub(1, 2);
+    return $w[1];
+}
+
+law view_tail::short(string::view $v) where $v->equals('ab') => view_tail($v)->equals('b');
+law sl_sub::five(slice<int32> $a) where $a->count() == 2 => sl_sub($a) == 5;
+law past::reads_on(slice<int32> $a) where $a->count() == 4 => past($a) == $a[3];
+
+// inside its bounds a window reads as ever
+law inside::third(slice<int32> $a) where $a->count() == 4 => inside($a) == $a[2];

@@ -1,4 +1,5 @@
 #include "AST/ASTConstFold.h"
+#include "AST/ASTLawCarrier.h"
 
 #include "AST/ASTAbi.h"
 #include "AST/ASTBuiltin.h"
@@ -138,7 +139,8 @@ namespace
         if (!is_foldable_integer(type)) {
             return ConstFoldResult::refused(fmt::format(
                 "a '{}' literal is not something the compiler can fold to a value.",
-                type.get_type_desciption()));
+                type.get_type_desciption()
+            ));
         }
 
         uint64_t magnitude = 0;
@@ -147,7 +149,8 @@ namespace
         if (!read_digits(literal.effective_token_literal_value(), magnitude, negative)) {
             return ConstFoldResult::refused(fmt::format(
                 "'{}' is not a decimal integer this can fold - only base-ten digits are read here.",
-                literal.effective_token_literal_value()));
+                literal.effective_token_literal_value()
+            ));
         }
 
         if (negative) {
@@ -156,7 +159,9 @@ namespace
 
         if (magnitude > AST::get_integer_size(type.get_primitive_type()).get_max_positive_value()) {
             return ConstFoldResult::refused(fmt::format(
-                "{} does not fit in a '{}'.", magnitude, type.get_type_desciption()));
+                "{} does not fit in a '{}'.",
+                magnitude, type.get_type_desciption()
+            ));
         }
 
         return ConstFoldResult::folded(type, magnitude);
@@ -169,14 +174,17 @@ namespace
         if (!size.is_signed) {
             return ConstFoldResult::refused(fmt::format(
                 "'-' has no meaning on a '{}', which cannot hold a negative value.",
-                type.get_type_desciption()));
+                type.get_type_desciption()
+            ));
         }
 
         // the magnitude of the width's minimum is one more than its maximum, so this admits exactly
         // `-128` for an int8 and refuses `-129`
         if (magnitude > static_cast<uint64_t>(size.get_max_positive_value()) + 1) {
             return ConstFoldResult::refused(fmt::format(
-                "-{} does not fit in a '{}'.", magnitude, type.get_type_desciption()));
+                "-{} does not fit in a '{}'.",
+                magnitude, type.get_type_desciption()
+            ));
         }
 
         // negated in unsigned space and then reinterpreted, because negating the int64 minimum is
@@ -192,8 +200,12 @@ namespace
     // nothing. a `const` marker means the compiler stands behind the value, and a wrapped one is a value
     // nobody asked for
     ConstFoldResult fold_arithmetic(
-        Token::Type op, const std::string &spelling, const AST::ValueType &type,
-        uint64_t lhs, uint64_t rhs)
+        Token::Type op,
+        const std::string &spelling,
+        const AST::ValueType &type,
+        uint64_t lhs,
+        uint64_t rhs
+    )
     {
         const AST::IntegerSize size = AST::get_integer_size(type.get_primitive_type());
 
@@ -201,7 +213,8 @@ namespace
             if (!fits(type, value)) {
                 return ConstFoldResult::refused(fmt::format(
                     "this does not fit in a '{}' - a 'const' value is refused rather than wrapped.",
-                    type.get_type_desciption()));
+                    type.get_type_desciption()
+                ));
             }
 
             return ConstFoldResult::folded(type, value);
@@ -236,7 +249,8 @@ namespace
                 if (!out.has_value()) {
                     return ConstFoldResult::refused(fmt::format(
                         "this overflows a '{}' - a 'const' value is refused rather than wrapped.",
-                        type.get_type_desciption()));
+                        type.get_type_desciption()
+                    ));
                 }
 
                 return checked(*out);
@@ -246,7 +260,8 @@ namespace
             case Token::Type::t_op_mod: {
                 if (rhs == 0) {
                     return ConstFoldResult::refused(
-                        *AST::division_by_zero_refusal(0));
+                        *AST::division_by_zero_refusal(0)
+                    );
                 }
 
                 if (size.is_signed) {
@@ -257,11 +272,13 @@ namespace
                     if (b == -1 && a == size.get_max_negative_value()) {
                         return ConstFoldResult::refused(fmt::format(
                             "this overflows a '{}' - a 'const' value is refused rather than wrapped.",
-                            type.get_type_desciption()));
+                            type.get_type_desciption()
+                        ));
                     }
 
                     return checked(static_cast<uint64_t>(
-                        op == Token::Type::t_op_div ? a / b : a % b));
+                        op == Token::Type::t_op_div ? a / b : a % b
+                    ));
                 }
 
                 return checked(op == Token::Type::t_op_div ? lhs / rhs : lhs % rhs);
@@ -347,7 +364,8 @@ namespace
                         if (!grown.has_value()) {
                             return ConstFoldResult::refused(fmt::format(
                                 "this overflows a '{}' - a 'const' value is refused rather than wrapped.",
-                                type.get_type_desciption()));
+                                type.get_type_desciption()
+                            ));
                         }
 
                         result = *grown;
@@ -362,7 +380,8 @@ namespace
                     if (!squared.has_value()) {
                         return ConstFoldResult::refused(fmt::format(
                             "this overflows a '{}' - a 'const' value is refused rather than wrapped.",
-                            type.get_type_desciption()));
+                            type.get_type_desciption()
+                        ));
                     }
 
                     cur = *squared;
@@ -374,13 +393,19 @@ namespace
             default:
                 return ConstFoldResult::refused(fmt::format(
                     "'{}' is not something the compiler folds. `+ - * / % ** & | ^ << >>`, the comparisons "
-                    "and `&&`/`||` are.", spelling));
+                    "and `&&`/`||` are.",
+                    spelling
+                ));
         }
     }
 
     ConstFoldResult fold_comparison(
-        Token::Type op, const std::string &spelling, const AST::ValueType &type,
-        uint64_t lhs, uint64_t rhs)
+        Token::Type op,
+        const std::string &spelling,
+        const AST::ValueType &type,
+        uint64_t lhs,
+        uint64_t rhs
+    )
     {
         if (op == Token::Type::t_logical_eq) {
             return fold_bool(lhs == rhs);
@@ -392,7 +417,9 @@ namespace
 
         if (!is_foldable_integer(type)) {
             return ConstFoldResult::refused(fmt::format(
-                "'{}' has no order over a '{}'.", spelling, type.get_type_desciption()));
+                "'{}' has no order over a '{}'.",
+                spelling, type.get_type_desciption()
+            ));
         }
 
         // **read through the type's own signedness**, and through the same accessor
@@ -438,7 +465,8 @@ namespace
 
             return ConstFoldResult::refused(fmt::format(
                 "'{}' is an ordinary function, so its result is only known when it runs.",
-                call.decl->func_name()));
+                call.decl->func_name()
+            ));
         }
 
         const AST::BuiltinKind kind = AST::builtin_kind_for(call.decl->builtin.value());
@@ -447,7 +475,8 @@ namespace
             return ConstFoldResult::refused(fmt::format(
                 "'{}' is answered from the target's layout, which the compiler only knows once it is "
                 "emitting code - so it cannot decide a 'const' expression.",
-                call.decl->builtin.value()));
+                call.decl->builtin.value()
+            ));
         };
 
         switch (AST::builtin_foldability(kind)) {
@@ -461,13 +490,15 @@ namespace
             case AST::BuiltinFoldability::t_not_a_query:
                 return ConstFoldResult::refused(fmt::format(
                     "'{}' does something rather than answering something, so there is nothing to fold.",
-                    call.decl->builtin.value()));
+                    call.decl->builtin.value()
+                ));
         }
 
         if (kind == AST::BuiltinKind::t_abi_version) {
             return ConstFoldResult::folded(
                 AST::ValueType(AST::ValueTypePrimitive::t_uint32),
-                AST::k_abi_version);
+                AST::k_abi_version
+            );
         }
 
         // **the subject is the type the query is about.** an instantiated decl carries it on
@@ -486,7 +517,8 @@ namespace
             return ConstFoldResult::pending();
         }
 
-        if (AST::contains_type_param(subject)) {
+        // a law's carrier stands for every type, so what is asked of it has no one answer
+        if (AST::contains_type_param(subject) || AST::mentions_law_carrier(subject)) {
             return ConstFoldResult::pending();
         }
 
@@ -530,7 +562,8 @@ namespace
 
                 return ConstFoldResult::folded(
                     AST::ValueType(AST::ValueTypePrimitive::t_usize),
-                    *answer);
+                    *answer
+                );
             }
 
             case AST::BuiltinKind::t_abi_fingerprint:
@@ -544,17 +577,21 @@ namespace
                 if (kind == AST::BuiltinKind::t_abi_fingerprint) {
                     return ConstFoldResult::folded(
                         AST::ValueType(AST::ValueTypePrimitive::t_uint64),
-                        AST::abi_fingerprint(*ct));
+                        AST::abi_fingerprint(*ct)
+                    );
                 }
 
                 return ConstFoldResult::folded(
                     AST::ValueType(AST::ValueTypePrimitive::t_uint32),
-                    static_cast<uint64_t>(extern_interface_requirements(*ct).size()));
+                    static_cast<uint64_t>(extern_interface_requirements(*ct).size())
+                );
             }
 
             default:
                 return ConstFoldResult::refused(fmt::format(
-                    "'{}' is not a fact about a type.", call.decl->builtin.value()));
+                    "'{}' is not a fact about a type.",
+                    call.decl->builtin.value()
+                ));
         }
     }
 }
@@ -579,7 +616,9 @@ AST::ConstFoldResult AST::fold_payload_free_enum_case(
                 const ComplexType::EnumCase *entry = owner->find_enum_case(decl->func_name());
                 if (entry != nullptr && !entry->has_payload() && !entry->is_open_remainder) {
                     return ConstFoldResult::folded(
-                        decl->get_return_type(), static_cast<uint64_t>(entry->discriminant));
+                        decl->get_return_type(),
+                        static_cast<uint64_t>(entry->discriminant)
+                    );
                 }
             }
         }
@@ -626,7 +665,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
         case NodeType::n_literal_float:
             return ConstFoldResult::refused(
                 "a floating-point value is not something the compiler folds - its arithmetic belongs to "
-                "the target rather than to the tree.");
+                "the target rather than to the tree."
+            );
 
         case NodeType::n_expr_unary: {
             const auto &unary = *static_cast<const UnaryExprNode *>(expr);
@@ -644,7 +684,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
                 if (!is_foldable_bool(operand.type)) {
                     return ConstFoldResult::refused(fmt::format(
                         "'!' folds over a bool, and this operand is a '{}'.",
-                        operand.type.get_type_desciption()));
+                        operand.type.get_type_desciption()
+                    ));
                 }
 
                 return fold_bool(operand.bits == 0);
@@ -654,7 +695,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
                 if (!is_foldable_integer(operand.type)) {
                     return ConstFoldResult::refused(fmt::format(
                         "'~' folds over a whole number, and this operand is a '{}'.",
-                        operand.type.get_type_desciption()));
+                        operand.type.get_type_desciption()
+                    ));
                 }
 
                 // a ConstFoldResult is sign-extended to 64 bits for a signed type and zero-extended
@@ -677,13 +719,16 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
             // here. anything else is a declared operator, which is the arm below
             if (unary.token_operator.type() != Token::Type::t_op_sub) {
                 return ConstFoldResult::refused(fmt::format(
-                    "'{}' is not an operator the compiler folds.", unary.token_operator.value()));
+                    "'{}' is not an operator the compiler folds.",
+                    unary.token_operator.value()
+                ));
             }
 
             if (!is_foldable_integer(operand.type)) {
                 return ConstFoldResult::refused(fmt::format(
                     "'-' folds over a whole number, and this operand is a '{}'.",
-                    operand.type.get_type_desciption()));
+                    operand.type.get_type_desciption()
+                ));
             }
 
             return fold_negation(operand.type, operand.bits);
@@ -707,11 +752,15 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
             // the language spells no meaning for - `1 << 2` - has nothing to fold *to*. naming only
             // the first would say "here is a declared operator" about `<<`
             if (!binary_has_builtin_meaning(
-                    binary.op_node->op, parse_time_operand(binary.lhs), parse_time_operand(binary.rhs))) {
+                binary.op_node->op,
+                parse_time_operand(binary.lhs),
+                parse_time_operand(binary.rhs)
+            )) {
                 return ConstFoldResult::refused(fmt::format(
                     "'{}' has no built-in meaning for these operands, so there is nothing to fold - "
                     "a declared operator runs instead.",
-                    binary.op_node->token_literal.value()));
+                    binary.op_node->token_literal.value()
+                ));
             }
 
             const ConstFoldResult lhs = const_fold(binary.lhs);
@@ -766,7 +815,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
                 if (!common.has_value()) {
                     return ConstFoldResult::refused(fmt::format(
                         "a '{}' and a '{}' have no common type, so there is nothing to fold them at.",
-                        lhs.type.get_type_desciption(), rhs.type.get_type_desciption()));
+                        lhs.type.get_type_desciption(), rhs.type.get_type_desciption()
+                    ));
                 }
 
                 folded_at = *common;
@@ -775,7 +825,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
                     return ConstFoldResult::refused(fmt::format(
                         "a '{}' and a '{}' reconcile to '{}', which cannot hold both values.",
                         lhs.type.get_type_desciption(), rhs.type.get_type_desciption(),
-                        folded_at.get_type_desciption()));
+                        folded_at.get_type_desciption()
+                    ));
                 }
             }
 
@@ -786,7 +837,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
                 if (!is_foldable_bool(folded_at)) {
                     return ConstFoldResult::refused(fmt::format(
                         "'{}' joins two 'bool's, and these are '{}'.",
-                        spelling, folded_at.get_type_desciption()));
+                        spelling, folded_at.get_type_desciption()
+                    ));
                 }
 
                 return fold_bool(op == Token::Type::t_logical_and
@@ -810,7 +862,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
             if (!is_foldable_integer(folded_at)) {
                 return ConstFoldResult::refused(fmt::format(
                     "'{}' folds over whole numbers, and these are '{}'.",
-                    spelling, folded_at.get_type_desciption()));
+                    spelling, folded_at.get_type_desciption()
+                ));
             }
 
             if ((op == Token::Type::t_op_div || op == Token::Type::t_op_mod) && rhs.bits == 0) {
@@ -863,13 +916,16 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
                 return ConstFoldResult::refused(fmt::format(
                     "a conversion from '{}' to '{}' is not something the compiler folds - only a "
                     "widening between whole numbers leaves the value alone.",
-                    operand.type.get_type_desciption(), cast.cast_to.get_type_desciption()));
+                    operand.type.get_type_desciption(), cast.cast_to.get_type_desciption()
+                ));
             }
 
             if (!fits(cast.cast_to, operand.bits)) {
                 return ConstFoldResult::refused(fmt::format(
                     "this value does not survive being read as a '{}', so folding it would give a "
-                    "different answer from running it.", cast.cast_to.get_type_desciption()));
+                    "different answer from running it.",
+                    cast.cast_to.get_type_desciption()
+                ));
             }
 
             return ConstFoldResult::folded(cast.cast_to, operand.bits);
@@ -886,7 +942,8 @@ AST::ConstFoldResult AST::const_fold(const AST::ExprNode *expr)
         default:
             return ConstFoldResult::refused(
                 "this is not something the compiler can work out for itself - it needs storage, a call, "
-                "or something that only exists while the program runs.");
+                "or something that only exists while the program runs."
+            );
     }
 }
 

@@ -236,7 +236,8 @@ bool Compiler::compute_module_keys(
 #else
         std::string("disk"),
 #endif
-        environment);
+        environment
+    );
 
     // the triple and the CPU inside it, shared with the C object cache - see fold_target_environment
     if (!fold_target_environment(options, environment, out_error)) {
@@ -251,29 +252,41 @@ bool Compiler::compute_module_keys(
     // through the baseline pipeline at all. Two builds differing only in that flag produce different
     // objects, so without this one of them would be served the other's
     environment = fnv1a64(
-        options.no_optimize() ? std::string("noopt") : std::string("opt"), environment);
+        options.no_optimize() ? std::string("noopt") : std::string("opt"),
+        environment
+    );
     environment = fnv1a64(
-        options.tracking_allocations() ? std::string("track") : std::string("notrack"), environment);
+        options.tracking_allocations() ? std::string("track") : std::string("notrack"),
+        environment
+    );
 
     // **and whether release thunks poison instead of free.** `--check-refcounts` changes every
     // class's teardown, so without this a flagged build is served the object that did not check
     environment = fnv1a64(
-        options.checking_refcounts() ? std::string("rc") : std::string("norc"), environment);
+        options.checking_refcounts() ? std::string("rc") : std::string("norc"),
+        environment
+    );
 
     // **and whether the object carries DWARF**, which none of the three above covers. Every module that
     // declares a function emits different bytes with `-g`, so without this entry a debug session is
     // served a stripped artifact for every cached module and its breakpoints simply never resolve -
     // with nothing anywhere saying why, since a stripped object is a perfectly valid one
     environment = fnv1a64(
-        options.emitting_debug_info() ? std::string("g") : std::string("nog"), environment);
+        options.emitting_debug_info() ? std::string("g") : std::string("nog"),
+        environment
+    );
 
     // **only when the flag is on**, so an unprofiled build's keys stay byte for byte
     if (options.profiling()) {
         environment = fnv1a64(std::string("profile"), environment);
         environment = fnv1a64(
-            options.profiling_calls() ? std::string("calls") : std::string("nocalls"), environment);
+            options.profiling_calls() ? std::string("calls") : std::string("nocalls"),
+            environment
+        );
         environment = fnv1a64(
-            options.profiling_stdlib() ? std::string("pstdlib") : std::string("nopstdlib"), environment);
+            options.profiling_stdlib() ? std::string("pstdlib") : std::string("nopstdlib"),
+            environment
+        );
     }
 
     // **and whether a typed access carries its `!tbaa` tag.** `--no-tbaa` strips every tag codegen would
@@ -291,7 +304,9 @@ bool Compiler::compute_module_keys(
 
     // **and what kind of program this is.** no two kinds share an object
     environment = fnv1a64(
-        std::string(Compiler::exec_model_environment(options)), environment);
+        std::string(Compiler::exec_model_environment(options)),
+        environment
+    );
 
     // **and which modules a linked framework image provides**: a call into one is declared preemptible,
     // so every module reaching it is a different object. empty when the program links no image
@@ -374,7 +389,9 @@ bool Compiler::compute_module_keys(
         if (options.coverage_instruments_module(is_compiler_supplied_module(manifest))) {
             hash = fnv1a64(std::string("coverage"), hash);
             hash = fnv1a64(
-                options.coverage_stdlib() ? std::string("cstdlib") : std::string("nocstdlib"), hash);
+                options.coverage_stdlib() ? std::string("cstdlib") : std::string("nocstdlib"),
+                hash
+            );
             key.configuration.push_back(options.coverage_stdlib() ? "coverage=stdlib" : "coverage=1");
         }
 
@@ -490,7 +507,8 @@ bool Compiler::compute_module_keys(
             if (found == keyed_by_path.end()) {
                 out_error = fmt::format(
                     "internal: the manifest '{}' was keyed before its dependency '{}'.",
-                    manifest.path.string(), dependency.string());
+                    manifest.path.string(), dependency.string()
+                );
                 return false;
             }
 
@@ -562,12 +580,16 @@ std::optional<std::string> Compiler::link_inputs_digest(
     }
 
     for (const std::filesystem::path &object : objects) {
-        if (!cached_object_is_hit(object)) {
+        // the name says which sources and not which entry: two targets of one module share it
+        const std::optional<std::string> contents = cached_object_is_hit(object) ? artifact_seal(object) : std::nullopt;
+
+        if (!contents.has_value()) {
             return std::nullopt;
         }
 
         digest = fnv1a64(object.string(), digest);
         digest = fnv1a64("\0", 1, digest);
+        digest = fnv1a64(contents.value(), digest);
     }
 
     return to_hex(digest);

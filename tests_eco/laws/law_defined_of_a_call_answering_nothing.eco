@@ -1,0 +1,11 @@
+// a call that answers nothing and writes nothing has a value where it returns at all: `law::defined`
+// of it says it does not stop
+function check(usize $x) : void
+{
+    if ($x > 10) {
+        die('too big');
+    }
+}
+
+law check::small(usize $x) where $x <= 10 => law::defined(check($x));
+law check::anything(usize $x) where $x <= 11 => law::defined(check($x));

@@ -1,0 +1,33 @@
+// what a method of a type with an invariant may hand out: a copy, a `const` way in, a holder of something the
+// type holds none of, and itself
+struct Seen { public const int32& $r; }
+struct Wide { public int64& $r; }
+
+struct Positive
+{
+    private int32 $x = 0;
+    private int32 $reads = 0;
+
+    constructor() { }
+
+    law positive() => $this->x >= 0;
+
+    public function copy() : int32 { $this->reads = 1; return $this->x; }
+    public function seen() : Seen { $this->reads = 1; return Seen($this->x); }
+    public function wide(int64& $n) : Wide { $this->reads = 1; return Wide($n); }
+    public function itself() : Positive& { $this->reads = 1; return $this; }
+
+    public const function get() : int32 { return $this->x; }
+}
+
+function get(const Positive& $p) : int32
+{
+    return $p->get();
+}
+
+law get::positive(Positive $p) => get($p) >= 0;
+
+Positive $p;
+echo $p->copy();
+echo $p->seen()->r;
+echo $p->itself()->get();

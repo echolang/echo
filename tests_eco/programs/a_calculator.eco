@@ -1,0 +1,238 @@
+internal const uint8 SPACE = 32;
+internal const uint8 OPEN = 40;
+internal const uint8 CLOSE = 41;
+internal const uint8 STAR = 42;
+internal const uint8 PLUS = 43;
+internal const uint8 MINUS = 45;
+internal const uint8 DOT = 46;
+internal const uint8 SLASH = 47;
+internal const uint8 ZERO = 48;
+internal const uint8 NINE = 57;
+
+internal enum Tok
+{
+    case num(float64 $v);
+    case op(uint8 $c);
+    case end;
+}
+
+internal function in_number(uint8 $c) : bool
+{
+    return ($c >= ZERO && $c <= NINE) || $c == DOT;
+}
+
+internal struct Lexer
+{
+    public string $src;
+    public usize $at;
+
+    public function next() : result<Tok, string>
+    {
+        while ($this->at < $this->src->size() && $this->src->byte($this->at) == SPACE) {
+            $this->at = $this->at + 1;
+        }
+
+        if ($this->at >= $this->src->size()) {
+            return .ok(.end);
+        }
+
+        uint8 $c = $this->src->byte($this->at);
+
+        if ($c >= ZERO && $c <= NINE) {
+            usize $from = $this->at;
+
+            while ($this->at < $this->src->size() && in_number($this->src->byte($this->at))) {
+                $this->at = $this->at + 1;
+            }
+
+            string $part = $this->src->sub($from, $this->at - $from);
+
+            float64 $v = guard str::float($part) else {
+                return .error("bad number '{$part}'");
+            }
+
+            return .ok(.num($v));
+        }
+
+        $this->at = $this->at + 1;
+
+        return .ok(.op($c));
+    }
+}
+
+internal enum Expr
+{
+    case num(float64 $v);
+    indirect case bin(uint8 $op, Expr $l, Expr $r);
+    indirect case neg(Expr $e);
+}
+
+internal struct Parser
+{
+    public Lexer $lex;
+    public Tok $cur;
+
+    public function advance() : status<string>
+    {
+        Tok $t = try $this->lex->next();
+        $this->cur = mv $t;
+
+        return .ok;
+    }
+
+    public const function op() : uint8
+    {
+        return match ($this->cur) {
+            .op($c) => $c,
+            else => 0,
+        };
+    }
+
+    public function primary() : result<Expr, string>
+    {
+        const uint8 $c = $this->op();
+
+        if ($c == OPEN) {
+            try $this->advance();
+            Expr $e = try $this->sum();
+
+            if ($this->op() != CLOSE) {
+                return .error("expected ')'");
+            }
+
+            try $this->advance();
+
+            return .ok(mv $e);
+        }
+
+        if ($c == MINUS) {
+            try $this->advance();
+            Expr $e = try $this->primary();
+
+            return .ok(.neg(mv $e));
+        }
+
+        float64 $v = match ($this->cur) {
+            .num($n) => $n,
+            .op($x) => {
+                string $s = str::from($this->lex->at);
+                string $ch = '';
+                $ch->push($x);
+
+                return .error("unexpected '{$ch}' at {$s}");
+            },
+            .end => {
+                return .error('unexpected end');
+            },
+        };
+
+        try $this->advance();
+
+        return .ok(.num($v));
+    }
+
+    public function product() : result<Expr, string>
+    {
+        Expr $l = try $this->primary();
+
+        while ($this->op() == STAR || $this->op() == SLASH) {
+            uint8 $o = $this->op();
+            try $this->advance();
+            Expr $r = try $this->primary();
+            $l = .bin($o, mv $l, mv $r);
+        }
+
+        return .ok(mv $l);
+    }
+
+    public function sum() : result<Expr, string>
+    {
+        Expr $l = try $this->product();
+
+        while ($this->op() == PLUS || $this->op() == MINUS) {
+            uint8 $o = $this->op();
+            try $this->advance();
+            Expr $r = try $this->product();
+            $l = .bin($o, mv $l, mv $r);
+        }
+
+        return .ok(mv $l);
+    }
+}
+
+internal function eval(const Expr& $e) : result<float64, string>
+{
+    return match ($e) {
+        .num($v) => .ok($v),
+        .neg($i) => {
+            float64 $v = try eval($i);
+            return .ok(0.0 - $v);
+        },
+        .bin($op, $l, $r) => {
+            float64 $a = try eval($l);
+            float64 $b = try eval($r);
+
+            if ($op == PLUS) {
+                return .ok($a + $b);
+            }
+
+            if ($op == MINUS) {
+                return .ok($a - $b);
+            }
+
+            if ($op == STAR) {
+                return .ok($a * $b);
+            }
+
+            if ($b == 0.0) {
+                return .error('division by zero');
+            }
+
+            return .ok($a / $b);
+        },
+    };
+}
+
+internal function calc(string $src) : result<float64, string>
+{
+    Parser $p = Parser(Lexer($src, 0), .end);
+    try $p->advance();
+    Expr $e = try $p->sum();
+
+    return eval($e);
+}
+
+internal function say(string $src) : void
+{
+    $r = calc($src);
+
+    if ($r->failed()) {
+        echo "error: {$r->failure()}";
+        return;
+    }
+
+    float64 $v = $r->unwrap();
+    int64 $i = $v as int64;
+
+    if ($i as float64 == $v) {
+        echo $i;
+    }
+    else {
+        echo $v;
+    }
+}
+
+internal function run() : void
+{
+    say('2 + 3 * 4');
+    say('(2 + 3) * 4');
+    say('-(3 + 4)');
+    say('10 / 4');
+    say('2 *)');
+    say('1 / (3 - 3)');
+    say('(1 + 10) * (22 / 2)');
+}
+
+run();
+int64 $n0 = mem::live_allocations();
+echo "live {$n0}";

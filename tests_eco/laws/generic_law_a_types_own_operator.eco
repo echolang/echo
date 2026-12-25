@@ -1,0 +1,41 @@
+// an operator a type's own module declares is closed to every other one, so a generic body may be read
+// through it. not where the key is converted on the way: an operator over what was written is still anyone's.
+// nor where the type's module has a second one, or the operator is over somebody else's type
+
+struct Slot { public int32 $n; }
+
+struct Key
+{
+    public int32 $n;
+
+    #[implicit]
+    const function slot() : Slot { return Slot($this->n); }
+}
+
+struct Shelf<T> { public array<T> $items; }
+
+operator<T> (Shelf<T>& $s)[Slot $k] : T& { return &$s->items[0]; }
+
+operator<T> (Shelf<T>& $s)[usize $i] : T& { return &$s->items[$i]; }
+
+operator (Shelf<int32>& $s)[usize $i] : int32& { return &$s->items[0]; }
+
+operator<T> (array<T>& $a) == (int32 $n) : bool { return $a->count() == ($n as usize); }
+
+function at<T>(const array<T>& $a, int32 $i) : T { return $a[$i]; }
+law at::reads<T>(array<T> $a) where $a->count() > 2 => at<T>($a, 1) === $a[1];
+
+function added<T>(array<T> $a, T $x) : array<T> { $a[] = $x; return $a; }
+law added::grows<T>(array<T> $a, T $x) where $a->count() < 100 => added<T>($a, $x)->count() == $a->count() + 1;
+
+function named<T>(Shelf<T> $s, Slot $k) : T { return $s[$k]; }
+law named::first<T>(Shelf<T> $s, Slot $k) where $s->items->count() > 0 => named<T>($s, $k) === $s->items[0];
+
+function converted<T>(Shelf<T> $s, Key $k) : T { return $s[$k]; }
+law converted::first<T>(Shelf<T> $s, Key $k) where $s->items->count() > 0 => converted<T>($s, $k) === $s->items[0];
+
+function second<T>(Shelf<T> $s) : T { return $s[1 as usize]; }
+law second::reads<T>(Shelf<T> $s) where $s->items->count() > 1 => second<T>($s) === $s->items[1];
+
+function two<T>(array<T> $a) : bool { return $a == 2; }
+law two::counts<T>(array<T> $a) where $a->count() == 2 => two<T>($a);

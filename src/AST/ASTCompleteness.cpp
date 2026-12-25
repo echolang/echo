@@ -2,6 +2,8 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <unordered_map>
 #include <vector>
 
 namespace AST
@@ -60,7 +62,8 @@ namespace AST
                     "'{}' is an incomplete type, so it cannot be borrowed - a borrow names "
                     "storage Echo accounts for, and an incomplete type has none. Write "
                     "'ptr<{}>' for a C handle.",
-                    pointee.get_type_desciption(), pointee.get_type_desciption());
+                    pointee.get_type_desciption(), pointee.get_type_desciption()
+                );
             }
 
             return std::nullopt;
@@ -85,7 +88,8 @@ namespace AST
         return fmt::format(
             "'{}' is an incomplete type, so a value of it cannot exist - name it only as "
             "'ptr<{}>'.",
-            type.get_type_desciption(), type.get_type_desciption());
+            type.get_type_desciption(), type.get_type_desciption()
+        );
     }
 
     std::optional<std::string> incomplete_stride_refusal(const ValueType &pointer)
@@ -100,7 +104,8 @@ namespace AST
 
         return fmt::format(
             "cannot offset a pointer to incomplete type '{}' - the element size is not known",
-            pointer.pointee().get_type_desciption());
+            pointer.pointee().get_type_desciption()
+        );
     }
 };
 
@@ -166,7 +171,8 @@ namespace
                 "'{}' contains itself through '{}' - a case payload is stored inline, so a cycle "
                 "has no size. Write 'indirect case' for a heap payload.",
                 named.get_type_desciption(),
-                closing.get_type_desciption());
+                closing.get_type_desciption()
+            );
         }
 
         return fmt::format(
@@ -174,7 +180,8 @@ namespace
             "has no size. Use a class, or 'ptr<{}>'.",
             named.get_type_desciption(),
             closing.get_type_desciption(),
-            named.get_type_desciption());
+            named.get_type_desciption()
+        );
     }
 
     std::optional<std::string> walk_layout(
@@ -237,9 +244,235 @@ namespace
     }
 };
 
+namespace
+{
+    // the layouts a walk is inside of, innermost first
+    struct LayoutStep
+    {
+        const AST::ComplexType *layout = nullptr;
+        const LayoutStep *outer = nullptr;
+    };
+
+    bool is_inside(const LayoutStep *inside, const AST::ComplexType *layout)
+    {
+        for (; inside != nullptr; inside = inside->outer) {
+            if (inside->layout == layout) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // walk_layout without the sentence, and without an allocation: nearly every type asked about has no cycle
+    bool walks_into_itself(const AST::ValueType &type, const LayoutStep *inside)
+    {
+        if (type.is_inline_array()) {
+            return walks_into_itself(type.array_element(), inside);
+        }
+
+        if (type.is_wrapped_optional()) {
+            return walks_into_itself(type.optional_payload(), inside);
+        }
+
+        if (!type.has_complex_type() || type.is_class() || type.is_interface() || !type.has_property_layout()) {
+            return false;
+        }
+
+        const AST::ComplexType *layout = type.get_complex_type();
+
+        if (layout == nullptr || layout->is_known_finite()) {
+            return false;
+        }
+
+        if (is_inside(inside, layout)) {
+            return true;
+        }
+
+        const LayoutStep step { layout, inside };
+
+        for (size_t i = 0; i < layout->property_count(); i++) {
+            if (!layout->property_is_heap_payload(i) && walks_into_itself(layout->get_property_type(i), &step)) {
+                return true;
+            }
+        }
+
+        layout->note_finite();
+        return false;
+    }
+};
+
+bool AST::has_layout_cycle(const ValueType &type)
+{
+    return walks_into_itself(type, nullptr);
+}
+
 std::optional<std::string> AST::layout_cycle_refusal(const ValueType &type)
 {
+    if (!has_layout_cycle(type)) {
+        return std::nullopt;
+    }
+
     std::vector<ValueType> path;
 
     return walk_layout(type, path);
+}
+
+namespace
+{
+    // types past this many are a family that grows without end, which nothing here decides
+    constexpr size_t k_needed_types = 4096;
+
+    // the layout a value of this type cannot be made without a value of. null for one that may hold none
+    const AST::ComplexType *needed_layout(const AST::ValueType &type)
+    {
+        if (type.is_unknown() || type.is_type_param() || type.is_nullable() || type.is_wrapped_optional()) {
+            return nullptr;
+        }
+
+        if (type.is_inline_array()) {
+            return type.bound_array_length().value_or(0) == 0 ? nullptr : needed_layout(type.array_element());
+        }
+
+        return type.is_struct() || type.is_enum() ? type.get_complex_type() : nullptr;
+    }
+
+    // what each way to make a value of this layout needs: one way for a struct, one for each case of an enum
+    std::vector<std::vector<const AST::ComplexType *>> ways_to_make(const AST::ComplexType &layout)
+    {
+        std::vector<std::vector<const AST::ComplexType *>> ways;
+
+        const auto add_way = [&](size_t first, size_t count) {
+            std::vector<const AST::ComplexType *> needs;
+
+            for (size_t i = first; i < first + count; i++) {
+                if (const AST::ComplexType *needed = needed_layout(layout.get_property_type(i))) {
+                    needs.push_back(needed);
+                }
+            }
+
+            ways.push_back(std::move(needs));
+        };
+
+        if (layout.kind != AST::ComplexTypeKind::t_enum) {
+            add_way(0, layout.property_count());
+            return ways;
+        }
+
+        for (const AST::ComplexType::EnumCase &entry : layout.enum_cases()) {
+            add_way(entry.first_payload_property, entry.payload_field_count);
+        }
+
+        // one with no case is a name for something else, never a circle
+        if (ways.empty()) {
+            ways.emplace_back();
+        }
+
+        return ways;
+    }
+};
+
+std::optional<std::string> AST::no_value_refusal(const ValueType &type)
+{
+    if (!type.is_enum()) {
+        return std::nullopt;
+    }
+
+    const ComplexType *asked = type.get_complex_type();
+    std::vector<const ComplexType *> reached { asked };
+    std::unordered_map<const ComplexType *, std::vector<std::vector<const ComplexType *>>> ways;
+    bool comes_back = false;
+
+    for (size_t i = 0; i < reached.size(); i++) {
+        if (reached.size() > k_needed_types) {
+            return std::nullopt;
+        }
+
+        const auto &made = ways[reached[i]] = ways_to_make(*reached[i]);
+
+        // most enums have a case that needs nothing
+        if (i == 0 && std::ranges::any_of(made, [](const auto &way) { return way.empty(); })) {
+            return std::nullopt;
+        }
+
+        for (const auto &way : made) {
+            for (const ComplexType *needed : way) {
+                // inside a template it is named at its own parameters, a type of its own
+                comes_back = comes_back || needed->template_or_self() == asked->template_or_self();
+
+                if (std::ranges::find(reached, needed) == reached.end()) {
+                    reached.push_back(needed);
+                }
+            }
+        }
+    }
+
+    // a type can be made once one way to make it needs only types that can
+    std::unordered_set<const ComplexType *> made;
+
+    for (bool found = true; found;) {
+        found = false;
+
+        for (const ComplexType *layout : reached) {
+            if (made.contains(layout)) {
+                continue;
+            }
+
+            const bool possible = std::ranges::any_of(ways.at(layout), [&](const auto &way) {
+                return std::ranges::all_of(way, [&](const ComplexType *needed) { return made.contains(needed); });
+            });
+
+            if (possible) {
+                made.insert(layout);
+                found = true;
+            }
+        }
+    }
+
+    // one that only holds such a type is not the one to change
+    if (made.contains(asked) || !comes_back) {
+        return std::nullopt;
+    }
+
+    return fmt::format(
+        "no value of '{0}' can exist: every case of it needs a value of '{0}' first. Add a case that needs "
+        "none, or hold a '{0}?'.",
+        type.get_type_desciption()
+    );
+}
+
+std::optional<AST::ValueType> AST::oversized_array_in(const AST::ValueType &type, std::unordered_set<const AST::ComplexType *> &clean)
+{
+    if (type.is_pointer()) {
+        return oversized_array_in(type.pointee(), clean);
+    }
+
+    if (type.is_weak()) {
+        return oversized_array_in(type.weak_target(), clean);
+    }
+
+    if (type.is_inline_array()) {
+        const std::optional<uint64_t> length = type.bound_array_length();
+        const uint64_t half = uint64_t(1) << (get_integer_size(ValueTypePrimitive::t_usize).bit_width() - 1);
+
+        return length.has_value() && *length >= half ? std::optional(type) : oversized_array_in(type.array_element(), clean);
+    }
+
+    const ComplexType *complex = type.has_complex_type() ? type.get_complex_type() : nullptr;
+
+    if (complex == nullptr || !clean.insert(complex).second) {
+        return std::nullopt;
+    }
+
+    std::optional<ValueType> found;
+
+    for (size_t i = 0; i < complex->instantiation_args.size() && !found.has_value(); i++) {
+        found = oversized_array_in(complex->instantiation_args[i], clean);
+    }
+
+    for (size_t i = 0; i < complex->property_count() && !found.has_value(); i++) {
+        found = oversized_array_in(complex->get_property_type(i), clean);
+    }
+
+    return found;
 }

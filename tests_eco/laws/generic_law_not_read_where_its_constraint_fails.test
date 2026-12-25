@@ -1,0 +1,32 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+refuted  main/generic_law_not_read_where_its_constraint_fails.eco::either::not_below
+proven  main/generic_law_not_read_where_its_constraint_fails.eco::Odd::irreflexive
+refuted  main/generic_law_not_read_where_its_constraint_fails.eco::Odd::transitive
+proven  main/generic_law_not_read_where_its_constraint_fails.eco::pick::not_below  (not of Odd, which waives 'transitive')
+2 laws proven, 2 not proven
+[error] LawRefuted  generic_law_not_read_where_its_constraint_fails.eco:22:8
+
+  The law 'Odd::transitive' is false.
+
+  21 | 
+  22 | struct Odd : contract::comparable<Odd>
+     :        ^^^
+  23 | {
+
+  note: it fails for $a = Odd(0), $b = Odd(1), $c = Odd(0)
+
+[error] LawRefuted  generic_law_not_read_where_its_constraint_fails.eco:39:5
+
+  The law 'either::not_below' is false.
+
+  38 | 
+  39 | law either::not_below(Odd $a, Odd $b) => !(either($a, $b) < $a);
+     :     ^^^^^^
+  40 | 
+
+  note: it fails for $a = Odd(1), $b = Odd(0)
+
+2 errors, nothing was compiled.

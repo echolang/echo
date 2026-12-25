@@ -1,0 +1,20 @@
+// a loop stepping by 3, its invariant over `% 3` and `/ 3`: that `i + 3` stays inside the sort is
+// the rounding `i % 3 == 0` gives, a cut the linear rule makes rather than a bit-blast of each guard
+
+function groups(usize $n) : usize
+{
+    usize $i = 0;
+    usize $c = 0;
+
+    while ($i + 3 <= $n) {
+        law::invariant($n < 0x1000000000000000 && $i <= $n && $i % 3 == 0 && $c == $i / 3 * 4);
+        $c = $c + 4;
+        $i = $i + 3;
+    }
+
+    return $c;
+}
+
+law groups::count(usize $n) where $n < 0x1000000000000000 => groups($n) == $n / 3 * 4;
+
+law groups::rounded_up(usize $n) where $n < 0x1000000000000000 => groups($n) <= ($n + 2) / 3 * 4;

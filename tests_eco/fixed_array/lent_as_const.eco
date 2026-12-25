@@ -1,0 +1,6 @@
+// a `T[N]` goes into a `const T[N]&`
+function su(const int32[3]& $a) : int32 { return $a[0] + $a[1]; }
+
+int32[3] $a = [1, 2, 3];
+echo su($a);
+echo mem::live_allocations();

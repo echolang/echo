@@ -1,6 +1,6 @@
 // a law reads a modelled container through its model and never through its body, so only the
-// standard library may give a type one: a program naming a `law::` model is refused
-struct bag : law::fixed_sequence
+// standard library may give a type one, and its `law::` interfaces are nobody else's to name
+struct bag : law::fixed_sequence<int32>
 {
     int32 $n;
 
@@ -8,11 +8,8 @@ struct bag : law::fixed_sequence
     {
         return 3;
     }
-
-    const function empty() : bool
-    {
-        return false;
-    }
 }
+
+axiom bag : law::fixed_sequence<int32>;
 
 law bag::count::is_three(bag $b) => $b->count() == 3;

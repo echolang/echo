@@ -1,0 +1,22 @@
+// a borrow cast to a borrow of the same owner names the same storage, with no copy between
+
+struct Named
+{
+    public int32 $n;
+    public array<int32> $l;
+}
+
+function sum(const Named& $y) : int32 { return $y->n + $y->l[0]; }
+
+function twice(int32 $k) : int32
+{
+    Named $c = Named($k, [1]);
+    Named& $z = $c;
+    $before = sum($z as const Named&);
+    $w = $z as Named&;
+    $w->n = $before;
+    return $c->n;
+}
+
+echo twice(4);
+echo sum(Named(1, [2]));

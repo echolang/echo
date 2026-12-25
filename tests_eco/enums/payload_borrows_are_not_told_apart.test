@@ -1,0 +1,20 @@
+mode: build
+
+--- OUT --->
+1
+2
+2.000000
+--- UNIT_IR --->
+# the reload after the float store is the whole assertion
+CHECK: @_borrowedZZ
+CHECK: store i32 1
+CHECK: store float 2
+CHECK: load i32
+CHECK: ret i32 %
+
+# the length is read once
+CHECK: @_elementZZ
+CHECK: load i64
+CHECK: store i32 1
+CHECK-NOT: load i64
+CHECK: ret i64 %

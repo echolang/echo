@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_contract_read_where_a_body_calls.eco::pad::block
+proven  main/a_contract_read_where_a_body_calls.eco::wrap::block
+2 laws proven

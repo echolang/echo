@@ -1,0 +1,22 @@
+expect: fail
+
+--- OUT --->
+[error] UseAfterMove  method_of_what_lost_a_part.eco:8:10
+
+  '$p' has been moved out of.
+
+  7 |     $q = mv $p->foot;
+  8 |     echo $p->me()->head;
+    :          ^^
+  9 | }
+
+[error] UseAfterMove  method_of_what_lost_a_part.eco:14:10
+
+  '$b' has been moved out of.
+
+  13 |     $q = mv $b->page->foot;
+  14 |     echo $b->first()->head;
+     :          ^^
+  15 |     echo $b->page->head;
+
+2 errors, nothing was compiled.

@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_callee_stores_a_view_of_its_local.eco::reuse::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_callee_stores_a_view_of_its_local.eco:26:5
+
+  The law 'reuse::first' cannot be checked: it reaches the end of '$t' while '$h', which names its storage, is read after it, which a law would read as what it named before in 'bad'.
+
+  25 | 
+  26 | law reuse::first() => reuse() == 97;
+     :     ^^^^^
+  27 | 
+
+   8 | {
+   9 |     string $t;
+     :            --- reached here
+  10 | 
+
+1 error, nothing was compiled.

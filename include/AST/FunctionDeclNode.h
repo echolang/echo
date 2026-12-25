@@ -296,8 +296,18 @@ namespace AST
         FunctionDeclNode *proof_decl = nullptr;
         FunctionDeclNode *proven_law = nullptr;
 
-        // the interface a law is declared in, or the type a conformer wrote this proof in
+        // the interface a law is declared in, the struct whose invariant it is, or the type a conformer
+        // wrote this proof in
         ComplexType *law_owner = nullptr;
+
+        // a law the prover mints for a type's invariant: the invariant it is owed for, and the function
+        // that owes it, null for the zero value a declaration with no initializer holds
+        FunctionDeclNode *owed_invariant = nullptr;
+        FunctionDeclNode *invariant_producer = nullptr;
+
+        // a law the prover mints for a type a generic law is read at: this answer of its has a value
+        // wherever it is handed one, as the carrier's answer the generic law read does
+        FunctionDeclNode *owed_total = nullptr;
 
         // a law's `verifies` clause, as written: the functions whose bodies it verifies. everything
         // else it reaches is its specification. AST::resolve_law_targets is the reader
@@ -399,6 +409,11 @@ namespace AST
             return template_ref != nullptr;
         }
 
+        // an instance's template, anything else itself, as ComplexType::template_or_self
+        const FunctionDeclNode *template_or_self() const {
+            return template_ref != nullptr ? template_ref : this;
+        }
+
         // interned instances of this template, filled by Monomorphizer::get_or_create_function_instance.
         // a vtable slot is not a call site, so AST::interface_implementations looks the instance up
         // here rather than waiting for a call to mint it. empty on an instance - clone clears it,
@@ -464,6 +479,30 @@ namespace AST
         // `#[echoc::cold]`: never inlined, laid out away from hot code. see AST::compiler_attribute::cold
         bool is_cold = false;
 
+        // `unsafe function`: its caller promises something the compiler cannot check, so a call and a `&name`
+        // sit in `unsafe`. says nothing of the body, and is no part of the signature
+        bool is_unsafe = false;
+
+        // a law written `axiom`, accepted without proof: AST::law_is_axiom
+        bool is_axiom = false;
+
+        // `#[echoc::element]`: answers a borrow into a container's own block. see AST::compiler_attribute::element.
+        // never read on its own: AST::hands_out_element is the question
+        bool is_marked_element = false;
+
+        // what AST::hands_out_element read off the settled body, kept because codegen asks per access
+        mutable std::optional<bool> element_answer;
+
+        // `law function`: written for laws, never emitted. only a law, a proof, another one or a `law::` step calls it
+        bool is_specification = false;
+
+        // a law carrier's answer to one requirement of its parameter's constraint: no body, so a law reads
+        // it as a function it knows only through the constraint's laws. AST::law_carrier_of mints it
+        bool answers_for_carrier = false;
+
+        // the requirement such an answer stands for, whose interface may say where it is answered
+        const FunctionDeclNode *answered_requirement = nullptr;
+
         // `#[deprecated]` / `#[deprecated: "std::fs::readfile"]`. TypeChecker warns at each call.
         // engaged empty is the bare form; a non-empty string is the replacement. stored rather than
         // re-read off the attribute so an instance still warns
@@ -492,6 +531,10 @@ namespace AST
         // **no semantic pass walks this body this build** - AST::body_is_dormant. written once, before
         // the passes, by AST::mark_dormant_bodies; a clone resets it
         bool body_dormant = false;
+
+        // the image of a framework no law of this run may look into defines it. AST::UnseenCode is the one
+        // writer, and took `body` away with it
+        bool body_unseen = false;
 
         // `$this` paths this method moved and did not fill. empty after t_owned is a getter.
         // a clone resets it with region_state. BodyPending waits on t_owned for a method body

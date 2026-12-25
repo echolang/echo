@@ -38,6 +38,9 @@ namespace Compiler::LLVM
         // load-and-branch that would have been written by hand
         llvm::Value *gen_address(AST::StaticPropertyExprNode &node);
 
+        // ends what the initializer of `node` wrote into it before its value was there. `end` tears it down
+        void gen_end_of_written(AST::StaticPropertyExprNode &node, AST::FunctionDeclNode &end);
+
         // the teardown walk from `main`'s epilogue. always emitted: a static only a dependency
         // pushed still has to run, and a null head is one load at exit
         void gen_teardown();
@@ -66,6 +69,9 @@ namespace Compiler::LLVM
         // program, linkonce_odr. a row without OS threads is a load/store instead.
         // the fast path stays an acquire load in `<sym>.init` when there are threads
         llvm::Function *once_helper();
+
+        // is any byte of a static set. one function for the program, linkonce_odr
+        llvm::Function *written_helper();
 
         // the self-guarding init function, emitted on first reference in this unit. **the guard is
         // stored before the body runs**, which is also the recursion answer: a static whose initializer

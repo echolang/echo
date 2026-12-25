@@ -23,7 +23,8 @@ using EchoTests::type_named;
 TEST_CASE("an access effect is read off the parameter it was written on", "[access]")
 {
     auto bundle = EchoTests::tests_make_parsed_bundle(
-        "function kernel(read int32& $src, inout int32& $dst, out int32& $slot) : void {}\n");
+        "function kernel(read int32& $src, inout int32& $dst, out int32& $slot) : void {}\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -48,12 +49,14 @@ TEST_CASE("`read T&` collides with `const T&` and not with `T&`", "[access]")
 {
     auto with_const = EchoTests::tests_make_parsed_bundle(
         "function g(read int32& $x) : void {}\n"
-        "function g(const int32& $x) : void {}\n");
+        "function g(const int32& $x) : void {}\n"
+    );
     REQUIRE(with_const->collector.has_critical_issues());
 
     auto with_mutable = EchoTests::tests_make_parsed_bundle(
         "function g(read int32& $x) : void {}\n"
-        "function g(int32& $x) : void {}\n");
+        "function g(int32& $x) : void {}\n"
+    );
     REQUIRE_FALSE(with_mutable->collector.has_critical_issues());
 }
 
@@ -62,7 +65,8 @@ TEST_CASE("a parameter with no effect written takes none", "[access]")
     // the migration boundary: an ordinary borrow is an address and says nothing, so nothing that
     // reads these answers may refuse a program that was legal before
     auto bundle = EchoTests::tests_make_parsed_bundle(
-        "function swap(int32& $a, int32& $b) : void {}\n");
+        "function swap(int32& $a, int32& $b) : void {}\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -80,7 +84,8 @@ TEST_CASE("`mv` is the take effect under its own name", "[access]")
     // carries both flags must not read as two different accesses depending on who asks
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "struct Bag { int32 $v; }\n"
-        "function consume(mv Bag $b) : void {}\n");
+        "function consume(mv Bag $b) : void {}\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -104,7 +109,8 @@ TEST_CASE("a receiver's effect is what kind of member it belongs to", "[access]"
         "    destructor() {}\n"
         "    function set(int32 $x) : void { $this->v = $x; }\n"
         "    const function get() : int32 { return $this->v; }\n"
-        "}\n");
+        "}\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -143,7 +149,8 @@ TEST_CASE("an effect keyword before a `$name` is a type", "[access]")
     // before the effect existed still means what it meant
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "struct out { int32 $v; }\n"
-        "function takes(out $o) : int32 { return $o->v; }\n");
+        "function takes(out $o) : int32 { return $o->v; }\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -165,7 +172,8 @@ TEST_CASE("a const borrow is a read, and a plain borrow is nothing", "[access]")
     // one can never on its own refuse anything. exclusivity is always written or a receiver
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "struct Bag { int32 $v; }\n"
-        "function reads(const Bag& $a, Bag& $b) : void {}\n");
+        "function reads(const Bag& $a, Bag& $b) : void {}\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -179,7 +187,8 @@ TEST_CASE("a const borrow is a read, and a plain borrow is nothing", "[access]")
     // a by-value `const int32` copies and reaches none of the caller's storage, so it is not a read
     // of anything
     auto by_value = EchoTests::tests_make_parsed_bundle(
-        "function counts(const int32 $n) : void {}\n");
+        "function counts(const int32 $n) : void {}\n"
+    );
     auto &m2 = by_value->modules.find_module("test");
     auto counts = decls_named(m2, "counts");
     REQUIRE(counts.size() == 1);
@@ -252,6 +261,25 @@ TEST_CASE("distinct fields and folded indices are disjoint, dynamic ones are not
     REQUIRE(path_overlap(left, slot0) == Overlap::t_unknown);
 }
 
+TEST_CASE("the payloads of two cases of an enum share their bytes", "[access]")
+{
+    auto bundle = EchoTests::tests_make_parsed_bundle(
+        "enum Either { case left(int32 $v, int32 $w); case right(int32 $v); }\n"
+        "struct Pair { public int32 $a; public int32 $b; }\n"
+    );
+
+    REQUIRE_FALSE(bundle->collector.has_critical_issues());
+
+    auto &m = bundle->modules.find_module("test");
+    const ValueType either = type_named(m, "Either")->value_type();
+    const ValueType pair = type_named(m, "Pair")->value_type();
+
+    REQUIRE(fields_share_bytes(either, enum_payload_property_name(0, "v"), enum_payload_property_name(1, "v")));
+    REQUIRE_FALSE(fields_share_bytes(either, enum_payload_property_name(0, "v"), enum_payload_property_name(0, "w")));
+    REQUIRE_FALSE(fields_share_bytes(pair, "a", "b"));
+    REQUIRE(fields_share_bytes(ValueType::make_unknown(), enum_payload_property_name(0, "v"), enum_payload_property_name(1, "v")));
+}
+
 TEST_CASE("a root that only holds an address may name anything", "[access]")
 {
     // **the exception that keeps this honest at a body boundary.** inside `extend`, `$this` and
@@ -260,7 +288,8 @@ TEST_CASE("a root that only holds an address may name anything", "[access]")
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "struct Bag { int32 $v; }\n"
         "class Cls { int32 $v; }\n"
-        "function f(Bag $owned, Bag& $borrowed, Cls $handle, ptr<Bag> $raw) : void {}\n");
+        "function f(Bag $owned, Bag& $borrowed, Cls $handle, ptr<Bag> $raw) : void {}\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -291,14 +320,16 @@ TEST_CASE("a T[N] index is an element projection, so two inout borrows of one sl
     auto conflict = EchoTests::tests_make_parsed_bundle(
         "function poke(inout int32& $a, inout int32& $b) : void {}\n"
         "int32[4] $xs;\n"
-        "poke(&$xs[0], &$xs[0]);\n");
+        "poke(&$xs[0], &$xs[0]);\n"
+    );
 
     REQUIRE(EchoTests::has_issue_containing(*conflict, "same storage"));
 
     auto distinct = EchoTests::tests_make_parsed_bundle(
         "function poke(inout int32& $a, inout int32& $b) : void {}\n"
         "int32[4] $xs;\n"
-        "poke(&$xs[0], &$xs[1]);\n");
+        "poke(&$xs[0], &$xs[1]);\n"
+    );
 
     REQUIRE_FALSE(distinct->collector.has_critical_issues());
 }
@@ -328,7 +359,8 @@ TEST_CASE("an effect survives being cloned into an instantiation", "[access]")
     // leaving a generic kernel with no effects and its concrete twin with all of them
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "function kernel<T>(read T& $src, inout T& $dst) : void {}\n"
-        "function main() : void { int32 $a = 1; int32 $b = 2; kernel<int32>(&$a, &$b); }\n");
+        "function main() : void { int32 $a = 1; int32 $b = 2; kernel<int32>(&$a, &$b); }\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 
@@ -360,15 +392,19 @@ TEST_CASE("a borrow out of raw storage needs the word, and a block is what gives
 
     // `&$p:$[0]` offsets a raw address and borrows the result - the promotion, said the shortest way
     auto refused = EchoTests::tests_make_parsed_bundle(
-        raw + "int32& $r = &$p:$[0];\necho $r;\n");
+        raw + "int32& $r = &$p:$[0];\necho $r;\n"
+    );
 
     REQUIRE(EchoTests::has_issue_containing(
-        *refused, "cannot form 'int32&' from a raw address outside an 'unsafe' block"));
+        *refused,
+        "cannot form 'int32&' from a raw address outside an 'unsafe' block"
+    ));
 
     // the same expression, discharged. nothing about the tree changes - the word is a permission, not
     // a lowering
     auto allowed = EchoTests::tests_make_parsed_bundle(
-        raw + "unsafe { int32& $r = &$p:$[0]; echo $r; }\n");
+        raw + "unsafe { int32& $r = &$p:$[0]; echo $r; }\n"
+    );
 
     REQUIRE_FALSE(allowed->collector.has_critical_issues());
 
@@ -378,10 +414,13 @@ TEST_CASE("a borrow out of raw storage needs the word, and a block is what gives
     auto nested = EchoTests::tests_make_parsed_bundle(
         "unsafe {\n"
         "    function first(ptr<int32> $q) : int32& { return &$q:$[0]; }\n"
-        "}\n");
+        "}\n"
+    );
 
     REQUIRE(EchoTests::has_issue_containing(
-        *nested, "cannot form 'int32&' from a raw address outside an 'unsafe' block"));
+        *nested,
+        "cannot form 'int32&' from a raw address outside an 'unsafe' block"
+    ));
 }
 
 TEST_CASE("the address of a pointer local is not a promotion", "[access]")
@@ -393,7 +432,8 @@ TEST_CASE("the address of a pointer local is not a promotion", "[access]")
     auto bundle = EchoTests::tests_make_parsed_bundle(
         "$n = 1;\n"
         "ptr<int32> $p = &$n;\n"
-        "ptr<ptr<int32>> $pp = &$p;\n");
+        "ptr<ptr<int32>> $pp = &$p;\n"
+    );
 
     REQUIRE_FALSE(bundle->collector.has_critical_issues());
 

@@ -198,6 +198,12 @@ namespace Compiler::LLVM
         // not even the condition, which is what CompilerOptions::assertions_enabled decides
         void gen_assert_builtin(AST::FunctionCallExprNode &node, const char *headline);
 
+        // an invariant's conjuncts up to the first that calls a `law function`, each as an assert
+        void gen_invariant_builtin(AST::FunctionCallExprNode &node);
+
+        // stop with `headline` where `condition` is false, reported at `node`
+        void gen_check(AST::FunctionCallExprNode &node, AST::ExprNode &condition, const char *headline);
+
         // `ref_count<T>(T& $handle)` and `weak_count<T>(T& $handle)`. the builtins that are both generic
         // and take an argument, so they share neither family's shape - see AST::BuiltinKind::t_ref_count.
         // one arm for both because they differ only in which header word they load

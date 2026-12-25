@@ -1,0 +1,17 @@
+// the same rival, in a program that never calls less at Foo: the law claims every type its constraint
+// admits, so a generic operator that could take Foo's over keeps it unproven all the same
+
+interface special<S> { const function tag() : int32; }
+
+struct Foo : contract::comparable<Foo>, special<Foo>
+{
+    public int32 $v;
+    public const function tag() : int32 { return 1; }
+}
+
+operator (const Foo& $a) < (const Foo& $b) : bool { return $a->v < $b->v; }
+operator<U: special<U>>(U& $a) < (U& $b) : bool { return true; }
+
+function less<T: contract::comparable<T>>(T $a, T $b) : bool { return $a < $b; }
+
+law less::irreflexive<T: contract::comparable<T>>(T $a) => !less<T>($a, $a);

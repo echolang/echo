@@ -1,0 +1,79 @@
+// a cast makes a value, so what it read is no part of what a sibling gives away
+
+enum Level : int32 { case low = 3; case high = 9; }
+
+interface Named { const function tell() : string; }
+
+class Badge : Named
+{
+    public string $name;
+
+    const function tell() : string
+    {
+        return "badge {$this->name}";
+    }
+}
+
+struct Label
+{
+    public string $text;
+
+    #[implicit]
+    const function plain() : string::view
+    {
+        return $this->text->view();
+    }
+}
+
+struct Part
+{
+    public array<int32> $sizes;
+    public Level $level;
+    public Badge $badge;
+    public Label $label;
+    public string $name;
+}
+
+function part() : Part
+{
+    return Part([1, 6], .high, Badge("one, long enough for the heap"), Label("a label, long enough for the heap"), "e");
+}
+
+function take(Part $p) : string
+{
+    return $p->name;
+}
+
+function number(const int64& $n, const string& $s) : string
+{
+    return "{$n} {$s}";
+}
+
+function named(const Named& $n, const string& $s) : string
+{
+    $t = $n->tell();
+    return "{$t} {$s}";
+}
+
+function seen(string::view $v, const string& $s) : string
+{
+    return "{$v} {$s}";
+}
+
+function run() : void
+{
+    $a = part();
+    echo number($a->sizes[1] as int64, take(mv $a));
+
+    $b = part();
+    echo number($b->level->value() as int64, take(mv $b));
+
+    $c = part();
+    echo named($c->badge as Named, take(mv $c));
+
+    $d = part();
+    echo seen($d->label, take(mv $d));
+}
+
+run();
+echo mem::live_allocations();

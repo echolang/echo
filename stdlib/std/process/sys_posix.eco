@@ -16,6 +16,7 @@
 namespace std::process;
 
 use std::io::ioerror;
+use std::io::os_handle;
 
 #[if: family != windows]
 
@@ -320,7 +321,7 @@ private function finish_spawn(spawn_scratch& $s, int32 $pid, bool $grouped) : ch
 
     $s->handed_over = true;
 
-    return child($pid, ptr<uint8>(null), ptr<uint8>(null), $grouped, $stdin, $stdout, $stderr);
+    return child($pid, ptr<os_handle>(null), ptr<os_handle>(null), $grouped, $stdin, $stdout, $stderr);
 }
 
 #[if: family == darwin]
@@ -461,7 +462,7 @@ internal function sys_spawn(const prepared& $p, stdio $in, stdio $out, stdio $er
 #[end]
 }
 
-internal function sys_wait(int32 $pid, ptr<uint8> $process, bool $block) : result<exit_status?, ioerror>
+internal function sys_wait(int32 $pid, ptr<os_handle> $process, bool $block) : result<exit_status?, ioerror>
 {
     int32 $options = WNOHANG;
 
@@ -489,15 +490,15 @@ internal function sys_wait(int32 $pid, ptr<uint8> $process, bool $block) : resul
     }
 }
 
-internal function sys_kill(int32 $pid, ptr<uint8> $process) : status<ioerror>
+internal function sys_kill(int32 $pid, ptr<os_handle> $process) : status<ioerror>
 {
     return signal_pid($pid, false, SIGKILL);
 }
 
 internal function sys_stop(
     int32 $pid,
-    ptr<uint8> $process,
-    ptr<uint8> $job,
+    ptr<os_handle> $process,
+    ptr<os_handle> $job,
     bool $grouped,
     std::time::duration $grace
 ) : result<exit_status, ioerror>
@@ -562,7 +563,7 @@ private function signal_pid(int32 $pid, bool $grouped, int32 $sig) : status<ioer
     return .ok;
 }
 
-private function reap(int32 $pid, ptr<uint8> $process) : result<exit_status, ioerror>
+private function reap(int32 $pid, ptr<os_handle> $process) : result<exit_status, ioerror>
 {
     exit_status? $now = guard sys_wait($pid, $process, true) else ($e) {
         return .error($e);
@@ -575,7 +576,7 @@ private function reap(int32 $pid, ptr<uint8> $process) : result<exit_status, ioe
     return .ok($done);
 }
 
-internal function sys_release(ptr<uint8> $process, ptr<uint8> $job) : void
+internal function sys_release(ptr<os_handle> $process, ptr<os_handle> $job) : void
 {
 }
 

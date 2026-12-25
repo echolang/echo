@@ -148,10 +148,19 @@ namespace
         {
             if (!_syntactic) {
                 check_type(node.result_type(), node.token_function_name);
-                check_callee(node);
+                check_callee(node.decl, node.token_function_name);
             }
 
             AST::RecursiveVisitor::visitFunctionCallExpr(node);
+        }
+
+        void visit_function_ref_expr(AST::FunctionRefExprNode &node) override
+        {
+            if (!_syntactic) {
+                check_callee(node.decl, node.token_name);
+            }
+
+            AST::RecursiveVisitor::visit_function_ref_expr(node);
         }
 
         void visitMemberAccess(AST::MemberAccessNode &node) override
@@ -188,10 +197,8 @@ namespace
         }
 
         // a call into the image: a later version still has to define that symbol
-        void check_callee(AST::FunctionCallExprNode &node)
+        void check_callee(const AST::FunctionDeclNode *callee, const TokenReference &at)
         {
-            const AST::FunctionDeclNode *callee = node.decl;
-
             if (callee == nullptr || callee->is_closure || callee->has_synthesized_body()
                 || AST::function_emission_kind(callee) != AST::FunctionEmission::t_module_local) {
                 return;
@@ -203,7 +210,7 @@ namespace
                 return;
             }
 
-            refuse(node.token_function_name, fmt::format(
+            refuse(at, fmt::format(
                 "it calls '{}', which is not public: a later version may change or remove it. Make '{}' "
                 "public, or keep the body in the framework: an ordinary function, not generic and not "
                 "'#[inline]'.",
@@ -432,7 +439,7 @@ void AST::check_framework_surface(Module &module, Collector &collector)
 
 bool AST::is_spi(const FunctionDeclNode &fn)
 {
-    const FunctionDeclNode &declared = fn.template_ref != nullptr ? *fn.template_ref : fn;
+    const FunctionDeclNode &declared = *fn.template_or_self();
     const ComplexType *owner = enclosing_type_of(declared);
     return declared.is_spi || (owner != nullptr && owner->template_or_self()->is_spi);
 }

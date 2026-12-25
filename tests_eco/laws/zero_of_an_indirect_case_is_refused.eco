@@ -1,0 +1,25 @@
+// zero storage of an enum whose discriminant-0 case is `indirect` holds no payload cell, so no
+// law and no program reads one there
+enum Tree
+{
+    indirect case node(int32 $v, int32 $w);
+    case leaf;
+}
+
+struct Holder
+{
+    public Tree $t;
+}
+
+function zv() : int32
+{
+    Holder $h;
+    return match ($h->t) {
+        .node($v, $w) => $v + 7,
+        .leaf => 1,
+    };
+}
+
+law zv::seven() => zv() == 7;
+
+echo zv();

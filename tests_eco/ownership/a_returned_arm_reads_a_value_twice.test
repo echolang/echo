@@ -1,0 +1,7 @@
+flags: --track-allocations
+
+--- OUT --->
+text 7
+1
+0
+0

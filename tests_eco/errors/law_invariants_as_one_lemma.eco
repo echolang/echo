@@ -1,0 +1,39 @@
+// `laws/staged_invariants` with its two invariants written as one: the lemma for both is searched for
+// as one induction, whose rounds show the next round's invariants without splitting a case, and the
+// count needs one
+
+function links(const string& $raw) : usize
+{
+    usize $i = 0;
+    usize $c = 0;
+
+    while ($i != $raw->size()) {
+        law::invariant($i <= $raw->size() && $c == between($raw->sub(0, $i)));
+        $c = $c + after_first($i);
+        $i = $i + 1;
+    }
+
+    return $c;
+}
+
+// 1 for every byte but the first
+function after_first(usize $i) : usize
+{
+    if ($i > 0) {
+        return 1;
+    }
+
+    return 0;
+}
+
+// how many gaps lie between the bytes of `$s`, read from the last byte back
+law function between(string::view $s) : usize
+{
+    if ($s->size < 2) {
+        return 0;
+    }
+
+    return between($s->sub(0, $s->size - 1)) + 1;
+}
+
+law links::counts_gaps(string $raw) => links($raw) == between($raw->view());

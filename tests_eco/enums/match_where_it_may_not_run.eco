@@ -1,0 +1,87 @@
+// a match standing where it may not run ends the subject it made, and none it never made
+enum shape
+{
+    case dot(int32 $v);
+    case text(int32 $v, string $w);
+}
+
+function make(int32 $n) : shape
+{
+    if ($n > 5) {
+        return shape::text($n, str::repeat("x", 40));
+    }
+
+    return shape::dot($n);
+}
+
+function maybe(int32 $n) : int32?
+{
+    if ($n > 5) {
+        return $n;
+    }
+
+    return null;
+}
+
+function in_an_arm(int32 $a, int32 $b) : usize
+{
+    return match (make($a)) {
+        .dot($v) => 1,
+        .text($v, $w) => match (make($b)) {
+            .dot($x) => $w->size(),
+            .text($x, $y) => $y->size() + 1,
+        },
+    };
+}
+
+function after_an_or(int32 $a, int32 $b) : bool
+{
+    return $a > 5 || match (make($b)) {
+        .dot($v) => false,
+        .text($v, $w) => $w->size() == 40,
+    };
+}
+
+function after_an_and(int32 $a, int32 $b) : bool
+{
+    return $a > 5 && match (make($b)) {
+        .dot($v) => false,
+        .text($v, $w) => $w->size() == 40,
+    };
+}
+
+function as_a_fallback(int32 $a, int32 $b) : int32
+{
+    return maybe($a) ?? match (make($b)) {
+        .dot($v) => $v,
+        .text($v, $w) => $w->size() as int32,
+    };
+}
+
+function in_an_else_if(int32 $a, int32 $b) : int32
+{
+    if ($a > 5) {
+        return 1;
+    } else if (match (make($b)) { .dot($v) => false, .text($v, $w) => $w->size() == 40, }) {
+        return 2;
+    }
+
+    return 3;
+}
+
+echo in_an_arm(1, 7);
+echo in_an_arm(7, 1);
+echo in_an_arm(7, 7);
+echo after_an_or(7, 7);
+echo after_an_or(1, 7);
+echo after_an_or(1, 1);
+echo after_an_and(1, 7);
+echo after_an_and(7, 7);
+echo after_an_and(7, 1);
+echo as_a_fallback(7, 7);
+echo as_a_fallback(1, 7);
+echo as_a_fallback(1, 2);
+echo in_an_else_if(7, 7);
+echo in_an_else_if(1, 7);
+echo in_an_else_if(1, 1);
+echo mem::live_allocations();

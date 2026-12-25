@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/constant_table.eco::agrees
+1 test passed

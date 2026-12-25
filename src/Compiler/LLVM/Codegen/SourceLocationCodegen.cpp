@@ -30,7 +30,8 @@ llvm::Value *SourceLocationCodegen::intern(const AST::SourceSite &site, const st
         throw _ctx.error(fmt::format(
             "{} is not bound {}",
             _ctx.core_types().spelling(AST::CoreTypeKind::t_source_location),
-            _ctx.function_context()));
+            _ctx.function_context()
+        ));
     }
 
     const AST::CoreSourceLocationLayout &layout = _ctx.core_source_location_layout();
@@ -44,7 +45,8 @@ llvm::Value *SourceLocationCodegen::intern(const AST::SourceSite &site, const st
         llvm::Constant *bytes = _ctx.builder->CreateGlobalStringPtr(text, "");
         llvm::Constant *size = llvm::ConstantInt::get(
             view_struct->getElementType(static_cast<unsigned>(layout.view_size_index)),
-            text.size());
+            text.size()
+        );
 
         std::vector<llvm::Constant *> fields(view_struct->getNumElements());
         for (unsigned i = 0; i < view_struct->getNumElements(); i++) {
@@ -66,14 +68,20 @@ llvm::Value *SourceLocationCodegen::intern(const AST::SourceSite &site, const st
     fields[static_cast<unsigned>(layout.line_index)] = llvm::ConstantInt::get(line_ty, site.line);
     fields[static_cast<unsigned>(layout.column_index)] =
         llvm::ConstantInt::get(
-            struct_ty->getElementType(static_cast<unsigned>(layout.column_index)), site.column);
+            struct_ty->getElementType(static_cast<unsigned>(layout.column_index)),
+            site.column
+        );
     fields[static_cast<unsigned>(layout.function_index)] = view_of(function);
 
     llvm::Constant *init = llvm::ConstantStruct::get(struct_ty, fields);
     const uint64_t digest = Compiler::fnv1a64(
-        site.file + "\0" + site.module + "\0" + function, Compiler::k_fnv_offset_basis);
+        site.file + "\0" + site.module + "\0" + function,
+        Compiler::k_fnv_offset_basis
+    );
     const std::string symbol = fmt::format(
-        "__eco_src_{}_{}_{}", site.line, site.column, Compiler::to_hex(digest));
+        "__eco_src_{}_{}_{}",
+        site.line, site.column, Compiler::to_hex(digest)
+    );
 
     if (llvm::GlobalVariable *existing = _ctx.current_module()->getGlobalVariable(symbol, true)) {
         return existing;
@@ -85,7 +93,8 @@ llvm::Value *SourceLocationCodegen::intern(const AST::SourceSite &site, const st
         true,
         llvm::GlobalValue::LinkOnceODRLinkage,
         init,
-        symbol);
+        symbol
+    );
     global->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
     return global;
 }
@@ -108,7 +117,10 @@ llvm::Value *SourceLocationCodegen::caller_address()
     }
 
     return _ctx.builder->CreateLoad(
-        _ctx.opaque_ptr_type(), found->second, "source.caller.ptr");
+        _ctx.opaque_ptr_type(),
+        found->second,
+        "source.caller.ptr"
+    );
 }
 
 void SourceLocationCodegen::gen_builtin(AST::FunctionCallExprNode &node, AST::BuiltinKind kind)
@@ -121,13 +133,16 @@ void SourceLocationCodegen::gen_builtin(AST::FunctionCallExprNode &node, AST::Bu
             throw _ctx.error(fmt::format(
                 "'{}' is only available in a function marked '#[caller]' {}",
                 node.decl != nullptr ? node.decl->namespaced_func_name() : "caller",
-                _ctx.function_context()));
+                _ctx.function_context()
+            ));
         }
 
         llvm::Value *ptr = caller_address();
         if (ptr == nullptr) {
             throw _ctx.error(fmt::format(
-                "'$__caller' has no allocation in scope {}", _ctx.function_context()));
+                "'$__caller' has no allocation in scope {}",
+                _ctx.function_context()
+            ));
         }
 
         _ctx.push(CodegenValue::aggregate(ptr, agg, Provenance::t_typed));
@@ -158,8 +173,7 @@ void SourceLocationCodegen::abort_from_call(
     const bool explicit_at = has_at && !node.arguments[at_index]->from_parameter_default;
 
     if (explicit_at) {
-        node.arguments[at_index]->accept(*_ctx.visitor);
-        const CodegenValue at = _ctx.pop_value();
+        const CodegenValue at = _ctx.gen_value(*node.arguments[at_index]);
         loc_addr = at.value;
 
         // **a location read out of a field or a by-value parameter can arrive as an SSA struct**,
@@ -194,17 +208,33 @@ void SourceLocationCodegen::abort_from_call(
         llvm::Value *file_view = _ctx.builder->CreateLoad(
             view_ty,
             _ctx.builder->CreateStructGEP(
-                agg, loc_addr, static_cast<unsigned>(layout.file_index), "source.abort.file.slot"),
-            "source.abort.file");
+                agg,
+                loc_addr,
+                static_cast<unsigned>(layout.file_index),
+                "source.abort.file.slot"
+            ),
+            "source.abort.file"
+        );
         llvm::Value *file_ptr = _ctx.builder->CreateExtractValue(
-            file_view, { static_cast<unsigned>(layout.view_bytes_index) }, "source.abort.file.bytes");
+            file_view,
+            { static_cast<unsigned>(layout.view_bytes_index) },
+            "source.abort.file.bytes"
+        );
         llvm::Value *file_len = _ctx.builder->CreateExtractValue(
-            file_view, { static_cast<unsigned>(layout.view_size_index) }, "source.abort.file.len");
+            file_view,
+            { static_cast<unsigned>(layout.view_size_index) },
+            "source.abort.file.len"
+        );
         llvm::Value *line = _ctx.builder->CreateLoad(
             llvm::Type::getInt32Ty(*_ctx.llvm_context),
             _ctx.builder->CreateStructGEP(
-                agg, loc_addr, static_cast<unsigned>(layout.line_index), "source.abort.line.slot"),
-            "source.abort.line");
+                agg,
+                loc_addr,
+                static_cast<unsigned>(layout.line_index),
+                "source.abort.line.slot"
+            ),
+            "source.abort.line"
+        );
 
         _ctx.abort->gen_abort_at(headline, detail_ptr, detail_len, file_ptr, file_len, line);
         return;

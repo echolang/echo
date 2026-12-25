@@ -12,6 +12,7 @@
 
 #include <fmt/core.h>
 
+#include <algorithm>
 #include <utility>
 
 namespace
@@ -36,7 +37,7 @@ void Compiler::LawChecker::report_refusal(const std::string &name, const TokenRe
 {
     const AST::LawRefusal &refusal = _translator.refusal();
 
-    _bundle.collector.collect_issue<AST::Issue::LawReachesUnprovable>(
+    report<AST::Issue::LawReachesUnprovable>(
         at(name_token),
         name,
         refusal_sentence(),
@@ -65,10 +66,14 @@ void Compiler::LawChecker::report_undefined(
                 return;
             }
 
+            if (condition.round != nullptr && report_unshown_stage(name, name_token, condition.round->function)) {
+                return;
+            }
+
             {
                 const bool here = condition.at.has_value() && condition.at->file() == name_token.file();
 
-                _bundle.collector.collect_issue<AST::Issue::LawLoopRoundNotShown>(
+                report<AST::Issue::LawLoopRoundNotShown>(
                     at(name_token),
                     name,
                     condition.function,
@@ -95,10 +100,10 @@ void Compiler::LawChecker::report_operation(
     const TokenReference &label = here ? *condition.at : name_token;
 
     if (in_loop) {
-        _bundle.collector.collect_issue<AST::Issue::LawOperationNotShownInLoop>(at(name_token), name, what, label);
+        report<AST::Issue::LawOperationNotShownInLoop>(at(name_token), name, what, label);
     }
     else {
-        _bundle.collector.collect_issue<AST::Issue::LawOperationNotShownDefined>(at(name_token), name, what, label);
+        report<AST::Issue::LawOperationNotShownDefined>(at(name_token), name, what, label);
     }
 }
 
@@ -109,7 +114,7 @@ void Compiler::LawChecker::report_at_start(
     bool in_a_round
 )
 {
-    _bundle.collector.collect_issue<AST::Issue::LawInvariantNotShownAtStart>(
+    report<AST::Issue::LawInvariantNotShownAtStart>(
         at(name_token),
         name,
         condition.function,
@@ -142,7 +147,7 @@ bool Compiler::LawChecker::report_round(
             const Proof::Outcome outcome = _prover.refute(hypotheses, _store.substitute(round.invariants[k], next));
 
             if (outcome.refuted) {
-                _bundle.collector.collect_issue<AST::Issue::LawInvariantNotKept>(
+                report<AST::Issue::LawInvariantNotKept>(
                     at(name_token),
                     name,
                     function,
@@ -176,6 +181,43 @@ bool Compiler::LawChecker::report_round(
             && report_round(name, name_token, *owed.round, owed.function)) {
             return true;
         }
+    }
+
+    return false;
+}
+
+bool Compiler::LawChecker::report_unshown_stage(
+    const std::string &name,
+    const TokenReference &name_token,
+    Proof::function_id_t function
+)
+{
+    const auto unshown = _unshown_stages.find(function);
+
+    if (unshown == _unshown_stages.end() || unshown->second.empty()) {
+        return false;
+    }
+
+    // once per law and loop, however many of the law's lines reach it
+    if (!_stage_told.emplace(name, function).second) {
+        return true;
+    }
+
+    for (const AST::LawTranslator::LoopLemma &lemma : _translator.loop_lemmas()) {
+        if (lemma.function != function) {
+            continue;
+        }
+
+        const size_t k = unshown->second.front();
+
+        report<AST::Issue::LawInvariantStageNotShown>(
+            at(name_token),
+            name,
+            lemma.in,
+            drawn_span(k < lemma.stated.size() ? lemma.stated[k] : std::nullopt, name_token),
+            k == 0
+        );
+        return true;
     }
 
     return false;
@@ -228,7 +270,7 @@ std::function<void()> Compiler::LawChecker::undefined_at(const Run &run, std::ve
 
 void Compiler::LawChecker::unshown_step(const std::string &name, const AST::CodeRef &where, const std::string &goal)
 {
-    _bundle.collector.collect_issue<AST::Issue::LawNotProven>(
+    report<AST::Issue::LawNotProven>(
         where,
         name,
         goal,
@@ -300,11 +342,18 @@ bool Compiler::LawChecker::apply(
     const std::string applied_name = AST::law_display_name(*applied);
     const AST::LawTerms *terms = run.terms;
 
-    if (applied != run.law) {
+    const auto &assumed = run.entry->assumed_decls;
+    const auto assumption = std::find(assumed.begin(), assumed.end(), applied);
+
+    // a law of a carrier's constraint is what this one holds under: applied as known, never checked
+    if (assumption != assumed.end()) {
+        terms = &run.entry->assumed[static_cast<size_t>(assumption - assumed.begin())];
+    }
+    else if (applied != run.law) {
         const auto known = _entries.find(applied);
 
         if (known != _entries.end() && known->second.in_progress) {
-            _bundle.collector.collect_issue<AST::Issue::CircularLawApplication>(at(here), run.name, applied_name);
+            report<AST::Issue::CircularLawApplication>(at(here), run.name, applied_name);
             return false;
         }
 
@@ -316,10 +365,10 @@ bool Compiler::LawChecker::apply(
         // one the kernel decides is applied as the kernel decides it: a law it does not take blocks the step there
         const auto target = _entries.find(applied);
         const bool decided_later = target != _entries.end()
-            && (target->second.for_kernel || verdict == LawVerdict::t_refuted);
+            && (target->second.for_kernel || target->second.transferred || verdict == LawVerdict::t_refuted);
 
         if (!decided_later && verdict != LawVerdict::t_assumed) {
-            _bundle.collector.collect_issue<AST::Issue::LawBlockedBy>(at(here), run.name, applied_name);
+            report<AST::Issue::LawBlockedBy>(at(here), run.name, applied_name);
             return false;
         }
 
@@ -362,16 +411,16 @@ bool Compiler::LawChecker::apply(
         _module = module;
 
         if (stop.what == "premise" && stop.index < premises.size()) {
-            _bundle.collector.collect_issue<AST::Issue::LawPremiseNotShown>(where, applied_name, premises[stop.index]);
+            report<AST::Issue::LawPremiseNotShown>(where, applied_name, premises[stop.index]);
         }
         else if (stop.what == "smaller" && smaller.has_value()) {
-            _bundle.collector.collect_issue<AST::Issue::LawMeasureNotSmaller>(where, name, *smaller);
+            report<AST::Issue::LawMeasureNotSmaller>(where, name, *smaller);
         }
         else if (stop.what == "smaller" && itself) {
-            _bundle.collector.collect_issue<AST::Issue::LawApplicationNotSmaller>(where, name);
+            report<AST::Issue::LawApplicationNotSmaller>(where, name);
         }
         else if (stop.what == "blocked") {
-            _bundle.collector.collect_issue<AST::Issue::LawBlockedBy>(where, name, applied_name);
+            report<AST::Issue::LawBlockedBy>(where, name, applied_name);
         }
         else if (stop.what == "defined") {
             undefined();
@@ -423,7 +472,7 @@ bool Compiler::LawChecker::walk(
                 }
 
                 if (local.init_expr == nullptr) {
-                    _bundle.collector.collect_issue<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
+                    report<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
                     return false;
                 }
 
@@ -441,7 +490,7 @@ bool Compiler::LawChecker::walk(
                 auto &match = static_cast<AST::MatchExprNode &>(*node);
 
                 if (match.subject == nullptr || match.subject->init_expr == nullptr) {
-                    _bundle.collector.collect_issue<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
+                    report<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
                     return false;
                 }
 
@@ -452,7 +501,7 @@ bool Compiler::LawChecker::walk(
                 }
 
                 if (!_store.at(*subject).sort.is_data()) {
-                    _bundle.collector.collect_issue<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
+                    report<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
                     return false;
                 }
 
@@ -489,7 +538,7 @@ bool Compiler::LawChecker::walk(
                     }
 
                     if (chosen == nullptr) {
-                        _bundle.collector.collect_issue<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
+                        report<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
                         return false;
                     }
 
@@ -501,7 +550,8 @@ bool Compiler::LawChecker::walk(
                         parts.push_back(_store.field_variable(
                             *subject,
                             static_cast<uint32_t>(ordinal),
-                            static_cast<uint32_t>(field))
+                            static_cast<uint32_t>(field)
+                        )
                         );
                     }
 
@@ -626,8 +676,16 @@ bool Compiler::LawChecker::walk(
                     }
 
                     const bool itself = call.decl == run.law;
+                    const auto &assumed = run.entry->assumed_decls;
+                    const auto assumption = std::find(assumed.begin(), assumed.end(), call.decl);
+
                     out->kind = itself ? Compiler::KernelHint::Kind::t_self : Compiler::KernelHint::Kind::t_use;
-                    out->law = itself ? nullptr : call.decl;
+                    out->law = itself || assumption != assumed.end() ? nullptr : call.decl;
+
+                    if (assumption != assumed.end()) {
+                        out->assumption = static_cast<size_t>(assumption - assumed.begin());
+                    }
+
                     out->terms = std::move(arguments);
                     out->next.resize(1);
                     out = &out->next[0];
@@ -646,7 +704,7 @@ bool Compiler::LawChecker::walk(
                     }
 
                     if (!measured.has_value() || !_store.at(*measured).sort.is_int() || run.measure.has_value()) {
-                        _bundle.collector.collect_issue<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
+                        report<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
                         return false;
                     }
 
@@ -674,7 +732,11 @@ bool Compiler::LawChecker::walk(
                     continue;
                 }
 
-                if (AST::is_assert_call(call) && !call.arguments.empty()) {
+                const bool asserts = AST::is_assert_call(call)
+                    || (call.decl != nullptr && call.decl->is_builtin()
+                        && AST::builtin_kind_for(call.decl->builtin.value()) == AST::BuiltinKind::t_law_shows);
+
+                if (asserts && !call.arguments.empty()) {
                     const std::optional<term_id_t> stated = term(call.arguments[0], env, run, conditions);
 
                     if (!stated.has_value()) {
@@ -695,7 +757,7 @@ bool Compiler::LawChecker::walk(
                             return;
                         }
 
-                        _bundle.collector.collect_issue<AST::Issue::ProofStepNotShown>(where, shown);
+                        report<AST::Issue::ProofStepNotShown>(where, shown);
                     };
 
                     context.assume(*stated);
@@ -708,7 +770,7 @@ bool Compiler::LawChecker::walk(
                     continue;
                 }
 
-                _bundle.collector.collect_issue<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
+                report<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
                 return false;
             }
 
@@ -720,7 +782,7 @@ bool Compiler::LawChecker::walk(
                 return true;
 
             default:
-                _bundle.collector.collect_issue<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
+                report<AST::Issue::NotAProofStep>(at(token_of(node, run)), run.name);
                 return false;
         }
     }

@@ -1,7 +1,9 @@
 #include "Compiler/LLVM/Codegen/StmtCodegen.h"
 #include "Compiler/LLVM/Codegen/EnumMapCodegen.h"
 #include "Compiler/LLVM/Codegen/LValueCodegen.h"
+#include "Compiler/LLVM/Codegen/StaticStorageCodegen.h"
 #include "Compiler/LLVM/Codegen/TypeLowering.h"
+#include "Compiler/LLVM/Codegen/AbortCodegen.h"
 #include "Compiler/LLVM/Codegen/ClassCodegen.h"
 #include "Compiler/LLVM/Codegen/DebugInfoCodegen.h"
 #include "Compiler/LLVM/Codegen/ProfileCodegen.h"
@@ -16,6 +18,7 @@
 #include "AST/ASTFunctionEmission.h"
 #include "AST/ASTNullability.h"
 #include "AST/ScopeNode.h"
+#include "AST/StaticPropertyExprNode.h"
 #include "AST/ASTMangler.h"
 #include "AST/VarDeclNode.h"
 #include "AST/VarRefNode.h"
@@ -35,7 +38,9 @@
 #include "AST/ForStatementNode.h"
 #include "AST/ASTPlaceExpr.h"
 
+#include <utility>
 #include <llvm/IR/Argument.h>
+#include <llvm/IR/CFG.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Instructions.h>
@@ -45,6 +50,7 @@
 
 #include <cassert>
 #include <cstdlib>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -133,6 +139,9 @@ void StmtCodegen::gen_statement(AST::Node &node)
     _ctx.debug_info->set_location(node);
     _ctx.coverage->instrument_statement(node);
 
+    // a teardown is a scope of its own statements, and may stand inside a value nothing arrives at
+    llvm::BasicBlock *outer_unreached = std::exchange(_ctx.unreached_block, nullptr);
+
     node.accept(*_ctx.visitor);
 
     // an expression statement discards its value: `mem::free($p);` is a whole statement even
@@ -147,6 +156,9 @@ void StmtCodegen::gen_statement(AST::Node &node)
 
     // anything else leaving a value behind is still a genuine codegen bug
     assert(_ctx.value_stack.size() == depth_before && "statement leaked a value onto the stack");
+
+    _ctx.close_unreached_block();
+    _ctx.unreached_block = outer_unreached;
 }
 
 llvm::Value *StmtCodegen::ensure_var_slot(AST::VarDeclNode &node)
@@ -186,11 +198,12 @@ llvm::Value *StmtCodegen::ensure_var_slot(AST::VarDeclNode &node)
     // alloca rather than at the written position, so it dominates every use - see declare_local
     _ctx.debug_info->declare_local(alloca, node, std::nullopt);
 
-    // zero an aggregate / class with no initializer: a destructor over undef frees whatever was
-    // on the stack, and a class release reads the slot unconditionally. a guard's binding is
-    // written on one path; the else arm still releases it. at scope entry, not at the declaration
-    const bool needs_zero_init = type->isAggregateType() || node.type_node()->type.is_class();
-    if (needs_zero_init && (!node.init_expr || node.binds_unwrapped)) {
+    // zero whatever has no initializer: a destructor over undef frees whatever was on the stack, a
+    // class release reads the slot unconditionally, and an integer left undef is not one value - two
+    // reads of it may differ. a guard's binding is written on one path; the else arm still releases it.
+    // at scope entry, not at the declaration
+    const bool releases = type->isAggregateType() || node.type_node()->type.is_class();
+    if (!node.init_expr || node.lent_to_its_initializer || (node.binds_unwrapped && releases)) {
         _ctx.lvalues->gen_zero(LValue{ alloca, node.type_node()->type });
     }
 
@@ -214,18 +227,7 @@ void StmtCodegen::gen_var_decl(AST::VarDeclNode &node)
     // that is load-bearing rather than tidy - AST::declare_constructor_this puts the heap allocation in
     // this initializer, so the declaration still has to precede every field write that stores through it
     if (node.init_expr) {
-        node.init_expr->accept(*_ctx.visitor);
-
-        // `int32 $x = die('gone')` / `die() as int32`: the initializer never comes back, so there
-        // is no value to store and this block has already ended
-        if (_ctx.block_is_terminated()) {
-            return;
-        }
-
-        // check that the visited node pushed a value on the stack
-        assert(_ctx.value_stack.size() > 0 && "No value on the stack");
-
-        CodegenValue init_value = _ctx.pop_value();
+        CodegenValue init_value = _ctx.gen_value(*node.init_expr);
 
         // the same conversion every assignment and member write uses. this path used to handle
         // only float/double, so an initializer that widened an integer stored the narrow value
@@ -233,7 +235,12 @@ void StmtCodegen::gen_var_decl(AST::VarDeclNode &node)
         _ctx.lvalues->gen_store(
             LValue{ slot, node.type_node()->type },
             _ctx.types->coerce_value(
-                init_value, node.init_expr->result_type(), node.type_node()->type, *_ctx.current_cmp_unit));
+                init_value,
+                node.init_expr->result_type(),
+                node.type_node()->type,
+                *_ctx.current_cmp_unit
+            )
+        );
     }
 }
 
@@ -285,7 +292,8 @@ void StmtCodegen::gen_function_decl(AST::FunctionDeclNode &node)
     if (func == nullptr) {
         throw _ctx.error(fmt::format(
             "'{}' has no symbol in module '{}', so its body cannot be emitted there.",
-            node.func_name(), _ctx.current_cmp_unit->ast_module->name));
+            node.func_name(), _ctx.current_cmp_unit->ast_module->name
+        ));
     }
 
     // already emitted into this unit. An ODR-shared body is reachable twice - once from the drain's queue
@@ -377,7 +385,10 @@ void StmtCodegen::gen_function_decl(AST::FunctionDeclNode &node)
 
         arg.setName(declared->name());
         llvm::AllocaInst *alloca = _ctx.types->incoming_argument(
-            arg, declared->type(), TypeLowering::calling_shape_of(node));
+            arg,
+            declared->type(),
+            TypeLowering::calling_shape_of(node)
+        );
         _ctx.var_map[declared] = alloca;
 
         // 1-based, which is the whole of what distinguishes a parameter from a local in DWARF
@@ -404,14 +415,19 @@ void StmtCodegen::gen_function_decl(AST::FunctionDeclNode &node)
 
     // add a terminator if the block doesn't already have one
     if (!_ctx.block_is_terminated()) {
-        // if the function returns void, add a void return
-        if (func->getReturnType()->isVoidTy()) {
+        llvm::BasicBlock *end = _ctx.builder->GetInsertBlock();
+
+        // asked of the declaration: a large value is answered through a pointer, and that signature is void
+        if (node.get_return_type().is_void()) {
             _ctx.builder->CreateRetVoid();
+        } else if (!end->isEntryBlock() && llvm::pred_empty(end)) {
+            _ctx.builder->CreateUnreachable();
         } else {
-            // for non-void functions without explicit return, this is an error
-            // but we'll add a dummy return to keep LLVM happy
-            llvm::Value *dummy_ret = llvm::UndefValue::get(func->getReturnType());
-            _ctx.builder->CreateRet(dummy_ret);
+            _ctx.abort->gen_abort(
+                "fatal error",
+                fmt::format("the end of '{}' was reached without a return", node.is_closure ? "a closure" : node.func_name()),
+                node.declaration_site_token()
+            );
         }
     }
 
@@ -461,14 +477,12 @@ void StmtCodegen::gen_return(AST::ReturnNode &node)
         return;
     }
 
-    node.expr->accept(*_ctx.visitor);
+    const std::optional<CodegenValue> answered = _ctx.try_gen_value(*node.expr);
 
-    if (_ctx.value_stack.empty()) {
+    if (!answered.has_value()) {
         emit_empty();
         return;
     }
-
-    CodegenValue ret = _ctx.pop_value();
 
     // a return fits its value to the declared return type through the same conversion table a
     // declaration, an assignment and a member write use - signedness lives on the ValueType and
@@ -485,8 +499,12 @@ void StmtCodegen::gen_return(AST::ReturnNode &node)
         return;
     }
 
-    ret = _ctx.types->coerce_value(
-        ret, node.expr->result_type(), destination, *_ctx.current_cmp_unit);
+    const CodegenValue ret = _ctx.types->coerce_value(
+        *answered,
+        node.expr->result_type(),
+        destination,
+        *_ctx.current_cmp_unit
+    );
 
     // after the value is computed and coerced, before the ret. this ordering is the point of
     // ReturnNode::unwind: `return $c->x` over an owning `$c` reads the block and then gives it back
@@ -526,24 +544,20 @@ void StmtCodegen::gen_guard(AST::GuardNode &node)
         // declaration ahead of this statement and wrote the protocol's `deref(unwrap())` onto
         // `init_expr` when there is a binding, which the bound block below evaluates like any other
         // initializer
-        node.presence_test->accept(*_ctx.visitor);
-
         condition = _ctx.types->coerce_value(
-            _ctx.pop_value(),
+            _ctx.gen_value(*node.presence_test),
             node.presence_test->result_type(),
             AST::ValueType(AST::ValueTypePrimitive::t_bool),
-            *_ctx.current_cmp_unit).scalar();
+            *_ctx.current_cmp_unit
+        ).scalar();
     }
     else {
         // **evaluated exactly once.** the same value is tested and then stored, which is what makes
         // `$n = guard $cache->lookup($k) else {...}` call `lookup` once rather than once per path
         //
-        // the `bound_value` path below stores a *copy* read back out of this same place instead. that
-        // re-reads the place, it does not re-evaluate a call: AST::OwnershipPass mints that path only for
-        // a place, and a call's result is a wrapper nobody owns whose payload it moves out of here
+        // AST::OwnershipPass made it a value nobody else owns, so the bound path takes the payload as it is
         AST::ExprNode *tested = node.tested();
-        tested->accept(*_ctx.visitor);
-        optional_value = _ctx.pop_value();
+        optional_value = _ctx.gen_value(*tested);
         optional_type = tested->result_type();
 
         condition = _ctx.types->gen_has_value(optional_value, optional_type);
@@ -567,18 +581,8 @@ void StmtCodegen::gen_guard(AST::GuardNode &node)
             //
             // an ordinary initializer at this point: AST::OwnershipPass walked this edge like any other
             // declaration's, so whatever copy an owning payload owes is already in it
-            node.decl->init_expr->accept(*_ctx.visitor);
-
-            bound = _ctx.pop_value();
+            bound = _ctx.gen_value(*node.decl->init_expr);
             bound_type = node.decl->init_expr->result_type();
-        }
-        else if (node.bound_value != nullptr) {
-            // **the payload was copied rather than moved out**, because the tested value is a place somebody
-            // else still owns. AST::OwnershipPass built the copy over the `__value` place and hung it here
-            node.bound_value->accept(*_ctx.visitor);
-
-            bound = _ctx.pop_value();
-            bound_type = node.bound_value->result_type();
         }
         else {
             bound = _ctx.types->gen_unwrapped(optional_value, optional_type);
@@ -589,7 +593,8 @@ void StmtCodegen::gen_guard(AST::GuardNode &node)
         // is *given* is the arm's question, how it is seated is the statement's
         _ctx.lvalues->gen_store(
             LValue{ slot, node.decl->type() },
-            _ctx.types->coerce_value(bound, bound_type, node.decl->type(), *_ctx.current_cmp_unit));
+            _ctx.types->coerce_value(bound, bound_type, node.decl->type(), *_ctx.current_cmp_unit)
+        );
     }
 
     // and control falls out of the *bound* block into whatever follows the guard, which is the whole
@@ -618,8 +623,7 @@ void StmtCodegen::gen_if_statement(AST::IfStatementNode &node)
     llvm::BasicBlock *merge_block = nullptr;
 
     // condition
-    node.condition->accept(*_ctx.visitor);
-    llvm::Value *condition = _ctx.pop_scalar();
+    llvm::Value *condition = _ctx.gen_scalar(*node.condition);
 
     if (!node.else_scope) {
         llvm::Function *function = _ctx.builder->GetInsertBlock()->getParent();
@@ -700,8 +704,7 @@ void StmtCodegen::gen_loop(AST::ExprNode &condition, AST::ScopeNode *step, AST::
 
     // loop block
     _ctx.set_insert_point(loop_block);
-    condition.accept(*_ctx.visitor);
-    llvm::Value *condition_value = _ctx.pop_scalar();
+    llvm::Value *condition_value = _ctx.gen_scalar(condition);
 
     // **a condition that is always true has no way out but `break`**, so there is no false edge to
     // branch on or to count: `while (true)` with a `return` inside left a "skip" coverage edge no run
@@ -759,7 +762,8 @@ void StmtCodegen::gen_loop_control(AST::LoopControlNode &node)
         throw _ctx.error(fmt::format("a '{}' reached codegen with no enclosing loop {}", node.keyword(), _ctx.function_context()));
     }
 
-    const CodegenContext::LoopTarget &target = _ctx.loop_targets.back();
+    // a copy: the unwind may hold a loop of its own, which moves the vector
+    const CodegenContext::LoopTarget target = _ctx.loop_targets.back();
 
     // **the drops first, then the branch.** the same ordering gen_return uses before CreateRet, and for
     // the same reason: a terminator ends the block, so anything emitted after it is either dropped on the
@@ -774,7 +778,8 @@ void StmtCodegen::gen_loop_control(AST::LoopControlNode &node)
     }
 
     _ctx.builder->CreateBr(
-        node.kind == AST::LoopControlKind::t_break ? target.break_block : target.continue_block);
+        node.kind == AST::LoopControlKind::t_break ? target.break_block : target.continue_block
+    );
 }
 
 void StmtCodegen::gen_assign(AST::AssignNode &node)
@@ -783,13 +788,7 @@ void StmtCodegen::gen_assign(AST::AssignNode &node)
     // tear down - `$a = $a` through a copy constructor, `$a = replace($a)` through a borrow - so
     // nothing below may be hoisted above this line. it is also where a class's retain sits, as a node
     // inside value_expr, which is what makes the release further down safe
-    node.value_expr->accept(*_ctx.visitor);
-
-    if (_ctx.block_is_terminated()) {
-        return;
-    }
-
-    CodegenValue new_value = _ctx.pop_value();
+    CodegenValue new_value = _ctx.gen_value(*node.value_expr);
 
     // the target's address, bound once - see AssignNode::target_bind. **after** the right-hand side and
     // never before it: the right-hand side may mutate the container, and an address taken ahead of it
@@ -804,6 +803,10 @@ void StmtCodegen::gen_assign(AST::AssignNode &node)
     // pointee, `$p:$ = &$b` arrives as $p itself and lands on the slot, re-seating it
     auto place = _ctx.lvalues->gen_lvalue(*node.target);
 
+    if (node.ends_what_was_written != nullptr) {
+        _ctx.statics->gen_end_of_written(static_cast<AST::StaticPropertyExprNode &>(*node.target), *node.ends_what_was_written);
+    }
+
     // the reference being overwritten, read before the store destroys it and released after it. see
     // AssignNode::teardown_old for why a class's teardown is a bool here and a struct's is a tree
     llvm::Value *old_handle = nullptr;
@@ -811,9 +814,18 @@ void StmtCodegen::gen_assign(AST::AssignNode &node)
         old_handle = _ctx.lvalues->gen_load(place, "old").scalar();
     }
 
+    // one whose end runs written code moves out of the way and ends last, as the class handle does
+    if (node.replaced != nullptr) {
+        llvm::Type *type = _ctx.types->get_llvm_type(node.replaced->type(), *_ctx.current_cmp_unit);
+        LValue slot { _ctx.entry_alloca(type, node.replaced->name()), node.replaced->type() };
+
+        _ctx.var_map[node.replaced] = slot.address;
+        _ctx.lvalues->gen_store(slot, _ctx.lvalues->gen_load(place, "old"));
+    }
+
     // an owning struct is destroyed *in place*, so its teardown sits between the right-hand side and
     // the store that overwrites those bytes. ordinary void destructor calls, exactly as at a scope end
-    if (node.teardown_old != nullptr) {
+    if (node.teardown_old != nullptr && node.replaced == nullptr) {
         node.teardown_old->accept(*_ctx.visitor);
     }
 
@@ -823,10 +835,19 @@ void StmtCodegen::gen_assign(AST::AssignNode &node)
     _ctx.lvalues->gen_store(
         place,
         _ctx.types->coerce_value(
-            new_value, node.value_expr->result_type(), place.storage_type, *_ctx.current_cmp_unit));
+            new_value,
+            node.value_expr->result_type(),
+            place.storage_type,
+            *_ctx.current_cmp_unit
+        )
+    );
 
     if (old_handle != nullptr) {
         _ctx.classes->gen_release_value(old_handle, place.storage_type);
+    }
+
+    if (node.teardown_old != nullptr && node.replaced != nullptr) {
+        node.teardown_old->accept(*_ctx.visitor);
     }
 }
 };

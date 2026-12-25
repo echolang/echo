@@ -1,0 +1,29 @@
+// the same through a void function a law asks `law::defined` of: its one statement binds the answer
+interface Sized<S>
+{
+    const function width() : int32;
+}
+
+struct Bad : Sized<Bad>
+{
+    public int32 $z;
+
+    public const function width() : int32
+    {
+        if ($this->z == 0) {
+            die('no width');
+        }
+
+        return 1;
+    }
+}
+
+function touch<T: Sized<T>>(const T& $x) : void
+{
+    int32 $u = $x->width();
+}
+
+law touch::returns<T: Sized<T>>(T $x) => law::defined(touch<T>($x));
+
+touch<Bad>(Bad(0));
+echo 'returned';

@@ -1,0 +1,20 @@
+// the element is a copy, since what takes it apart is no `const` method
+function half(int32 $n) : result<int32, string>
+{
+    if ($n % 2 == 1) { return .error("odd {$n}"); }
+    return .ok($n / 2);
+}
+function sum(array<result<int32, string>> $all) : result<int32, string>
+{
+    int32 $s = 0;
+    foreach ($all as $r) { int32 $v = try $r; $s = $s + $v; }
+    return .ok($s);
+}
+$all = [half(2), half(3)];
+foreach ($all as $r) {
+    int32 $v = guard $r else ($e) { echo $e; continue; }
+    echo $v;
+}
+foreach ($all as $k => $r) { guard $r else { echo 'bad'; continue; } echo 'good'; }
+foreach (["a" => half(4), "b" => half(5)] as $k => $r) { guard $r else ($e) { echo $k; echo $e; continue; } echo $k; }
+int32 $v = guard sum($all) else ($e) { echo $e; return; }

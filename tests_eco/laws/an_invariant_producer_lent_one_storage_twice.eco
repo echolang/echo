@@ -1,0 +1,43 @@
+// a producer's obligation covers every call of it, the ones no law reads among them: two of its borrow
+// parameters may be one storage, so a write through one under a read of the other is not read
+struct Acc
+{
+    private string $text;
+    private int32 $n;
+
+    law counted() => $this->n == $this->text->count() as int32;
+
+    constructor()
+    {
+        $this->text = '';
+        $this->n = 0;
+    }
+
+    function set2(string& $a, const string& $b) : void
+    {
+        if ($b->count() > 1000) {
+            return;
+        }
+
+        $this->n = $b->count() as int32;
+        $a->push(120);
+        $this->text = $b;
+    }
+
+    const function ok() : bool
+    {
+        return $this->n == $this->text->count() as int32;
+    }
+}
+
+function consistent(const Acc& $a) : bool
+{
+    return $a->ok();
+}
+
+law consistent::always(Acc $a) => consistent($a);
+
+Acc $a = Acc();
+string $x = 'ab';
+$a->set2($x, $x);
+echo consistent($a);

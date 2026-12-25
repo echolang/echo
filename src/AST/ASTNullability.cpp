@@ -37,7 +37,11 @@ bool AST::bind_null_to(AST::ExprNode *expr, const AST::ValueType &destination)
 
     NullNode *null_node = written_null_of(expr);
 
-    if (null_node == nullptr || null_node->is_bound()) {
+    // one bound while the destination still named a type parameter is bound again once it does not
+    const bool stale = null_node != nullptr && null_node->is_bound()
+        && is_undetermined_type(*null_node->bound_type) && !is_undetermined_type(destination);
+
+    if (null_node == nullptr || (null_node->is_bound() && !stale)) {
         return false;
     }
 
@@ -68,21 +72,24 @@ std::string AST::certainly_present_refusal(
             return fmt::format(
                 "'guard' needs a value that may be absent, and '{}' always is one - write '{}?' if it "
                 "may not be, or drop the guard",
-                spelled, spelled);
+                spelled, spelled
+            );
 
         case OptionalForm::t_null_coalesce:
             // the right side is dead code. reported rather than folded away, for guard's reason
             return fmt::format(
                 "'??' needs a value that may be absent on its left, and '{}' always is one - the "
                 "right side could never be reached",
-                spelled);
+                spelled
+            );
 
         case OptionalForm::t_optional_chain:
             // the `?` is a lie: the short circuit could never fire, and the reader is being told to
             // expect an absence that cannot happen
             return fmt::format(
                 "'?->' needs a value that may be absent, and '{}' always is one - write '->'",
-                spelled);
+                spelled
+            );
     }
 
     return {};
@@ -125,7 +132,11 @@ AST::ValueType AST::unwrapped_type_of(const AST::ValueType &type)
 
 AST::ValueType AST::chain_base_type_of(const AST::ExprNode &base)
 {
-    return unwrapped_type_of(value_result_type(base));
+    const ValueType held = value_result_type(base);
+    const ValueType payload = unwrapped_type_of(held);
+
+    // the payload is a part of the optional, so what may not be written there may not be written here
+    return held.is_const() ? ValueType::make_const(payload) : payload;
 }
 
 bool AST::arrival_wraps_optional(const AST::ValueType &from, const AST::ValueType &to)
@@ -182,7 +193,13 @@ AST::ValueType AST::optional_chain_result_type(const AST::ExprNode *continuation
         return reached;
     }
 
-    return registry.get_or_create_optional(reached);
+    // a borrow is read through, as at every value edge: the chain answers what is there, never its address.
+    // and what is there is read out of it, so a const of the storage does not come along
+    return registry.get_or_create_optional(
+        reached.is_pointer() && !reached.is_nullable()
+            ? ValueType::make_mutable(borrow_target_of(reached))
+            : ValueType::make_mutable(reached)
+    );
 }
 
 std::string AST::null_operand_refusal(const std::string &operator_spelling)
@@ -190,5 +207,6 @@ std::string AST::null_operand_refusal(const std::string &operator_spelling)
     return fmt::format(
         "no overload of operator '{}' accepts a null operand. If the value may be absent, give it a "
         "nullable type ('T?'); if it is always there, there is nothing to compare against null.",
-        operator_spelling);
+        operator_spelling
+    );
 }

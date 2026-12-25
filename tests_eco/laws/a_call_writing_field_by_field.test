@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/a_call_writing_field_by_field.eco::advances
+1 test passed

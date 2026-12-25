@@ -1,0 +1,20 @@
+namespace defaults;
+
+function hidden() : int32 { return 42; }
+
+public struct Inner { internal int32 $n; constructor() { $this->n = 7; } }
+
+public function of(int32 $a = hidden()) : int32 { return $a; }
+public function read(int32 $a = Inner()->n) : int32 { return $a; }
+
+public struct Whole
+{
+    public int32 $x = hidden();
+    public int32 $y = Inner()->n;
+    public static int32 $s = hidden();
+    private int32 $z = hidden();
+    public const function z() : int32 { return $this->z; }
+}
+
+public struct Of<T> { public T $t; public int32 $x = hidden(); public static int32 $s = hidden(); }
+public enum Case { case one(int32 $n = hidden()); case none; }

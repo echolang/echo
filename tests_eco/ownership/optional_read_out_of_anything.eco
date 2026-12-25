@@ -1,0 +1,303 @@
+// every place an optional can be read out of, against every form that reads one, for payloads that own in every
+// way a type can. who ends the payload is one question and no form has an answer of its own: a wrong one is a
+// double free, a leak or a value freed under its reader. `say` prints only what is wrong
+
+struct Res
+{
+    public int32 $id;
+    public array<int32> $l;
+
+    constructor(int32 $id)
+    {
+        $this->id = $id;
+        $this->l = [$id, $id, $id];
+    }
+
+    constructor(const Res& $o)
+    {
+        $this->id = $o->id;
+        $this->l = $o->l;
+    }
+
+    destructor()
+    {
+        if ($this->l[0] != $this->id) {
+            echo 'a destructor read somebody else\'s bytes';
+        }
+
+        $this->id = -1;
+    }
+}
+
+class Node
+{
+    public Res $res;
+
+    public constructor(int32 $id)
+    {
+        $this->res = Res($id);
+    }
+}
+
+struct Nest
+{
+    public Res? $inner;
+    public array<int32> $l;
+}
+
+struct Hold<T>
+{
+    public T? $o;
+    public int32 $k;
+
+    public function ref() : T?&
+    {
+        return $this->o;
+    }
+
+    public const function cref() : const T?&
+    {
+        return $this->o;
+    }
+
+    public function get() : T?
+    {
+        return $this->o;
+    }
+
+    public function me() : Hold<T>&
+    {
+        return $this;
+    }
+}
+
+class Shared<T>
+{
+    public Hold<T> $h;
+
+    public constructor(Hold<T> $h)
+    {
+        $this->h = $h;
+    }
+}
+
+enum Pick<T>
+{
+    case none;
+    case some(Hold<T> $h);
+}
+
+function churn() : void
+{
+    array<array<int32>> $z = [];
+
+    for (int32 $i = 0; $i < 8; $i = $i + 1) {
+        $z[] = [77, 77, 77];
+    }
+}
+
+function hold<T>(T? $v) : Hold<T>
+{
+    return Hold<T>($v, 1);
+}
+
+function shared<T>(T? $v) : Shared<T>
+{
+    return Shared<T>(hold<T>($v));
+}
+
+function many<T>(T? $v) : array<T?>
+{
+    return [null, $v];
+}
+
+function mapped<T>(T? $v) : map<int32, T?>
+{
+    map<int32, T?> $m;
+    $m[1] = $v;
+    return $m;
+}
+
+function held<T>(T? $v) : Hold<T>?
+{
+    return hold<T>($v);
+}
+
+function pass<T>(T?& $v) : T?&
+{
+    return $v;
+}
+
+function say(string $what, int32 $got, int32 $want) : void
+{
+    if ($got != $want) {
+        echo "{$what}: {$got}, not {$want}";
+    }
+}
+
+// the forms that keep the payload, one source each
+function kept<T>(T? $v, T $other, function<int32(const T&)> $num, int32 $want) : void
+{
+    Hold<T> $h = hold<T>($v);
+    Shared<T> $s = shared<T>($v);
+    array<T?> $l = many<T>($v);
+    map<int32, T?> $m = mapped<T>($v);
+    Hold<T>? $o = held<T>($v);
+
+    T $a1 = $v ?? $other; churn(); say('local', $num($a1), $want);
+    T $a2 = $h->o ?? $other; churn(); say('field', $num($a2), $want);
+    T $a3 = $h->ref() ?? $other; churn(); say('ref', $num($a3), $want);
+    T $a4 = $h->cref() ?? $other; churn(); say('cref', $num($a4), $want);
+    T $a5 = $h->get() ?? $other; churn(); say('get', $num($a5), $want);
+    T $a6 = $s->h->o ?? $other; churn(); say('class field', $num($a6), $want);
+    T $a7 = $l[1] ?? $other; churn(); say('element', $num($a7), $want);
+    T $a8 = $l->at(1) ?? $other; churn(); say('at', $num($a8), $want);
+    T $a9 = $m[1] ?? $other; churn(); say('map', $num($a9), $want);
+    T $b1 = $o?->o ?? $other; churn(); say('chain', $num($b1), $want);
+    T $b2 = $o?->ref() ?? $other; churn(); say('chain ref', $num($b2), $want);
+    T $b3 = pass<T>($h->o) ?? $other; churn(); say('passed', $num($b3), $want);
+
+    T $c1 = hold<T>($v)->o ?? $other; churn(); say('temporary field', $num($c1), $want);
+    T $c2 = hold<T>($v)->ref() ?? $other; churn(); say('temporary ref', $num($c2), $want);
+    T $c3 = hold<T>($v)->me()->o ?? $other; churn(); say('temporary self', $num($c3), $want);
+    T $c4 = hold<T>($v)->get() ?? $other; churn(); say('temporary get', $num($c4), $want);
+    T $c5 = shared<T>($v)->h->o ?? $other; churn(); say('temporary class', $num($c5), $want);
+    T $c6 = many<T>($v)[1] ?? $other; churn(); say('temporary element', $num($c6), $want);
+    T $c7 = mapped<T>($v)[1] ?? $other; churn(); say('temporary map', $num($c7), $want);
+    T $c8 = held<T>($v)?->o ?? $other; churn(); say('temporary chain', $num($c8), $want);
+    T $c9 = held<T>($v)?->ref() ?? $other; churn(); say('temporary chain ref', $num($c9), $want);
+    T $d1 = hold<T>(null)->o ?? hold<T>($v)->o ?? $other; churn(); say('two in a row', $num($d1), $want);
+    say('argument', $num(hold<T>($v)->o ?? $other), $want);
+}
+
+function bound<T>(int32 $source, T? $v, T $other) : T
+{
+    Hold<T> $h = hold<T>($v);
+    map<int32, T?> $m = mapped<T>($v);
+
+    if ($source == 0) { T $r = guard $h->o else { return $other; } churn(); return $r; }
+    if ($source == 1) { T $r = guard $h->ref() else { return $other; } churn(); return $r; }
+    if ($source == 2) { T $r = guard $m[1] else { return $other; } churn(); return $r; }
+    if ($source == 3) { T $r = guard hold<T>($v)->o else { return $other; } churn(); return $r; }
+    if ($source == 4) { T $r = guard hold<T>($v)->ref() else { return $other; } churn(); return $r; }
+    if ($source == 5) { T $r = guard hold<T>($v)->get() else { return $other; } churn(); return $r; }
+    if ($source == 6) { T $r = guard many<T>($v)[1] else { return $other; } churn(); return $r; }
+    if ($source == 7) { T $r = guard shared<T>($v)->h->o else { return $other; } churn(); return $r; }
+    if ($source == 8) { T $r = guard held<T>($v)?->o else { return $other; } churn(); return $r; }
+
+    return $other;
+}
+
+function there<T>(int32 $source, T? $v) : bool
+{
+    Hold<T> $h = hold<T>($v);
+
+    if ($source == 0) { guard $h->ref() else { return false; } }
+    if ($source == 1) { guard hold<T>($v)->o else { return false; } }
+    if ($source == 2) { guard hold<T>($v)->ref() else { return false; } }
+    if ($source == 3) { guard mapped<T>($v)[1] else { return false; } }
+
+    return true;
+}
+
+// the forms that only look
+function looked<T>(T? $v, bool $present) : void
+{
+    Hold<T> $h = hold<T>($v);
+    int32 $yes = $present;
+
+    say('field ==', $h->o != null, $yes);
+    say('ref ==', $h->ref() != null, $yes);
+    say('get ==', $h->get() != null, $yes);
+    say('temporary ==', hold<T>($v)->o != null, $yes);
+    say('null on the left', null != hold<T>($v)->o, $yes);
+    say('temporary ref ==', hold<T>($v)->ref() != null, $yes);
+    say('temporary class ==', shared<T>($v)->h->o != null, $yes);
+    say('temporary element ==', many<T>($v)[1] != null, $yes);
+    say('temporary map ==', mapped<T>($v)[1] != null, $yes);
+    say('chain ==', held<T>($v)?->o != null, $yes);
+    say('chain ref ==', held<T>($v)?->ref() != null, $yes);
+    say('not', !(hold<T>($v)->o == null), $yes);
+    say('and', $h->k == 1 && hold<T>($v)->o != null, $yes);
+
+    int32 $turns = 0;
+
+    while (hold<T>($v)->o != null && $turns < 3) {
+        $turns = $turns + 1;
+    }
+
+    say('while', $turns, $yes * 3);
+
+    for (int32 $i = 0; $i < 4; $i = $i + 1) {
+        say('guard', there<T>($i, $v), $yes);
+    }
+}
+
+// a match arm whose value is part of something the arm made
+function armed<T>(Pick<T> $p, T? $v, T $other) : T
+{
+    T? $o = match ($p) {
+        .none => hold<T>($v)->o,
+        .some($h) => $h->o,
+    };
+
+    return $o ?? $other;
+}
+
+function all<T>(string $name, T $v, T $other, function<int32(const T&)> $num) : void
+{
+    usize $before = mem::live_allocations();
+    {
+        T? $some = $v;
+        T? $none = null;
+        int32 $here = $num($v);
+        int32 $gone = $num($other);
+
+        kept<T>($some, $other, $num, $here);
+        kept<T>($none, $other, $num, $gone);
+        looked<T>($some, true);
+        looked<T>($none, false);
+
+        for (int32 $i = 0; $i < 9; $i = $i + 1) {
+            say('bound', $num(bound<T>($i, $some, $other)), $here);
+            say('not bound', $num(bound<T>($i, $none, $other)), $gone);
+        }
+
+        say('arm', $num(armed<T>(Pick<T>::none, $some, $other)), $here);
+        say('arm of a binding', $num(armed<T>(.some(hold<T>($some)), $none, $other)), $here);
+    }
+
+    usize $left = mem::live_allocations() - $before;
+    echo "{$name}: {$left} left";
+}
+
+function sum(const array<int32>& $l) : int32
+{
+    int32 $s = 0;
+
+    foreach ($l as $e) {
+        $s = $s + $e;
+    }
+
+    return $s;
+}
+
+function calls(int32 $id) : function<int32()>
+{
+    Res $r = Res($id);
+    return function() : int32 { return $r->id; };
+}
+
+function main_() : void
+{
+    all<array<int32>>('array', [4, 4, 4], [9, 9], function(const array<int32>& $v) : int32 { return sum($v); });
+    all<string>('string', 'a string that is on the heap'->concat('4'), 'another string on the heap: '->concat('nine'), function(const string& $v) : int32 {
+        return $v->size();
+    });
+    all<Res>('destructor', Res(4), Res(9), function(const Res& $v) : int32 { return $v->id + sum($v->l); });
+    all<Node>('class', Node(4), Node(9), function(const Node& $v) : int32 { return $v->res->id + sum($v->res->l); });
+    all<function<int32()>>('closure', calls(4), calls(9), function(const function<int32()>& $v) : int32 { return $v(); });
+    all<Nest>('nested optional', Nest(Res(4), [4]), Nest(null, [9]), function(const Nest& $v) : int32 { return ($v->inner?->id ?? 100) + sum($v->l); });
+}
+
+main_();

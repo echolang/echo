@@ -1,0 +1,9 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_copy_of_an_enum_is_the_enum.eco::copied::same
+proven  main/a_copy_of_an_enum_is_the_enum.eco::key::of_a_copy
+proven  main/a_copy_of_an_enum_is_the_enum.eco::front::of_one
+proven  main/a_copy_of_an_enum_is_the_enum.eco::put::keeps
+proven  main/a_copy_of_an_enum_is_the_enum.eco::put::remembers
+5 laws proven

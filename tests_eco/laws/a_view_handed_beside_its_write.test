@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_view_handed_beside_its_write.eco::handed::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_view_handed_beside_its_write.eco:18:5
+
+  The law 'handed::first' cannot be checked: it reaches a call to 'grow_then_read', which writes through '$s' and is handed something else that names it in 'handed'.
+
+  17 | 
+  18 | law handed::first() => handed() == 97;
+     :     ^^^^^^
+  19 | 
+
+  14 |     $s->push(98);
+  15 |     return grow_then_read($s, $s->view());
+     :            -------------- reached here
+  16 | }
+
+1 error, nothing was compiled.

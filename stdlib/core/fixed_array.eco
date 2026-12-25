@@ -12,8 +12,9 @@
  *
  * Counts and indices are `usize` throughout, matching `array<T>` and `slice<T>`.
  */
+// a law reads it as a model and never through these bodies: laws/axioms.eco
 #[echoc::core: fixed_array]
-public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::const_iterable<const T>, law::fixed_sequence
+public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::const_iterable<const T>
 {
     // **not private**, and the element operators are why: an operator is a free declaration,
     // so it sits outside this type in the sense `private` means. the same seam `array::$storage`
@@ -165,8 +166,8 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
      */
     function sub(usize $from, usize $count) : slice<T>
     {
-        assert($from <= N, "slice start out of range");
-        assert($count <= N - $from, "slice length out of range");
+        assert($from <= N, 'slice start out of range');
+        assert($count <= N - $from, 'slice length out of range');
 
         return slice<T>(&$this->items[$from], $count);
     }
@@ -176,8 +177,8 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
      */
     const function sub(usize $from, usize $count) : slice<const T>
     {
-        assert($from <= N, "slice start out of range");
-        assert($count <= N - $from, "slice length out of range");
+        assert($from <= N, 'slice start out of range');
+        assert($count <= N - $from, 'slice length out of range');
 
         return slice<const T>(&$this->items[$from], $count);
     }
@@ -214,7 +215,7 @@ public struct fixed_array<T, const usize N> : contract::iterable<T>, contract::c
  */
 operator<T, const usize N> (fixed_array<T, N>& $a)[usize $index] : T&
 {
-    assert($index < N, "fixed_array index out of range");
+    assert($index < N, 'fixed_array index out of range');
 
     return &$a->items[$index];
 }
@@ -224,7 +225,7 @@ operator<T, const usize N> (fixed_array<T, N>& $a)[usize $index] : T&
  */
 operator<T, const usize N> (const fixed_array<T, N>& $a)[usize $index] : const T&
 {
-    assert($index < N, "fixed_array index out of range");
+    assert($index < N, 'fixed_array index out of range');
 
     return &$a->items[$index];
 }

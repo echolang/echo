@@ -1,0 +1,20 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+waived  main/generic_law_over_an_operator_with_state.eco::Tick::irreflexive  (counted, and read by no law)
+waived  main/generic_law_over_an_operator_with_state.eco::Tick::transitive  (counted, and read by no law)
+unprovable  main/generic_law_over_an_operator_with_state.eco::earlier::irreflexive
+0 laws proven, 2 waived, 1 not proven
+[error] LawGenericTypeOutside  generic_law_over_an_operator_with_state.eco:23:5
+
+  The law 'earlier::irreflexive' is about every type its parameters stand for, and 'Tick' conforms but is not one it speaks for: its answer 'operator <' is not read as a function: it reaches the static property '$calls', which is not 'const': it is shared state any function may write.
+
+  22 | 
+  23 | law earlier::irreflexive<T: contract::comparable<T>>(T $a) => !earlier($a, $a)
+     :     ^^^^^^^
+  24 | {
+
+  help: a law about every type reads each as a value whose answers are functions of their arguments: a class, a struct holding a handle, and an answer that writes shared state are none
+
+1 error, nothing was compiled.

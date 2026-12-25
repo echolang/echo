@@ -1,0 +1,10 @@
+namespace lawlib;
+
+public function twice(uint32 $x) : uint32
+{
+    return $x + $x;
+}
+
+public law twice::even(uint32 $x) where $x < 1000 => twice($x) % 2 == 0;
+
+law twice::sums(uint32 $x) => twice($x) == $x + $x;

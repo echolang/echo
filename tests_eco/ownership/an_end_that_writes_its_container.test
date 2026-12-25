@@ -1,0 +1,50 @@
+mode: build
+flags: --track-allocations --optimize whole
+
+--- OUT --->
+a []: 43 4794
+a at: 43 4794
+a clear: 0 0
+a truncate: 0 0
+a remove: 42 4785
+a pluck: 42 4785
+a pop: 40 4780
+a =: 41 4788
+a = []: 40 4780
+m []: 43 4794
+m set: 43 4794
+m at: 43 4794
+m clear: 0 0
+m remove: 42 4785
+m take: 42 4785
+m =: 40 4780
+m extend: 43 4794
+o []: 43 4794
+o set: 43 4794
+o at: 43 4794
+o clear: 0 0
+o remove: 42 4785
+o take: 42 4785
+o =: 40 4780
+s []: 43 4794
+s at: 43 4794
+s clear: 0 0
+s truncate: 0 0
+s pop: 40 4780
+s =: 40 4780
+k clear: 0 0
+k remove: 42 4785
+k take: 42 4785
+k =: 40 4780
+ok clear: 0 0
+ok remove: 42 4785
+ok take: 42 4785
+ok =: 40 4780
+5
+1
+5
+5
+10
+5
+56
+4

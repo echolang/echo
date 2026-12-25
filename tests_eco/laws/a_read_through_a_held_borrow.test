@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_read_through_a_held_borrow.eco::read::is
+proven  main/a_read_through_a_held_borrow.eco::own_field::is
+proven  main/a_read_through_a_held_borrow.eco::beside::is
+proven  main/a_read_through_a_held_borrow.eco::lent::is
+4 laws proven

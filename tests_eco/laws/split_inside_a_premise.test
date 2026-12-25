@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/split_inside_a_premise.eco::summed::odd_step
+proven  main/split_inside_a_premise.eco::summed::even_step
+2 laws proven

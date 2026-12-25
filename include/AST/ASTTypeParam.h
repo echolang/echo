@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -63,12 +64,17 @@ namespace AST
     // the sentence TypeParamDecl::allows' reporters use, matching AST::type_literal_at's overflow wording
     std::string const_generic_overflow_sentence(const ValueType &dest, uint64_t bits);
 
+    // `<T, N>`, the names alone. empty without a parameter
+    std::string type_parameter_names(std::span<TypeParamDecl *const> params);
+
     // UnsatisfiedTypeConstraint: parser, TypeChecker, and the monomorphizer all report this
     std::string unsatisfied_constraint_sentence(
         const std::string &param,
         const std::string &display,
         const std::string &constraint,
-        const ValueType &given);
+        const std::vector<ValueType> &atoms,
+        const ValueType &given
+    );
 
     // a parameter is a type, or a compile-time value. the split is a kind rather than a flag so
     // a site that meant `T` cannot silently accept `10`, and so `fixed_array<int32, 10>` and
@@ -105,7 +111,7 @@ namespace AST
         // unconstrained. aliases (e.g. `numeric`) are expanded into this set at parse time,
         // so checking is exact set membership. `class` is not expanded: it is one
         // ValueTypeKind::t_kind_class atom, and constraint_admits asks is_class() of the
-        // argument rather than enumerating types
+        // argument rather than enumerating types. `plain` is one too, asked of AST::plain_refusal
         std::vector<ValueType> constraint;
 
         // the original constraint source (e.g. "numeric|bool"), kept for diagnostics so an
@@ -127,6 +133,9 @@ namespace AST
 
         // meaningful iff `param_kind == t_value`. the type `N` has as a value, typically `usize`
         ValueType value_type;
+
+        // what a generic law is proven of in this parameter's place, once AST::law_carrier_of minted it
+        ComplexType *law_carrier = nullptr;
 
         TypeParamDecl(std::string name, size_t ordinal, std::optional<TokenReference> name_token) :
             name(std::move(name)),

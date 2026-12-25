@@ -1,0 +1,6 @@
+flags: --track-allocations
+
+--- OUT --->
+8 eight, a text on the heap 1
+8 eight, a text on the heap 1
+201

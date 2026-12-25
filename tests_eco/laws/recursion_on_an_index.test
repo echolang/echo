@@ -1,0 +1,22 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/recursion_on_an_index.eco::topDown::antisymmetric
+proven  main/recursion_on_an_index.eco::compare::spelled_out
+proven  main/recursion_on_an_index.eco::compare::antisymmetric
+unproven  main/recursion_on_an_index.eco::compare::lowest_decides
+3 laws proven, 1 not proven
+[error] LawSearchSpent  recursion_on_an_index.eco:75:5
+
+  The law 'compare::lowest_decides' is not proven: its search spent every step a search may take.
+
+  74 | // false: read from the bottom up, the lowest limb would decide
+  75 | law compare::lowest_decides(array<uint32> $a, array<uint32> $b) where $a->count() == $b->count(), $a->count() > 1, $a[0] < $b[0]
+     :     ^^^^^^^
+  76 |     => compare($a, $b) < 0;
+
+  note: the bound is a count, so the answer is the same on every machine
+  help: a proof body that splits the cases or applies another law leaves less to search for
+
+1 error, nothing was compiled.

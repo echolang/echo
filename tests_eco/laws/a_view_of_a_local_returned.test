@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_view_of_a_local_returned.eco::reuse::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_view_of_a_local_returned.eco:19:5
+
+  The law 'reuse::first' cannot be checked: it reaches the end of '$t' while the value it returns names its storage, which a law would read as what it named before in 'mk'.
+
+  18 | 
+  19 | law reuse::first() => reuse() == 97;
+     :     ^^^^^
+  20 | 
+
+  3 | {
+  4 |     string $t;
+    :            --- reached here
+  5 | 
+
+1 error, nothing was compiled.

@@ -1,0 +1,37 @@
+// a declaration with no type takes the one its other arms have, and a literal arm is filled at it
+
+enum Tree
+{
+    case leaf(int32 $v);
+    case list(array<int32> $l);
+}
+
+function made(int32 $v) : array<int32> { return [$v, $v]; }
+
+function count(const Tree& $t) : usize
+{
+    $x = match ($t) { .list($l) => $l, else => [0], };
+    $x->push(4);
+    return $x->count();
+}
+
+Tree $t = .list([1, 2]);
+Tree $u = .leaf(3);
+
+echo count($t);
+echo count($u);
+
+// it holds a copy, not the payload
+echo count($t);
+
+$first = match ($t) { .leaf($v) => [$v], .list($l) => $l, };
+echo $first->count();
+
+$call = match ($u) { .leaf($v) => made($v), else => [0], };
+echo $call->count();
+
+$both = match ($u) { .leaf($v) => [$v], else => [0, 0], };
+echo $both[0];
+
+$map = match ($u) { .leaf($v) => ['a' => $v], else => ['b' => 0], };
+echo $map['a'];

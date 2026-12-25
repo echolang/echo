@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/reserve_needs_no_room.eco::reserved::unchanged
+1 law proven

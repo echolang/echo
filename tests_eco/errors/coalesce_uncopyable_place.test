@@ -1,13 +1,13 @@
 expect: fail
 
 --- OUT --->
-[error] CannotCopy  coalesce_uncopyable_place.eco:16:16
+[error] CannotCopy  coalesce_uncopyable_place.eco:16:13
 
-  'Buffer' owns a resource and cannot be copied implicitly at this declaration.
+  'Buffer' owns a resource and cannot be copied implicitly at this '??'.
 
   15 | Buffer? $a = Buffer(mem::alloc<uint8>(1));
   16 | Buffer $x = $a ?? Buffer(mem::alloc<uint8>(1));
-     :                ^^^^^^^
+     :             ^^
   17 | 
 
   help: Write 'mv $a' to transfer ownership, take a borrow ('Buffer&') if the value is only being read, or give 'Buffer' a copy constructor ('constructor(Buffer& $other)').

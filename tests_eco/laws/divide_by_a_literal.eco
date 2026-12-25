@@ -1,0 +1,18 @@
+// a division by a literal is read with its parts: the quotient times the literal and the remainder
+// make up the dividend, and the remainder is below the literal, so a rounding up is linear arithmetic
+
+function quads(usize $n) : usize
+{
+    return ($n + 2) / 3 * 4;
+}
+
+function halves(usize $n) : usize
+{
+    return $n / 2;
+}
+
+law quads::covers(usize $n) where $n < 0x1000000000000000 => quads($n) >= $n;
+law quads::at_most(usize $n) where $n < 0x1000000000000000 => quads($n) <= $n * 2 + 4;
+law halves::even(usize $n) where $n % 2 == 0 => halves($n) * 2 == $n;
+law halves::odd(usize $n) where $n % 2 == 1 => halves($n) * 2 + 1 == $n;
+law halves::below(usize $n) => halves($n) <= $n;

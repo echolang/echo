@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/loop_exit_used_after_the_loop.eco::trimmed::no_top_zero
+1 law proven

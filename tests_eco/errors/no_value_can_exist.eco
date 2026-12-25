@@ -1,0 +1,62 @@
+// an enum every case of which needs a value of the enum first has no first value, through however many types
+// the circle goes. an optional, a pointer, a container or an array of no elements ends one
+enum Never
+{
+    indirect case more(Never $n);
+    indirect case less(Never $n);
+}
+
+enum Ping
+{
+    indirect case pong(Pong $p, int32 $n);
+}
+
+enum Pong
+{
+    indirect case ping(Ping $p);
+}
+
+enum Chain<T>
+{
+    indirect case link(T $v, Chain<T> $rest);
+}
+
+struct Pair<T>
+{
+    public T $a;
+    public T $b;
+}
+
+enum Paired
+{
+    indirect case both(Pair<Paired> $p);
+    indirect case row(Paired[2] $r);
+}
+
+enum Tree
+{
+    indirect case node(Tree $left, Tree $right);
+    case leaf(int32 $n);
+}
+
+enum List
+{
+    indirect case cell(int32 $head, List? $tail);
+}
+
+enum Forest
+{
+    case trees(array<Forest> $t);
+}
+
+enum Handle
+{
+    case at(ptr<Handle> $p);
+}
+
+struct HoldsNever
+{
+    public Never $n;
+}
+
+echo 1;

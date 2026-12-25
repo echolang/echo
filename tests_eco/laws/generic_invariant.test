@@ -1,0 +1,17 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_invariant.eco::run::size
+proven  main/generic_invariant.eco::Tenths::sized
+proven  main/generic_invariant.eco::Tenths::same_width
+proven  main/generic_invariant.eco::Tenths::steps
+proven  main/generic_invariant.eco::Acc::finish::size
+proven  main/generic_invariant.eco::Acc<C>::constructor::below
+proven  main/generic_invariant.eco::Acc<C>::go::below
+proven  main/generic_invariant.eco::Acc<C>::finish::below
+proven  main/generic_invariant.eco::Acc<C>::$zero::below
+proven  main/generic_invariant.eco::Acc<Tenths>::constructor::below
+proven  main/generic_invariant.eco::Acc<Tenths>::go::below
+proven  main/generic_invariant.eco::Acc<Tenths>::finish::below
+proven  main/generic_invariant.eco::Acc<Tenths>::$zero::below
+13 laws proven

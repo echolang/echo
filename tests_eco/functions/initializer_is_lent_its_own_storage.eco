@@ -1,0 +1,16 @@
+// a variable's own address is a value it may start with, and what is lent is zeroed storage
+struct Node
+{
+    public ptr<Node> $self;
+    public int32 $n;
+
+    constructor(Node& $at) { $this->self:$ = &$at; $this->n = $at->n + 1; }
+}
+
+Node $n = Node(&$n);
+echo $n->n;
+echo $n->self:$ == &$n;
+
+function fill(int32& $x) : int32 { $x = $x + 5; return $x * 2; }
+int32 $x = fill($x);
+echo $x;

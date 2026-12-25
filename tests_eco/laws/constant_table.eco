@@ -1,0 +1,40 @@
+// a `const` static is a constant table: its type refuses every write but the initializer's, so a law
+// reads it as the value the initializer computes. a lookup through one, and a whole computation over
+// one, are then ordinary terms, the second answered by evaluating it
+
+struct Rounds
+{
+    internal static const array<uint32> $k = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    ];
+
+    internal static const uint32 $seed = 7;
+}
+
+function round_key(usize $i) : uint32
+{
+    const array<uint32>& $k = Rounds::$k;
+    return $k[$i % 16];
+}
+
+function mix(uint32 $x) : uint32
+{
+    uint32 $h = Rounds::$seed;
+
+    for (usize $t = 0; $t < 16; $t = $t + 1) {
+        $h = (($h << 5) | ($h >> 27)) ^ ($x + round_key($t));
+    }
+
+    return $h;
+}
+
+law round_key::wraps(usize $i) => round_key($i + 16) == round_key($i);
+law round_key::first() => round_key(0) == 0x428a2f98;
+law mix::of_zero() => mix(0) == 0x65659035;
+
+test agrees
+{
+    assert(round_key(17) == 0x71374491);
+    assert(mix(0) == 0x65659035);
+}

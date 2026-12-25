@@ -1,0 +1,33 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/generic_law_a_second_conformance.eco::narrow::answers
+unproven  main/generic_law_a_second_conformance.eco::wide::answers
+1 law proven, 1 not proven
+[error] LawOperationNotShownDefined  generic_law_a_second_conformance.eco:17:5
+
+  The law 'Twice::operator *$total' reaches a call that stops the program in 'operator *', and nothing shows that it cannot happen.
+
+  16 | // false at Twice, by its second conformance
+  17 | law wide::answers<T: scaled<T, int64>>(T $t, int64 $n) => law::defined(wide<T>($t, $n));
+     :     ^^^^
+  18 | 
+
+   8 | operator (const Twice& $s) * (const int32& $n) : int32 { return 1; }
+   9 | operator (const Twice& $s) * (const int64& $n) : int32 { if ($n == 0) { die('no'); } return 1; }
+     :                                                                         --- reached here
+  10 | 
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] generic_law_a_second_conformance.eco:17:5
+
+  The law 'wide::answers' reads its parameters' 'operator *' as having a value wherever it is handed one, and that is not proven of 'Twice', a type of this program in their range.
+
+  16 | // false at Twice, by its second conformance
+  17 | law wide::answers<T: scaled<T, int64>>(T $t, int64 $n) => law::defined(wide<T>($t, $n));
+     :     ^^^^
+  18 | 
+
+2 errors, nothing was compiled.

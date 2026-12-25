@@ -220,7 +220,8 @@ bool ObjectPrivacy::body_is_object_private(const FunctionDeclNode &fn) const
         return false;
     }
 
-    if (fn.body == nullptr || fn.is_init() || borrow_result_reads_body(fn)) {
+    if (fn.body == nullptr || fn.is_init() || borrow_result_reads_body(fn)
+        || element_answer_reads_body(fn)) {
         return false;
     }
 

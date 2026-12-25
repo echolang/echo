@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 namespace
 {
@@ -190,10 +191,12 @@ std::optional<bool> Proof::Prover::evaluate(
     }
 
     Context context(*_store, Context::Reads::t_definedness);
+    size_t counted = 0;
     premises_hold = true;
 
     for (term_id_t hypothesis : hypotheses) {
         const Context::Reading reading = context.read(_store->substitute(hypothesis, replace));
+        _spent += context.steps() - std::exchange(counted, context.steps());
 
         if (!reading.defined.has_value()) {
             return std::nullopt;
@@ -211,6 +214,7 @@ std::optional<bool> Proof::Prover::evaluate(
     }
 
     const Context::Reading reading = context.read(_store->substitute(goal, replace));
+    _spent += context.steps() - counted;
 
     if (!reading.defined.has_value()) {
         return std::nullopt;
@@ -300,6 +304,7 @@ Proof::Outcome Proof::Prover::refute(const std::vector<Proof::term_id_t> &hypoth
 
     Outcome outcome;
     outcome.vacuous = context.inconsistent();
+    _spent = 0;
 
     // too many values to try them all: a sample of them
     const std::vector<std::vector<term_id_t>> choices = sample_choices(variables);
@@ -320,7 +325,7 @@ Proof::Outcome Proof::Prover::refute(const std::vector<Proof::term_id_t> &hypoth
             return false;
         }
 
-        return true;
+        return _spent < _limits.steps;
     });
 
     return outcome;
@@ -394,6 +399,7 @@ std::optional<Proof::Assignment> Proof::Prover::witness(const std::vector<Proof:
     }
 
     std::optional<Assignment> found;
+    _spent = 0;
 
     each_assignment(variables, choices, [&](const Assignment &assignment) {
         bool premises_hold = true;
@@ -404,7 +410,7 @@ std::optional<Proof::Assignment> Proof::Prover::witness(const std::vector<Proof:
             return false;
         }
 
-        return true;
+        return _spent < _limits.steps;
     });
 
     return found;

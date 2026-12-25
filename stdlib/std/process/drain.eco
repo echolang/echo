@@ -10,6 +10,7 @@
 namespace std::process;
 
 use std::io::ioerror;
+use std::io::os_handle;
 
 internal struct drained
 {
@@ -287,7 +288,7 @@ internal function drain(
     pending_io $err_state = pending_io($err_end->handle:$ != null, false);
 
     usize $written = 0;
-    ptr<uint8>[3] $events = [ptr<uint8>(null), ptr<uint8>(null), ptr<uint8>(null)];
+    ptr<os_handle>[3] $events = [ptr<os_handle>(null), ptr<os_handle>(null), ptr<os_handle>(null)];
     int32[3] $which = [0, 0, 0];
 
     while ($in_state->open || $out_state->open || $err_state->open) {

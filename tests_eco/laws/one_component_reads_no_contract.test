@@ -1,0 +1,18 @@
+mode: test
+flags: --prove
+expect: fail
+
+--- OUT --->
+[error] LawNotProven  one_component_reads_no_contract.eco:30:5
+
+  The law 'twice::doubles' could not be proven.
+
+  29 | law sum_to::with_twice(uint32 $n) => twice($n) == sum_to($n) + sum_to($n);
+  30 | law twice::doubles(uint32 $n) => twice($n) == $n + $n;
+     :     ^^^^^
+  31 | 
+
+  note: stuck on: ((2 * sum_to($n)) == (2 * $n))
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+1 error, nothing was compiled.

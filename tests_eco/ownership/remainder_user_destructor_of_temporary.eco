@@ -1,4 +1,4 @@
-// taking a trivial field of a dying temp cannot skip the holder's destructor, so the T& is refused
+// a trivial field of a dying temporary is read, and then the holder's destructor runs: it is not skipped
 
 struct Holder
 {

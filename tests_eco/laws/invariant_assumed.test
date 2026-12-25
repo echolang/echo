@@ -1,0 +1,10 @@
+mode: prove
+
+--- OUT --->
+proven  main/invariant_assumed.eco::later
+proven  main/invariant_assumed.eco::hours
+proven  main/invariant_assumed.eco::starts_in_a_day
+proven  main/invariant_assumed.eco::built
+proven  main/invariant_assumed.eco::Clock::constructor::in_a_day
+proven  main/invariant_assumed.eco::Clock::$zero::in_a_day
+6 laws proven

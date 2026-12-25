@@ -1,1 +1,5 @@
-public law shown(int32 $a) => $a == $a;
+// a law in a type's body is reached through the type, so it takes no visibility word
+interface ordered
+{
+    public law total(int32 $a) => $a == $a;
+}

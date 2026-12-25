@@ -265,6 +265,10 @@ namespace AST
         // three are the cases where candidates exist but none or several of them answer the call
         MAKE_ISSUE_DEF1(DuplicateFunctionSignature, IssueSeverity::Error, const std::string, _message);
 
+        // an operator over another module's type, for operands that type's own operator already takes. the
+        // closer one is chosen, inside that module's bodies too
+        MAKE_ISSUE_DEF4(OperatorTakenOver, IssueSeverity::Error, const std::string, taking, const std::string, own, const std::string, module_name, const bool, is_bracket, std::vector<IssueNote> notes() const override;);
+
         // two `#[export]`s of one name in the bundle. its own kind rather than a GenericError
         // because the first site is a *label*: the sentence says the name is taken, and the
         // collector's dedup key is that sentence - so a second location folded into the English
@@ -311,6 +315,12 @@ namespace AST
         MAKE_ISSUE_DEF1(InitHasParameterList, IssueSeverity::Error, const std::string, _message);
         MAKE_ISSUE_DEF1(InitHasReturnType, IssueSeverity::Error, const std::string, _message);
         MAKE_ISSUE_DEF1(InitAssignsOnSomePaths, IssueSeverity::Error, const std::string, _message);
+        // storage whose zeroes are no value of its type, read before anything was written there
+        MAKE_ISSUE_DEF1(NoValueToStartWith, IssueSeverity::Error, const std::string, _message);
+
+        // `$s = $s * 3;` with no `$s` above it declares one, and `int64 $s = $s * 3;` reads what it is filling
+        MAKE_ISSUE_DEF2(ReadsItself, IssueSeverity::Error, const std::string, variable_name, const std::string, remedy, std::vector<IssueNote> notes() const override;);
+
         MAKE_ISSUE_DEF1(ConstructionLeavesFieldUnassigned, IssueSeverity::Error, const std::string, _message);
         MAKE_ISSUE_DEF1(InitReadsUnassignedField, IssueSeverity::Error, const std::string, _message);
         MAKE_ISSUE_DEF1(DerivedFieldHasDefault, IssueSeverity::Error, const std::string, _message);
@@ -331,8 +341,12 @@ namespace AST
         // *somewhere* is the file rather than the module, which is the half worth saying
         MAKE_ISSUE_DEF1(DuplicateTestName, IssueSeverity::Error, const std::string, test_name, std::vector<IssueNote> notes() const override;);
 
-        // `#[echoc::axiom]` where nothing may be assumed. AST::axiom_refusal is the sentence
+        // an `axiom` where nothing may be assumed. AST::axiom_refusal is the sentence
         MAKE_ISSUE_DEF2(InvalidAxiom, IssueSeverity::Error, const std::string, law_name, const std::string, reason);
+
+        // an `axiom` in a module that may not state one, or one that names no container and model
+        MAKE_ISSUE_DEF1(ReservedAxiom, IssueSeverity::Error, const std::string, _message);
+        MAKE_ISSUE_DEF1(InvalidModelAxiom, IssueSeverity::Error, const std::string, _message);
 
         // a law's name is its identity, so parameter types do not make an overload of it
         MAKE_ISSUE_DEF2(DuplicateLawName, IssueSeverity::Error, const std::string, law_name, const TokenReference, first_declaration, std::vector<IssueLabel> labels() const override;);
@@ -361,6 +375,10 @@ namespace AST
         // and not after, empty when the search found none it could name
         MAKE_ISSUE_DEF4(LawInvariantNotKept, IssueSeverity::Error, const std::string, law_name, const std::string, function, const TokenSpan, stated, const std::string, example, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
 
+        // a `law::invariant` of a loop with several that no round was shown to keep, from it and the ones
+        // above it, which were shown first. `stated` is what it states, `first` whether it is the first
+        MAKE_ISSUE_DEF4(LawInvariantStageNotShown, IssueSeverity::Error, const std::string, law_name, const std::string, function, const TokenSpan, stated, const bool, first, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
         // a loop with invariants whose rounds are not shown defined, with nothing found that breaks one.
         // `at` is the loop
         MAKE_ISSUE_DEF3(LawLoopRoundNotShown, IssueSeverity::Error, const std::string, law_name, const std::string, function, const TokenReference, at, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
@@ -376,10 +394,60 @@ namespace AST
 
         // the search found a proof the kernel did not accept, or none it could write down: `proven`
         // comes from the kernel alone
-        MAKE_ISSUE_DEF1(LawNotCertified, IssueSeverity::Error, const std::string, law_name, std::vector<IssueNote> notes() const override;);
+        // `reason` the first step the checker refused of the certificate the search built, empty when it built none
+        MAKE_ISSUE_DEF2(LawNotCertified, IssueSeverity::Error, const std::string, law_name, const std::string, reason, std::vector<IssueNote> notes() const override;);
+
+        // a constructor, or a method that changes its receiver, not shown to keep its type's invariant.
+        // `producer` as a reader names it, `goal` where the search stopped
+        MAKE_ISSUE_DEF4(InvariantNotEstablished, IssueSeverity::Error, const std::string, producer, const std::string, type_name, const std::string, invariant, const std::string, goal, std::vector<IssueNote> notes() const override;);
+
+        // the same where values were found at which it breaks it, `counterexample` empty for the zero value
+        MAKE_ISSUE_DEF4(InvariantBroken, IssueSeverity::Error, const std::string, producer, const std::string, type_name, const std::string, invariant, const std::string, counterexample, std::vector<IssueNote> notes() const override;);
+
+        // a producer the fragment cannot read, so every law handed a value of its type rests on nothing
+        MAKE_ISSUE_DEF4(InvariantObligationUnchecked, IssueSeverity::Error, const std::string, producer, const std::string, type_name, const std::string, invariant, const std::string, reason, std::vector<IssueNote> notes() const override;);
+
+        // a law shown only where its parameters keep their types' invariants, one of which is not
+        // established. `producer` names the first one that does not
+        MAKE_ISSUE_DEF4(LawRestsOnInvariant, IssueSeverity::Error, const std::string, law_name, const std::string, type_name, const std::string, invariant, const std::string, producer, std::vector<IssueNote> notes() const override;);
+
+        // proven of arguments that are storage of their own, and called with two that may be one
+        MAKE_ISSUE_DEF3(LawArgumentsOverlap, IssueSeverity::Error, const std::string, law_name, const std::string, function, const TokenReference, call, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
+        // a law read with every allocation reached through its owner, and a program that keeps a borrow into
+        // one past its move. `rests` is what the law needs, `holder` what still names it. AST::KeptBorrows
+        MAKE_ISSUE_DEF4(LawBorrowKeptPastMove, IssueSeverity::Error, const std::string, rests, const std::string, holder, const bool, left_by_method, const TokenReference, moved, std::vector<IssueLabel> labels() const override; std::vector<IssueNote> notes() const override;);
+
+        // a field of a type with an invariant written other than through `$this` of the type's own member
+        // a struct's invariant read through storage somebody else owns. AST::invariant_borrow finds it
+        MAKE_ISSUE_DEF3(InvariantOverBorrow, IssueSeverity::Error, const std::string, law_name, const std::string, field, const std::string, type_name, std::vector<IssueNote> notes() const override;);
+        MAKE_ISSUE_DEF1(InvariantFieldWrite, IssueSeverity::Error, const std::string, sentence, std::vector<IssueNote> notes() const override;);
+
+        // a value whose storage keeps a promise lent to C as an address it may write through
+        MAKE_ISSUE_DEF1(UnsafeExternWrite, IssueSeverity::Error, const std::string, type_name, std::vector<IssueNote> notes() const override;);
+
+        // an `unsafe function` called, or its address taken, outside `unsafe`
+        MAKE_ISSUE_DEF2(UnsafeCall, IssueSeverity::Error, const std::string, function, const bool, is_reference, std::vector<IssueNote> notes() const override;);
+
+        // `unsafe` on a function the compiler or an interface's caller calls, where nobody could write the block
+        MAKE_ISSUE_DEF2(MisplacedUnsafe, IssueSeverity::Error, const std::string, function, const std::string, reason);
+
+        // a type with an invariant handed to a `plain` parameter, whose function may make one of any bytes
+        MAKE_ISSUE_DEF3(InvariantOfAnyBytes, IssueSeverity::Error, const std::string, function, const std::string, type_name, const std::string, law_name, std::vector<IssueNote> notes() const override;);
+
+        // a field of a standard library container written from outside it and outside `unsafe`: its
+        // length and storage are kept consistent by its own code alone
+        MAKE_ISSUE_DEF2(ContainerFieldWrite, IssueSeverity::Error, const std::string, field, const std::string, type_name, std::vector<IssueNote> notes() const override;);
+
+        // the same container built from its fields by the field-wise constructor, which keeps nothing
+        MAKE_ISSUE_DEF1(ContainerBuiltFromFields, IssueSeverity::Error, const std::string, type_name, std::vector<IssueNote> notes() const override;);
 
         // an inherited law the fragment cannot read, which the conformer did not waive
         MAKE_ISSUE_DEF3(LawObligationUnchecked, IssueSeverity::Error, const std::string, type_name, const std::string, law_name, const std::string, reason, std::vector<IssueNote> notes() const override;);
+
+        // a law about every type its parameter stands for, and a type of the program in its range it does
+        // not speak for: values shared by copies, or answers that are not functions of their arguments
+        MAKE_ISSUE_DEF3(LawGenericTypeOutside, IssueSeverity::Error, const std::string, law_name, const std::string, type_name, const std::string, reason, std::vector<IssueNote> notes() const override;);
 
         // a waiver of an inherited law the kernel proved anyway. `waived` is the name as the waiver wrote it
         MAKE_ISSUE_DEF2(LawWaiverUnneeded, IssueSeverity::Warning, const std::string, law_name, const std::string, waived, std::vector<IssueNote> notes() const override;);
@@ -408,6 +476,17 @@ namespace AST
 
         // there is no kernel to ask, so no law can be proven
         MAKE_ISSUE_DEF1(LawCheckerUnavailable, IssueSeverity::Error, const std::string, reason, std::vector<IssueNote> notes() const override;);
+
+        // the checker crashed or went quiet in this law's search: the law is not proven, and the rest of
+        // the run was checked again without it. `how` ends a sentence: "crashed (exit 134)"
+        MAKE_ISSUE_DEF2(LawCheckerStopped, IssueSeverity::Error, const std::string, law_name, const std::string, how, std::vector<IssueNote> notes() const override;);
+
+        // a law's search spent the steps a search may take before it found a certificate
+        MAKE_ISSUE_DEF1(LawSearchSpent, IssueSeverity::Error, const std::string, law_name, std::vector<IssueNote> notes() const override;);
+
+        // the same in a search for a lemma, a totality or a vacuity: `what` names it, and it is left unproven
+        MAKE_ISSUE_DEF3(LawStoppedWith, IssueSeverity::Info, const std::string, law_name, const std::vector<std::string>, known, const std::string, goal, std::vector<IssueNote> notes() const override;);
+        MAKE_ISSUE_DEF2(LawCheckerStoppedSearch, IssueSeverity::Warning, const std::string, what, const std::string, how, std::vector<IssueNote> notes() const override;);
 
         // a law whose premises contradict each other holds for no reason worth stating
         MAKE_ISSUE_DEF1(LawPremisesUnsatisfiable, IssueSeverity::Warning, const std::string, law_name);
@@ -446,11 +525,17 @@ namespace AST
         // `law::same` outside a law or a proof. AST::law_same_refusal is the sentence
         MAKE_ISSUE_DEF1(LawSameOutsideALaw, IssueSeverity::Error, const std::string, reason);
 
+        // `law::defined` outside a law or a proof. AST::law_defined_refusal is the sentence
+        MAKE_ISSUE_DEF1(LawDefinedOutsideALaw, IssueSeverity::Error, const std::string, reason);
+
         // `law::decreases` outside a proof or a loop's leading steps. AST::law_decreases_refusal is the sentence
         MAKE_ISSUE_DEF1(LawDecreasesOutsideAProof, IssueSeverity::Error, const std::string, reason);
 
         // `law::invariant` anywhere but a loop's leading steps. AST::law_invariant_refusal is the sentence
         MAKE_ISSUE_DEF1(LawInvariantOutsideALoop, IssueSeverity::Error, const std::string, reason);
+
+        // a `law function` called by code that runs. AST::specification_call_refusal is the sentence
+        MAKE_ISSUE_DEF1(SpecificationCalledByProgram, IssueSeverity::Error, const std::string, reason);
 
         // a `.f(...)` that nothing gave an owner to. its own kind because the remedy is not "fix the
         // name" but "say where this value goes" - a reader shown UnknownFunction here goes looking for
@@ -483,6 +568,10 @@ namespace AST
         // a typed callable, not a T& whose later accesses carry a type family. rewording
         // UnsafePromotion would move every promotion golden for a sentence that is a lie here
         MAKE_ISSUE_DEF2(UnsafeFunctionPointerCast, IssueSeverity::Error, const std::string, from_type, const std::string, to_type, std::vector<IssueNote> notes() const override;);
+
+        // ptr<A> as a writable ptr<B> for another B, or a pointee's const dropped, outside `unsafe`: a write through
+        // the result reaches storage the type system says is a const table or another type's fields
+        MAKE_ISSUE_DEF3(UnsafePointerCast, IssueSeverity::Error, const std::string, from_type, const std::string, to_type, const std::string, reason, std::vector<IssueNote> notes() const override;);
 
         // `assume<T>` outside `unsafe`. its own kind because the recovery is a promise the type
         // system cannot check, which is a different question from UnsafePromotion's raw-storage
@@ -553,7 +642,12 @@ namespace AST
 
         MAKE_ISSUE_DEF1(UseAfterMove, IssueSeverity::Error, const std::string, _message);
         MAKE_ISSUE_DEF1(ConditionalMove, IssueSeverity::Error, const std::string, _message);
-        MAKE_ISSUE_DEF1(PartialMove, IssueSeverity::Error, const std::string, _message);
+        MAKE_ISSUE_DEF1(PartialMove, IssueSeverity::Error, const std::string, _message,
+            std::string remedy;
+            PartialMove(const CodeRef &code_ref, const std::string &message, const std::string &remedy) : PartialMove(code_ref, message) { this->remedy = remedy; }
+            std::vector<IssueNote> notes() const override;
+        );
+        MAKE_ISSUE_DEF1(LostOperand, IssueSeverity::Error, const std::string, _message);
         // `mv` of a value that is already a temporary - a call result, not a field
         MAKE_ISSUE_DEF1(MoveOfTemporary, IssueSeverity::Error, const std::string, _message);
         MAKE_ISSUE_DEF1(MoveRequired, IssueSeverity::Error, const std::string, _message);
@@ -595,6 +689,10 @@ namespace AST
         // is the bare form. TypeChecker is the only reporter
         MAKE_ISSUE_DEF2(DeprecatedUse, IssueSeverity::Warning, const std::string, function_name, const std::string, replacement);
 
+        // a view, window, borrow or a value holding one may outlive the storage it names. raised only
+        // under `ECO_VIEW_LIFETIMES`, by Compiler::check_view_lifetimes
+        MAKE_ISSUE_DEF1(ViewOutlivesStorage, IssueSeverity::Warning, const std::string, what);
+
         // -- M9 manifest -------------------------------------------------------------------------
 
         MAKE_ISSUE_DEF1(UnknownManifestAttribute, IssueSeverity::Error, const std::string, _message);
@@ -632,6 +730,7 @@ namespace AST
         const CodeRef &at,
         const std::string &member_name,
         const std::string &type_name,
-        const VarDeclNode *receiver = nullptr);
+        const VarDeclNode *receiver = nullptr
+    );
 };
 #endif

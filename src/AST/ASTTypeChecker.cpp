@@ -5,7 +5,7 @@
 
 #include "AST/ASTArrayLiteral.h"
 #include "AST/ASTCollectionLiteral.h"
-#include "AST/ASTClassLocals.h"
+#include "AST/ASTUnassignedLocals.h"
 #include "AST/ASTConstruction.h"
 #include "AST/ASTEnumMap.h"
 #include "AST/ASTAtomics.h"
@@ -20,6 +20,7 @@
 
 
 #include "AST/ASTConstFold.h"
+#include "AST/ASTOperatorOwnership.h"
 #include "AST/ASTOperatorSemantics.h"
 
 #include "AST/ASTModule.h"
@@ -28,6 +29,7 @@
 #include "AST/ASTRegion.h"
 #include "AST/ASTIssue.h"
 #include "AST/ScopeNode.h"
+#include "AST/StaticPropertyExprNode.h"
 #include "AST/VarDeclNode.h"
 #include "AST/AssignNode.h"
 #include "AST/VarRefNode.h"
@@ -36,6 +38,7 @@
 #include "AST/FunctionDeclNode.h"
 #include "AST/TypeDeclNode.h"
 #include "AST/TypeNode.h"
+#include "AST/MatchExprNode.h"
 #include "AST/MemberAccessNode.h"
 #include "AST/GuardNode.h"
 #include "AST/IfStatementNode.h"
@@ -57,10 +60,15 @@
 #include "AST/ASTDestruction.h"
 #include "AST/ASTFunctionEmission.h"
 #include "AST/ASTNullability.h"
+#include "AST/ASTUnwrap.h"
 #include "AST/ASTAccess.h"
+#include "AST/ASTZeroValue.h"
 #include "AST/ASTFileRoot.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTControlFlow.h"
+#include "AST/ASTTypeInvariant.h"
+#include "AST/ASTInvariantBorrow.h"
+#include "AST/ASTLawModel.h"
 #include "AST/LiteralValueNode.h"
 #include "AST/TemporaryBindExprNode.h"
 
@@ -202,6 +210,7 @@ static bool implicit_conversion_is_legal(const ValueType &from, const ValueType 
 TypeChecker::TypeChecker(Bundle &bundle, Compiler::CompilerOptions options) :
     _bundle(bundle),
     _collector(bundle.collector),
+    _models(bundle.collector.core_types, bundle.collector.type_registry),
     _options(options)
 {
 }
@@ -211,7 +220,7 @@ CodeRef TypeChecker::code_ref_for(const TokenReference &token)
     return CodeRef{_current_module, token.make_slice()};
 }
 
-DeclarationOrigin TypeChecker::current_origin() const
+DeclarationOrigin TypeChecker::current_origin(const TokenReference &at) const
 {
     // **a generic instantiation's body is asked from nowhere, deliberately.**
     //
@@ -227,6 +236,11 @@ DeclarationOrigin TypeChecker::current_origin() const
         return DeclarationOrigin {};
     }
 
+    // a default is cloned into its caller, and names what its own module may
+    if (const DeclarationOrigin origin = written_origin_of(at); origin.is_known()) {
+        return origin;
+    }
+
     // otherwise the enclosing declaration's own stamp. off the declaration rather than off the walk, so an
     // ordinary body is judged against the file it was written in whatever reached it
     if (_current_function != nullptr && _current_function->declared_in.is_known()) {
@@ -238,12 +252,13 @@ DeclarationOrigin TypeChecker::current_origin() const
     return DeclarationOrigin { _current_module, _current_file };
 }
 
-DeclarationOrigin TypeChecker::written_origin() const
+DeclarationOrigin TypeChecker::written_origin(const TokenReference &at) const
 {
     const FunctionDeclNode *fn = _current_function;
 
     if (fn == nullptr) {
-        return DeclarationOrigin { _current_module, _current_file };
+        const DeclarationOrigin origin = written_origin_of(at);
+        return origin.is_known() ? origin : DeclarationOrigin { _current_module, _current_file };
     }
 
     // a closure names what its enclosing ordinary function may name
@@ -251,7 +266,7 @@ DeclarationOrigin TypeChecker::written_origin() const
         fn = fn->enclosing_function;
     }
 
-    if (fn->is_instantiated() || fn->is_implicitly_generated) {
+    if (fn->is_instantiated()) {
         return DeclarationOrigin {};
     }
 
@@ -259,6 +274,15 @@ DeclarationOrigin TypeChecker::written_origin() const
         if (owner->is_instantiated()) {
             return DeclarationOrigin {};
         }
+    }
+
+    // a field's default and a static's initializer are written, in a body that is not
+    if (const DeclarationOrigin origin = written_origin_of(at); origin.is_known()) {
+        return origin;
+    }
+
+    if (fn->is_implicitly_generated) {
+        return DeclarationOrigin {};
     }
 
     return fn->declared_in.is_known()
@@ -278,7 +302,7 @@ void TypeChecker::run()
     for (auto &module_ptr : _bundle.modules) {
         _current_module = module_ptr.get();
         accept_semantic_roots(*module_ptr, *this, _current_file);
-        AST::check_class_locals(*module_ptr, _collector);
+        AST::check_unassigned_locals(*module_ptr, _collector);
         AST::check_enum_maps(_collector, *module_ptr);
         AST::check_framework_surface(*module_ptr, _collector);
         const bool linked_from_image = _options.codegen.provided_by_image(module_ptr->name);
@@ -322,7 +346,8 @@ void TypeChecker::check_bundle_declarations()
         reserved.runtime,
         reserved.runtime_prefix,
         reserved.wasm_crt,
-        _options.codegen.exports_abi_tables());
+        _options.codegen.exports_abi_tables()
+    );
 }
 
 void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
@@ -335,6 +360,24 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
     check_variadic_args_position(node);
     check_construct_position(node);
 
+    if (node.name_token.has_value()) {
+        if (const FunctionDeclNode *own = operator_taken_over_by(node, _collector.functions, _collector.type_registry)) {
+            _collector.collect_issue<Issue::OperatorTakenOver>(
+                code_ref_for(*node.name_token),
+                node.signature_description(),
+                own->signature_description(),
+                own->declared_in.module->name,
+                is_index_operator(node)
+            );
+        }
+
+        const ContainerModels &models = _models;
+
+        if (const std::optional<std::string> refusal = invariant_address_result_refusal(node, models)) {
+            _collector.collect_issue<Issue::InvariantFieldWrite>(code_ref_for(*node.name_token), *refusal);
+        }
+    }
+
     // a premise's type is its expression's, settled by the passes a declarations run skips
     if (!_declarations_only) {
         check_law_statement(node);
@@ -345,6 +388,7 @@ void TypeChecker::visitFunctionDecl(FunctionDeclNode &node)
         check_incomplete_use(node.get_return_type(), node.name_token.value());
         check_void_nested(node.get_return_type(), node.name_token.value());
         check_simd_shape(node.get_return_type(), node.name_token.value());
+        check_array_length(node.get_return_type(), node.name_token.value());
         if (node.is_extern()) {
             check_simd_crosses_c(node.get_return_type(), node.name_token.value());
         }
@@ -463,8 +507,15 @@ void TypeChecker::visitScope(ScopeNode &node)
 
     _unsafe_depth += node.is_unsafe ? 1 : 0;
 
-    RecursiveVisitor::visitScope(node);
+    const bool unreached_outside = _is_unreached;
 
+    for (size_t i = 0; i < node.children.size(); i++) {
+        const NodeReference child = node.children[i];
+        statement_edge(child.node());
+        _is_unreached = _is_unreached || (i + 1 < node.children.size() && statement_exit_kind(child) != ExitKind::t_none);
+    }
+
+    _is_unreached = unreached_outside;
     _unsafe_depth -= node.is_unsafe ? 1 : 0;
 }
 
@@ -497,7 +548,8 @@ void TypeChecker::check_member_visibility(
         _collector.collect_issue<Issue::PrivateMember>(
             code_ref_for(node.get_member_name()),
             property.name,
-            complex.namespaced_name());
+            complex.namespaced_name()
+        );
         return;
     }
 
@@ -510,9 +562,10 @@ void TypeChecker::check_member_visibility(
         code_ref_for(node.get_member_name()),
         property.visibility,
         declared->declared_in,
-        current_origin(),
+        current_origin(node.get_member_name()),
         fmt::format("{}::{}", declared->namespaced_name(), property.name),
-        std::nullopt);
+        std::nullopt
+    );
 }
 
 // **asked of a settled call, on purpose.** an invisible declaration is not filtered out of the overload
@@ -537,7 +590,7 @@ void TypeChecker::check_call_visibility(FunctionCallExprNode &node)
     if (decl->is_constructor()) {
         if (const ComplexType *built = enclosing_type_of(*decl)) {
             const ComplexType *declared = built->template_or_self();
-            const DeclarationOrigin from = written_origin();
+            const DeclarationOrigin from = written_origin(node.token_function_name);
 
             if (!nameable_from(declared->visibility, declared->declared_in, from)) {
                 // a constructor's `name_token` *is* its struct's name token - one of the two things
@@ -546,9 +599,14 @@ void TypeChecker::check_call_visibility(FunctionCallExprNode &node)
                 _collector.collect_issue<Issue::InaccessibleDeclaration>(
                     code_ref_for(node.token_function_name),
                     naming_refusal(
-                        declared->visibility, declared->declared_in, from, built->namespaced_name()),
+                        declared->visibility,
+                        declared->declared_in,
+                        from,
+                        built->namespaced_name()
+                    ),
                     declared->declared_in,
-                    decl->name_token);
+                    decl->name_token
+                );
 
                 return;
             }
@@ -565,12 +623,15 @@ void TypeChecker::check_deprecated_use(const FunctionDeclNode &decl, const Token
     }
 
     _collector.collect_issue<Issue::DeprecatedUse>(
-        code_ref_for(at), decl.namespaced_func_name(), *decl.deprecated_replacement);
+        code_ref_for(at),
+        decl.namespaced_func_name(),
+        *decl.deprecated_replacement
+    );
 }
 
 void TypeChecker::check_named_function_visibility(const FunctionDeclNode &decl, const TokenReference &at)
 {
-    const DeclarationOrigin from = written_origin();
+    const DeclarationOrigin from = written_origin(at);
 
     // a member of a type is named as that type's: a program holding the type through what its framework
     // offers names its methods and cases, wherever the type was declared
@@ -582,9 +643,15 @@ void TypeChecker::check_named_function_visibility(const FunctionDeclNode &decl, 
     if (!nameable) {
         _collector.collect_issue<Issue::InaccessibleDeclaration>(
             code_ref_for(at),
-            naming_refusal(decl.visibility, decl.declared_in, from, decl.signature_description()),
+            naming_refusal(
+                decl.visibility,
+                decl.declared_in,
+                from,
+                decl.is_law() ? law_qualified_name(decl) : decl.signature_description()
+            ),
             decl.declared_in,
-            std::optional<TokenReference>(decl.declaration_site_token()));
+            std::optional<TokenReference>(decl.declaration_site_token())
+        );
         return;
     }
 
@@ -604,7 +671,8 @@ void TypeChecker::check_named_function_visibility(const FunctionDeclNode &decl, 
     _collector.collect_issue<Issue::PrivateMethod>(
         code_ref_for(at),
         decl.signature_description(),
-        owner != nullptr ? owner->namespaced_name() : std::string("<unknown type>"));
+        owner != nullptr ? owner->namespaced_name() : std::string("<unknown type>")
+    );
 }
 
 void TypeChecker::check_variadic_argument(FunctionCallExprNode &node)
@@ -633,7 +701,9 @@ void TypeChecker::check_variadic_argument(FunctionCallExprNode &node)
                 "'{}' takes a C variadic tail, which has to be written as a list right here - "
                 "'{}(..., [$a, $b])'. A value cannot be handed over instead, because C decides where "
                 "each argument goes from its type at the call site.",
-                node.decl->func_name(), node.decl->func_name()));
+                node.decl->func_name(), node.decl->func_name()
+            )
+        );
 
         return;
     }
@@ -653,7 +723,8 @@ void TypeChecker::check_variadic_argument(FunctionCallExprNode &node)
 
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(location_of_expression(element)),
-            std::move(refusal.value()));
+            std::move(refusal.value())
+        );
     }
 }
 
@@ -664,7 +735,8 @@ void TypeChecker::check_c_function_type(const ValueType &type, const TokenRefere
     if (auto refusal = c_function_type_refusal(type, _collector.core_types, _c_clean_types)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
-            std::move(refusal.value()));
+            std::move(refusal.value())
+        );
     }
 }
 
@@ -673,7 +745,8 @@ void TypeChecker::check_incomplete_use(const ValueType &type, const TokenReferen
     if (auto refusal = incomplete_use_refusal(type)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
-            std::move(refusal.value()));
+            std::move(refusal.value())
+        );
     }
 }
 
@@ -682,7 +755,18 @@ void TypeChecker::check_layout_cycle(const ValueType &type, const TokenReference
     if (auto refusal = layout_cycle_refusal(type)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
-            std::move(refusal.value()));
+            std::move(refusal.value())
+        );
+    }
+}
+
+void TypeChecker::check_has_a_value(const ValueType &type, const TokenReference &at)
+{
+    if (auto refusal = no_value_refusal(type)) {
+        _collector.collect_issue<Issue::GenericError>(
+            code_ref_for(at),
+            std::move(refusal.value())
+        );
     }
 }
 
@@ -691,7 +775,8 @@ void TypeChecker::check_void_as_value(const ValueType &type, const TokenReferenc
     if (auto refusal = void_as_value_refusal(type)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
-            std::move(refusal.value()));
+            std::move(refusal.value())
+        );
     }
 }
 
@@ -700,7 +785,8 @@ void TypeChecker::check_bare_generic_type(const ValueType &type, const TokenRefe
     if (auto refusal = bare_generic_type_refusal(type)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
-            std::move(refusal.value()));
+            std::move(refusal.value())
+        );
     }
 }
 
@@ -713,7 +799,8 @@ void TypeChecker::check_unresolved_type_name(const TypeNode *node)
     if (auto refusal = unresolved_type_name_refusal(*node)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(refusal->at),
-            std::move(refusal->sentence));
+            std::move(refusal->sentence)
+        );
     }
 }
 
@@ -736,7 +823,10 @@ void TypeChecker::check_instantiation_constraints(const TypeNode &node)
     }
 
     const ConstraintJudgement judged = first_constraint_violation(
-        tmpl->type_parameters, ct->instantiation_args, _collector.type_registry);
+        tmpl->type_parameters,
+        ct->instantiation_args,
+        _collector.type_registry
+    );
 
     if (!judged.violation.has_value()) {
         return;
@@ -749,7 +839,13 @@ void TypeChecker::check_instantiation_constraints(const TypeNode &node)
     _collector.collect_issue<Issue::UnsatisfiedTypeConstraint>(
         code_ref_for(node.type_token.value()),
         unsatisfied_constraint_sentence(
-            param->name, display, param->constraint_spelling, ct->instantiation_args[i]));
+            param->name,
+            display,
+            param->constraint_spelling,
+            param->constraint,
+            ct->instantiation_args[i]
+        )
+    );
 }
 
 void TypeChecker::check_simd_shape(const ValueType &type, const TokenReference &at)
@@ -762,7 +858,26 @@ void TypeChecker::check_simd_shape(const ValueType &type, const TokenReference &
 
     _collector.collect_issue<Issue::GenericError>(
         code_ref_for(at),
-        shape.sentence);
+        shape.sentence
+    );
+}
+
+void TypeChecker::check_array_length(const ValueType &type, const TokenReference &at)
+{
+    // the library's own mention one where a program made it, which is where it is said
+    if (_current_module != nullptr && _current_module->compiler_supplied) {
+        return;
+    }
+
+    if (const std::optional<ValueType> found = oversized_array_in(type, _measured_types)) {
+        _collector.collect_issue<Issue::GenericError>(
+            code_ref_for(at),
+            fmt::format(
+                "'{}' counts half the address space or more, and nothing in a program can.",
+                found->get_type_desciption()
+            )
+        );
+    }
 }
 
 void TypeChecker::check_simd_crosses_c(const ValueType &type, const TokenReference &at)
@@ -770,7 +885,8 @@ void TypeChecker::check_simd_crosses_c(const ValueType &type, const TokenReferen
     if (auto refusal = simd_crosses_c_refusal(type)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
-            std::move(refusal.value()));
+            std::move(refusal.value())
+        );
     }
 }
 
@@ -792,7 +908,8 @@ void TypeChecker::check_void_nested(const ValueType &type, const TokenReference 
     if (auto refusal = nested_void_as_value_refusal(type)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
-            std::move(refusal.value()));
+            std::move(refusal.value())
+        );
     }
 }
 
@@ -809,7 +926,9 @@ void TypeChecker::check_variadic_args_position(FunctionDeclNode &node)
     }
 
     _collector.collect_issue<Issue::GenericError>(
-        code_ref_for(node.name_token.value()), std::move(refusal.value()));
+        code_ref_for(node.name_token.value()),
+        std::move(refusal.value())
+    );
 }
 
 void TypeChecker::check_construct_position(FunctionDeclNode &node)
@@ -821,7 +940,9 @@ void TypeChecker::check_construct_position(FunctionDeclNode &node)
     }
 
     _collector.collect_issue<Issue::GenericError>(
-        code_ref_for(node.name_token.value()), std::move(refusal.value()));
+        code_ref_for(node.name_token.value()),
+        std::move(refusal.value())
+    );
 }
 
 void TypeChecker::check_has_implementation(FunctionDeclNode &node)
@@ -854,7 +975,8 @@ void TypeChecker::check_has_implementation(FunctionDeclNode &node)
         code_ref_for(node.declaration_site_token()),
         fmt::format("'{}' was declared but never given a body - write one, or say where its "
                     "implementation comes from with an 'extern' block.",
-            node.signature_description()));
+            node.signature_description())
+    );
 }
 
 void TypeChecker::visitReturn(ReturnNode &node)
@@ -878,19 +1000,26 @@ void TypeChecker::visitReturn(ReturnNode &node)
                 fmt::format(
                     "'{}' returns a '{}', so name the value - a bare 'return;' hands back nothing.",
                     _current_function->func_name(),
-                    declared.get_type_desciption()));
+                    declared.get_type_desciption()
+                )
+            );
         }
     }
 
     if (node.expr != nullptr && node.token_return.has_value()) {
         check_destination_fits(
-            Destination::t_return, declared, *node.expr, node.token_return.value());
+            Destination::t_return,
+            declared,
+            *node.expr,
+            node.token_return.value()
+        );
 
         if (is_written_null(node.expr)) {
             if (const char *reason = null_rejection_reason(declared)) {
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(node.token_return.value()),
-                    fmt::format("cannot return null as '{}' - {}", declared.get_type_desciption(), reason));
+                    fmt::format("cannot return null as '{}' - {}", declared.get_type_desciption(), reason)
+                );
             }
         }
 
@@ -908,7 +1037,8 @@ void TypeChecker::visitReturn(ReturnNode &node)
                         ? std::string("cannot return a borrow into a value computed inside this call - its "
                                       "storage ends with the call. Return a copy, or match over storage the "
                                       "caller owns")
-                        : fmt::format("cannot return the address of local '{}' - its storage ends with the call", root->name_full()));
+                        : fmt::format("cannot return the address of local '{}' - its storage ends with the call", root->name_full())
+                );
             }
         }
     }
@@ -926,23 +1056,27 @@ void TypeChecker::visitReturn(ReturnNode &node)
         && !is_undetermined_type(node.expr->result_type());
 
     if (valued_closure_return && declared.is_unknown()) {
-        const std::string got = node.expr->result_type().get_type_desciption();
+        const std::string got = ValueType::make_mutable(node.expr->result_type()).get_type_desciption();
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(node.token_return.value()),
             fmt::format(
                 "this shorthand returns a '{}', so name the type - write ': {} =>' or put it "
                 "at a 'function<{}(...)>' destination",
-                got, got, got));
+                got, got, got
+            )
+        );
     }
     else if (valued_closure_return && declared.is_void()
         && _current_function->return_type != nullptr) {
-        const std::string got = node.expr->result_type().get_type_desciption();
+        const std::string got = ValueType::make_mutable(node.expr->result_type()).get_type_desciption();
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(node.token_return.value()),
             fmt::format(
                 "this shorthand returns a '{}', and its destination is 'function<void(...)>' - "
                 "write ': {} =>'",
-                got, got));
+                got, got
+            )
+        );
     }
 
     if (declared.is_void() && node.expr != nullptr) {
@@ -999,12 +1133,36 @@ void TypeChecker::check_law_statement(FunctionDeclNode &node)
     }
 
     check(statement.claim, "claim");
+
+    if (!law_is_invariant(node) || node.is_generic()) {
+        return;
+    }
+
+    const ContainerModels &models = _models;
+
+    if (const std::optional<InvariantBorrow> borrow = invariant_borrow(node, models)) {
+        const TokenReference *at = source_token_of(*borrow->at);
+
+        _collector.collect_issue<Issue::InvariantOverBorrow>(
+            code_ref_for(at != nullptr ? *at : law_name_token(node)),
+            law_display_name(node),
+            borrow->field,
+            borrow->type
+        );
+    }
 }
 
 void TypeChecker::check_law_builtin_position(FunctionCallExprNode &node)
 {
     if (const std::optional<std::string> refusal = law_same_refusal(node, _current_function)) {
         _collector.collect_issue<Issue::LawSameOutsideALaw>(
+            code_ref_for(node.token_function_name),
+            *refusal
+        );
+    }
+
+    if (const std::optional<std::string> refusal = law_defined_refusal(node, _current_function)) {
+        _collector.collect_issue<Issue::LawDefinedOutsideALaw>(
             code_ref_for(node.token_function_name),
             *refusal
         );
@@ -1036,7 +1194,8 @@ void TypeChecker::check_bool_condition(ExprNode *condition, const char *kind, co
     if (is_written_null(condition)) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(at),
-            "'null' needs a destination that can be absent - a typed variable, a parameter, or a comparison");
+            "'null' needs a destination that can be absent - a typed variable, a parameter, or a comparison"
+        );
         return;
     }
 
@@ -1059,7 +1218,9 @@ void TypeChecker::check_bool_condition(ExprNode *condition, const char *kind, co
         code_ref_for(at),
         fmt::format(
             "{} condition has to be a 'bool', and this one is a '{}'. {}.",
-            kind, type.get_type_desciption(), advice));
+            kind, type.get_type_desciption(), advice
+        )
+    );
 }
 
 void TypeChecker::visitIfStatement(IfStatementNode &node)
@@ -1136,6 +1297,8 @@ void TypeChecker::visit_type_decl(TypeDeclNode &node)
         }
     }
 
+    check_has_a_value(node.value_type(), node.declaration_site_token());
+
     // a generic struct template's property types legitimately mention its type parameters (the T
     // in `struct Box<T> { T $value; }`); it is only meaningful once instantiated with concrete
     // types. concrete/non-generic struct declarations are still checked. written names on those
@@ -1166,78 +1329,105 @@ void TypeChecker::visitType(TypeNode &node)
 
 void TypeChecker::check_conformances(TypeDeclNode &node)
 {
-    const AST::ComplexType &ct = node.complex_type();
+    for (const ValueType &interface : node.complex_type().conformances()) {
+        check_answers_interface(node, interface, node.declaration_site_token(), "'{}' says it conforms to '{}'");
+    }
 
-    for (const ValueType &interface : ct.conformances()) {
-        // **the binding is reported first, and that ordering matters.** a failed solve leaves the
-        // associated type unsubstituted, so first_unmet_requirement's wanted_signature would render
-        // `iterate() : Iter` - naming a type the implementor's author never wrote and cannot act on,
-        // which is exactly what that signature was made substituted to avoid
-        const AST::ConformanceBinding binding =
-            AST::conformance_bindings(&ct, interface, _collector.type_registry);
-
-        if (binding.failure != AST::ConformanceBinding::Failure::t_none) {
-            std::string detail;
-
-            if (binding.failure == AST::ConformanceBinding::Failure::t_ambiguous) {
-                detail = fmt::format(
-                    "two of its members disagree about what '{}' is - one says '{}', another '{}'",
-                    binding.associated->name,
-                    binding.first.get_type_desciption(),
-                    binding.second.get_type_desciption());
-            }
-            else {
-                detail = fmt::format(
-                    "'{}' would be '{}', which does not satisfy '{}'",
-                    binding.associated->name,
-                    binding.first.get_type_desciption(),
-                    binding.constraint_spelling);
-            }
-
-            _collector.collect_issue<Issue::UnmetInterfaceRequirement>(
-                code_ref_for(node.declaration_site_token()),
-                fmt::format("'{}' says it conforms to '{}', but {}.", node.type_name(), interface.get_type_desciption(), detail));
-
-            continue;
-        }
-
-        auto unmet = AST::first_unmet_requirement(
-            &ct, interface, _collector.type_registry, &_collector.functions);
-
-        if (!unmet.has_value()) {
-            continue;
-        }
-
-        // located on the *implementor's* name, not on the requirement: the type is what has to change,
-        // and the interface may well be in another file the author does not own
-        //
-        // an operator is worded apart from a method because it is not a member of anything: what is
-        // missing is a *file scope* declaration over this type, not something the type failed to declare
-        std::string detail;
-
-        if (unmet->requirement->is_operator()) {
-            detail = fmt::format(
-                "no '{}' over '{}' is declared at file scope",
-                unmet->requirement->func_name(), node.type_name());
-        }
-        else if (unmet->found_signature.empty()) {
-            detail = fmt::format("it declares no '{}'", unmet->requirement->func_name());
-        }
-        else {
-            detail = fmt::format("the closest it declares is '{}'", unmet->found_signature);
-        }
-
-        _collector.collect_issue<Issue::UnmetInterfaceRequirement>(
-            code_ref_for(node.declaration_site_token()),
-            fmt::format(
-                "'{}' says it conforms to '{}' but does not satisfy '{}' - {}.",
-                node.type_name(),
-                interface.get_type_desciption(),
-                unmet->wanted_signature,
-                detail));
+    // nothing reads the bodies an axiom speaks of, so an operation it promises has to be there
+    if (node.law_model.has_value()) {
+        check_answers_interface(node, node.law_model->interface, node.law_model->token, "This axiom reads '{}' as '{}'");
     }
 
     check_default_ambiguity(node);
+}
+
+void TypeChecker::check_answers_interface(
+    TypeDeclNode &node,
+    const ValueType &interface,
+    const TokenReference &at,
+    const char *claim
+)
+{
+    const AST::ComplexType &ct = node.complex_type();
+    const auto worded = [&] {
+        return fmt::format(fmt::runtime(claim), node.type_name(), interface.get_type_desciption());
+    };
+
+    // **the binding is reported first, and that ordering matters.** a failed solve leaves the
+    // associated type unsubstituted, so first_unmet_requirement's wanted_signature would render
+    // `iterate() : Iter` - naming a type the implementor's author never wrote and cannot act on,
+    // which is exactly what that signature was made substituted to avoid
+    const AST::ConformanceBinding binding =
+        AST::conformance_bindings(&ct, interface, _collector.type_registry);
+
+    if (binding.failure != AST::ConformanceBinding::Failure::t_none) {
+        std::string detail;
+
+        if (binding.failure == AST::ConformanceBinding::Failure::t_ambiguous) {
+            detail = fmt::format(
+                "two of its members disagree about what '{}' is - one says '{}', another '{}'",
+                binding.associated->name,
+                binding.first.get_type_desciption(),
+                binding.second.get_type_desciption()
+            );
+        }
+        else {
+            detail = fmt::format(
+                "'{}' would be '{}', which does not satisfy '{}'",
+                binding.associated->name,
+                binding.first.get_type_desciption(),
+                binding.constraint_spelling
+            );
+        }
+
+        _collector.collect_issue<Issue::UnmetInterfaceRequirement>(
+            code_ref_for(at),
+            fmt::format("{}, but {}.", worded(), detail)
+        );
+
+        return;
+    }
+
+    auto unmet = AST::first_unmet_requirement(
+        &ct,
+        interface,
+        _collector.type_registry,
+        &_collector.functions
+    );
+
+    if (!unmet.has_value()) {
+        return;
+    }
+
+    // located on the *implementor's* name, not on the requirement: the type is what has to change,
+    // and the interface may well be in another file the author does not own
+    //
+    // an operator is worded apart from a method because it is not a member of anything: what is
+    // missing is a *file scope* declaration over this type, not something the type failed to declare
+    std::string detail;
+
+    if (unmet->requirement->is_operator()) {
+        detail = fmt::format(
+            "no '{}' over '{}' is declared at file scope",
+            unmet->requirement->func_name(), node.type_name()
+        );
+    }
+    else if (unmet->found_signature.empty()) {
+        detail = fmt::format("it declares no '{}'", unmet->requirement->func_name());
+    }
+    else {
+        detail = fmt::format("the closest it declares is '{}'", unmet->found_signature);
+    }
+
+    _collector.collect_issue<Issue::UnmetInterfaceRequirement>(
+        code_ref_for(at),
+        fmt::format(
+            "{} but does not satisfy '{}' - {}.",
+            worded(),
+            unmet->wanted_signature,
+            detail
+        )
+    );
 }
 
 void TypeChecker::check_default_ambiguity(TypeDeclNode &node)
@@ -1280,13 +1470,30 @@ void TypeChecker::check_default_ambiguity(TypeDeclNode &node)
                     first->name.value_or("?"),
                     (*other)->owner_type->name.value_or("?"),
                     name,
-                    node.type_name()));
+                    node.type_name()
+                )
+            );
         }
     }
 }
 
+// a match whose arms are all places answers their address with no `&` written around it
+void TypeChecker::visit_match(MatchExprNode &node)
+{
+    if (node.yields_a_place && node.result.is_pointer() && !node.result.pointee().is_const() && _read_lends.count(&node) == 0) {
+        check_invariant_write(&node, node.token, _context_callee);
+    }
+
+    RecursiveVisitor::visit_match(node);
+}
+
 void TypeChecker::visitMemberAccess(MemberAccessNode &node)
 {
+    // the access itself is what is read or written
+    if (ExprNode *base = node.base_expr(); base != nullptr) {
+        note_read_lend(base);
+    }
+
     // the node answers this itself. a second copy of the switch in
     // MemberAccessNode::result_type() would drift exactly as such pairs do: neither knew
     // an index base, so a typo'd member behind `$items:$[0]->` would go unreported
@@ -1324,7 +1531,8 @@ void TypeChecker::visitMemberAccess(MemberAccessNode &node)
                     code_ref_for(node.get_member_name()),
                     member,
                     complex->name.value_or("<anonymous>"),
-                    place_root_of(&node));
+                    place_root_of(&node)
+                );
             }
         }
     }
@@ -1337,7 +1545,9 @@ void TypeChecker::visitMemberAccess(MemberAccessNode &node)
             fmt::format(
                 "'{}' cannot be read through - it does not keep its object alive, so the object may "
                 "already be gone. upgrade it first with 'strong(...)', or reach through it with '?->'",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
     }
     // `->` through a `T?` (not a `ptr<T>`: that auto-derefs). a property of the optional itself
     // (`__has`, `__value`) is a field of the layout, not a reach through it
@@ -1347,7 +1557,9 @@ void TypeChecker::visitMemberAccess(MemberAccessNode &node)
             fmt::format(
                 "'{}' may not be there, so '->' cannot reach through it - use '?->' to skip when it is "
                 "absent, '??' to supply a replacement, or 'guard' to bind it once and read it plainly",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
     }
     else if (base_type.is_opaque()) {
         _collector.collect_issue<Issue::GenericError>(
@@ -1355,7 +1567,9 @@ void TypeChecker::visitMemberAccess(MemberAccessNode &node)
             fmt::format(
                 "'{}' is an incomplete type, so it has no members - a C handle is named only as "
                 "'ptr<{}>'",
-                base_type.get_type_desciption(), base_type.get_type_desciption()));
+                base_type.get_type_desciption(), base_type.get_type_desciption()
+            )
+        );
     }
     else if (!is_undetermined_type(base_type) && !base_type.has_property_layout()
         && !base_type.is_interface()) {
@@ -1363,7 +1577,9 @@ void TypeChecker::visitMemberAccess(MemberAccessNode &node)
             code_ref_for(node.get_member_name()),
             fmt::format(
                 "'{}' has no members - only a struct or a class has properties to reach with '->'",
-                base_type.get_type_desciption()));
+                base_type.get_type_desciption()
+            )
+        );
     }
 
     // **a base with no storage is not this pass's question**. a member is reached from an
@@ -1398,7 +1614,9 @@ void TypeChecker::visit_instanceof_expr(InstanceOfExprNode &node)
             fmt::format(
                 "'instanceof' needs a class or an interface on the left - a '{}' carries no runtime type "
                 "to check",
-                operand_type.get_type_desciption()));
+                operand_type.get_type_desciption()
+            )
+        );
     }
 
     // a declared type of any kind. a class is the exact-identity question, an interface the conformance
@@ -1412,7 +1630,9 @@ void TypeChecker::visit_instanceof_expr(InstanceOfExprNode &node)
             code_ref_for(node.token_instanceof),
             fmt::format(
                 "'instanceof' needs a struct, a class or an interface on the right, not '{}'",
-                node.queried_type.get_type_desciption()));
+                node.queried_type.get_type_desciption()
+            )
+        );
     }
 
     RecursiveVisitor::visit_instanceof_expr(node);
@@ -1435,7 +1655,9 @@ void TypeChecker::visit_strong_expr(StrongExprNode &node)
             fmt::format(
                 "'strong' needs a weak reference, not '{}' - there is nothing to upgrade, and a value "
                 "that owns its object is already as strong as it gets",
-                raw.get_type_desciption()));
+                raw.get_type_desciption()
+            )
+        );
     }
 
     RecursiveVisitor::visit_strong_expr(node);
@@ -1490,6 +1712,20 @@ void TypeChecker::visit_guard(GuardNode &node)
         if (tested == nullptr || subject.is_nullable() || is_undetermined_type(subject)) {
             check_optional_operand(OptionalForm::t_guard, tested, node.token);
         }
+
+        // the parser asked this too, and could not answer it of a payload that still named a parameter
+        if (node.decl != nullptr && node.decl->has_type() && subject.is_nullable() && !is_undetermined_type(node.decl->type())) {
+            const ValueType payload = unwrapped_type_of(subject);
+            const ValueType written = ValueType::make_mutable(node.decl->type());
+            const std::string mismatch = guard_payload_refusal(written, payload, subject);
+
+            // a wider number holds it, which a payload read this late was always let have
+            const bool widens = payload.is_primitive() && written.is_primitive() && common_numeric_type(payload, written) == written;
+
+            if (!mismatch.empty() && !widens) {
+                _collector.collect_issue<Issue::GenericError>(code_ref_for(node.decl->token_varname), mismatch);
+            }
+        }
     }
 
     RecursiveVisitor::visit_guard(node);
@@ -1499,7 +1735,9 @@ void TypeChecker::visit_null_coalesce(NullCoalesceExprNode &node)
 {
     if (is_written_null(node.lhs)) {
         _collector.collect_issue<Issue::GenericError>(
-            code_ref_for(node.token), unbound_null_sentence());
+            code_ref_for(node.token),
+            unbound_null_sentence()
+        );
     }
 
     check_optional_operand(OptionalForm::t_null_coalesce, node.lhs, node.token);
@@ -1518,6 +1756,7 @@ void TypeChecker::visit_null_coalesce(NullCoalesceExprNode &node)
 void TypeChecker::visit_optional_chain(OptionalChainExprNode &node)
 {
     check_optional_operand(OptionalForm::t_optional_chain, node.base, node.token);
+    _chains[node.chain_base] = node.base;
 
     // the continuation is the original expression, the same standing TemporaryBind's body has.
     // `$a?->save();` is a void *statement*; if this chain is a value, rewrite_value_edge already
@@ -1527,6 +1766,8 @@ void TypeChecker::visit_optional_chain(OptionalChainExprNode &node)
     if (node.continuation != nullptr) {
         node.continuation->accept(*this);
     }
+
+    statement_edges(node.ended_if_absent);
 }
 
 // an `&` of something that still has no storage. OwnershipPass reseats every legitimate temporary
@@ -1534,16 +1775,23 @@ void TypeChecker::visit_optional_chain(OptionalChainExprNode &node)
 // the ownership pass declined. skip when the compile already failed: a refusal leaves the `&` as written
 void TypeChecker::visit_addr_of_expr(AddrOfExprNode &node)
 {
+    note_read_lend(node.operand);
+
     // **the same predicate AST::OwnershipPass mints slots from, not a second spelling of it.** a guard
     // rail that re-derives the rule it polices stops policing it the moment either copy grows an arm,
     // which is precisely the divergence this arm exists to catch
-    if (borrow_operand_needs_storage(*node.operand) && !_collector.has_critical_issues()) {
+    //
+    // a default is given its slots in each copy of it, never where it is declared. and what nothing reaches
+    // is given none
+    if (!_is_unreached && borrow_operand_needs_storage(*node.operand) && !_in_parameter && !_in_type_properties && !_collector.has_critical_issues()) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(location_of_expression(node.operand)),
             fmt::format(
                 "'{}' has no storage to take the address of, and nothing gave it any. This is a compiler "
                 "bug - AST::argument_fit and AST::OwnershipPass disagree about this operand",
-                node.operand->result_type().get_type_desciption()));
+                node.operand->result_type().get_type_desciption()
+            )
+        );
     }
 
     // **every implicit promotion arrives here**, which is why there are two call sites and not six.
@@ -1573,7 +1821,359 @@ void TypeChecker::visit_addr_of_expr(AddrOfExprNode &node)
         check_unsafe_promotion(node.result_type(), node.operand, at);
     }
 
+    // a borrow that may be written through is a write to whatever it lends
+    if (const ValueType lent = node.result_type(); lent.is_pointer() && !lent.pointee().is_const() && _read_lends.count(&node) == 0) {
+        // a container's field is written, if at all, by that container's own operations, which keep its promises
+        const FunctionDeclNode *lent_to = !lent.is_nullable() ? _context_callee : nullptr;
+
+        check_invariant_write(node.operand, _context_token != nullptr ? *_context_token : location_of_expression(node.operand), lent_to);
+    }
+
     RecursiveVisitor::visit_addr_of_expr(node);
+}
+
+namespace
+{
+    struct UnsafeScopeFinder : RecursiveVisitor
+    {
+        bool found = false;
+
+        void visitScope(ScopeNode &node) override
+        {
+            found = found || node.is_unsafe;
+            RecursiveVisitor::visitScope(node);
+        }
+    };
+}
+
+// a generic body may set a pointee's `const` aside inside `unsafe`, promising its storage keeps every
+// promise a `T` makes: at a `T` that is itself `const`, that promise is a write to storage declared const
+void TypeChecker::check_const_type_argument(FunctionCallExprNode &node)
+{
+    const FunctionDeclNode *tmpl = node.decl->template_ref;
+
+    if (tmpl == nullptr || in_unsafe() || node.decl->instantiation_args.size() != tmpl->type_parameters.size()) {
+        return;
+    }
+
+    // a template with no body writes through its borrow in code the compiler emits: a builtin that writes,
+    // or anything it cannot read
+    const bool bodyless = tmpl->body == nullptr;
+
+    if (bodyless && tmpl->is_builtin() && !builtin_writes_through(builtin_kind_for(tmpl->builtin.value()))) {
+        return;
+    }
+
+    for (const VarDeclNode *param : tmpl->args) {
+        if (param == nullptr || !param->has_type() || !param->type().is_pointer()) {
+            continue;
+        }
+
+        const ValueType pointee = param->type().pointee();
+
+        if (pointee.is_const() || !pointee.is_type_param()) {
+            continue;
+        }
+
+        const auto at = std::find(tmpl->type_parameters.begin(), tmpl->type_parameters.end(), pointee.get_type_param());
+
+        if (at == tmpl->type_parameters.end()) {
+            continue;
+        }
+
+        const ValueType &bound = node.decl->instantiation_args[static_cast<size_t>(at - tmpl->type_parameters.begin())];
+
+        if (!bound.is_const()) {
+            continue;
+        }
+
+        UnsafeScopeFinder finder;
+
+        if (!bodyless) {
+            tmpl->body->accept(finder);
+        }
+
+        if (bodyless || finder.found) {
+            _collector.collect_issue<Issue::UnsafePointerCast>(
+                code_ref_for(node.token_function_name),
+                ValueType::make_pointer(bound, true).get_type_desciption(),
+                ValueType::make_pointer(ValueType::make_mutable(bound), true).get_type_desciption(),
+                const_pointee_dropped()
+            );
+        }
+
+        return;
+    }
+}
+
+namespace
+{
+    // does a value of this type make a promise about its own storage: an invariant, or a container's length
+    bool storage_keeps_a_promise(const ValueType &type, const ContainerModels &models, size_t depth)
+    {
+        if (depth > 16 || !type.is_struct() || type.get_complex_type() == nullptr) {
+            return false;
+        }
+
+        const ComplexType *complex = type.get_complex_type();
+
+        if (!type_invariants(*complex).empty() || models.model_of(complex) != ContainerModel::t_none) {
+            return true;
+        }
+
+        for (size_t i = 0; i < complex->property_count(); i++) {
+            if (storage_keeps_a_promise(complex->get_property_type(i), models, depth + 1)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+// C writes whatever it likes through a pointer it is handed: a value that keeps a promise about its
+// storage is lent there only inside `unsafe`, as a cast that lets the program write it would be
+void TypeChecker::check_extern_pointer_argument(FunctionCallExprNode &node)
+{
+    if (!node.decl->is_extern() || in_unsafe()) {
+        return;
+    }
+
+    const ContainerModels &models = _models;
+
+    for (size_t i = 0; i < node.arguments.size() && i < node.decl->args.size(); i++) {
+        const VarDeclNode *param = node.decl->args[i];
+
+        if (param == nullptr || !param->has_type() || !param->type().is_pointer() || param->type().pointee().is_const()) {
+            continue;
+        }
+
+        ExprNode *argument = strip_implicit_casts(node.arguments[i]);
+
+        // a written cast to another pointer is the address it was made from
+        while (argument != nullptr && argument->get_node_type() == NodeType::n_type_cast) {
+            ExprNode *made_from = static_cast<TypeCastNode &>(*argument).expr;
+
+            if (made_from == nullptr || !argument->result_type().is_pointer() || !made_from->result_type().is_pointer()) {
+                break;
+            }
+
+            argument = strip_implicit_casts(made_from);
+        }
+
+        if (argument == nullptr) {
+            continue;
+        }
+
+        // an address held in a local, or cast to the pointer the function takes: what it points at
+        if (argument->get_node_type() != NodeType::n_expr_addrof) {
+            const ValueType lent = argument->result_type();
+
+            if (lent.is_pointer() && storage_keeps_a_promise(AST::value_type_of(lent), models, 0)) {
+                _collector.collect_issue<Issue::UnsafeExternWrite>(
+                    code_ref_for(node.token_function_name),
+                    AST::value_type_of(lent).get_type_desciption()
+                );
+            }
+
+            continue;
+        }
+
+        // the whole object the address is taken inside, since C may write past the part named
+        ExprNode *root = static_cast<AddrOfExprNode *>(argument)->operand;
+        ValueType held = AST::value_type_of(root->result_type());
+
+        while (root != nullptr) {
+            root = strip_implicit_casts(root);
+            held = AST::value_type_of(root->result_type());
+
+            if (root->get_node_type() == NodeType::n_member_access) {
+                root = static_cast<MemberAccessNode &>(*root).base_expr();
+                continue;
+            }
+
+            if (root->get_node_type() == NodeType::n_expr_deref) {
+                root = static_cast<DerefExprNode *>(root)->operand;
+                continue;
+            }
+
+            if (storage_keeps_a_promise(held, models, 0)) {
+                _collector.collect_issue<Issue::UnsafeExternWrite>(code_ref_for(node.token_function_name), held.get_type_desciption());
+            }
+
+            break;
+        }
+    }
+}
+
+void TypeChecker::check_unsafe_call(const FunctionDeclNode &decl, const TokenReference &at, bool is_reference)
+{
+    const FunctionDeclNode *written = decl.template_or_self();
+
+    if (!written->is_unsafe || in_unsafe()) {
+        return;
+    }
+
+    const ComplexType *owner = written->owner_type;
+
+    _collector.collect_issue<Issue::UnsafeCall>(
+        code_ref_for(at),
+        owner != nullptr
+            ? owner->template_or_self()->namespaced_name() + "::" + written->func_name()
+            : written->namespaced_func_name(),
+        is_reference
+    );
+}
+
+// a `plain` parameter admits a struct whose invariant any bytes may break, which only a checked run knows of
+void TypeChecker::check_plain_arguments(FunctionCallExprNode &node)
+{
+    const FunctionDeclNode *written = node.decl->template_or_self();
+
+    if (written == node.decl || in_unsafe()) {
+        return;
+    }
+
+    const auto names_plain = [](const std::vector<ValueType> &atoms) {
+        return std::ranges::any_of(atoms, [](const ValueType &atom) { return atom.is_plain_kind_constraint(); });
+    };
+
+    const std::vector<ValueType> &bound = node.decl->instantiation_args;
+
+    for (size_t i = 0; i < bound.size() && i < written->type_parameters.size(); i++) {
+        const bool asked = names_plain(written->type_parameters[i]->constraint)
+            || std::ranges::any_of(written->where_clauses, [&](const FunctionDeclNode::WhereClause &clause) {
+                return clause.index == i && names_plain(clause.atoms);
+            });
+
+        const FunctionDeclNode *law = asked ? invariant_any_bytes_break(bound[i]) : nullptr;
+
+        if (law != nullptr && written_outside_the_standard_library(node)) {
+            _collector.collect_issue<Issue::InvariantOfAnyBytes>(
+                code_ref_for(node.token_function_name),
+                written->has_receiver() ? written->func_name() : written->namespaced_func_name(),
+                bound[i].get_type_desciption(),
+                law_display_name(*law)
+            );
+
+            return;
+        }
+    }
+}
+
+// the field-wise constructor of a modelled container takes a length and an address on trust, which is a
+// write of both: what `check_container_field_write` refuses one field at a time
+void TypeChecker::check_container_construction(FunctionCallExprNode &node)
+{
+    const FunctionDeclNode *decl = node.decl;
+
+    if (!decl->is_implicitly_generated || !decl->is_constructor() || in_unsafe() || !written_outside_the_standard_library(node)) {
+        return;
+    }
+
+    const ValueType built = decl->get_return_type();
+
+    if (!built.is_struct() || AST::is_copy_constructor(decl, built)) {
+        return;
+    }
+
+    const ContainerModels &models = _models;
+
+    if (models.model_of(built.get_complex_type()) != ContainerModel::t_none) {
+        _collector.collect_issue<Issue::ContainerBuiltFromFields>(code_ref_for(node.token_function_name), built.get_type_desciption());
+    }
+}
+
+void TypeChecker::check_invariant_write(ExprNode *place, const TokenReference &at, const FunctionDeclNode *lent_to)
+{
+    // a whole variable is a field of nothing, and most of what is lent
+    if (const ExprNode *whole = strip_implicit_casts(place); whole != nullptr && whole->get_node_type() == NodeType::n_varref) {
+        return;
+    }
+
+    note_written_elements(place);
+
+    if (const std::optional<std::string> refusal = invariant_write_refusal(place, _current_function, _chains)) {
+        _collector.collect_issue<Issue::InvariantFieldWrite>(code_ref_for(at), *refusal);
+    }
+
+    check_container_field_write(place, at, lent_to);
+}
+
+// a container's length is a promise its operations keep, about storage nobody else accounts for: a slice
+// stretched past its array reads and writes past it, and a law reads every container below half the
+// address space. the standard library's own code, and the compiler's, keep it
+bool TypeChecker::written_outside_the_standard_library(const Node &node) const
+{
+    if (const DeclarationOrigin origin = written_origin_of(node); origin.is_known()) {
+        return !origin.module->compiler_supplied;
+    }
+
+    const FunctionDeclNode *fn = _current_function;
+
+    while (fn != nullptr && fn->is_closure && fn->enclosing_function != nullptr) {
+        fn = fn->enclosing_function;
+    }
+
+    while (fn != nullptr && fn->template_ref != nullptr) {
+        fn = fn->template_ref;
+    }
+
+    // what the compiler wrote keeps the promises it was written for
+    if (fn != nullptr && fn->is_implicitly_generated) {
+        return false;
+    }
+
+    const Module *module = fn != nullptr && fn->declared_in.module != nullptr ? fn->declared_in.module : _current_module;
+
+    return module != nullptr && !module->compiler_supplied;
+}
+
+void TypeChecker::check_container_field_write(ExprNode *place, const TokenReference &at, const FunctionDeclNode *lent_to)
+{
+    if (in_unsafe() || !written_outside_the_standard_library(*place)) {
+        return;
+    }
+
+    const ContainerModels &models = _models;
+
+    std::vector<ExprNode *> pending{ place };
+
+    while (!pending.empty()) {
+        ExprNode *at_place = pending.back();
+        pending.pop_back();
+
+        if (at_place->get_node_type() == NodeType::n_member_access) {
+            auto &member = static_cast<MemberAccessNode &>(*at_place);
+            const ValueType owner = member.base_target_type();
+
+            if (owner.is_struct() && models.model_of(owner.get_complex_type()) != ContainerModel::t_none) {
+                // lent to a builtin that only reads it, or to one of the container's own operations, which keep its promises
+                if (lent_to != nullptr && lent_to->is_builtin() && !builtin_writes_through(builtin_kind_for(lent_to->builtin.value()))) {
+                    return;
+                }
+
+                const ComplexType *own = lent_to != nullptr && lent_to->declared_in.module != nullptr
+                    && lent_to->declared_in.module->compiler_supplied && !lent_to->is_builtin()
+                    ? models.modelled_owner(*lent_to)
+                    : nullptr;
+
+                if (own != nullptr && own->template_or_self() == owner.get_complex_type()->template_or_self()) {
+                    return;
+                }
+
+                _collector.collect_issue<Issue::ContainerFieldWrite>(
+                    code_ref_for(at),
+                    member.get_member_name().value(),
+                    owner.get_type_desciption()
+                );
+                return;
+            }
+        }
+
+        const auto outer = place_opened_on(*at_place, _chains).value_or(std::vector<ExprNode *>{});
+        pending.insert(pending.end(), outer.begin(), outer.end());
+    }
 }
 
 // `ref_count<T>(T& $handle)` infers T from anything, so overload resolution admits `ref_count($aStruct)`
@@ -1617,7 +2217,9 @@ void TypeChecker::check_ref_count_argument(FunctionCallExprNode &node)
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(node.token_function_name),
             fmt::format("'{}' needs a class handle, not '{}' - only a class carries a "
-                "reference count", name, handle_type.get_type_desciption()));
+                "reference count",
+                name, handle_type.get_type_desciption())
+        );
     }
 }
 
@@ -1641,7 +2243,8 @@ void TypeChecker::check_unsafe_builtin(FunctionCallExprNode &node)
         _collector.collect_issue<Issue::AssumeRequiresUnsafe>(
             code_ref_for(node.token_function_name),
             "'assume' recovers a class handle from erasure, which is a promise the type system cannot "
-            "check");
+            "check"
+        );
         return;
     }
 
@@ -1649,7 +2252,8 @@ void TypeChecker::check_unsafe_builtin(FunctionCallExprNode &node)
         _collector.collect_issue<Issue::BindUncheckedRequiresUnsafe>(
             code_ref_for(node.token_function_name),
             "'bind_unchecked' seats function pointers from a library image, which is a promise the "
-            "type system cannot check");
+            "type system cannot check"
+        );
     }
 }
 
@@ -1690,7 +2294,9 @@ void TypeChecker::check_abi_slot_symbol(FunctionCallExprNode &node)
                 index.bits,
                 ct->namespaced_name(),
                 n,
-                n == 1 ? "" : "s"));
+                n == 1 ? "" : "s"
+            )
+        );
     }
 }
 
@@ -1728,14 +2334,15 @@ void TypeChecker::visit_temporary_bind(TemporaryBindExprNode &node)
 
 void TypeChecker::check_value_is_produced(ExprNode *expr)
 {
-    if (expr == nullptr || !expression_produces_no_value(*expr)) {
+    if (expr == nullptr || expr == _asked_defined || !expression_produces_no_value(*expr)) {
         return;
     }
 
     ExprNode *source = produced_value_of(expr);
     _collector.collect_issue<Issue::GenericError>(
         code_ref_for(location_of_expression(source != nullptr ? source : expr)),
-        no_value_reason(*expr));
+        no_value_reason(*expr)
+    );
 }
 
 // `mem::take` / `mem::init` only over is_unaccounted_storage. taking from a local double-frees;
@@ -1784,7 +2391,9 @@ void TypeChecker::check_raw_storage_argument(FunctionCallExprNode &node)
                 "'pop', 'remove', 'mem::buffer::take' or 'mem::buffer::put'.",
                 kind == BuiltinKind::t_take ? "mem::take" : "mem::init",
                 kind == BuiltinKind::t_take ? "emptying" : "filling",
-                kind == BuiltinKind::t_take ? "destroy it twice" : "leak what is there"));
+                kind == BuiltinKind::t_take ? "destroy it twice" : "leak what is there"
+            )
+        );
 
         return;
     }
@@ -1795,7 +2404,8 @@ void TypeChecker::check_raw_storage_argument(FunctionCallExprNode &node)
             "'mem::take' can only empty storage reached through a pointer, such as an element of a buffer "
             "you allocated. This source is a variable, a borrow of one, a property or a temporary, and the "
             "scope or the value holding it already owes it a teardown - so taking it here would destroy it "
-            "twice. Write 'mv' to hand a variable over.");
+            "twice. Write 'mv' to hand a variable over."
+        );
 
         return;
     }
@@ -1805,7 +2415,8 @@ void TypeChecker::check_raw_storage_argument(FunctionCallExprNode &node)
         "'mem::init' can only fill storage reached through a pointer, such as an element of a buffer you "
         "allocated. This destination is a variable, a borrow of one, a property or a temporary, and "
         "something already owes whatever it holds a teardown - so initializing it here would leak that "
-        "value. Write an ordinary '=', which ends the old value before storing the new one.");
+        "value. Write an ordinary '=', which ends the old value before storing the new one."
+    );
 }
 
 // `mem::atomic::` is a word RMW and nothing else. reported here for check_ref_count_argument's
@@ -1840,7 +2451,9 @@ void TypeChecker::check_atomic_operand(FunctionCallExprNode &node)
     }
 
     _collector.collect_issue<Issue::GenericError>(
-        code_ref_for(node.token_function_name), *refusal);
+        code_ref_for(node.token_function_name),
+        *refusal
+    );
 }
 
 void TypeChecker::check_simd_operand(FunctionCallExprNode &node)
@@ -1862,7 +2475,9 @@ void TypeChecker::check_simd_operand(FunctionCallExprNode &node)
     }
 
     _collector.collect_issue<Issue::GenericError>(
-        code_ref_for(node.token_function_name), *refusal);
+        code_ref_for(node.token_function_name),
+        *refusal
+    );
 }
 
 void TypeChecker::check_layout_query(FunctionCallExprNode &node)
@@ -1895,7 +2510,9 @@ void TypeChecker::check_layout_query(FunctionCallExprNode &node)
         code_ref_for(node.token_function_name),
         fmt::format(
             "'{}' cannot be answered for incomplete type '{}' - an incomplete type has no size",
-            node.decl->builtin.value(), subject.get_type_desciption()));
+            node.decl->builtin.value(), subject.get_type_desciption()
+        )
+    );
 }
 
 // **the only builtin that can be unavailable**, and the only reason this pass reads the compiler options
@@ -1924,7 +2541,8 @@ void TypeChecker::check_allocation_tracking(FunctionCallExprNode &node)
     _collector.collect_issue<Issue::GenericError>(
         code_ref_for(node.token_function_name),
         "'live_allocations' has nothing to read without allocation tracking - compile with "
-        "'--track-allocations' (or '--explain memory', which implies it)");
+        "'--track-allocations' (or '--explain memory', which implies it)"
+    );
 }
 
 void TypeChecker::check_abort_message(FunctionCallExprNode &node)
@@ -1975,7 +2593,8 @@ void TypeChecker::check_abort_message(FunctionCallExprNode &node)
             code_ref_for(node.token_function_name),
             fmt::format("the message of '{}' must be a string literal - it is folded into the "
                 "binary along with the source location, so it has to be known at compile time",
-                node.decl->func_name()));
+                node.decl->func_name())
+        );
     }
 }
 
@@ -2109,7 +2728,9 @@ bool TypeChecker::check_receiver_const(FunctionCallExprNode &node)
     }
 
     _collector.collect_issue<Issue::ConstViolation>(
-        code_ref_for(node.token_function_name), refusal);
+        code_ref_for(node.token_function_name),
+        refusal
+    );
 
     return true;
 }
@@ -2156,13 +2777,16 @@ void TypeChecker::check_call_argument(
             if (callee_is_operator) {
                 if (!_context_operands_refused) {
                     _collector.collect_issue<Issue::GenericError>(
-                        code_ref_for(at), null_operand_refusal(callee_name()));
+                        code_ref_for(at),
+                        null_operand_refusal(callee_name())
+                    );
                 }
             }
             else {
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(at),
-                    fmt::format("argument {} of '{}' is '{}', which cannot be null - {}", arg_number, callee_name(), param_type.get_type_desciption(), reason));
+                    fmt::format("argument {} of '{}' is '{}', which cannot be null - {}", arg_number, callee_name(), param_type.get_type_desciption(), reason)
+                );
             }
         }
         return;
@@ -2190,7 +2814,16 @@ void TypeChecker::check_call_argument(
                 arg_number,
                 callee_name(),
                 param_type.get_type_desciption(),
-                arg_type.get_type_desciption()));
+                arg_type.get_type_desciption()
+            )
+        );
+    }
+}
+
+void TypeChecker::check_specification_call(const FunctionDeclNode &callee, const TokenReference &at)
+{
+    if (const std::optional<std::string> refusal = specification_call_refusal(callee, _current_function, _law_step_depth > 0)) {
+        _collector.collect_issue<Issue::SpecificationCalledByProgram>(code_ref_for(at), *refusal);
     }
 }
 
@@ -2209,6 +2842,17 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
         check_law_builtin_position(node);
     }
 
+    check_array_length(node.result_type(), node.token_function_name);
+
+    // a receiver is lent as the place it is, and a const method writes nothing through it
+    if (node.decl != nullptr) {
+        for (size_t i = 0; i < node.arguments.size() && i < node.decl->args.size(); i++) {
+            if (is_const_borrow(node.decl->parameter_type(i))) {
+                note_read_lend(node.arguments[i]);
+            }
+        }
+    }
+
     if (node.decl != nullptr && node.decl->is_operator() && node.arguments.size() == 2
         && node.arguments[0] != nullptr && node.arguments[1] != nullptr) {
         // **the operands as the author wrote them**, under the casts the resolver put there to reach
@@ -2217,14 +2861,17 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
         const auto refusal = binary_operand_refusal(
             _collector.operators.get_operator(node.decl->operator_spelling()),
             adjusted_operand(strip_implicit_casts(node.arguments[0])),
-            adjusted_operand(strip_implicit_casts(node.arguments[1])));
+            adjusted_operand(strip_implicit_casts(node.arguments[1]))
+        );
 
         // reported **here**, once, rather than by the two readers below: they see one argument each, so
         // a refusal about the pair would be written twice - once by the null rule and once by the
         // conversion. they stay silent while the flag is set, and their own wordings are the fallback
         if (refusal.has_value()) {
             _collector.collect_issue<Issue::GenericError>(
-                code_ref_for(node.token_function_name), *refusal);
+                code_ref_for(node.token_function_name),
+                *refusal
+            );
 
             _context_operands_refused = true;
         }
@@ -2246,7 +2893,13 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
         // the declaration, so it is the same answer for a template and for every instance of it - the
         // monomorphizer having copied the flag along with everything else
         check_call_visibility(node);
+        check_const_type_argument(node);
+        check_extern_pointer_argument(node);
+        check_container_construction(node);
+        check_unsafe_call(*node.decl, node.token_function_name, false);
+        check_plain_arguments(node);
         check_deprecated_use(*node.decl, node.token_function_name);
+        check_specification_call(*node.decl, node.token_function_name);
 
         if (node.decl->is_builtin()
             && builtin_kind_for(node.decl->builtin.value()) == BuiltinKind::t_source_caller
@@ -2255,13 +2908,18 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
                 code_ref_for(node.token_function_name),
                 fmt::format(
                     "'{}' is only available in a function marked '#[caller]'.",
-                    node.decl->namespaced_func_name()));
+                    node.decl->namespaced_func_name()
+                )
+            );
         }
     }
 
     // generic templates are resolved to concrete instances by the monomorphizer; only a
     // resolved, non-generic callee has stable parameter types to check against
-    if (node.decl && !node.decl->is_generic()) {
+    // what `law::defined` is asked of may answer nothing: it is read for whether it stops, never for a value
+    const bool asks_defined = builtin_kind_of(node.decl) == BuiltinKind::t_law_defined;
+
+    if (node.decl && !node.decl->is_generic() && !asks_defined) {
         const auto &params = node.decl->args;
 
         // the receiver's const-ness first, and taking argument 0 out of the loop when it reported -
@@ -2296,7 +2954,8 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
                     node.decl->user_arg_number(i),
                     node.decl,
                     std::string(),
-                    node.token_function_name);
+                    node.token_function_name
+                );
             }
         }
 
@@ -2328,7 +2987,18 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
     _context_callee = node.decl;
     _context_call = &node;
 
+    // what a `law::` step is handed never runs past what a debug build checks of an invariant
+    const std::optional<BuiltinKind> builtin = builtin_kind_of(node.decl);
+    const bool law_step = builtin == BuiltinKind::t_law_invariant || builtin == BuiltinKind::t_law_shows
+        || builtin == BuiltinKind::t_law_decreases;
+
+    const ExprNode *prev_asked_defined = _asked_defined;
+    _asked_defined = asks_defined && node.arguments.size() == 1 ? node.arguments[0] : nullptr;
+
+    _law_step_depth += law_step ? 1 : 0;
     RecursiveVisitor::visitFunctionCallExpr(node);
+    _law_step_depth -= law_step ? 1 : 0;
+    _asked_defined = prev_asked_defined;
 
     // echo is a decl-less builtin, and its codegen has a printf conversion for every primitive and
     // nothing else. reported here so each gap is a located diagnostic instead of the uncaught codegen
@@ -2348,7 +3018,8 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
             if (is_written_null(arg)) {
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(location_of_expression(arg)),
-                    unbound_null_sentence());
+                    unbound_null_sentence()
+                );
                 continue;
             }
 
@@ -2377,26 +3048,30 @@ void TypeChecker::visitFunctionCallExpr(FunctionCallExprNode &node)
             if (type.is_pointer()) {
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(node.token_function_name),
-                    fmt::format("cannot echo an address of type '{}' - echo prints values", type.get_type_desciption()));
+                    fmt::format("cannot echo an address of type '{}' - echo prints values", type.get_type_desciption())
+                );
             }
             else if (type.has_complex_type()) {
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(node.token_function_name),
-                    fmt::format("'echo' has no way to print a '{}' - print its members instead", type.get_type_desciption()));
+                    fmt::format("'echo' has no way to print a '{}' - print its members instead", type.get_type_desciption())
+                );
             }
             else if (type.has_signature()) {
                 // reported here for the reason the two above are: ExprCodegen has no printf conversion
                 // for it and throws an *internal compiler error*, which is not the user's mistake to read
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(node.token_function_name),
-                    fmt::format("'echo' has no way to print a '{}' - call it and print the result", type.get_type_desciption()));
+                    fmt::format("'echo' has no way to print a '{}' - call it and print the result", type.get_type_desciption())
+                );
             }
             else if (!type.is_primitive() || type.is_void()) {
                 // simd, weak, inline array, void: kinds the arms above do not cover and
                 // printf_conversion_for has no row for. a primitive that is not void is the table
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(node.token_function_name),
-                    fmt::format("'echo' has no way to print a '{}'", type.get_type_desciption()));
+                    fmt::format("'echo' has no way to print a '{}'", type.get_type_desciption())
+                );
             }
         }
     }
@@ -2433,7 +3108,9 @@ void TypeChecker::visit_indirect_call_expr(IndirectCallExprNode &node)
                     "'{}' takes {} argument(s), but {} were given.",
                     callee_name,
                     signature.parameter_types.size(),
-                    node.arguments.size()));
+                    node.arguments.size()
+                )
+            );
         }
         else {
             // the callee is named by its *type* - there is no declaration to take a name from. built
@@ -2453,7 +3130,8 @@ void TypeChecker::visit_indirect_call_expr(IndirectCallExprNode &node)
                     i + 1,
                     nullptr,
                     callee_name,
-                    node.token);
+                    node.token
+                );
             }
         }
     }
@@ -2462,7 +3140,9 @@ void TypeChecker::visit_indirect_call_expr(IndirectCallExprNode &node)
             code_ref_for(node.token),
             fmt::format(
                 "'{}' is a '{}', which cannot be called.",
-                node.token.value(), callee_type.get_type_desciption()));
+                node.token.value(), callee_type.get_type_desciption()
+            )
+        );
     }
 
     RecursiveVisitor::visit_indirect_call_expr(node);
@@ -2514,7 +3194,9 @@ void TypeChecker::visitTypeCast(TypeCastNode &node)
                         fmt::format(
                             "no overload of operator '{}' accepts a '{}' here - declare one for it, or "
                             "convert the operand first.",
-                            _context_callee->operator_spelling(), from.get_type_desciption()));
+                            _context_callee->operator_spelling(), from.get_type_desciption()
+                        )
+                    );
                 }
 
                 if (_context_call != nullptr) {
@@ -2524,7 +3206,8 @@ void TypeChecker::visitTypeCast(TypeCastNode &node)
             else {
                 _collector.collect_issue<Issue::InvalidTypeConversion>(
                     code_ref_for(*_context_token),
-                    fmt::format("cannot implicitly convert '{}' to '{}'", from.get_type_desciption(), node.cast_to.get_type_desciption()));
+                    fmt::format("cannot implicitly convert '{}' to '{}'", from.get_type_desciption(), node.cast_to.get_type_desciption())
+                );
             }
         }
     }
@@ -2540,23 +3223,44 @@ void TypeChecker::visitTypeCast(TypeCastNode &node)
     if (!node.is_implcit && node.expr != nullptr
         && function_pointer_promotes_raw_storage(node.expr->result_type(), node.cast_to)) {
         report_unsafe_function_pointer(
-            node.expr->result_type(), node.cast_to, location_of_expression(node.expr));
+            node.expr->result_type(),
+            node.cast_to,
+            location_of_expression(node.expr)
+        );
     }
 
     // a written `$x as T` / `T(...)` that drops pointee const on a borrow. `read T&`
-    // rewrites to `const T&`, so this is const's question. `ptr<const T>` stays a raw
-    // address. OwnershipPass plants the same TypeCastNode shape (implicit=false, no
-    // written_to) to strip const for teardown; that is not a conversion the author wrote
+    // rewrites to `const T&`, so this is const's question. OwnershipPass plants the same
+    // TypeCastNode shape (implicit=false, no written_to) to strip const for teardown; that is
+    // not a conversion the author wrote
+    bool const_refused = false;
+
     if (!node.is_implcit && node.written_to != nullptr && node.expr != nullptr
         && node.cast_to.is_pointer() && !node.cast_to.pointee().is_const()) {
         const ValueType from = node.expr->result_type();
         if (from.is_pointer() && !from.is_nullable() && from.pointee().is_const()) {
+            const_refused = true;
             _collector.collect_issue<Issue::GenericError>(
                 code_ref_for(location_of_expression(&node)),
                 fmt::format(
                     "cannot convert '{}' to '{}' - that drops the pointee's const",
                     from.get_type_desciption(),
-                    node.cast_to.get_type_desciption()));
+                    node.cast_to.get_type_desciption()
+                )
+            );
+        }
+    }
+
+    // a raw address of another type, or of a const one made writable: what is written through it is
+    // outside what the types promise
+    if (!node.is_implcit && node.written_to != nullptr && node.expr != nullptr && !const_refused && !in_unsafe()) {
+        if (const std::optional<std::string> refusal = pointer_cast_refusal(node.expr->result_type(), node.cast_to)) {
+            _collector.collect_issue<Issue::UnsafePointerCast>(
+                code_ref_for(location_of_expression(&node)),
+                node.expr->result_type().get_type_desciption(),
+                node.cast_to.get_type_desciption(),
+                *refusal
+            );
         }
     }
 
@@ -2566,7 +3270,8 @@ void TypeChecker::visitTypeCast(TypeCastNode &node)
     if (!node.is_implcit && node.expr != nullptr && !node.plan_decided) {
         _collector.collect_issue<Issue::GenericError>(
             code_ref_for(location_of_expression(&node)),
-            "internal: a written cast was not classified");
+            "internal: a written cast was not classified"
+        );
     }
 
     // an explicit `as` owns a void operand through CastResolution. value-edging it would be a
@@ -2618,7 +3323,9 @@ void TypeChecker::report_unsafe_promotion(const ValueType &to, const TokenRefere
     }
 
     _collector.collect_issue<Issue::UnsafePromotion>(
-        code_ref_for(at), to.get_type_desciption());
+        code_ref_for(at),
+        to.get_type_desciption()
+    );
 }
 
 void TypeChecker::report_unsafe_function_pointer(
@@ -2632,7 +3339,10 @@ void TypeChecker::report_unsafe_function_pointer(
     }
 
     _collector.collect_issue<Issue::UnsafeFunctionPointerCast>(
-        code_ref_for(at), from.get_type_desciption(), to.get_type_desciption());
+        code_ref_for(at),
+        from.get_type_desciption(),
+        to.get_type_desciption()
+    );
 }
 
 void TypeChecker::visitBinaryExpr(BinaryExprNode &node)
@@ -2663,7 +3373,9 @@ void TypeChecker::visitBinaryExpr(BinaryExprNode &node)
 
         if (lhs_facts.is_null && rhs_facts.is_null) {
             _collector.collect_issue<Issue::GenericError>(
-                code_ref_for(node.op_node->token_literal), unbound_null_sentence());
+                code_ref_for(node.op_node->token_literal),
+                unbound_null_sentence()
+            );
         }
 
         // **what is wrong with the operands**, asked of AST::binary_operand_refusal rather than
@@ -2673,7 +3385,9 @@ void TypeChecker::visitBinaryExpr(BinaryExprNode &node)
         if (!operand_produces_no_value) {
             if (auto refusal = binary_operand_refusal(node.op_node->op, lhs_facts, rhs_facts)) {
                 _collector.collect_issue<Issue::GenericError>(
-                    code_ref_for(node.op_node->token_literal), *refusal);
+                    code_ref_for(node.op_node->token_literal),
+                    *refusal
+                );
             }
         }
 
@@ -2693,7 +3407,9 @@ void TypeChecker::visitBinaryExpr(BinaryExprNode &node)
             if (count.is_folded()) {
                 if (auto refusal = shift_count_refusal(lhs, count.bits)) {
                     _collector.collect_issue<Issue::GenericError>(
-                        code_ref_for(node.op_node->token_literal), *refusal);
+                        code_ref_for(node.op_node->token_literal),
+                        *refusal
+                    );
                 }
             }
         }
@@ -2705,7 +3421,9 @@ void TypeChecker::visitBinaryExpr(BinaryExprNode &node)
             if (divisor.is_folded()) {
                 if (auto refusal = division_by_zero_refusal(divisor.bits)) {
                     _collector.collect_issue<Issue::GenericError>(
-                        code_ref_for(node.op_node->token_literal), *refusal);
+                        code_ref_for(node.op_node->token_literal),
+                        *refusal
+                    );
                 }
             }
         }
@@ -2737,8 +3455,10 @@ void TypeChecker::visitBinaryExpr(BinaryExprNode &node)
                         "substitution. Write a named function and call that instead.",
                         node.op_node->op->spelling,
                         lhs.get_type_desciption(),
-                        rhs.get_type_desciption())
-                    : binary_unsupported_operands(node.op_node->op, lhs_facts, rhs_facts));
+                        rhs.get_type_desciption()
+                    )
+                    : binary_unsupported_operands(node.op_node->op, lhs_facts, rhs_facts)
+            );
         }
     }
 
@@ -2753,7 +3473,9 @@ void TypeChecker::visitUnaryExpr(UnaryExprNode &node)
     if (node.expr != nullptr) {
         if (is_written_null(node.expr)) {
             _collector.collect_issue<Issue::GenericError>(
-                code_ref_for(node.token_operator), unbound_null_sentence());
+                code_ref_for(node.token_operator),
+                unbound_null_sentence()
+            );
         }
 
         const Operator *op = _collector.operators.get_operator(node.token_operator);
@@ -2762,7 +3484,8 @@ void TypeChecker::visitUnaryExpr(UnaryExprNode &node)
         if (!unary_has_builtin_meaning(op, operand)) {
             _collector.collect_issue<Issue::GenericError>(
                 code_ref_for(node.token_operator),
-                fmt::format("operator '{}' is not supported on an operand of type '{}'", node.token_operator.value(), operand.type.get_type_desciption()));
+                fmt::format("operator '{}' is not supported on an operand of type '{}'", node.token_operator.value(), operand.type.get_type_desciption())
+            );
         }
     }
 
@@ -2776,8 +3499,15 @@ void TypeChecker::visit_index_expr(IndexExprNode &node)
     if (node.element_call == nullptr && node.base != nullptr) {
         if (auto refusal = incomplete_stride_refusal(node.indexed_base_type())) {
             _collector.collect_issue<Issue::GenericError>(
-                code_ref_for(node.token_bracket), *refusal);
+                code_ref_for(node.token_bracket),
+                *refusal
+            );
         }
+    }
+
+    // an element nothing writes: the container lent for its place is not written either
+    if (const FunctionCallExprNode *read = element_read_of(node); read != nullptr && _written_elements.count(read) == 0) {
+        note_read_lend(read->arguments.front());
     }
 
     RecursiveVisitor::visit_index_expr(node);
@@ -2785,6 +3515,8 @@ void TypeChecker::visit_index_expr(IndexExprNode &node)
 
 void TypeChecker::visit_deref_expr(DerefExprNode &node)
 {
+    note_read_lend(node.operand);
+
     // PointerAdjuster does not insert a deref over an incomplete pointee. one that still
     // reaches here is a compiler bug or a written form that has no spelling - either way
     // the user gets a located sentence rather than a zero-size load
@@ -2797,11 +3529,55 @@ void TypeChecker::visit_deref_expr(DerefExprNode &node)
                 code_ref_for(location_of_expression(node.operand)),
                 fmt::format(
                     "cannot read through '{}' - '{}' is an incomplete type and has no value",
-                    type.get_type_desciption(), type.pointee().get_type_desciption()));
+                    type.get_type_desciption(), type.pointee().get_type_desciption()
+                )
+            );
         }
     }
 
     RecursiveVisitor::visit_deref_expr(node);
+}
+
+FunctionCallExprNode *TypeChecker::element_read_of(const IndexExprNode &expr) const
+{
+    FunctionCallExprNode *call = expr.element_call;
+
+    // the standard library's own, whose bracket answers a place and writes nothing
+    if (call == nullptr || call->decl == nullptr || call->arguments.size() != 2 || call->decl->declared_in.module == nullptr
+        || !call->decl->declared_in.module->compiler_supplied || call->decl->func_name() != index_operator_name()) {
+        return nullptr;
+    }
+
+    return call;
+}
+
+void TypeChecker::note_read_lend(ExprNode *place)
+{
+    ExprNode *lent = strip_implicit_casts(place);
+
+    // the two forms that lend, and so the two that are asked about
+    if (lent != nullptr && (lent->get_node_type() == NodeType::n_expr_addrof || lent->get_node_type() == NodeType::n_expr_match)) {
+        _read_lends.insert(lent);
+    }
+}
+
+void TypeChecker::note_written_elements(ExprNode *place)
+{
+    std::vector<ExprNode *> pending{ place };
+
+    while (!pending.empty()) {
+        ExprNode *at = pending.back();
+        pending.pop_back();
+
+        if (at->get_node_type() == NodeType::n_expr_index) {
+            if (FunctionCallExprNode *call = element_read_of(static_cast<IndexExprNode &>(*at))) {
+                _written_elements.insert(call);
+            }
+        }
+
+        const auto outer = place_opened_on(*at, _chains).value_or(std::vector<ExprNode *>{});
+        pending.insert(pending.end(), outer.begin(), outer.end());
+    }
 }
 
 // `const` is a promise about the storage an assignment reaches, and after the adjustment pass the
@@ -2819,7 +3595,8 @@ void TypeChecker::check_const_target(AssignNode &node)
         if (pointer_type.is_pointer() && pointer_type.pointee().is_const()) {
             _collector.collect_issue<Issue::ConstViolation>(
                 code_ref_for(node.token_assign),
-                fmt::format("cannot write through '{}' - its pointee is const", pointer_type.get_type_desciption()));
+                fmt::format("cannot write through '{}' - its pointee is const", pointer_type.get_type_desciption())
+            );
         }
 
         return;
@@ -2853,7 +3630,8 @@ void TypeChecker::check_const_target(AssignNode &node)
     if (storage.is_pointer()) {
         _collector.collect_issue<Issue::ConstViolation>(
             code_ref_for(node.token_assign),
-            fmt::format("cannot re-seat '{}' - the pointer is const, only its pointee may be written", storage.get_type_desciption()));
+            fmt::format("cannot re-seat '{}' - the pointer is const, only its pointee may be written", storage.get_type_desciption())
+        );
         return;
     }
 
@@ -2862,7 +3640,8 @@ void TypeChecker::check_const_target(AssignNode &node)
         code_ref_for(node.token_assign),
         name.empty()
             ? fmt::format("cannot assign to const storage of type '{}'", storage.get_type_desciption())
-            : fmt::format("cannot assign to '{}' - it is declared const", name));
+            : fmt::format("cannot assign to '{}' - it is declared const", name)
+    );
 }
 
 // the shapes that conform but cannot be *stored* - a struct, an interface with an operator requirement
@@ -2891,7 +3670,7 @@ bool TypeChecker::check_interface_erasure(const ValueType &to, const ExprNode &v
 
 void TypeChecker::check_destination_fits(Destination dest, const ValueType &to, const ExprNode &value, const TokenReference &at)
 {
-    if (expression_produces_no_value(value)) {
+    if (expression_produces_no_value(value) || match_never_answers(value)) {
         return;
     }
 
@@ -2976,8 +3755,26 @@ void TypeChecker::check_destination_fits(Destination dest, const ValueType &to, 
 
 void TypeChecker::visit_assign(AssignNode &node)
 {
+    // a static's own initializer, left to write through the borrow it was to seat
+    if (node.is_initialization && node.target != nullptr && node.target->get_node_type() == NodeType::n_expr_deref) {
+        const ExprNode *under = static_cast<const DerefExprNode *>(node.target)->operand;
+
+        if (under->get_node_type() == NodeType::n_expr_static_property && static_cast<const StaticPropertyExprNode *>(under)->seats) {
+            _collector.collect_issue<Issue::GenericError>(
+                code_ref_for(node.token_assign),
+                fmt::format(
+                    "A static '{}' starts as the address of what it names, and this initializer is a value - write "
+                    "'&' and a variable or a static, or call a function that answers a borrow.",
+                    under->result_type().get_type_desciption()
+                )
+            );
+            return;
+        }
+    }
+
     if (node.target != nullptr) {
         check_const_target(node);
+        check_invariant_write(node.target, node.token_assign);
     }
 
     // the value has to fit the storage the target names, checked wherever a conversion cannot be
@@ -2994,11 +3791,14 @@ void TypeChecker::visit_assign(AssignNode &node)
         if (is_written_null(node.value_expr)) {
             if (is_undetermined_type(target_type)) {
                 _collector.collect_issue<Issue::GenericError>(
-                    code_ref_for(node.token_assign), unbound_null_sentence());
+                    code_ref_for(node.token_assign),
+                    unbound_null_sentence()
+                );
             } else if (const char *reason = null_rejection_reason(target_type)) {
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(node.token_assign),
-                    fmt::format("cannot assign null to '{}' - {}", target_type.get_type_desciption(), reason));
+                    fmt::format("cannot assign null to '{}' - {}", target_type.get_type_desciption(), reason)
+                );
             }
         }
 
@@ -3023,11 +3823,14 @@ void TypeChecker::visit_function_ref_expr(FunctionRefExprNode &node)
             candidates.empty()
                 ? fmt::format(
                     "'&{}' names no function.",
-                    node.token_name.value())
+                    node.token_name.value()
+                )
                 : fmt::format(
                     "'&{}' is ambiguous without a destination - could be {}. Give it a type, or "
                     "pass it where a 'function<...>' or 'extern function<...>' is expected.",
-                    node.token_name.value(), named));
+                    node.token_name.value(), named
+                )
+        );
     }
     else if (node.decl != nullptr) {
         if (auto refusal = c_function_ref_refusal(*node.decl)) {
@@ -3036,11 +3839,15 @@ void TypeChecker::visit_function_ref_expr(FunctionRefExprNode &node)
                 fmt::format(
                     "cannot take the address of '{}' - {}",
                     node.token_name.value(),
-                    refusal.value()));
+                    refusal.value()
+                )
+            );
         }
         else {
             check_named_function_visibility(*node.decl, node.token_name);
             check_deprecated_use(*node.decl, node.token_name);
+            check_unsafe_call(*node.decl, node.token_name, true);
+            check_specification_call(*node.decl, node.token_name);
         }
     }
 
@@ -3053,6 +3860,7 @@ void TypeChecker::visitVarDecl(VarDeclNode &node)
         check_c_function_type(node.type(), node.token_varname);
         check_incomplete_use(node.type(), node.token_varname);
         check_simd_shape(node.type(), node.token_varname);
+        check_array_length(node.type(), node.token_varname);
         if (_current_function != nullptr && _current_function->is_extern()) {
             check_simd_crosses_c(node.type(), node.token_varname);
         }
@@ -3064,9 +3872,13 @@ void TypeChecker::visitVarDecl(VarDeclNode &node)
                 : node.token_varname;
         // an implicit constructor's parameters are the fields; the property already said so.
         // minted tokens would not collapse a second sentence
+        // `law::defined` is asked of a call that may answer nothing, and is never run
+        const bool asks_defined = builtin_kind_of(_current_function) == BuiltinKind::t_law_defined;
+
         if (!(_current_function != nullptr
                 && _current_function->is_implicitly_generated
-                && _current_function->is_constructor())) {
+                && _current_function->is_constructor())
+            && !asks_defined) {
             check_void_as_value(node.type(), node.token_varname);
             check_bare_generic_type(node.type(), type_at);
         }
@@ -3079,7 +3891,9 @@ void TypeChecker::visitVarDecl(VarDeclNode &node)
             fmt::format(
                 "The type of variable '{}' could not be resolved to a concrete type "
                 "(unresolved generic type parameter)",
-                node.name()));
+                node.name()
+            )
+        );
     }
 
     // the declared type is the declaration; a default or an initializer is an expression
@@ -3124,18 +3938,23 @@ void TypeChecker::visitVarDecl(VarDeclNode &node)
         && (_current_function == nullptr || !_current_function->has_synthesized_body())) {
         if (auto refusal = extern_interface_uninitialized_refusal(node)) {
             _collector.collect_issue<Issue::GenericError>(
-                code_ref_for(node.token_varname), *refusal);
+                code_ref_for(node.token_varname),
+                *refusal
+            );
         }
     }
 
     if (node.has_type() && is_written_null(node.init_expr)) {
         if (is_undetermined_type(node.type())) {
             _collector.collect_issue<Issue::GenericError>(
-                code_ref_for(node.token_varname), unbound_null_sentence());
+                code_ref_for(node.token_varname),
+                unbound_null_sentence()
+            );
         } else if (const char *reason = null_rejection_reason(node.type())) {
             _collector.collect_issue<Issue::GenericError>(
                 code_ref_for(node.token_varname),
-                fmt::format("'{}' cannot be null - {}", node.type().get_type_desciption(), reason));
+                fmt::format("'{}' cannot be null - {}", node.type().get_type_desciption(), reason)
+            );
         }
     }
 

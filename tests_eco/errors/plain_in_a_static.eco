@@ -1,0 +1,5 @@
+// a static made from bytes that are none of its cases, in one instance and not in the other
+enum K : int32 { case a = 3; case b = 4; }
+struct Gen<T> { public static T $k = mem::bit_cast<T>(0); }
+echo Gen<int32>::$k;
+echo Gen<K>::$k == K::a;

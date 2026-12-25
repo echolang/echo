@@ -1,0 +1,26 @@
+// an arm's value becomes the optional its match answers, as every other arrival does
+enum Unit { case none; case two; }
+
+function weigh(int8? $given) : uint8
+{
+    if ($given == null) { return 9; }
+    return 3;
+}
+
+function direct(Unit $unit) : uint8
+{
+    return weigh(match ($unit) { .none => null, .two => (2 as int8), });
+}
+
+function bound(Unit $unit) : int8
+{
+    int8? $x = match ($unit) { .none => null, .two => (2 as int8), };
+    return $x ?? -1;
+}
+
+law direct::of_none() => direct(Unit::none) == 9;
+law direct::of_two() => direct(Unit::two) == 3;
+law bound::tells(Unit $unit) => (bound($unit) == 2) == ($unit == Unit::two);
+
+// false of `none`
+law direct::always_three(Unit $unit) => direct($unit) == 3;

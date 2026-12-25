@@ -79,6 +79,9 @@ namespace AST
         // owes nothing - and it is what decides whether the init pushes a teardown node
         FunctionDeclNode *deinit = nullptr;
 
+        // the write the init function seats the storage with, the one access that may meet it unseated
+        bool seats = false;
+
         StaticPropertyExprNode(const TokenReference &token_name, const ValueType &owner, VarDeclNode *decl, size_t index)
             : token_name(token_name), owner(owner), decl(decl), index(index)
         {}
@@ -97,6 +100,10 @@ namespace AST
 
         Node *clone(CloneContext &cc) const override;
     };
+
+    // an access read before the declaration pass had reached its owner. a name the owner has not
+    // got stays unbound, and pass 3 is what reports it
+    void bind_early_static_property(StaticPropertyExprNode &node, TypeRegistry &registry);
 };
 
 #endif

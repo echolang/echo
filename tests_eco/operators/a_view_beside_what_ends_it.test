@@ -1,0 +1,5 @@
+flags: --track-allocations
+
+--- OUT --->
+a second name, long enough for the heap 1
+1

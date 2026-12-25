@@ -2,6 +2,9 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_not_proven.eco::without_a_proof
+unproven  main/law_not_proven.eco::without_the_lemmas
+0 laws proven, 2 not proven
 [error] LawNotProven  law_not_proven.eco:16:5
 
   The law 'without_a_proof' could not be proven.

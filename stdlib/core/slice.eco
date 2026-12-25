@@ -16,7 +16,8 @@
  *
  * Counts and indices are `usize` throughout, matching `mem::`.
  */
-public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T>, law::window<T>, law::const_window<const T>
+// a law reads it as a model and never through these bodies: laws/axioms.eco
+public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T>
 {
     ptr<T> $data;
     usize $len;
@@ -117,8 +118,8 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     function sub(usize $from, usize $count) : slice<T>
     {
-        assert($from <= $this->len, "slice start out of range");
-        assert($count <= $this->len - $from, "slice length out of range");
+        assert($from <= $this->len, 'slice start out of range');
+        assert($count <= $this->len - $from, 'slice length out of range');
 
         return slice<T>($this->data:$ + $from, $count);
     }
@@ -128,8 +129,8 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
      */
     const function sub(usize $from, usize $count) : slice<const T>
     {
-        assert($from <= $this->len, "slice start out of range");
-        assert($count <= $this->len - $from, "slice length out of range");
+        assert($from <= $this->len, 'slice start out of range');
+        assert($count <= $this->len - $from, 'slice length out of range');
 
         return slice<const T>($this->data:$ + $from, $count);
     }
@@ -217,7 +218,7 @@ public struct slice<T> : contract::iterable<T>, contract::const_iterable<const T
  */
 operator<T> (slice<T>& $s)[usize $index] : T&
 {
-    assert($index < $s->len, "slice index out of range");
+    assert($index < $s->len, 'slice index out of range');
 
     // the promotion, discharged by the bound check above it: the window's own contract is that
     // `$data` addresses `$len` live `T`s, and the assert is what turns that into this index
@@ -235,7 +236,7 @@ operator<T> (slice<T>& $s)[usize $index] : T&
  */
 operator<T> (const slice<T>& $s)[usize $index] : const T&
 {
-    assert($index < $s->len, "slice index out of range");
+    assert($index < $s->len, 'slice index out of range');
 
     unsafe {
         return &$s->data:$[$index];
@@ -260,7 +261,8 @@ operator<T> (const slice<T>& $s)[usize $index] : const T&
  * The usual borrow rule applies, unchanged: growing the array ends this window, exactly as it ends
  * every other borrow into it.
  */
-public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>, law::cursor
+// a law reads it as a model and never through these bodies: laws/axioms.eco
+public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>
 {
     // both fields `private`, which the window above could not be: `slice<T>`'s own two are read by the
     // element operators, and an operator is a free declaration rather than a member of either operand.
@@ -288,14 +290,18 @@ public struct slice_iterator<T> : contract::iterator<T>, contract::keyed<usize>,
     }
 
     /**
-     * Indexed **unchecked**, on purpose: `advance()` already established that this element is there,
-     * and that is the entire content of "valid after a true advance". Routing this through `->at()`
-     * would re-test the bound every step in a debug build, checking something the protocol guarantees.
+     * The element the last `advance()` stepped to. Stops the program when nothing has advanced yet.
+     *
+     * The bound itself is not tested: `advance()` never leaves `$pos` past the window, so "not before the
+     * first" is all there is to ask. A `foreach` always advances first, and the test folds away there.
      */
     function current() : T&
     {
-        // unchecked on purpose, and the promotion says so out loud: `advance()` already established
-        // that this element is there, which is the entire content of "valid after a true advance"
+        if ($this->pos == 0) {
+            mem::cursor_names_nothing();
+        }
+
+        // discharged by the test above and by `advance()`, which keeps `$pos` inside the window
         unsafe {
             return &$this->window->data:$[$this->pos - 1];
         }

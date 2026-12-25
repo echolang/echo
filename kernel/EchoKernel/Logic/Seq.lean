@@ -25,6 +25,7 @@ structure SeqShape where
   cat : Option Nat
   less : Option Nat
   mismatch : Option Nat := none
+  grow : Option Nat := none
   deriving Repr, Inhabited
 
 namespace SeqBody
@@ -100,6 +101,11 @@ def mismatchBody (d w count get mm : Nat) (e : Ty) (a b i : Nat) : Term :=
       ia)
     ia
 
+-- one element appended below the top of the sort, else as it was: no run gets there before running out of memory
+def growBody (d w count : Nat) (e : Ty) (s x : Nat) : Term :=
+  .ite (.bin .lt .bool (lenTy w) (.app count (lenTy w) [.var s (.data d)]) (.int (lenTy w) (2 ^ w - 1)))
+    (.ctor d 1 [.var s (.data d), .var x e]) (.var s (.data d))
+
 end SeqBody
 
 namespace SeqShape
@@ -129,6 +135,7 @@ def takeOf (sh : SeqShape) (take : Nat) (s n : Term) : Term := .app take (.data 
 def dropOf (sh : SeqShape) (drop : Nat) (s k : Term) : Term := .app drop (.data sh.d) [s, k]
 def catOf (sh : SeqShape) (cat : Nat) (a b : Term) : Term := .app cat (.data sh.d) [a, b]
 def lessOf (sh : SeqShape) (less : Nat) (a b : Term) : Term := .app less .bool [a, b, .int (lenTy sh.w) 0]
+def growOf (sh : SeqShape) (grow : Nat) (s x : Term) : Term := .app grow (.data sh.d) [s, x]
 def mismatchOf (sh : SeqShape) (mm : Nat) (a b : Term) : Term := .app mm (lenTy sh.w) [a, b, .int (lenTy sh.w) 0]
 def notT (t : Term) : Term := .un .not .bool .bool t
 def eqB (a b : Term) : Term := .bin .eq .bool .bool a b
@@ -214,7 +221,7 @@ def fact (sh : SeqShape) : Nat → Option Law
       (sh.eqS (sh.dropOf drop (sh.takeOf take (sh.sv 0) (sh.nv 1)) (sh.nv 2))
         (sh.takeOf take (sh.dropOf drop (sh.sv 0) (sh.nv 2)) (sh.sub (sh.nv 1) (sh.nv 2)))))
   -- two runs together: as long as both, a sequence where the sum does not wrap, the first run and
-  -- then the second, and so element by element
+  -- then the second, split at any index equal to the first's count, and so element by element
   | 14 => do
     let count ← sh.count; let cat ← sh.cat
     some (law [(0, .data sh.d), (1, .data sh.d)] []
@@ -225,12 +232,14 @@ def fact (sh : SeqShape) : Nat → Option Law
       (fitsOf fits (sh.catOf cat (sh.sv 0) (sh.sv 1))))
   | 16 => do
     let count ← sh.count; let fits ← sh.fits; let cat ← sh.cat; let take ← sh.take
-    some (law [(0, .data sh.d), (1, .data sh.d)] (sh.joinable count fits)
-      (sh.eqS (sh.takeOf take (sh.catOf cat (sh.sv 0) (sh.sv 1)) (sh.countOf count (sh.sv 0))) (sh.sv 0)))
+    some (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      (sh.joinable count fits ++ [sh.eqN (sh.nv 2) (sh.countOf count (sh.sv 0))])
+      (sh.eqS (sh.takeOf take (sh.catOf cat (sh.sv 0) (sh.sv 1)) (sh.nv 2)) (sh.sv 0)))
   | 17 => do
     let count ← sh.count; let fits ← sh.fits; let cat ← sh.cat; let drop ← sh.drop
-    some (law [(0, .data sh.d), (1, .data sh.d)] (sh.joinable count fits)
-      (sh.eqS (sh.dropOf drop (sh.catOf cat (sh.sv 0) (sh.sv 1)) (sh.countOf count (sh.sv 0))) (sh.sv 1)))
+    some (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      (sh.joinable count fits ++ [sh.eqN (sh.nv 2) (sh.countOf count (sh.sv 0))])
+      (sh.eqS (sh.dropOf drop (sh.catOf cat (sh.sv 0) (sh.sv 1)) (sh.nv 2)) (sh.sv 1)))
   | 18 => do
     let count ← sh.count; let fits ← sh.fits; let cat ← sh.cat; let get ← sh.get
     some (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
@@ -322,9 +331,79 @@ def fact (sh : SeqShape) : Nat → Option Law
     let count ← sh.count; let fits ← sh.fits; let cat ← sh.cat; let take ← sh.take; let drop ← sh.drop
     some (law [(0, .data sh.d), (1, lenTy sh.w)] [fitsOf fits (sh.sv 0), sh.le (sh.nv 1) (sh.countOf count (sh.sv 0))]
       (sh.eqS (sh.catOf cat (sh.takeOf take (sh.sv 0) (sh.nv 1)) (sh.dropOf drop (sh.sv 0) (sh.nv 1))) (sh.sv 0)))
+  -- one element appended: a sequence still, and the push itself below the top
+  | 35 => do
+    let _ ← sh.count; let fits ← sh.fits; let grow ← sh.grow
+    some (law [(0, .data sh.d), (1, sh.elem)] [fitsOf fits (sh.sv 0)] (fitsOf fits (sh.growOf grow (sh.sv 0) (sh.ev 1))))
+  | 36 => do
+    let count ← sh.count; let grow ← sh.grow
+    some (law [(0, .data sh.d), (1, sh.elem)] [sh.lt (sh.countOf count (sh.sv 0)) sh.top]
+      (sh.eqS (sh.growOf grow (sh.sv 0) (sh.ev 1)) (.ctor sh.d 1 [sh.sv 0, sh.ev 1])))
+  -- two prefixes one longer are one exactly where the shorter ones are and the elements after them agree
+  | 37 => do
+    let count ← sh.count; let fits ← sh.fits; let take ← sh.take; let get ← sh.get
+    let one := Term.int (lenTy sh.w) 1
+    some (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      [fitsOf fits (sh.sv 0), fitsOf fits (sh.sv 1), sh.lt (sh.nv 2) (sh.countOf count (sh.sv 0)),
+        sh.lt (sh.nv 2) (sh.countOf count (sh.sv 1))]
+      (eqB (sh.eqS (sh.takeOf take (sh.sv 0) (sh.add (sh.nv 2) one)) (sh.takeOf take (sh.sv 1) (sh.add (sh.nv 2) one)))
+        (andT (sh.eqS (sh.takeOf take (sh.sv 0) (sh.nv 2)) (sh.takeOf take (sh.sv 1) (sh.nv 2)))
+          (sh.eqE (sh.getOf get (sh.sv 0) (sh.nv 2)) (sh.getOf get (sh.sv 1) (sh.nv 2))))))
+  -- none of it is nothing
+  | 38 => do
+    let _ ← sh.count; let fits ← sh.fits; let take ← sh.take
+    some (law [(0, .data sh.d), (1, lenTy sh.w)] [fitsOf fits (sh.sv 0), sh.eqN (sh.nv 1) (.int (lenTy sh.w) 0)]
+      (sh.eqS (sh.takeOf take (sh.sv 0) (sh.nv 1)) sh.empty))
+  -- a prefix and the element after it pushed back on are the prefix one longer
+  | 39 => do
+    let count ← sh.count; let fits ← sh.fits; let take ← sh.take; let get ← sh.get
+    some (law [(0, .data sh.d), (1, lenTy sh.w)] [fitsOf fits (sh.sv 0), sh.lt (sh.nv 1) (sh.countOf count (sh.sv 0))]
+      (sh.eqS (.ctor sh.d 1 [sh.takeOf take (sh.sv 0) (sh.nv 1), sh.getOf get (sh.sv 0) (sh.nv 1)])
+        (sh.takeOf take (sh.sv 0) (sh.add (sh.nv 1) (.int (lenTy sh.w) 1)))))
+  -- a sequence is its prefix one shorter and an element exactly when that element is its last
+  | 40 => do
+    let count ← sh.count; let fits ← sh.fits; let take ← sh.take; let get ← sh.get
+    some (law [(0, .data sh.d), (1, lenTy sh.w), (2, sh.elem)]
+      [fitsOf fits (sh.sv 0), sh.lt (sh.nv 1) (sh.countOf count (sh.sv 0)),
+        sh.eqN (sh.add (sh.nv 1) (.int (lenTy sh.w) 1)) (sh.countOf count (sh.sv 0))]
+      (eqB (sh.eqS (.ctor sh.d 1 [sh.takeOf take (sh.sv 0) (sh.nv 1), sh.ev 2]) (sh.sv 0))
+        (sh.eqE (sh.ev 2) (sh.getOf get (sh.sv 0) (sh.nv 1)))))
+  -- one element appended leaves what was there: a prefix no longer than before, an element below the
+  -- old length, and below the top what is dropped is the dropped part with the element after it
+  | 41 => do
+    let count ← sh.count; let fits ← sh.fits; let take ← sh.take; let grow ← sh.grow
+    some (law [(0, .data sh.d), (1, sh.elem), (2, lenTy sh.w)] [fitsOf fits (sh.sv 0), sh.le (sh.nv 2) (sh.countOf count (sh.sv 0))]
+      (sh.eqS (sh.takeOf take (sh.growOf grow (sh.sv 0) (sh.ev 1)) (sh.nv 2)) (sh.takeOf take (sh.sv 0) (sh.nv 2))))
+  | 42 => do
+    let count ← sh.count; let fits ← sh.fits; let get ← sh.get; let grow ← sh.grow
+    some (law [(0, .data sh.d), (1, sh.elem), (2, lenTy sh.w)] [fitsOf fits (sh.sv 0), sh.lt (sh.nv 2) (sh.countOf count (sh.sv 0))]
+      (sh.eqE (sh.getOf get (sh.growOf grow (sh.sv 0) (sh.ev 1)) (sh.nv 2)) (sh.getOf get (sh.sv 0) (sh.nv 2))))
+  | 43 => do
+    let count ← sh.count; let fits ← sh.fits; let drop ← sh.drop; let grow ← sh.grow
+    some (law [(0, .data sh.d), (1, sh.elem), (2, lenTy sh.w)]
+      [fitsOf fits (sh.sv 0), sh.lt (sh.countOf count (sh.sv 0)) sh.top, sh.le (sh.nv 2) (sh.countOf count (sh.sv 0))]
+      (sh.eqS (sh.dropOf drop (sh.growOf grow (sh.sv 0) (sh.ev 1)) (sh.nv 2)) (.ctor sh.d 1 [sh.dropOf drop (sh.sv 0) (sh.nv 2), sh.ev 1])))
+  -- a run joined onto one grown below the top is the two joined, then the element
+  | 44 => do
+    let count ← sh.count; let cat ← sh.cat; let grow ← sh.grow
+    some (law [(0, .data sh.d), (1, .data sh.d), (2, sh.elem)] [sh.lt (sh.countOf count (sh.sv 1)) sh.top]
+      (sh.eqS (sh.catOf cat (sh.sv 0) (sh.growOf grow (sh.sv 1) (sh.ev 2))) (.ctor sh.d 1 [sh.catOf cat (sh.sv 0) (sh.sv 1), sh.ev 2])))
+  -- a prefix of two runs joined, no longer than the first, is that prefix of the first
+  | 45 => do
+    let count ← sh.count; let fits ← sh.fits; let cat ← sh.cat; let take ← sh.take
+    some (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      (sh.joinable count fits ++ [sh.le (sh.nv 2) (sh.countOf count (sh.sv 0))])
+      (sh.eqS (sh.takeOf take (sh.catOf cat (sh.sv 0) (sh.sv 1)) (sh.nv 2)) (sh.takeOf take (sh.sv 0) (sh.nv 2))))
+  -- a prefix of two runs joined, at least as long as the first, is the first and a prefix of the second
+  | 46 => do
+    let count ← sh.count; let fits ← sh.fits; let cat ← sh.cat; let take ← sh.take
+    some (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      (sh.joinable count fits ++ [sh.le (sh.countOf count (sh.sv 0)) (sh.nv 2)])
+      (sh.eqS (sh.takeOf take (sh.catOf cat (sh.sv 0) (sh.sv 1)) (sh.nv 2))
+        (sh.catOf cat (sh.sv 0) (sh.takeOf take (sh.sv 1) (sh.sub (sh.nv 2) (sh.countOf count (sh.sv 0)))))))
   | _ => none
 
-def factCount : Nat := 35
+def factCount : Nat := 47
 
 -- the function a fact is about, which the search reads it through: the one it says is defined, or
 -- the one its claim's left side applies
@@ -337,7 +416,13 @@ def guards (sh : SeqShape) (k : Nat) : Option Nat :=
   else if k ≤ 24 then sh.less
   else if k ≤ 28 then sh.mismatch
   else if k ≤ 30 then sh.set
-  else sh.cat
+  else if k ≤ 34 then sh.cat
+  else if k ≤ 36 then sh.grow
+  else if k ≤ 41 then sh.take
+  else if k == 42 then sh.get
+  else if k == 43 then sh.drop
+  else if k == 44 then sh.cat
+  else sh.take
 
 end SeqShape
 

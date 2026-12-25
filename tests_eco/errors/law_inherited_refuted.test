@@ -2,6 +2,9 @@ mode: prove
 expect: fail
 
 --- OUT --->
+refuted  main/law_inherited_refuted.eco::Bad::irreflexive
+proven  main/law_inherited_refuted.eco::Bad::transitive
+1 law proven, 1 not proven
 [error] LawRefuted  law_inherited_refuted.eco:9:8
 
   The law 'Bad::irreflexive' is false.

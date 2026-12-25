@@ -1,0 +1,52 @@
+// a type parameter stands for every type the program puts there: one whose copy or end does something, a
+// borrow, and one that may be absent
+
+struct Gone
+{
+    public int32 $v;
+    constructor(int32 $v) { $this->v = $v; }
+    destructor() { if ($this->v == 0) { die('gone'); } }
+}
+
+struct Odd
+{
+    public int32 $v;
+    constructor(int32 $v) { $this->v = $v; }
+    constructor(const Odd& $o) { if ($o->v == 0) { die('no copy'); } $this->v = $o->v; }
+}
+
+struct Two<T> { public T $a; public T $b; }
+
+// the end of a Gone stops the program
+function ended<T>(T $x) : int32 { return 5; }
+law ended::five<T>(T $x) => ended<T>($x) == 5;
+
+// a copy of an Odd stops the program
+function twice<T>(const T& $x) : int32 { Two<T> $t = Two<T>($x, $x); return 5; }
+law twice::five<T>(T $x) => twice<T>($x) == 5;
+
+// at a borrow the write to the pair is a write of the argument
+function kept<T>(T $x, T $y) : T { Two<T> $p = Two<T>($x, $y); $p->a = $y; $p->b = $y; return $x; }
+law kept::first<T>(T $x, T $y) => kept<T>($x, $y) === $x;
+
+// at an optional `T?` is `T`, so an absent value reads as absent
+function held<T>(T $x, T $y) : T { T? $z = $x; return $z ?? $y; }
+law held::first<T>(T $x, T $y) => held<T>($x, $y) === $x;
+
+// lent and nothing else: true at a type that ends and copies in its own way too
+function looked<T>(const T& $x) : int32 { return 5; }
+law looked::five<T>(T $x) => looked<T>($x) == 5;
+
+echo ended<Odd>(Odd(1));
+echo ended<Gone>(Gone(1));
+Odd $o = Odd(1);
+echo twice<Odd>($o);
+int32 $i = 1;
+int32 $j = 2;
+echo kept<int32&>(&$i, &$j);
+int32? $n = null;
+int32? $m = 7;
+int32? $r = held<int32?>($n, $m);
+echo $r ?? -1;
+echo looked<Gone>(Gone(1));
+echo looked<int32>(1);

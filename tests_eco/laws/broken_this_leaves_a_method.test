@@ -1,0 +1,139 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/broken_this_leaves_a_method.eco::copied::small
+unproven  main/broken_this_leaves_a_method.eco::lent::small
+unproven  main/broken_this_leaves_a_method.eco::held::small
+unproven  main/broken_this_leaves_a_method.eco::looped::small
+unproven  main/broken_this_leaves_a_method.eco::unfinished::small
+proven  main/broken_this_leaves_a_method.eco::mended::small
+proven  main/broken_this_leaves_a_method.eco::Copied::constructor::day
+unprovable  main/broken_this_leaves_a_method.eco::Copied::leak::day
+proven  main/broken_this_leaves_a_method.eco::Copied::$zero::day
+proven  main/broken_this_leaves_a_method.eco::Lent::constructor::day
+unprovable  main/broken_this_leaves_a_method.eco::Lent::leak::day
+proven  main/broken_this_leaves_a_method.eco::Lent::$zero::day
+proven  main/broken_this_leaves_a_method.eco::Held::constructor::day
+unprovable  main/broken_this_leaves_a_method.eco::Held::leak::day
+proven  main/broken_this_leaves_a_method.eco::Held::$zero::day
+proven  main/broken_this_leaves_a_method.eco::Looped::constructor::day
+unprovable  main/broken_this_leaves_a_method.eco::Looped::leak::day
+proven  main/broken_this_leaves_a_method.eco::Looped::$zero::day
+unprovable  main/broken_this_leaves_a_method.eco::Unfinished::constructor::day
+proven  main/broken_this_leaves_a_method.eco::Unfinished::$zero::day
+proven  main/broken_this_leaves_a_method.eco::Mended::constructor::day
+proven  main/broken_this_leaves_a_method.eco::Mended::step::day
+proven  main/broken_this_leaves_a_method.eco::Mended::$zero::day
+13 laws proven, 10 not proven
+[error] InvariantObligationUnchecked  broken_this_leaves_a_method.eco:10:21
+
+  The method 'Copied::leak()' cannot be checked against the invariant 'day' of 'Copied': '$this' is read whole before 'day' holds of it again, so a value the invariant does not hold of is seen.
+
+   9 | 
+  10 |     public function leak() : Copied
+     :                     ^^^^
+  11 |     {
+
+  note: no law handed a 'Copied' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  broken_this_leaves_a_method.eco:29:21
+
+  The method 'Lent::leak()' cannot be checked against the invariant 'day' of 'Lent': '$this' is lent to 'lent', which a law speaks of before 'day' holds of it again, so a value the invariant does not hold of is seen.
+
+  28 | 
+  29 |     public function leak() : int32
+     :                     ^^^^
+  30 |     {
+
+  note: no law handed a 'Lent' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  broken_this_leaves_a_method.eco:48:21
+
+  The method 'Held::leak()' cannot be checked against the invariant 'day' of 'Held': '$this' is lent to 'Holder', where '$h' is read whole before 'day' holds of it again, so a value the invariant does not hold of is seen.
+
+  47 | 
+  48 |     public function leak() : Holder
+     :                     ^^^^
+  49 |     {
+
+  note: no law handed a 'Held' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  broken_this_leaves_a_method.eco:74:21
+
+  The method 'Looped::leak()' cannot be checked against the invariant 'day' of 'Looped': '$this' is read whole before 'day' holds of it again, so a value the invariant does not hold of is seen.
+
+  73 | 
+  74 |     public function leak() : Looped
+     :                     ^^^^
+  75 |     {
+
+  note: no law handed a 'Looped' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  broken_this_leaves_a_method.eco:93:5
+
+  The constructor 'Unfinished()' cannot be checked against the invariant 'day' of 'Unfinished': '$this' is lent to 'unfinished', which a law speaks of before 'day' holds of it again, so a value the invariant does not hold of is seen.
+
+  92 |     law day() => $this->m < 100;
+  93 |     constructor() { $this->m = 5000; Unfinished::$seen = unfinished($this); $this->m = 0; }
+     :     ^^^^^^^^^^^
+  94 |     public const function get() : int32 { return $this->m; }
+
+  note: no law handed a 'Unfinished' is proven while one of its producers is not checked
+
+[error] LawRestsOnInvariant  broken_this_leaves_a_method.eco:20:5
+
+  The law 'copied::small' holds where its 'Copied' keeps the invariant 'day', which the method 'Copied::leak()' is not shown to keep.
+
+  19 | function copied(const Copied& $c) : int32 { return $c->get(); }
+  20 | law copied::small(const Copied& $c) => copied($c) < 100;
+     :     ^^^^^^
+  21 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+[error] LawRestsOnInvariant  broken_this_leaves_a_method.eco:39:5
+
+  The law 'lent::small' holds where its 'Lent' keeps the invariant 'day', which the method 'Lent::leak()' is not shown to keep.
+
+  38 | function lent(const Lent& $c) : int32 { return $c->get(); }
+  39 | law lent::small(const Lent& $c) => lent($c) < 100;
+     :     ^^^^
+  40 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+[error] LawRestsOnInvariant  broken_this_leaves_a_method.eco:64:5
+
+  The law 'held::small' holds where its 'Held' keeps the invariant 'day', which the method 'Held::leak()' is not shown to keep.
+
+  63 | function held(const Holder& $h) : int32 { return $h->held->get(); }
+  64 | law held::small(const Holder& $h) => held($h) < 100;
+     :     ^^^^
+  65 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+[error] LawRestsOnInvariant  broken_this_leaves_a_method.eco:85:5
+
+  The law 'looped::small' holds where its 'Looped' keeps the invariant 'day', which the method 'Looped::leak()' is not shown to keep.
+
+  84 | function looped(const Looped& $c) : int32 { return $c->get(); }
+  85 | law looped::small(const Looped& $c) => looped($c) < 100;
+     :     ^^^^^^
+  86 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+[error] LawRestsOnInvariant  broken_this_leaves_a_method.eco:98:5
+
+  The law 'unfinished::small' holds where its 'Unfinished' keeps the invariant 'day', which the constructor 'Unfinished()' is not shown to keep.
+
+  97 | function unfinished(const Unfinished& $c) : int32 { return $c->get(); }
+  98 | law unfinished::small(const Unfinished& $c) => unfinished($c) < 100;
+     :     ^^^^^^^^^^
+  99 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+10 errors, nothing was compiled.

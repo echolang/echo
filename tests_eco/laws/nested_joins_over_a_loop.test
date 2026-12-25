@@ -1,0 +1,6 @@
+mode: test
+flags: --prove
+
+--- OUT --->
+ok   1/1  main/nested_joins_over_a_loop.eco::blocks
+1 test passed

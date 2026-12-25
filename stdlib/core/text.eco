@@ -18,6 +18,7 @@
 
 namespace str;
 
+// a law reads it as a model and never through these bodies: laws/axioms.eco
 #[unique]
 public struct text
 {
@@ -51,7 +52,10 @@ public struct text
     #[inline]
     private function sso_bytes() : ptr<uint8>
     {
-        return ptr<uint8>(&$this->sso_lo);
+        // the inline words are the bytes: nothing else reads them as words
+        unsafe {
+            return ptr<uint8>(&$this->sso_lo);
+        }
     }
 
     #[inline]
@@ -124,7 +128,7 @@ public struct text
 
     private function grow_for(usize $count) : void
     {
-        if ($count > ~(0 as usize) - $this->len) {
+        if ($count > std::math::MAX_USIZE - $this->len) {
             mem::out_of_memory();
         }
 
@@ -176,7 +180,7 @@ public struct text
         // `string::append`: an arm here stops a tight loop inlining. dest starts
         // at `$len`, so a self-view `[0, len)` does not overlap
         if ($this->bytes:$ != null && $count <= $this->cap - $this->len) {
-            mem::copy<uint8>($this->bytes:$ + $this->len, ptr<uint8>($src:$), $count);
+            mem::copy<uint8>($this->bytes:$ + $this->len, $src:$, $count);
             $this->len = $this->len + $count;
             return;
         }
@@ -208,7 +212,7 @@ public struct text
             $src:$ = ptr<const uint8>($dst:$ + $from);
         }
 
-        mem::copy<uint8>($dst:$ + $this->len, ptr<uint8>($src:$), $count);
+        mem::copy<uint8>($dst:$ + $this->len, $src:$, $count);
         $this->len = $this->len + $count;
     }
 

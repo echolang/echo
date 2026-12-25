@@ -2,6 +2,8 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_inherited_not_smaller.eco::Nat::plus_assoc
+0 laws proven, 1 not proven
 [error] LawApplicationNotSmaller  law_inherited_not_smaller.eco:26:32
 
   The proof of 'Nat::plus_assoc' applies the law to itself without stepping to a smaller value.

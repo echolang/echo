@@ -1,0 +1,16 @@
+// a `law function` never reaches the program: code that runs may not call it or take its address,
+// and an `assert` runs in a debug build
+
+law function doubled(int32 $x) : int32
+{
+    return $x + $x;
+}
+
+function uses(int32 $x) : int32
+{
+    assert(doubled($x) > $x);
+    return doubled($x);
+}
+
+$f = &doubled;
+echo uses(2);

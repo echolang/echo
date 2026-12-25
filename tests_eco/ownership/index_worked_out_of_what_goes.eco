@@ -1,0 +1,65 @@
+// the index is worked out before the value goes into the element, however deep it reads it
+// index worked out of what goes, every way a target can be written
+enum Opt { case some(usize $p); case none; }
+struct It
+{
+    public string $name;
+    public usize $u;
+    public array<usize> $t;
+
+    const function key() : usize { return $this->u; }
+    const function at(usize $i) : usize { return $this->t[$i]; }
+    const function some() : Opt { return .some($this->u); }
+}
+class Job
+{
+    public string $name;
+    public usize $u;
+
+    constructor(string $name, usize $u)
+    {
+        $this->name = $name;
+        $this->u = $u;
+    }
+
+    const function key() : usize
+    {
+        return $this->u;
+    }
+}
+struct Shelf
+{
+    public array<It> $slots;
+    public array<array<It>> $rows;
+    public Job[3] $jobs;
+    public It[2] $pair;
+    public map<string, It> $by;
+    public map<string, array<It>> $lists;
+
+    function put(It $i) : void { $this->slots[$i->key()] = mv $i; }
+    function put2(It $i) : void { $this->rows[$i->key()][$i->at(0)] = mv $i; }
+    function put3(Job $j) : void { $this->jobs[$j->key()] = mv $j; }
+    function put4(It $i) : void { $this->pair[$i->at($i->key())] = mv $i; }
+    function put5(It $i) : void { $this->by["{$i->key()}"] = mv $i; }
+    function put6(It $i) : void { $this->lists["{$i->key()}"][] = mv $i; }
+    function put7(It $i) : void { $this->slots[$i->t[0]]->t = mv $i->t; }
+    function done(It $i) : string { string $n = "{$i->name}"; { $q = mv $i; } return $n; }
+    function put8(array<string>& $log, It $i) : void { $log[$i->at($i->key())] = $this->done(mv $i); }
+    function put9(array<string>& $log, It $i) : void { $log[$i->t[$i->key()] + $i->t->count() - 2] = $this->done(mv $i); }
+}
+function text(int64 $n) : string { return str::from(1000000000000000000 + $n); }
+function mk(int64 $n, usize $u) : It { return It(text($n), $u, [1, 1]); }
+function go() : void {
+    $s = Shelf([mk(1, 0), mk(2, 0)], [[mk(3, 0), mk(4, 0)], [mk(5, 0), mk(6, 0)]], [Job("a", 0), Job("b", 0), Job("c", 0)], [mk(7, 0), mk(8, 0)], [], []);
+    $s->put(mk(11, 1)); echo $s->slots[1]->name;
+    $s->put2(mk(12, 1)); echo $s->rows[1][1]->name;
+    $s->put3(Job(text(13), 2)); echo $s->jobs[2]->name;
+    $s->put4(mk(14, 0)); echo $s->pair[1]->name;
+    $s->put5(mk(15, 9)); echo $s->by["9"]->name;
+    $s->lists["4"] = []; $s->put6(mk(16, 4)); echo $s->lists["4"][0]->name;
+    $s->put7(mk(17, 0)); echo $s->slots[1]->t[1];
+    It? $o = mk(18, 0); $i = mk(19, 1); $s->slots[$o?->key() ?? 1] = mv $i; echo $s->slots[0]->name;
+    $j = mk(20, 1); $s->slots[match ($j->some()) { .some($p) => $p, else => 0 as usize }] = mv $j; echo $s->slots[1]->name;
+    $log = ["", ""]; $s->put8($log, mk(21, 0)); echo $log[1]; $s->put9($log, mk(22, 1)); echo $log[1];
+}
+go(); echo mem::live_allocations();

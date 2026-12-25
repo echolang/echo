@@ -103,7 +103,8 @@ namespace Parser
             const AST::TokenizedFile &file,
             AST::Module &module,
             AST::Collector &collector,
-            Parser::Pass pass = Parser::Pass::t_bodies) const;
+            Parser::Pass pass = Parser::Pass::t_bodies
+        ) const;
 
         void parse_input(const InputPayload &payload) const;
         void parse_module(AST::Module &module, AST::Collector &collector) const;
@@ -111,8 +112,12 @@ namespace Parser
     private:
         std::unique_ptr<Lexer> _lexer;
 
-        // seats `input` onto the module: path, content, and the flags InputFile carries
-        void read_input_file(const InputFile &input, AST::Module &module) const;
+        // seats the files onto the module: path, content, and the flags InputFile carries
+        void read_input_files(const std::vector<InputFile> &inputs, AST::Module &module) const;
+
+        // what a file of `module` leaves out, handed *in* rather than called by AST::Module::lex, so that AST
+        // knows only that something may shorten the range before the slice is taken
+        AST::Module::TokenFilter filter_for(const AST::Module &module) const;
     };
 };
 

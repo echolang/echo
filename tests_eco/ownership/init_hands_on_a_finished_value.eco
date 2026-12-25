@@ -1,0 +1,20 @@
+// an `init` may hand `$this` on once every field with no zero value is set, and may set one through a method
+enum Kind : int32 { case small = 1; case large = 2; }
+
+struct Lent { public int32 $w; public Kind $k; init { $this->k = .large; show($this); } }
+struct Branches { public int32 $w; public Kind $k; init { if ($this->w > 3) { $this->k = .large; } else { $this->k = .small; } echo $this->k == Kind::small; } }
+struct Filled { public int32 $w; public array<int32> $l; public Kind $k; init { $this->l = [1]; $this->l->push(2); $this->k = .small; } }
+class Through { public int32 $w; public Kind $k; init { $this->set(); } function set() : void { $this->k = .large; } }
+struct Of<T> { public T $t; public Kind $k; public T? $o; init { $this->o = $this->t; $this->k = .small; } }
+
+function show(const Lent& $l) : void { echo $l->k->value(); }
+
+$a = Lent(1);
+$b = Branches(2);
+$c = Filled(3);
+echo $c->l->count();
+$d = Through(4);
+echo $d->k->value();
+$e = Of<string>('x');
+$f = $e;
+echo $f->o ?? 'none';

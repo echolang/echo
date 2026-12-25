@@ -2,6 +2,10 @@ mode: prove
 expect: fail
 
 --- OUT --->
+refuted  main/law_refuted.eco::sub_comm
+refuted  main/law_refuted.eco::next_is_greater
+refuted  main/law_refuted.eco::turn_is_identity
+0 laws proven, 3 not proven
 [error] LawRefuted  law_refuted.eco:1:5
 
   The law 'sub_comm' is false.

@@ -1,4 +1,4 @@
-// taking a field of a dying class cannot skip the release, so the T& is refused
+// a field of a dying class is read before the release, which still runs: a value is copied out, never an address
 
 class Holder
 {

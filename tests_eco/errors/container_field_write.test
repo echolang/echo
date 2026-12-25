@@ -1,0 +1,26 @@
+expect: fail
+
+--- OUT --->
+[error] ContainerFieldWrite  container_field_write.eco:10:10
+
+  'size' is a field of 'string::view', whose length and storage its own code keeps consistent: written from outside the standard library, it is 'unsafe'.
+
+   9 | string::view $v = $s->view();
+  10 | $v->size = 9223372036854775900;
+     :          ^
+  11 | echo sz($v);
+
+  help: use the container's own operations, or write it inside an 'unsafe' block
+
+[error] ContainerFieldWrite  container_field_write.eco:15:9
+
+  'len' is a field of 'slice<int32>', whose length and storage its own code keeps consistent: written from outside the standard library, it is 'unsafe'.
+
+  14 | slice<int32> $w = $a->sub();
+  15 | $w->len = 9223372036854775900;
+     :         ^
+  16 | echo $w->count();
+
+  help: use the container's own operations, or write it inside an 'unsafe' block
+
+2 errors, nothing was compiled.

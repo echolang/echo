@@ -2,6 +2,7 @@
 
 #include "AST/ASTArgumentFit.h"
 #include "AST/ASTConstness.h"
+#include "AST/ASTBesideMove.h"
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTArrayLiteral.h"
 #include "AST/ASTCast.h"
@@ -12,11 +13,15 @@
 #include "AST/ASTCollector.h"
 #include "AST/ASTConstructor.h"
 #include "AST/ASTControlFlow.h"
+#include "AST/ASTConstFold.h"
 #include "AST/ASTCopy.h"
+#include "AST/ASTOperandKind.h"
+#include "AST/ASTOperandSeats.h"
 #include "AST/ASTOps.h"
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTDestruction.h"
 #include "AST/ASTExternInterface.h"
+#include "AST/ASTZeroValue.h"
 #include "AST/ASTNullability.h"
 #include "AST/ASTLastRead.h"
 #include "AST/ASTMemberLookup.h"
@@ -48,6 +53,7 @@
 #include "AST/ForStatementNode.h"
 #include "AST/LoopControlNode.h"
 #include "AST/TemporaryBindExprNode.h"
+#include "Compiler/CompilerException.h"
 
 #include <algorithm>
 #include <map>
@@ -65,17 +71,6 @@ namespace AST
 namespace
 {
 
-    // a computed owner used as a *read*: `find() == null` produces a handle the icmp does not
-    // keep, and a call forwards so nothing else binds it. a place is somebody else's. asked of
-    // the comparison/`!` operand, never of walk_value_edge itself: a match arm `=> find()` keeps
-    // the value
-    bool read_drops_a_temporary(ExprNode *expr)
-    {
-        return expr != nullptr
-            && storage_of(*expr) == StorageClass::t_materializable
-            && needs_destruction(expr->result_type());
-    }
-
     // how a diagnostic names the place a value was arriving at
     const char *describe(ValueDestination destination)
     {
@@ -85,6 +80,9 @@ namespace
             case ValueDestination::t_initialization: return "initialization";
             case ValueDestination::t_argument:    return "argument";
             case ValueDestination::t_return:      return "return";
+            case ValueDestination::t_coalesced:   return "'?\?'";
+            case ValueDestination::t_guarded:     return "guard";
+            case ValueDestination::t_cast:        return "cast";
         }
         return "destination";
     }
@@ -154,18 +152,95 @@ namespace
         return place;
     }
 
-    const VarDeclNode *method_this_of(const FunctionDeclNode *fn)
+    // the type of the storage `path` names below a value of `type`
+    ValueType type_at_path(ValueType type, const std::vector<std::string> &path)
     {
-        if (fn == nullptr || !fn->has_receiver() || fn->args.empty() || fn->args[0] == nullptr) {
-            return nullptr;
+        if (type.is_pointer()) {
+            type = type.pointee();
         }
 
-        if (fn->is_destructor() || fn->is_interface_requirement() || fn->is_default()) {
-            return nullptr;
+        for (const std::string &segment : path) {
+            const ComplexType::Property *prop = type.has_complex_type()
+                ? type.get_complex_type()->find_property(segment)
+                : nullptr;
+
+            if (prop == nullptr) {
+                return ValueType::make_unknown();
+            }
+
+            type = prop->type;
         }
 
-        return fn->args[0];
+        return type;
     }
+
+    // may storage of this type that is all zeroes be ended: a null handle is skipped, and a destructor of
+    // the program's is handed a value it could have met
+    bool ends_zeroes(const ValueType &type)
+    {
+        if (type.is_class() || !zero_value_refusal(type).has_value()) {
+            return true;
+        }
+
+        if (type.is_inline_array()) {
+            return ends_zeroes(type.array_element());
+        }
+
+        const ComplexType *layout = type.is_struct() ? type.get_complex_type() : nullptr;
+
+        if (layout == nullptr || layout->kind != ComplexTypeKind::t_struct || find_destructor(layout) != nullptr) {
+            return false;
+        }
+
+        for (size_t i = 0; i < layout->property_count(); i++) {
+            const ValueType property = layout->get_property_type(i);
+
+            if (needs_destruction(property) && !ends_zeroes(property)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool mentions(ExprNode *expr, const VarDeclNode &decl)
+    {
+        struct Finder : public RecursiveVisitor
+        {
+            const VarDeclNode *decl = nullptr;
+            bool found = false;
+
+            void visitVarRef(VarRefNode &node) override
+            {
+                found |= place_root_of(&node) == decl;
+                RecursiveVisitor::visitVarRef(node);
+            }
+        };
+
+        Finder finder;
+        finder.decl = &decl;
+
+        if (expr != nullptr) {
+            expr->accept(finder);
+        }
+
+        return finder.found;
+    }
+
+    // every call a body makes, its nested declarations left to their own walk
+    struct CallCollector : public RecursiveVisitor
+    {
+        std::vector<FunctionCallExprNode *> calls;
+
+        void visitFunctionDecl(FunctionDeclNode &) override {}
+        void visit_type_decl(TypeDeclNode &) override {}
+
+        void visitFunctionCallExpr(FunctionCallExprNode &node) override
+        {
+            calls.push_back(&node);
+            RecursiveVisitor::visitFunctionCallExpr(node);
+        }
+    };
 
     // an explicit `as` is a new owner of the source. `$x as I?` recast is the
     // exception: codegen retains only on the hit path
@@ -176,6 +251,12 @@ namespace
         }
 
         const ValueType to = cast.result_type();
+
+        // one address read as another: nothing arrives, and a copy would be named by nobody
+        if (to.is_pointer()) {
+            return false;
+        }
+
         const CastLookup lookup = cast_plan_for(*cast.expr, to);
         if (lookup.result != CastLookup::Result::t_ok) {
             return false;
@@ -188,221 +269,6 @@ namespace
         return true;
     }
 
-    // **does an argument destination forward** (open no scope)? a borrow is an address; a
-    // known trivial aggregate may window a temp (`string::view`). unknown / primitive /
-    // owning bind, so `echo make()->doubled()` still drops the buffer after `doubled()`
-    bool argument_forwards(const ValueType &wanted)
-    {
-        if (wanted.is_pointer()) {
-            return true;
-        }
-
-        if (is_undetermined_type(wanted) || wanted.is_primitive() || wanted.is_void()) {
-            return false;
-        }
-
-        return !needs_destruction(wanted);
-    }
-
-}
-
-bool OwnershipPass::FlowFacts::path_moved(const VarDeclNode *root, const MemberPath &path) const
-{
-    if (root == nullptr) {
-        return false;
-    }
-
-    if (moved.count(root) > 0) {
-        return true;
-    }
-
-    auto it = moved_paths.find(root);
-
-    if (it == moved_paths.end()) {
-        return false;
-    }
-
-    if (path.empty()) {
-        return !it->second.empty();
-    }
-
-    for (const auto &entry : it->second) {
-        if (path_is_prefix(entry, path)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool OwnershipPass::FlowFacts::path_maybe_moved(const VarDeclNode *root, const MemberPath &path) const
-{
-    if (root == nullptr) {
-        return false;
-    }
-
-    if (maybe_moved.count(root) > 0) {
-        return true;
-    }
-
-    auto it = maybe_moved_paths.find(root);
-
-    if (it == maybe_moved_paths.end()) {
-        return false;
-    }
-
-    if (path.empty()) {
-        return !it->second.empty();
-    }
-
-    for (const auto &entry : it->second) {
-        if (path_is_prefix(entry, path)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-void OwnershipPass::FlowFacts::mark_moved(const VarDeclNode *root, const MemberPath &path)
-{
-    if (root == nullptr) {
-        return;
-    }
-
-    if (path.empty()) {
-        erase_decl(root);
-        moved.insert(root);
-        return;
-    }
-
-    moved_paths[root].insert(path);
-    auto maybe = maybe_moved_paths.find(root);
-
-    if (maybe != maybe_moved_paths.end()) {
-        maybe->second.erase(path);
-
-        if (maybe->second.empty()) {
-            maybe_moved_paths.erase(maybe);
-        }
-    }
-}
-
-void OwnershipPass::FlowFacts::fill(const VarDeclNode *root, const MemberPath &path)
-{
-    if (root == nullptr) {
-        return;
-    }
-
-    if (path.empty()) {
-        erase_decl(root);
-        return;
-    }
-
-    auto it = moved_paths.find(root);
-
-    if (it != moved_paths.end()) {
-        auto &paths = it->second;
-
-        for (auto p = paths.begin(); p != paths.end(); ) {
-            if (path_is_prefix(path, *p) || *p == path) {
-                p = paths.erase(p);
-            }
-            else {
-                ++p;
-            }
-        }
-
-        if (paths.empty()) {
-            moved_paths.erase(it);
-        }
-    }
-
-    auto maybe = maybe_moved_paths.find(root);
-
-    if (maybe != maybe_moved_paths.end()) {
-        auto &paths = maybe->second;
-
-        for (auto p = paths.begin(); p != paths.end(); ) {
-            if (path_is_prefix(path, *p) || *p == path) {
-                p = paths.erase(p);
-            }
-            else {
-                ++p;
-            }
-        }
-
-        if (paths.empty()) {
-            maybe_moved_paths.erase(maybe);
-        }
-    }
-}
-
-void OwnershipPass::FlowFacts::merge_exclusive(
-    const std::vector<FlowFacts> &joining,
-    std::vector<std::pair<const VarDeclNode *, MemberPath>> &conditional
-)
-{
-    for (const FlowFacts &arm : joining) {
-        initialized.insert(arm.initialized.begin(), arm.initialized.end());
-    }
-
-    maybe_moved = joining[0].maybe_moved;
-    maybe_moved_paths = joining[0].maybe_moved_paths;
-
-    for (size_t i = 1; i < joining.size(); i++) {
-        maybe_moved.insert(joining[i].maybe_moved.begin(), joining[i].maybe_moved.end());
-
-        for (const auto &[decl, paths] : joining[i].maybe_moved_paths) {
-            maybe_moved_paths[decl].insert(paths.begin(), paths.end());
-        }
-    }
-
-    std::unordered_map<const VarDeclNode *, size_t> moved_on;
-
-    for (const FlowFacts &arm : joining) {
-        for (const VarDeclNode *decl : arm.moved) {
-            moved_on[decl]++;
-        }
-    }
-
-    for (const auto &[decl, count] : moved_on) {
-        if (count == joining.size()) {
-            moved.insert(decl);
-        }
-        else {
-            maybe_moved.insert(decl);
-            conditional.emplace_back(decl, MemberPath{});
-        }
-    }
-
-    std::map<const VarDeclNode *, std::set<MemberPath>> all_paths;
-
-    for (const FlowFacts &arm : joining) {
-        for (const auto &[decl, paths] : arm.moved_paths) {
-            all_paths[decl].insert(paths.begin(), paths.end());
-        }
-    }
-
-    for (const auto &[decl, paths] : all_paths) {
-        for (const auto &path : paths) {
-            size_t count = 0;
-
-            for (const FlowFacts &arm : joining) {
-                if (arm.path_moved(decl, path)) {
-                    count++;
-                }
-            }
-
-            if (count == joining.size()) {
-                moved_paths[decl].insert(path);
-            }
-            else {
-                maybe_moved_paths[decl].insert(path);
-                conditional.emplace_back(decl, path);
-            }
-        }
-    }
 }
 
 OwnershipPass::OwnershipPass(Bundle &bundle)
@@ -497,6 +363,12 @@ bool OwnershipPass::run_round()
     // order rather than interleaved with whatever the walk ran into
     synthesize_pending_class_deinits();
 
+    find_receiver_movers();
+
+    for (ReceiverMover &mover : _receiver_movers) {
+        resolve_receiver_mover(mover);
+    }
+
     for (auto &module_ptr : _bundle.modules) {
         _current_module = module_ptr.get();
 
@@ -506,8 +378,6 @@ bool OwnershipPass::run_round()
             // the file root is a body in every sense that matters here: codegen synthesizes `main`
             // out of it, so a local declared at file scope owns its value and is destroyed at the
             // end of the program exactly as one in a function is
-            // methods before the file root, so `$h->take_item()` at file scope sees
-            // receiver_consumed_paths already recorded
             for (auto &child : root.children) {
                 if (child.has_type<FunctionDeclNode>()) {
                     resolve_function(child.get<FunctionDeclNode>());
@@ -532,7 +402,250 @@ bool OwnershipPass::run_round()
     }
     _pending_declarations.clear();
 
+    refuse_unsettled_consumes();
+
     return _changed;
+}
+
+void OwnershipPass::find_receiver_movers()
+{
+    _receiver_movers.clear();
+    _receiver_mover_index.clear();
+
+    std::unordered_set<const VarDeclNode *> receivers;
+
+    for (auto &module_ptr : _bundle.modules) {
+        for (const MoveExprNode *move : module_ptr->nodes.of_type<MoveExprNode>()) {
+            const OwnedPlace place = owned_place_moved(move->operand);
+
+            if (place.root != nullptr && !place.path.empty()) {
+                receivers.insert(place.root);
+            }
+        }
+    }
+
+    if (receivers.empty()) {
+        return;
+    }
+
+    for (auto &module_ptr : _bundle.modules) {
+        for_each_semantic_root(*module_ptr, [&](File &file, ScopeNode &root) {
+            for (auto &child : root.children) {
+                if (!child.has_type<FunctionDeclNode>()) {
+                    continue;
+                }
+
+                FunctionDeclNode &decl = child.get<FunctionDeclNode>();
+
+                if (decl.has_receiver() && !decl.args.empty() && receivers.count(decl.args[0]) > 0) {
+                    _receiver_mover_index[&decl] = _receiver_movers.size();
+                    _receiver_movers.push_back(ReceiverMover{&decl, module_ptr.get(), &file});
+                }
+            }
+        });
+    }
+}
+
+OwnershipPass::ReceiverMover *OwnershipPass::receiver_mover_of(const FunctionDeclNode *decl)
+{
+    const auto found = _receiver_mover_index.find(decl);
+
+    return found != _receiver_mover_index.end() ? &_receiver_movers[found->second] : nullptr;
+}
+
+void OwnershipPass::resolve_receiver_mover(ReceiverMover &mover)
+{
+    // set before the walk, so two movers calling each other end at the second
+    if (mover.visited) {
+        return;
+    }
+
+    mover.visited = true;
+
+    if (mover.decl->body == nullptr || mover.decl->region_state != RegionState::t_open
+        || !function_needs_typing(*mover.decl)) {
+        return;
+    }
+
+    CallCollector collector;
+    mover.decl->body->accept(collector);
+
+    for (const FunctionCallExprNode *call : collector.calls) {
+        if (ReceiverMover *callee = receiver_mover_of(call->decl)) {
+            resolve_receiver_mover(*callee);
+        }
+    }
+
+    _current_module = mover.module;
+    _current_file = mover.file;
+    resolve_function(*mover.decl);
+}
+
+VarDeclNode *OwnershipPass::borrowed_receiver() const
+{
+    if (_current_function == nullptr || !_current_function->has_receiver()
+        || _current_function->args.empty()) {
+        return nullptr;
+    }
+
+    VarDeclNode *self = _current_function->args[0];
+
+    return self != nullptr && self->has_type() && self->type().is_pointer() ? self : nullptr;
+}
+
+const TokenReference &OwnershipPass::move_site(
+    const VarDeclNode *decl,
+    const StorageState::Path &path
+) const
+{
+    if (decl == borrowed_receiver()) {
+        const auto site = _receiver_move_sites.find(path);
+
+        if (site != _receiver_move_sites.end()) {
+            return site->second;
+        }
+    }
+
+    return decl->token_varname;
+}
+
+void OwnershipPass::record_receiver_consumption(FunctionDeclNode &decl)
+{
+    decl.receiver_consumed_paths.clear();
+
+    if (!decl.has_receiver() || decl.args.empty() || decl.args[0] == nullptr || _exits.empty()) {
+        return;
+    }
+
+    const VarDeclNode *self = decl.args[0];
+    std::set<StorageState::Path> paths;
+
+    for (const StorageState &exit : _exits) {
+        if (exit.is_gone(self)) {
+            decl.receiver_consumed_paths.push_back({});
+            return;
+        }
+
+        paths.insert(exit.gone(self).begin(), exit.gone(self).end());
+        paths.insert(exit.maybe_gone(self).begin(), exit.maybe_gone(self).end());
+    }
+
+    for (const StorageState::Path &path : paths) {
+        const bool always = std::all_of(_exits.begin(), _exits.end(), [&](const StorageState &exit) {
+            return exit.is_gone(self, path);
+        });
+
+        const ValueType type = type_at_path(self->type(), path);
+
+        if (!always && self == borrowed_receiver() && needs_destruction(type)) {
+            if (_refused_receiver_paths.insert(path).second) {
+                _collector.collect_issue<Issue::ConditionalMove>(
+                    code_ref_for(move_site(self, path)), fmt::format(
+                        "'{}' owns a resource and is moved out of on only some of the ways out of '{}', "
+                        "so its caller could not know whether it is still there. Give it a new value "
+                        "before the method returns, or move it on every way out.",
+                        place_spelling(self, path),
+                        decl.func_name()
+                    )
+                );
+            }
+
+            continue;
+        }
+
+        if (always || moves_an_owner(type) || _state.is_gone(self, path)) {
+            decl.receiver_consumed_paths.push_back(path);
+        }
+    }
+}
+
+void OwnershipPass::consume_receiver_paths(FunctionCallExprNode &call)
+{
+    if (call.decl == nullptr || !call.decl->has_receiver() || call.arguments.empty()
+        || call.decl->args.empty() || call.decl->args[0] == nullptr
+        || call.decl->args[0]->takes_ownership) {
+        return;
+    }
+
+    if (receiver_mover_of(call.decl) != nullptr && call.decl->region_state != RegionState::t_owned) {
+        _unsettled_consumes.push_back(UnsettledConsume{&call, _current_module});
+        return;
+    }
+
+    std::vector<std::string> base_path;
+    VarDeclNode *root = member_path_of(call.arguments[0], base_path);
+
+    for (const auto &extra : call.decl->receiver_consumed_paths) {
+        if (root == nullptr) {
+            if (moves_an_owner(type_at_path(call.decl->args[0]->type(), extra))) {
+                _collector.collect_issue<Issue::PartialMove>(
+                    code_ref_for(location_of_expression(call.arguments[0])),
+                    fmt::format(
+                        "'{}' moves '{}' out of the value it is called on, and this one is not a "
+                        "variable or a field of one, so nothing would remember that it is gone. Move "
+                        "the value into a variable first, or let '{}' give the field a new value "
+                        "before it returns.",
+                        call.decl->func_name(),
+                        place_spelling(call.decl->args[0], extra),
+                        call.decl->func_name()
+                    )
+                );
+            }
+
+            continue;
+        }
+
+        std::vector<std::string> path = base_path;
+        path.insert(path.end(), extra.begin(), extra.end());
+
+        if (const auto refusal = field_move_refusal(root, path, nullptr)) {
+            _collector.collect_issue<Issue::PartialMove>(
+                code_ref_for(location_of_expression(call.arguments[0])),
+                *refusal
+            );
+            continue;
+        }
+
+        _state.hand_over(root, path);
+    }
+}
+
+void OwnershipPass::refuse_unsettled_consumes()
+{
+    std::vector<UnsettledConsume> waiting;
+
+    for (const UnsettledConsume &consume : _unsettled_consumes) {
+        const FunctionDeclNode *callee = consume.call->decl;
+
+        if (callee == nullptr) {
+            continue;
+        }
+
+        if (callee->region_state != RegionState::t_owned) {
+            waiting.push_back(consume);
+            continue;
+        }
+
+        for (const auto &path : callee->receiver_consumed_paths) {
+            if (!moves_an_owner(type_at_path(callee->args[0]->type(), path))) {
+                continue;
+            }
+
+            _collector.collect_issue<Issue::PartialMove>(
+                CodeRef{consume.module, location_of_expression(consume.call->arguments[0]).make_slice()},
+                fmt::format(
+                    "'{}' moves '{}' out of the value it is called on, and it calls back into this "
+                    "function, so what it leaves cannot be followed here. Let '{}' give the field a new "
+                    "value before it returns.",
+                    callee->func_name(),
+                    place_spelling(callee->args[0], path),
+                    callee->func_name()
+                )
+            );
+        }
+    }
+
+    _unsettled_consumes = std::move(waiting);
 }
 
 void OwnershipPass::resolve_root(ScopeNode &root)
@@ -555,17 +668,38 @@ void OwnershipPass::resolve_root(ScopeNode &root)
     _current_file->region_state = RegionState::t_ready;
 
     _current_function = nullptr;
-    _frames.clear();
-    _loop_frames.clear();
-    _flow = {};
-    _temporary_count = 0;
+    forget_body();
 
     // a file root has no parameters - `main` is synthesized from its statements, and takes none of
     // them from anywhere this pass can see
-    _handover_reads = handover_reads_in(root, {});
+    read_body(root, {});
 
     walk_scope(root);
     _current_file->region_state = RegionState::t_owned;
+}
+
+void OwnershipPass::forget_body()
+{
+    _frames.clear();
+    _loop_frames.clear();
+    _state = {};
+    _exits.clear();
+    _receiver_move_sites.clear();
+    _refused_receiver_paths.clear();
+    _refused_in_loop.clear();
+    _named.clear();
+    _written_elements.clear();
+    _seated.clear();
+    _temporary_count = 0;
+}
+
+void OwnershipPass::read_body(ScopeNode &body, const std::vector<VarDeclNode *> &params)
+{
+    _current_body = &body;
+    _borrow_flow.reset();
+    _hoisted_seats.clear();
+    _handover_reads = handover_reads_in(body, params);
+    _may_leave = has_leaving_arm(body);
 }
 
 void OwnershipPass::resolve_function(FunctionDeclNode &decl)
@@ -593,10 +727,7 @@ void OwnershipPass::resolve_function(FunctionDeclNode &decl)
     decl.region_state = RegionState::t_ready;
 
     _current_function = &decl;
-    _frames.clear();
-    _loop_frames.clear();
-    _flow = {};
-    _temporary_count = 0;
+    forget_body();
 
     // a by-value parameter of an owning type owns what it was handed - "$items is ours; it is
     // destroyed at the end of this body". seeded into the *body's* frame rather than a frame of its
@@ -637,30 +768,17 @@ void OwnershipPass::resolve_function(FunctionDeclNode &decl)
     // **the explicit parameters only**, for the reason the frame above skips the implicit ones: a
     // receiver is a borrow and a closure's environment belongs to the callable that was called, so
     // neither is this body's to hand over however dead it is afterwards
-    _handover_reads = handover_reads_in(*decl.body, declared_params);
+    read_body(*decl.body, declared_params);
 
     _frames.push_back(Frame{decl.body, owned_params});
     walk_parameter_defaults(declared_params);
 
-    walk_scope(*decl.body);
-
-    if (decl.has_receiver() && !decl.args.empty() && decl.args[0] != nullptr) {
-        VarDeclNode *self = decl.args[0];
-        decl.receiver_consumed_paths.clear();
-
-        if (_flow.moved.count(self) > 0) {
-            decl.receiver_consumed_paths.push_back({});
-        }
-        else {
-            auto it = _flow.moved_paths.find(self);
-
-            if (it != _flow.moved_paths.end()) {
-                for (const auto &path : it->second) {
-                    decl.receiver_consumed_paths.push_back(path);
-                }
-            }
-        }
+    // a `return` has recorded its own facts, in a method where they are asked for
+    if (walk_scope(*decl.body) == ExitKind::t_none || receiver_mover_of(&decl) == nullptr) {
+        _exits.push_back(_state);
     }
+
+    record_receiver_consumption(decl);
 
     _frames.pop_back();
     decl.region_state = RegionState::t_owned;
@@ -668,6 +786,12 @@ void OwnershipPass::resolve_function(FunctionDeclNode &decl)
 
 void OwnershipPass::walk_parameter_defaults(const std::vector<VarDeclNode *> &params)
 {
+    // a written default is the recipe a call clones, never emitted here: what it makes is no local of
+    // this body, so nothing it plants or owes may reach the body's own frame
+    const StorageState before = _state;
+    std::vector<NodeReference> planted_outside = std::exchange(_planted_before, {});
+    _frames.push_back(Frame{});
+
     for (VarDeclNode *arg : params) {
         if (arg == nullptr || arg->init_expr == nullptr) {
             continue;
@@ -676,9 +800,17 @@ void OwnershipPass::walk_parameter_defaults(const std::vector<VarDeclNode *> &pa
         const ValueType type = arg->has_type() ? arg->type() : ValueType::make_unknown();
         MaterializationScope scope(*this);
         arg->init_expr = resolve_value_arrival(
-            arg->init_expr, type, arg, ValueDestination::t_argument);
+            arg->init_expr,
+            type,
+            arg,
+            ValueDestination::t_argument
+        );
         arg->init_expr = scope.close(arg->init_expr);
     }
+
+    _frames.pop_back();
+    _planted_before = std::move(planted_outside);
+    _state = before;
 }
 
 bool OwnershipPass::body_is_concrete(ScopeNode &scope) const
@@ -701,6 +833,13 @@ ExitKind OwnershipPass::walk_scope(ScopeNode &scope)
     NodeReferenceList rebuilt;
     rebuilt.reserve(scope.children.size());
 
+    const size_t unsure_outside = std::exchange(_unsure, 0);
+    std::vector<NodeReference> planted_outside = std::exchange(_planted_before, {});
+
+    if (!own_frame) {
+        std::swap(planted_outside, _planted_before);
+    }
+
     bool left = false;
 
     for (auto &child : scope.children) {
@@ -712,7 +851,20 @@ ExitKind OwnershipPass::walk_scope(ScopeNode &scope)
 
         // what walk_statement hands back is what the scope keeps - normally the statement itself, but a
         // discarded owning temporary is replaced by the declaration that now owns it
-        const NodeReference kept = walk_statement(child);
+        const VarDeclNode *building = child.has() ? literal_built_by(*child.node()) : nullptr;
+        const Node *next = &child != &scope.children.back() ? (&child + 1)->node() : nullptr;
+        const bool goes_on = next != nullptr && literal_built_by(*next) != nullptr;
+
+        // a hidden local is there for the statement after it, any other for its own elements
+        const bool is_piece = building != nullptr || (goes_on && child.has_type<VarDeclNode>());
+        const NodeReference kept = is_piece ? walk_piece(child) : walk_last_piece(child);
+
+        if (building != nullptr && !building->statement_temp && !goes_on) {
+            _pieces.next_statement();
+        }
+
+        rebuilt.insert(rebuilt.end(), _planted_before.begin(), _planted_before.end());
+        _planted_before.clear();
 
         // every value edge either binds a requested temporary or refuses it, and a statement is made
         // of value edges - so nothing may still be pending here. the day a statement kind is added
@@ -728,6 +880,10 @@ ExitKind OwnershipPass::walk_scope(ScopeNode &scope)
             // dropped, and codegen evaluates the expression before running these - see ReturnNode::unwind
             // the floor is 0: a return leaves the function, so no frame outlives it
             collect_unwind(0, child.get_ptr<ReturnNode>()->unwind);
+
+            if (receiver_mover_of(_current_function) != nullptr) {
+                _exits.push_back(_state);
+            }
         }
         else if (child.has_type<LoopControlNode>()) {
             // **the same edge, with a floor.** a `break` leaves every frame from here down to the loop
@@ -746,11 +902,7 @@ ExitKind OwnershipPass::walk_scope(ScopeNode &scope)
             // join after whatever `if` this sits in, so they are recorded on the loop frame and merged
             // by the loop arm. the same edge as the unwind above and for the same reason: this is the
             // point where what the branch carries out of here is known
-            auto &carried = loop_exit->kind == LoopControlKind::t_break
-                ? _loop_frames.back().break_facts
-                : _loop_frames.back().continue_facts;
-
-            carried.merge(_flow);
+            StorageState carried = _state;
 
             // **what outlives the loop.** owning locals of the body (and anything nested in it)
             // die with their frame; carrying them out is how a guard hoist became ConditionalMove
@@ -758,9 +910,15 @@ ExitKind OwnershipPass::walk_scope(ScopeNode &scope)
             // gate), so a break-move of one still reaches UseAfterMove after the loop
             for (size_t i = _loop_frames.back().frame_floor; i < _frames.size(); i++) {
                 for (const VarDeclNode *local : _frames[i].locals) {
-                    carried.erase_decl(local);
+                    carried.forget(local);
                 }
             }
+
+            auto &ways = loop_exit->kind == LoopControlKind::t_break
+                ? _loop_frames.back().breaks
+                : _loop_frames.back().continues;
+
+            ways.push_back(std::move(carried));
         }
 
         rebuilt.push_back(kept);
@@ -799,6 +957,9 @@ ExitKind OwnershipPass::walk_scope(ScopeNode &scope)
         collect_frame_drops(_frames.back(), scope.children);
     }
 
+    _unsure = unsure_outside;
+    _planted_before = std::move(planted_outside);
+
     if (own_frame) {
         // **a local leaves the moved-from set with its scope.** nothing outside this block can read it
         // or owes it a drop, so carrying it out is carrying an answer about a variable that no longer
@@ -806,7 +967,7 @@ ExitKind OwnershipPass::walk_scope(ScopeNode &scope)
         // handed over inside one arm was being reported as "moved out of on only one branch", against
         // an other branch in which the variable was never declared at all
         for (const VarDeclNode *local : _frames.back().locals) {
-            _flow.erase_decl(local);
+            _state.forget(local);
         }
 
         _frames.pop_back();
@@ -830,7 +991,29 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
 
             const ValueType type = decl->has_type() ? decl->type() : ValueType::make_unknown();
 
+            // `$m['a']++` keeps the address of an entry, and the key is there for as long
+            const bool is_planted = _subject_inside != decl;
+            _subject_inside = nullptr;
+
+            if (is_planted && type.is_pointer() && !type.is_nullable() && decl->init_expr != nullptr) {
+                ExprNode *place = strip_implicit_casts(decl->init_expr);
+
+                if (place->get_node_type() == NodeType::n_expr_addrof) {
+                    place = static_cast<AddrOfExprNode *>(place)->operand;
+                }
+
+                for (VarDeclNode *key : walk_seats(operand_seats().plan_way(*place, !decl->token_varname.is_minted()))) {
+                    _planted_before.push_back(make_ref(key));
+                }
+            }
+
+            const bool may_be_filled = may_hold_early(*decl, decl->init_expr);
+
             decl->init_expr = resolve_value_arrival(decl->init_expr, type, nullptr, ValueDestination::t_declaration);
+
+            if (may_be_filled) {
+                decl->init_expr = end_what_was_put(*decl, decl->init_expr);
+            }
 
             // tracked *after* the initializer is resolved, so `Buffer $b = mv $b;` cannot mark the
             // variable it is still declaring
@@ -844,194 +1027,22 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
         {
             auto *assign = static_cast<AssignNode *>(node);
 
-            // **the target refuses.** writing into a member or an element of a value with no storage of
-            // its own: the bytes are destroyed at the end of this statement, so nothing will ever read
-            // what was written. refused rather than bound, which is also what keeps AssignNode::target a
-            // place - the wrapper would not be one
-            MaterializationScope target_scope(*this, "writing to", "would be lost, because the value is destroyed at the end of this statement");
-
             // a whole-variable target is *written*, not read, so a moved-from variable being re-seated
             // is not a use-after-move. the arm below already says so - it clears the moved state and
             // notes "the variable is live again from here on" - but the walk got there first and
             // reported the write as a read. a field write fills that exact path; a prefix of it
             // (`$h->item` of `$h->item->n =`) is still a use-after-move
-            const OwnedPlace fill = owned_place_moved(assign->target);
+            std::vector<Seat> seats;
 
-            if (fill.root == nullptr || !fill.path.empty()) {
-                _fill_root = fill.root;
-                _fill_path = fill.path;
-                assign->target = walk_expression(assign->target);
-                _fill_root = nullptr;
-                _fill_path.clear();
+            if (assign->target != nullptr) {
+                seats = operand_seats().plan(*assign, handovers_in(assign->value_expr, &_pieces.stored()));
             }
 
-            target_scope.close(assign->target);
-
-            const ValueType target_type =
-                assign->target != nullptr ? value_result_type(*assign->target) : ValueType::make_unknown();
-
-            // keyed on hands_over_value rather than on is_initialization. both are set by the
-            // synthesized field-wise constructor, but a *hand-written* constructor writes fresh
-            // storage too and its transfers stay visible - it says `$this->data = mv $data`. so
-            // its `$this->inner = $other->inner` is an ordinary assignment, and reaches the copy
-            // constructor rather than silently moving out of a borrowed source
-            assign->value_expr = resolve_value_arrival(
-                assign->value_expr,
-                target_type,
-                nullptr,
-                assign->hands_over_value
-                    ? ValueDestination::t_initialization
-                    : ValueDestination::t_assignment);
-
-            // **a class target releases whatever it held, and codegen orders the sequence.**
-            //
-            // It cannot be a node with a place of its own the way a struct's teardown is. The release
-            // needs the old handle out of the slot codegen has already addressed, and a class target
-            // may be `$node->next` or an element, whose index expression must not be evaluated twice.
-            // So the flag says *that* the old reference is owed a release, and gen_assign says *when* -
-            // retain the new value, read the old handle, store, release the old.
-            //
-            // It also lifts the whole-variable restriction below. Writing an owning *struct* into a
-            // field is the unspecified partial-ownership case, but a class field holds one handle and
-            // replacing it is completely defined. That is what makes `$node->next = $other` - and so
-            // any linked structure at all - expressible
-            // "a copy of this is one more reference" is exactly what AST::classify_copy answers with
-            // t_retain, and it is already the compiler's one classifier - asked rather than respelled,
-            // so the next reference-counted kind does not have to find this site
-            if (!assign->is_initialization && classify_copy(target_type) == CopyKind::t_retain) {
-                std::vector<std::string> retain_path;
-                VarDeclNode *root =
-                    assign->target != nullptr ? member_path_of(assign->target, retain_path) : nullptr;
-
-                // a moved-from place owes nothing: the reference travelled with the value, and the
-                // handle still sitting in the slot is somebody else's. releasing it here would be the
-                // second release of one reference. an index target (no root) always still holds
-                // what it was given
-                assign->releases_old = root == nullptr
-                    || !_flow.path_moved(root, retain_path);
-
-                // a callable's teardown is uniform and needs no per-type deinit - see emit_drop
-                if (assign->releases_old && target_type.is_class()) {
-                    // the release codegen emits here calls the same thunk a scope-exit release does,
-                    // so the deinit has to exist by the time it is reached
-                    ensure_deinit(target_type, location_of_expression(assign->target));
-                }
-
-                if (root != nullptr) {
-                    // the assignment re-seats it: it holds a value again, so it is readable again and
-                    // owes a release again at the end of its scope
-                    _flow.fill(root, retain_path);
-                }
-                break;
+            if (!seats.empty()) {
+                return make_ref(walk_seated_assignment(*assign, seats));
             }
 
-            // an initialization owes no teardown - the storage is fresh - but that is only true of the
-            // *first* one. a constructor writing the same owning field twice would leak whatever the
-            // first write built, and nothing further down would notice, because both writes claim there
-            // was nothing there. so the claim is checked rather than trusted
-            if (assign->is_initialization && needs_destruction(target_type)) {
-                std::vector<std::string> path;
-
-                if (VarDeclNode *root = member_path_of(assign->target, path)) {
-                    // the declaration plus the names between it and the place is exactly what makes two
-                    // writes the same write. the pointer is in the key because two constructors of two
-                    // structs both spell their first property `$this->x`
-                    std::string key = fmt::format("{}", static_cast<const void *>(root));
-                    std::string description = root->name_full();
-
-                    for (const auto &segment : path) {
-                        key += "->" + segment;
-                        description += "->" + segment;
-                    }
-
-                    if (!_flow.initialized.insert(key).second) {
-                        _collector.collect_issue<Issue::GenericError>(
-                            code_ref_for(assign->token_assign), fmt::format(
-                                "'{}' is initialized twice, and '{}' owns a resource - the value the first "
-                                "write built would never be destroyed. Build it once, or assign the whole "
-                                "variable instead so the old value is torn down.",
-                                description,
-                                target_type.get_type_desciption()
-                            )
-                        );
-                    }
-                }
-            }
-
-            // "the old value is destroyed, the new one is built in place" - a whole local, a
-            // member path, a static property, and a container element whose address was bound
-            // once. a raw pointer element stays refused: taking `&$p[$i]` would be an
-            // UnsafePromotion, and the slot is storage nothing is accounting for
-            if (!assign->is_initialization && needs_destruction(target_type)) {
-                bind_indexed_target(*assign);
-
-                std::vector<std::string> path;
-
-                // null-guards its own argument, so a targetless assignment answers null here too
-                VarDeclNode *root = member_path_of(assign->target, path);
-
-                if (root != nullptr) {
-                    // whatever the place held is being replaced, so it is destroyed first - unless
-                    // it holds nothing, having been moved out of already
-                    //
-                    // carried *on* the assignment rather than pushed ahead of it: gen_assign
-                    // runs these after the right-hand side and before the store, which is the
-                    // only window in which both the old value and the new one exist
-                    if (!_flow.path_moved(root, path)) {
-                        auto &teardown = _current_module->nodes.emplace_back<ScopeNode>();
-
-                        emit_drop(root, path, target_type, teardown.children);
-
-                        if (!teardown.children.empty()) {
-                            assign->teardown_old = &teardown;
-                        }
-                    }
-
-                    // the variable is live again from here on - a whole write clears every hole,
-                    // a field write fills that path
-                    _flow.fill(root, path);
-                }
-                else if (assign->target != nullptr
-                    && assign->target->get_node_type() == NodeType::n_expr_static_property) {
-                    auto &source = *static_cast<StaticPropertyExprNode *>(assign->target);
-                    auto &place = _current_module->nodes.emplace_back<StaticPropertyExprNode>(
-                        source.token_name, source.owner, source.decl, source.index);
-
-                    // the declaration lives on the template, so without `resolved` the drop
-                    // is `$deinit` of `T` and codegen ICEs at the assignment
-                    place.resolved = source.resolved;
-                    place.init = source.init;
-                    place.deinit = source.deinit;
-
-                    auto &teardown = _current_module->nodes.emplace_back<ScopeNode>();
-
-                    emit_drop_of_place(&place, target_type, source.token_name, teardown.children);
-
-                    if (!teardown.children.empty()) {
-                        assign->teardown_old = &teardown;
-                    }
-                }
-                else {
-                    const bool pointer_element = assign->target != nullptr
-                        && assign->target->get_node_type() == NodeType::n_expr_index
-                        && static_cast<IndexExprNode *>(assign->target)->element_call == nullptr;
-
-                    _collector.collect_issue<Issue::GenericError>(
-                        code_ref_for(assign->token_assign),
-                        pointer_element
-                            ? fmt::format(
-                                "Cannot assign a '{}' through a pointer element - it owns a resource, "
-                                "and what the slot holds is storage nothing is accounting for, so there "
-                                "is no old value here to destroy. Use `mem::take` to end what is there, "
-                                "then `mem::init` to seat the new value.",
-                                target_type.get_type_desciption())
-                            : fmt::format(
-                                "Cannot assign a '{}' here - it owns a resource, and this place is not "
-                                "a variable, a field or a container element whose address can be bound.",
-                                target_type.get_type_desciption())
-                    );
-                }
-            }
+            walk_assignment(*assign);
             break;
         }
 
@@ -1072,34 +1083,12 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
             // **the binding is an ordinary value arrival**, and that is the whole reason `guard` needed no
             // ownership rule of its own: `guard Res $r = $maybe` is a copy of a place, so it retains, and
             // `$r` joins the frame's locals and is released at the scope's end like any other
-            if (decl != nullptr) {
-                // **a tagged optional's payload is copied out of the pair, not out of the pair's own
-                // address.** the initializer stays exactly as written, because it is also the value
-                // codegen *tests* - so the copy hangs off `bound_value` instead, over the `__value` place.
-                //
-                // only for a **place**: a call result is a wrapper nobody owns, so moving the payload out
-                // of it is right and is what codegen has always done. asking arrival at the payload here
-                // is also what makes an owning payload with no copy at all a located error at the guard,
-                // in the same words `$b = $a` gets
-                ExprNode *tested = decl->init_expr;
+            const bool may_be_filled = decl != nullptr && may_hold_early(*decl, decl->init_expr);
 
-                // **and the arm is keyed on which edge feeds the binding, not on what the initializer
-                // looks like.** a null `presence_test` is the `T?` form - the one where `init_expr` is
-                // both the value tested and the thing unwrapped, which is what makes the payload read
-                // below necessary. with one set, AST::GuardLowering has already put the protocol's
-                // `deref(unwrap())` on `init_expr` and there is nothing to reach inside: the else arm is
-                // an ordinary declaration arrival and is the whole of what a protocol guard owes.
-                //
-                // reachable rather than tidy: a payload that is *itself* a tagged optional makes
-                // `deref(unwrap())` answer is_wrapped_optional() **and** is_place_expression(), so
-                // without this the protocol path would read `__value` out of the payload it was handed
-                if (stmt->presence_test == nullptr && tested != nullptr
-                    && tested->result_type().is_wrapped_optional() && is_place_expression(*tested)) {
-                    stmt->bound_value = resolve_value_arrival(
-                        optional_payload_place(tested, stmt->token),
-                        type,
-                        nullptr,
-                        ValueDestination::t_declaration);
+            if (decl != nullptr) {
+                // over a `T?` the optional itself arrives. a protocol guard has an ordinary initializer
+                if (stmt->presence_test == nullptr) {
+                    decl->init_expr = take_optional(decl->init_expr, ValueDestination::t_guarded);
                 }
                 else if (elide_payload) {
                     // unwrap of GuardNode::hoisted_subject. skip the copy; mark the hoist after else,
@@ -1108,8 +1097,16 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
                 }
                 else {
                     decl->init_expr = resolve_value_arrival(
-                        decl->init_expr, type, nullptr, ValueDestination::t_declaration);
+                        decl->init_expr,
+                        type,
+                        nullptr,
+                        ValueDestination::t_declaration
+                    );
                 }
+            }
+
+            if (may_be_filled) {
+                decl->init_expr = end_what_was_put(*decl, decl->init_expr);
             }
 
             // the else arm is walked with the moved-set *saved and restored*, exactly as an `if` arm is:
@@ -1121,12 +1118,13 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
             // test that materialises a temporary would silently not be an arrival
             stmt->presence_test = walk_value_edge(stmt->presence_test);
 
-            // statement form's subject. an rvalue T? was hoisted by GuardLowering into `$__guardN`,
-            // so this is a place the frame already owns; a place subject was never hoisted. either
-            // way it is a discarded read for the test, not a TemporaryBind this pass mints
+            // the statement form's subject is looked at, never kept
             if (stmt->subject != nullptr) {
-                stmt->subject = walk_value_edge(
-                    stmt->subject, MaterializationScope::BoundValue::t_discarded);
+                stmt->subject = walk_seated(stmt->subject, false, [this](ExprNode *subject) {
+                    MaterializationScope scope(*this, MaterializationScope::BoundValue::t_discarded);
+                    read_operand(subject);
+                    return scope.close(subject);
+                });
             }
 
             // no merge, though, and that is the difference from an `if`: the arm cannot fall through
@@ -1137,19 +1135,18 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
             // where they *are* visible is wherever the arm went, and nothing here has to arrange that: an
             // arm leaving by `break` recorded them on the enclosing loop's frame as it was walked
             if (stmt->else_scope != nullptr) {
-                const auto before = _flow;
+                const StorageState before = _state;
 
                 walk_scope(*stmt->else_scope);
 
-                _flow = before;
+                _state = before;
             }
 
             // a payload moved out of the hoist on the success path. marked *after* the else arm,
             // which still owes the holder a drop (the error payload). marking in arrive_value would
             // skip that drop
             if (elide_payload) {
-                _flow.moved.insert(stmt->hoisted_subject);
-                _flow.maybe_moved.erase(stmt->hoisted_subject);
+                _state.hand_over(stmt->hoisted_subject);
             }
 
             // **the binding joins the frame after the else arm, not before it.** Parser::parse_guard
@@ -1169,13 +1166,13 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
             auto *stmt = static_cast<IfStatementNode *>(node);
             stmt->condition = walk_value_edge(stmt->condition);
 
-            // each arm starts from its own copy of `_flow`, and the arms that *reach the code after
+            // each arm starts from its own copy of `_state`, and the arms that *reach the code after
             // the `if`* are merged. exclusive arms each writing an owning field once is one
             // initialization on every path, not two. a missing else falls through as `before`; an
             // arm that leaves has already recorded what it carries onto a return or the enclosing
             // loop
-            const auto before = _flow;
-            std::vector<FlowFacts> joining;
+            const StorageState before = _state;
+            std::vector<StorageState> joining;
 
             const auto take_joining = [&](ScopeNode *arm) {
                 if (arm == nullptr) {
@@ -1183,10 +1180,10 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
                     return;
                 }
 
-                _flow = before;
+                _state = before;
 
                 if (walk_scope(*arm) == ExitKind::t_none) {
-                    joining.push_back(std::move(_flow));
+                    joining.push_back(std::move(_state));
                 }
             };
 
@@ -1233,6 +1230,7 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
             // be chained: `$r->header('a')->header('b');` produces a `Request&` nothing reads, so the
             // literals' temporaries are bound for the statement rather than refused as addresses that
             // could escape it. see MaterializationScope::BoundValue
+            _statement_match = original;
             ExprNode *expr =
                 walk_value_edge(original, MaterializationScope::BoundValue::t_discarded);
 
@@ -1262,27 +1260,298 @@ NodeReference OwnershipPass::walk_statement(const NodeReference &child)
     return child;
 }
 
+void OwnershipPass::walk_assignment(AssignNode &assign)
+{
+    // **the target refuses.** writing into a member or an element of a value with no storage of
+    // its own: the bytes are destroyed at the end of this statement, so nothing will ever read
+    // what was written. refused rather than bound, which is also what keeps AssignNode::target a
+    // place - the wrapper would not be one
+    MaterializationScope target_scope(*this, "writing to", "would be lost, because the value is destroyed at the end of this statement");
+
+    const OwnedPlace fill = owned_place_moved(assign.target);
+
+    if (fill.root == nullptr || !fill.path.empty()) {
+        _fill_root = fill.root;
+        _fill_path = fill.path;
+        assign.target = walk_expression(assign.target);
+        _fill_root = nullptr;
+        _fill_path.clear();
+    }
+
+    target_scope.close(assign.target);
+
+    if (!assign.fills_literal) {
+        note_written(assign.target);
+    }
+
+    const ValueType target_type =
+        assign.target != nullptr ? value_result_type(*assign.target) : ValueType::make_unknown();
+
+    // keyed on hands_over_value rather than on is_initialization. both are set by the
+    // synthesized field-wise constructor, but a *hand-written* constructor writes fresh
+    // storage too and its transfers stay visible - it says `$this->data = mv $data`. so
+    // its `$this->inner = $other->inner` is an ordinary assignment, and reaches the copy
+    // constructor rather than silently moving out of a borrowed source
+    assign.value_expr = resolve_value_arrival(
+        assign.value_expr,
+        target_type,
+        nullptr,
+        assign.hands_over_value
+            ? ValueDestination::t_initialization
+            : ValueDestination::t_assignment
+    );
+
+    // the value took what the target is a part of
+    if (fill.root != nullptr && !fill.path.empty() && needs_destruction(target_type)) {
+        const std::vector<std::string> holder(fill.path.begin(), fill.path.end() - 1);
+
+        if (_state.is_gone(fill.root, holder)) {
+            _collector.collect_issue<Issue::UseAfterMove>(
+                code_ref_for(location_of_expression(assign.target)),
+                fmt::format(
+                    "'{}' has been moved out of.",
+                    place_spelling(fill.root, holder)
+                )
+            );
+        }
+    }
+
+    // a constructor's first write is of a field of its own. what lies in one of those was filled with it,
+    // and `$this = Request(...)` filled every one of them
+    std::vector<std::string> written;
+    const bool is_of_a_field = assign.is_initialization && assign.target != nullptr
+        && assign.target->get_node_type() == NodeType::n_member_access;
+    const VarDeclNode *made = is_of_a_field ? member_path_of(assign.target, written) : nullptr;
+    const bool is_replaced = is_of_a_field
+        && (made == nullptr || written.size() > 1 || _state.was_filled(made, {}));
+    bool is_first = assign.is_initialization && !is_replaced;
+
+    // **a class target releases whatever it held, and codegen orders the sequence.**
+    //
+    // It cannot be a node with a place of its own the way a struct's teardown is. The release
+    // needs the old handle out of the slot codegen has already addressed, and a class target
+    // may be `$node->next` or an element, whose index expression must not be evaluated twice.
+    // So the flag says *that* the old reference is owed a release, and gen_assign says *when* -
+    // retain the new value, read the old handle, store, release the old.
+    //
+    // It also lifts the whole-variable restriction below. Writing an owning *struct* into a
+    // field is the unspecified partial-ownership case, but a class field holds one handle and
+    // replacing it is completely defined. That is what makes `$node->next = $other` - and so
+    // any linked structure at all - expressible
+    // "a copy of this is one more reference" is exactly what AST::classify_copy answers with
+    // t_retain, and it is already the compiler's one classifier - asked rather than respelled,
+    // so the next reference-counted kind does not have to find this site
+    if (!is_first && classify_copy(target_type) == CopyKind::t_retain) {
+        std::vector<std::string> retain_path;
+        VarDeclNode *root =
+            assign.target != nullptr ? member_path_of(assign.target, retain_path) : nullptr;
+
+        // a moved-from place owes nothing: the reference travelled with the value, and the
+        // handle still sitting in the slot is somebody else's. releasing it here would be the
+        // second release of one reference. an index target (no root) always still holds
+        // what it was given
+        assign.releases_old = root == nullptr
+            || !_state.is_gone(root, retain_path);
+
+        // a callable's teardown is uniform and needs no per-type deinit - see emit_drop
+        if (assign.releases_old && target_type.is_class()) {
+            // the release codegen emits here calls the same thunk a scope-exit release does,
+            // so the deinit has to exist by the time it is reached
+            ensure_deinit(target_type, location_of_expression(assign.target));
+        }
+
+        if (root != nullptr) {
+            // the assignment re-seats it: it holds a value again, so it is readable again and
+            // owes a release again at the end of its scope
+            _state.fill(root, retain_path);
+        }
+        return;
+    }
+
+    // an element of a literal that names the array it goes into may have filled any of them
+    if (assign.is_initialization && assign.fills_literal && fills_a_written_element(assign)) {
+        assign.is_initialization = false;
+        is_first = false;
+    }
+
+    // an initialization owes no teardown - the storage is fresh - but that is only true of the
+    // *first* one. a constructor writing the same owning field twice would leak whatever the
+    // first write built, and nothing further down would notice, because both writes claim there
+    // was nothing there. so the claim is checked rather than trusted
+    if (is_first && needs_destruction(target_type)) {
+        std::vector<std::string> path;
+
+        if (VarDeclNode *root = member_path_of(assign.target, path)) {
+            if (!_state.fill_fresh(root, path)) {
+                _collector.collect_issue<Issue::GenericError>(
+                    code_ref_for(assign.token_assign), fmt::format(
+                        "'{}' is initialized twice, and '{}' owns a resource - the value the first "
+                        "write built would never be destroyed. Build it once, or assign the whole "
+                        "variable instead so the old value is torn down.",
+                        place_spelling(root, path),
+                        target_type.get_type_desciption()
+                    )
+                );
+            }
+        }
+    }
+
+    // "the old value is destroyed, the new one is built in place" - a whole local, a
+    // member path, a static property, and a container element whose address was bound
+    // once. a raw pointer element stays refused: taking `&$p[$i]` would be an
+    // UnsafePromotion, and the slot is storage nothing is accounting for
+    if (!is_first && needs_destruction(target_type)) {
+        bind_indexed_target(assign);
+
+        std::vector<std::string> path;
+
+        // null-guards its own argument, so a targetless assignment answers null here too
+        VarDeclNode *root = member_path_of(assign.target, path);
+
+        if (root != nullptr) {
+            // whatever the place held is being replaced, so it is destroyed first - unless
+            // it holds nothing, having been moved out of already
+            //
+            // carried *on* the assignment rather than pushed ahead of it: gen_assign
+            // runs these after the right-hand side and before the store, which is the
+            // only window in which both the old value and the new one exist
+            if (!_state.is_gone(root, path)) {
+                auto &teardown = _current_module->nodes.emplace_back<ScopeNode>();
+                const MovedPlace moved = move_old_value(assign, target_type, path.size());
+
+                emit_remaining_drops(root, path, target_type, teardown.children, moved.decl != nullptr ? &moved : nullptr);
+
+                if (!teardown.children.empty()) {
+                    assign.teardown_old = &teardown;
+                }
+                else {
+                    assign.replaced = nullptr;
+                }
+            }
+
+            // the variable is live again from here on - a whole write clears every hole,
+            // a field write fills that path
+            _state.fill(root, path);
+
+            if (path.empty()) {
+                _state.fill_fresh(root, path);
+            }
+        }
+        else if (assign.target != nullptr
+            && assign.target->get_node_type() == NodeType::n_expr_static_property) {
+            auto &source = *static_cast<StaticPropertyExprNode *>(assign.target);
+            auto &teardown = _current_module->nodes.emplace_back<ScopeNode>();
+
+            if (const MovedPlace moved = move_old_value(assign, target_type, 0); moved.decl != nullptr) {
+                emit_drop(moved.decl, path, target_type, teardown.children);
+            }
+            else {
+                auto &place = _current_module->nodes.emplace_back<StaticPropertyExprNode>(
+                    source.token_name,
+                    source.owner,
+                    source.decl,
+                    source.index
+                );
+
+                // the declaration lives on the template, so without `resolved` the drop
+                // is `$deinit` of `T` and codegen ICEs at the assignment
+                place.resolved = source.resolved;
+                place.init = source.init;
+                place.deinit = source.deinit;
+
+                emit_drop_of_place(&place, target_type, source.token_name, teardown.children);
+            }
+
+            if (!teardown.children.empty()) {
+                assign.teardown_old = &teardown;
+            }
+            else {
+                assign.replaced = nullptr;
+            }
+        }
+        else {
+            const bool pointer_element = assign.target != nullptr
+                && assign.target->get_node_type() == NodeType::n_expr_index
+                && static_cast<IndexExprNode *>(assign.target)->element_call == nullptr;
+
+            _collector.collect_issue<Issue::GenericError>(
+                code_ref_for(assign.token_assign),
+                pointer_element
+                    ? fmt::format(
+                        "Cannot assign a '{}' through a pointer element - it owns a resource, "
+                        "and what the slot holds is storage nothing is accounting for, so there "
+                        "is no old value here to destroy. Use `mem::take` to end what is there, "
+                        "then `mem::init` to seat the new value.",
+                        target_type.get_type_desciption()
+                    )
+                    : fmt::format(
+                        "Cannot assign a '{}' here - it owns a resource, and this place is not "
+                        "a variable, a field or a container element whose address can be bound.",
+                        target_type.get_type_desciption()
+                    )
+            );
+        }
+    }
+}
+
+OwnershipPass::MovedPlace OwnershipPass::move_old_value(AssignNode &assign, const ValueType &type, size_t depth)
+{
+    MovedPlace moved;
+
+    if (!end_may_run_written_code(type, _collector.core_types)) {
+        return moved;
+    }
+
+    auto &type_node = _current_module->nodes.emplace_back<TypeNode>(ValueType::make_mutable(type));
+    moved.decl = &_current_module->nodes.emplace_back<VarDeclNode>(
+        virtual_token(fmt::format("$__old{}", ++_temporary_count), Token::Type::t_varname, assign.token_assign),
+        &type_node
+    );
+    moved.depth = depth;
+    assign.replaced = moved.decl;
+    return moved;
+}
+
+ScopeNode &OwnershipPass::walk_seated_assignment(AssignNode &assign, const std::vector<Seat> &seats)
+{
+    auto &scope = _current_module->nodes.emplace_back<ScopeNode>();
+    std::vector<NodeReference> planted_outside = std::exchange(_planted_before, {});
+    _frames.push_back(Frame{&scope, {}});
+
+    for (VarDeclNode *decl : walk_seats(seats)) {
+        scope.children.push_back(make_ref(decl));
+    }
+
+    walk_assignment(assign);
+
+    // what was planted while they were walked is read by them
+    scope.children.insert(scope.children.begin(), _planted_before.begin(), _planted_before.end());
+    scope.children.push_back(make_ref(assign));
+    collect_frame_drops(_frames.back(), scope.children);
+
+    for (const VarDeclNode *local : _frames.back().locals) {
+        _state.forget(local);
+    }
+
+    _frames.pop_back();
+    _planted_before = std::move(planted_outside);
+    _changed = true;
+    return scope;
+}
+
 void OwnershipPass::join_exclusive(
-    const FlowFacts &before,
-    std::vector<FlowFacts> joining,
+    const StorageState &before,
+    std::vector<StorageState> joining,
     const std::string &remedy
 )
 {
-    _flow = before;
+    _state = before;
 
     if (joining.empty()) {
         return;
     }
 
-    if (joining.size() == 1) {
-        _flow = std::move(joining[0]);
-        return;
-    }
-
-    std::vector<std::pair<const VarDeclNode *, FlowFacts::MemberPath>> conditional;
-    _flow.merge_exclusive(joining, conditional);
-
-    for (const auto &[decl, path] : conditional) {
+    for (const auto &[decl, path] : _state.join(joining)) {
         report_conditional_move(decl, remedy, path);
     }
 }
@@ -1294,14 +1563,16 @@ ExprNode *OwnershipPass::walk_skippable_operand(
     Walk &&walk
 )
 {
-    const FlowFacts before = _flow;
+    const StorageState before = _state;
+    ++_unsure;
     operand = walk(operand);
+    --_unsure;
 
-    std::vector<FlowFacts> joining;
+    std::vector<StorageState> joining;
     joining.push_back(before);
 
     if (operand == nullptr || !expression_never_returns(*operand)) {
-        joining.push_back(std::move(_flow));
+        joining.push_back(std::move(_state));
     }
 
     join_exclusive(before, std::move(joining), fmt::format(
@@ -1312,158 +1583,357 @@ ExprNode *OwnershipPass::walk_skippable_operand(
     return operand;
 }
 
+template<typename Walk>
+ExprNode *OwnershipPass::walk_found_again(OptionalChainExprNode &chain, Walk &&walk)
+{
+    const StorageState before = _state;
+    ++_unsure;
+    ExprNode *continuation = walk(chain.continuation);
+    --_unsure;
+
+    const StorageState after = std::exchange(_state, before);
+    StorageState absent = before;
+
+    // an argument the call takes over was made ahead of the question, so it ends on the way without the call
+    for (VarDeclNode *seat : _seated) {
+        if (after.is_gone(seat) && !before.is_gone(seat)) {
+            std::vector<std::string> path;
+            emit_remaining_drops(seat, path, seat->type(), chain.ended_if_absent);
+            absent.hand_over(seat);
+        }
+    }
+
+    std::vector<StorageState> joining = { absent };
+
+    if (!expression_never_returns(*continuation)) {
+        joining.push_back(after);
+    }
+
+    join_exclusive(before, std::move(joining), "Move it before the '?->', whose right side does not always run.");
+    return continuation;
+}
+
+template<typename Walk>
+ExprNode *OwnershipPass::walk_ended_operand(ExprNode *operand, Walk &&walk)
+{
+    const size_t unsure_outside = std::exchange(_unsure, 0);
+    _frames.push_back(Frame{});
+
+    operand = walk(operand);
+
+    std::vector<NodeReference> drops;
+    collect_frame_drops(_frames.back(), drops);
+
+    for (const VarDeclNode *local : _frames.back().locals) {
+        _state.forget(local);
+    }
+
+    _frames.pop_back();
+    _unsure = unsure_outside;
+
+    if (operand == nullptr || drops.empty()) {
+        return operand;
+    }
+
+    auto &bind = _current_module->nodes.emplace_back<TemporaryBindExprNode>(
+        operand,
+        location_of_expression(operand)
+    );
+    bind.teardown = std::move(drops);
+    _changed = true;
+
+    return &bind;
+}
+
+void OwnershipPass::plant_made_flag(VarDeclNode &made)
+{
+    const TokenReference name_token = virtual_token(
+        fmt::format("$__made{}", ++_temporary_count),
+        Token::Type::t_varname,
+        made.token_varname
+    );
+
+    auto &type_node = _current_module->nodes.emplace_back<TypeNode>(ValueType(ValueTypePrimitive::t_bool));
+    auto &flag = _current_module->nodes.emplace_back<VarDeclNode>(name_token, &type_node);
+
+    flag.init_expr = &_current_module->nodes.emplace_back<LiteralBoolExprNode>(
+        virtual_token("false", Token::Type::t_bool_literal, made.token_varname)
+    );
+
+    made.made_flag = &flag;
+    _planted_before.push_back(make_ref(flag));
+    _changed = true;
+}
+
 // **the one loop walk**, which both loop statements above go through. what a `for` adds is the step, and
 // it is walked *inside* the loop's frame and after the body: it runs on the fall-through and on every
 // `continue`, so a temporary it materializes lives and dies there, once per iteration
 void OwnershipPass::walk_loop(ExprNode *&condition, ScopeNode *body, ScopeNode *step)
 {
+    const StorageState entered = _state;
+
     // a value edge, and the one that most needs to be: a temporary bound here is bound and
     // destroyed *inside* the block the condition is evaluated in, once per iteration. hoisting
     // it to the statement would acquire it every turn and release it once
-    condition = walk_value_edge(condition);
+    condition = walk_ended_operand(condition, [this](ExprNode *tested) {
+        return walk_value_edge(tested);
+    });
 
-    // a move inside a loop body runs on every iteration, so a variable declared *outside* the
-    // loop would be moved out of twice - the second iteration reading a value that is no
-    // longer there. the locals the loop declares itself are fine: each iteration gets its own
-    if (body != nullptr) {
-        std::unordered_set<const VarDeclNode *> outer;
-        for (const auto &frame : _frames) {
-            outer.insert(frame.locals.begin(), frame.locals.end());
+    if (body == nullptr) {
+        return;
+    }
+
+    std::unordered_set<const VarDeclNode *> outer;
+    for (const auto &frame : _frames) {
+        outer.insert(frame.locals.begin(), frame.locals.end());
+    }
+
+    const StorageState tested = _state;
+
+    // the frame walk_scope is about to push for the body, recorded here rather than inside
+    // it: walk_scope does not know whose scope it has been handed, and its `own_frame` test
+    // only tells it whether the frame it needs is already there
+    _loop_frames.push_back(LoopFrame{_frames.size(), {}, {}});
+
+    const ExitKind body_exit = walk_scope(*body);
+    std::vector<StorageState> rounds;
+
+    if (body_exit == ExitKind::t_none) {
+        rounds.push_back(_state);
+    }
+
+    const std::vector<StorageState> &continued = _loop_frames.back().continues;
+    rounds.insert(rounds.end(), continued.begin(), continued.end());
+
+    const LoopFrame frame = std::move(_loop_frames.back());
+    _loop_frames.pop_back();
+
+    // the step is part of an iteration, and a way out in it is the next loop's further out, as one in the
+    // condition is. a `for` whose body always leaves reaches it only through a `continue`, and
+    // through nothing at all when there is none; it is walked either way, because codegen
+    // emits the block either way and an unwalked scope is a block with no drops in it
+    if (step != nullptr) {
+        const bool is_reached = !rounds.empty();
+        _state = tested;
+
+        for (const auto &[decl, path] : _state.join(rounds)) {
+            StorageState one;
+            one.hand_over(decl, path);
+            refuse_moves_in_loop(entered, one, outer);
         }
 
-        const auto before_moved = _flow.moved;
-        const auto before_moved_paths = _flow.moved_paths;
+        walk_scope(*step);
+        rounds.clear();
 
-        // the frame walk_scope is about to push for the body, recorded here rather than inside
-        // it: walk_scope does not know whose scope it has been handed, and its `own_frame` test
-        // only tells it whether the frame it needs is already there
-        _loop_frames.push_back(LoopFrame{_frames.size(), {}, {}});
-        const ExitKind body_exit = walk_scope(*body);
-
-        // the step, still inside the loop frame - it is part of an iteration, not of what comes
-        // after one. a `for` whose body always leaves reaches it only through a `continue`, and
-        // through nothing at all when there is none; it is walked either way, because codegen
-        // emits the block either way and an unwalked scope is a block with no drops in it
-        if (step != nullptr) {
-            walk_scope(*step);
+        if (is_reached) {
+            rounds.push_back(_state);
         }
+    }
 
-        const LoopFrame frame = std::move(_loop_frames.back());
-        _loop_frames.pop_back();
+    // a `break` runs once, but the loop can be left through its condition too, where the value never
+    // went. AST::scope_exit_kind answers nothing about a trip count, `while (true)` included, so a move
+    // on the way to one is refused with the rest
+    for (const StorageState &way : rounds) {
+        refuse_moves_in_loop(entered, way, outer);
+    }
 
-        // **the state that reaches the back edge**, which is what the diagnostic below is about:
-        // the body's fall-through where it has one, plus every `continue`. a body that always
-        // leaves has no fall-through, so the header is re-entered only by a `continue` - and by
-        // nothing at all if there is none
-        auto back_edge = body_exit == ExitKind::t_none ? _flow.moved : before_moved;
-        back_edge.insert(frame.continue_facts.moved.begin(), frame.continue_facts.moved.end());
+    for (const StorageState &way : frame.breaks) {
+        refuse_moves_in_loop(tested, way, outer);
+    }
 
-        auto back_edge_paths = body_exit == ExitKind::t_none ? _flow.moved_paths : before_moved_paths;
+    // **each round starts where the first one did**, or what was planted in the body is wrong for one of them
+    for (const StorageState &way : rounds) {
+        refuse_fills_in_loop(entered, way, outer);
+    }
 
-        for (const auto &[decl, paths] : frame.continue_facts.moved_paths) {
-            back_edge_paths[decl].insert(paths.begin(), paths.end());
+    std::vector<StorageState> after = frame.breaks;
+
+    if (!condition_is_always_true(condition)) {
+        after.push_back(tested);
+    }
+
+    _state = tested;
+
+    for (const auto &[decl, path] : _state.join(after)) {
+        if (_refused_in_loop.count({decl, path}) == 0) {
+            report_conditional_move(decl, "Give it a new value on every way out of the loop, or on none.", path);
         }
+    }
+}
 
-        // **and the state that reaches the code after the loop**: the back edge - the condition
-        // is what the loop is left by, and it is read from the header - plus every `break`
-        auto after_loop = back_edge;
-        after_loop.insert(frame.break_facts.moved.begin(), frame.break_facts.moved.end());
+bool OwnershipPass::is_judged_in_loop(
+    const VarDeclNode *decl,
+    const StorageState::Path &path,
+    const std::unordered_set<const VarDeclNode *> &outer
+)
+{
+    const bool of_receiver = decl == borrowed_receiver();
 
-        auto after_loop_paths = back_edge_paths;
+    if (!of_receiver && outer.count(decl) == 0) {
+        return false;
+    }
 
-        for (const auto &[decl, paths] : frame.break_facts.moved_paths) {
-            after_loop_paths[decl].insert(paths.begin(), paths.end());
-        }
+    if (of_receiver && (!needs_destruction(type_at_path(decl->type(), path))
+        || !_refused_receiver_paths.insert(path).second)) {
+        return false;
+    }
 
-        // judged over both, and that is the over-approximation this keeps. a `break` runs at
-        // most once, so moving an outer local on that path does not repeat - but the loop can
-        // also be left through its condition, where the value was never moved and the drop after
-        // the loop would run on it, and AST::scope_exit_kind deliberately answers nothing about
-        // a loop's trip count (`while (true)` included). so "moved anywhere inside the loop"
-        // stays the rule, and a break-only move is refused with the rest
-        for (const auto *decl : after_loop) {
-            if (before_moved.count(decl) > 0 || outer.count(decl) == 0) {
+    return _refused_in_loop.insert({decl, path}).second;
+}
+
+void OwnershipPass::refuse_moves_in_loop(
+    const StorageState &entered,
+    const StorageState &left,
+    const std::unordered_set<const VarDeclNode *> &outer
+)
+{
+    for (const VarDeclNode *decl : left.touched()) {
+        for (const StorageState::Path &path : left.gone(decl)) {
+            if (entered.is_gone(decl, path) || !is_judged_in_loop(decl, path, outer)) {
                 continue;
             }
 
             _collector.collect_issue<Issue::GenericError>(
-                code_ref_for(decl->token_varname), fmt::format(
+                code_ref_for(move_site(decl, path)), fmt::format(
                     "'{}' is moved out of inside a loop, so the next iteration would move a "
                     "value that is no longer there. Move it after the loop, or declare it "
                     "inside one.",
-                    decl->name_full()
+                    place_spelling(decl, path)
                 )
             );
         }
-
-        FlowFacts before_paths;
-        before_paths.moved = before_moved;
-        before_paths.moved_paths = before_moved_paths;
-
-        for (const auto &[decl, paths] : after_loop_paths) {
-            if (outer.count(decl) == 0) {
-                continue;
-            }
-
-            for (const auto &path : paths) {
-                if (before_paths.path_moved(decl, path)) {
-                    continue;
-                }
-
-                _collector.collect_issue<Issue::GenericError>(
-                    code_ref_for(decl->token_varname), fmt::format(
-                        "'{}' is moved out of inside a loop, so the next iteration would move a "
-                        "value that is no longer there. Move it after the loop, or declare it "
-                        "inside one.",
-                        place_spelling(decl, path)
-                    )
-                );
-            }
-        }
-
-        // a decl only a `break` moved is one the condition-exit path did not, so a read after
-        // the loop says *may* have been moved rather than claiming it was
-        for (const auto *decl : frame.break_facts.moved) {
-            if (back_edge.count(decl) == 0) {
-                _flow.maybe_moved.insert(decl);
-            }
-        }
-
-        FlowFacts back_paths;
-        back_paths.moved = back_edge;
-        back_paths.moved_paths = back_edge_paths;
-
-        for (const auto &[decl, paths] : frame.break_facts.moved_paths) {
-            for (const auto &path : paths) {
-                if (!back_paths.path_moved(decl, path)) {
-                    _flow.maybe_moved_paths[decl].insert(path);
-                }
-            }
-        }
-
-        _flow.moved = std::move(after_loop);
-        _flow.moved_paths = std::move(after_loop_paths);
-        _flow.maybe_moved.insert(
-            frame.continue_facts.maybe_moved.begin(), frame.continue_facts.maybe_moved.end());
-        _flow.maybe_moved.insert(
-            frame.break_facts.maybe_moved.begin(), frame.break_facts.maybe_moved.end());
-
-        for (const auto &[decl, paths] : frame.continue_facts.maybe_moved_paths) {
-            _flow.maybe_moved_paths[decl].insert(paths.begin(), paths.end());
-        }
-
-        for (const auto &[decl, paths] : frame.break_facts.maybe_moved_paths) {
-            _flow.maybe_moved_paths[decl].insert(paths.begin(), paths.end());
-        }
-
-        _flow.initialized.insert(
-            frame.continue_facts.initialized.begin(), frame.continue_facts.initialized.end());
-        _flow.initialized.insert(
-            frame.break_facts.initialized.begin(), frame.break_facts.initialized.end());
     }
 }
 
-VarDeclNode &OwnershipPass::make_temporary(ExprNode *init, const TokenReference &site, const char *prefix)
+void OwnershipPass::refuse_fills_in_loop(
+    const StorageState &entered,
+    const StorageState &left,
+    const std::unordered_set<const VarDeclNode *> &outer
+)
+{
+    for (const VarDeclNode *decl : entered.touched()) {
+        for (const StorageState::Path &path : entered.gone(decl)) {
+            if (left.is_gone(decl, path) || !needs_destruction(type_at_path(decl->type(), path))
+                || !is_judged_in_loop(decl, path, outer)) {
+                continue;
+            }
+
+            _collector.collect_issue<Issue::ConditionalMove>(
+                code_ref_for(move_site(decl, path)), fmt::format(
+                    "'{}' owns a resource, was moved out of before a loop and gets a new value inside it, so "
+                    "from the second round on nothing would destroy the one before. Give it the new value "
+                    "before the loop, or move it on at the end of every round.",
+                    place_spelling(decl, path)
+                )
+            );
+        }
+    }
+}
+
+std::optional<OwnershipPass::Hole> OwnershipPass::hole_read(
+    const VarDeclNode *root,
+    const StorageState::Path &path
+) const
+{
+    // on the way into a field, what the others lost does not matter
+    const bool is_base = _place_base_depth > 0;
+
+    if (is_base ? _state.is_gone(root, path) : _state.has_hole(root, path)) {
+        return Hole::t_certain;
+    }
+
+    if (is_base ? _state.may_be_gone(root, path) : _state.may_have_hole(root, path)) {
+        return Hole::t_maybe;
+    }
+
+    return std::nullopt;
+}
+
+bool OwnershipPass::may_hold_early(const VarDeclNode &decl, ExprNode *init) const
+{
+    const ValueType type = decl.has_type() ? decl.type() : ValueType::make_unknown();
+
+    return needs_destruction(type) && !type.is_const() && ends_zeroes(type)
+        && (_named.count(&decl) > 0 || mentions(init, decl));
+}
+
+namespace
+{
+    // which element of a `T[N]` variable a place is in, or is a part of. none where it may be any of them
+    std::optional<uint64_t> element_of(ExprNode *place)
+    {
+        std::optional<uint64_t> element;
+
+        for (; place != nullptr; place = step_into_place(place)) {
+            if (place->get_node_type() == NodeType::n_expr_index) {
+                const auto &index = static_cast<const IndexExprNode &>(*place);
+                const ConstFoldResult at = index.element_call == nullptr && index.indices.size() == 1
+                    ? const_fold(index.indices[0])
+                    : ConstFoldResult{};
+
+                element = at.is_folded() ? std::optional<uint64_t>(at.bits) : std::nullopt;
+            }
+        }
+
+        return element;
+    }
+}
+
+void OwnershipPass::note_written(ExprNode *address)
+{
+    const VarDeclNode *array = address != nullptr ? place_root_of(address) : nullptr;
+
+    if (array != nullptr && array->has_type() && array->type().is_inline_array()) {
+        _written_elements[array].insert(element_of(address));
+    }
+}
+
+bool OwnershipPass::fills_a_written_element(const AssignNode &fill) const
+{
+    const VarDeclNode *array = place_root_of(fill.target);
+    const auto written = _written_elements.find(array);
+
+    if (written == _written_elements.end() || !ends_zeroes(array->type())) {
+        return false;
+    }
+
+    const std::optional<uint64_t> element = element_of(fill.target);
+    return !element.has_value() || written->second.count(element) > 0 || written->second.count(std::nullopt) > 0;
+}
+
+void OwnershipPass::note_lent(ExprNode &call)
+{
+    const std::vector<ExprNode *> &arguments = *call_arguments_of(call);
+
+    for (size_t i = 0; i < arguments.size(); i++) {
+        const ValueType wanted = called_parameter_type(call, i);
+
+        if (wanted.is_pointer() && !wanted.pointee().is_const()) {
+            note_written(arguments[i]);
+        }
+    }
+}
+
+ExprNode *OwnershipPass::end_what_was_put(VarDeclNode &decl, ExprNode *init)
+{
+    VarDeclNode &made = make_temporary(init, decl.token_varname);
+    ExprNode *answer = make_place(&made, {});
+    answer->hands_over = true;
+
+    auto &bind = _current_module->nodes.emplace_back<TemporaryBindExprNode>(answer, decl.token_varname);
+    std::vector<std::string> path;
+
+    bind.temporaries.push_back(&made);
+    emit_drop(&decl, path, decl.type(), bind.statements);
+    return &bind;
+}
+
+VarDeclNode &OwnershipPass::make_temporary(
+    ExprNode *init,
+    const TokenReference &site,
+    const char *prefix,
+    const ValueType *type
+)
 {
     assert_region_accepts_mutation(_current_function, _current_file);
 
@@ -1475,7 +1945,18 @@ VarDeclNode &OwnershipPass::make_temporary(ExprNode *init, const TokenReference 
     const TokenReference name_token =
         virtual_token(fmt::format("$__{}{}", prefix, ++_temporary_count), Token::Type::t_varname, site);
 
-    auto &type_node = _current_module->nodes.emplace_back<TypeNode>(init->result_type());
+    ValueType made = type != nullptr ? *type : init->result_type();
+
+    // a copy planted a moment ago still names the template's constructor. it makes what it copies
+    if (contains_type_param(made) && init->get_node_type() == NodeType::n_expr_call) {
+        const auto &call = static_cast<const FunctionCallExprNode &>(*init);
+
+        if (call.decl != nullptr && is_copy_function(call.decl) && call.arguments.size() == 1) {
+            made = ValueType::make_mutable(value_type_of(call.arguments[0]->result_type()));
+        }
+    }
+
+    auto &type_node = _current_module->nodes.emplace_back<TypeNode>(made);
     auto &decl = _current_module->nodes.emplace_back<VarDeclNode>(name_token, &type_node);
 
     // no retain: the value is a non-place, so it is already the one reference nobody else holds -
@@ -1540,6 +2021,12 @@ void OwnershipPass::bind_indexed_target(AssignNode &assign)
                 break;
             }
 
+            // a field behind a static, which no path from a variable leads to
+            case NodeType::n_expr_static_property:
+                bind = place != assign.target;
+                place = nullptr;
+                break;
+
             case NodeType::n_expr_call:
                 // `$t->link(0)->original = …`: a T& the call returned. bind the address once
                 // so teardown and the store do not evaluate `link(0)` twice
@@ -1562,7 +2049,10 @@ void OwnershipPass::bind_indexed_target(AssignNode &assign)
 
     auto &addr = _current_module->nodes.emplace_back<AddrOfExprNode>(assign.target);
     VarDeclNode &decl = make_temporary(
-        &addr, location_of_expression(assign.target), "elem");
+        &addr,
+        location_of_expression(assign.target),
+        "elem"
+    );
 
     assign.target_bind = &decl;
     assign.target = &local_place(*_current_module, decl);
@@ -1613,6 +2103,9 @@ PendingEdge OwnershipPass::pending_edge(ExprNode *owner) const
 
         case NodeType::n_member_access:
             return {nullptr, &static_cast<MemberAccessNode *>(owner)->get_base_node(), owner};
+
+        case NodeType::n_expr_index:
+            return {&static_cast<IndexExprNode *>(owner)->base, nullptr, owner};
 
         // **the one call that registers, and it registers its argument.** unlike the three above, the
         // owner is not asking for an address - it is asking for something to *own* the value it printed,
@@ -1697,7 +2190,13 @@ std::string OwnershipPass::describe_pending(ExprNode *owner) const
     // other way round every kind added later falls into the member arm and is cast to something it is not
     if (owner->get_node_type() == NodeType::n_member_access) {
         return fmt::format(
-            "its member '{}'", static_cast<MemberAccessNode *>(owner)->get_member_name().value());
+            "its member '{}'",
+            static_cast<MemberAccessNode *>(owner)->get_member_name().value()
+        );
+    }
+
+    if (owner->get_node_type() == NodeType::n_expr_index) {
+        return "an element of it";
     }
 
     return "it";
@@ -1745,8 +2244,13 @@ ExprNode *OwnershipPass::bind_pending_temporaries(
         : std::nullopt;
     const bool elide = chain.has_value() && chain_root_is_pending(*chain);
 
+    // a borrow a call answers is loaded or retained at a value edge, before anything ends
+    const ExprNode *read = value->get_node_type() == NodeType::n_expr_retain
+        ? static_cast<RetainExprNode *>(value)->operand
+        : value;
+
     if (kept == MaterializationScope::BoundValue::t_kept && value->result_type().is_pointer()
-        && !elide) {
+        && !elide && !(is_call_expression(*read) && read_peels_pointer(*read))) {
         refuse_pending_temporaries(mark, "the pointer in", "would be an address into a value destroyed at the end of this statement");
         return value;
     }
@@ -1766,7 +2270,9 @@ ExprNode *OwnershipPass::bind_pending_temporaries(
     // destructor at all. the drop is `request_storage_at` on the comparison operand, which this
     // flush then wraps around the `==` so the handle dies after the icmp, not a retain of it
     auto &bind = _current_module->nodes.emplace_back<TemporaryBindExprNode>(
-        value, location_of_expression(_pending_temporaries[mark].owner));
+        value,
+        location_of_expression(_pending_temporaries[mark].owner)
+    );
 
     // recording order *is* binding order: the walk reaches an inner request first, and an inner
     // temporary holds the storage the outer one reads through, so it has to exist first
@@ -1785,10 +2291,16 @@ ExprNode *OwnershipPass::bind_pending_temporaries(
         // **and the operand becomes a place**, which is the whole of what codegen needed: it is a
         // varref now, so gen_member_lvalue addresses it through the arm a named local uses and `&`
         // takes the address of an alloca. no codegen arm had to learn that temporaries exist
+        const bool is_the_value = edge.get() == value;
         edge.set(make_place(&temp, {}));
+
+        // the value being read was itself what nobody owned
+        if (is_the_value) {
+            bind.body = edge.get();
+        }
     }
 
-    // the skip below is local to this bind. do not put `$__tempN` in `_flow.moved`:
+    // the skip below is local to this bind. do not put `$__tempN` in `_state`:
     // it is not a frame local, and an outer `if` would report ConditionalMove
     // against an arm that never declared it (libhttp `parseHeaderBlock()->unwrap()`)
 
@@ -1843,7 +2355,24 @@ void OwnershipPass::refuse_pending_temporaries(size_t mark, const char *action, 
 
 std::optional<BorrowChain> OwnershipPass::movable_borrow_chain(ExprNode *expr) const
 {
-    const std::optional<BorrowChain> chain = borrow_chain_of(expr);
+    std::optional<BorrowChain> chain = borrow_chain_of(expr);
+
+    // through the addresses that were seated on the way
+    while (chain.has_value() && chain->root != nullptr) {
+        const VarDeclNode *seat = place_root_of(chain->root);
+
+        if (seat == nullptr || !seat->type().is_pointer() || std::find(_seated.begin(), _seated.end(), seat) == _seated.end()) {
+            break;
+        }
+
+        std::optional<BorrowChain> before = borrow_chain_of(seat->init_expr);
+
+        if (before.has_value()) {
+            before->path.insert(before->path.end(), chain->path.begin(), chain->path.end());
+        }
+
+        chain = std::move(before);
+    }
 
     if (!chain.has_value() || chain->root == nullptr) {
         return std::nullopt;
@@ -1868,7 +2397,7 @@ bool OwnershipPass::chain_root_is_pending(const BorrowChain &chain) const
         }
     }
 
-    return false;
+    return std::find(_seated.begin(), _seated.end(), place_root_of(chain.root)) != _seated.end();
 }
 
 bool OwnershipPass::elides_dying_borrow(ExprNode *expr) const
@@ -1895,7 +2424,7 @@ bool OwnershipPass::elides_guard_hoist_payload(ExprNode *expr, const VarDeclNode
 void OwnershipPass::report_conditional_move(
     const VarDeclNode *decl,
     const std::string &remedy,
-    const FlowFacts::MemberPath &path
+    const StorageState::Path &path
 )
 {
     // the chapter's rule - "an `if` that moves on one side and not the other leaves the variable
@@ -1907,7 +2436,11 @@ void OwnershipPass::report_conditional_move(
     // and no part of the chapter. so a conditional move of an *owning* value is rejected rather than
     // silently leaked. a value that owns nothing is unaffected: there is no drop to decide about, so
     // the merge rule stands on its own
-    if (!decl->has_type() || !needs_destruction(decl->type())) {
+    const bool of_receiver = decl == borrowed_receiver();
+    const ValueType judged = of_receiver ? type_at_path(decl->type(), path)
+        : decl->has_type() ? decl->type() : ValueType::make_unknown();
+
+    if (!needs_destruction(judged) || (of_receiver && !_refused_receiver_paths.insert(path).second)) {
         return;
     }
 
@@ -1918,7 +2451,7 @@ void OwnershipPass::report_conditional_move(
     }
 
     _collector.collect_issue<Issue::ConditionalMove>(
-        code_ref_for(decl->token_varname), fmt::format(
+        code_ref_for(move_site(decl, path)), fmt::format(
             "'{}' owns a resource and is moved out of on only one branch, so nothing would destroy it "
             "on the other. {}",
             place_spelling(decl, path),
@@ -1929,8 +2462,145 @@ void OwnershipPass::report_conditional_move(
 
 ExprNode *OwnershipPass::walk_value_edge(ExprNode *expr, MaterializationScope::BoundValue kept)
 {
-    MaterializationScope scope(*this, kept);
-    return scope.close(walk_expression(expr));
+    return walk_seated(expr, false, [&](ExprNode *walked) {
+        MaterializationScope scope(*this, kept);
+        return scope.close(walk_expression(walked));
+    });
+}
+
+OperandSeats OwnershipPass::operand_seats()
+{
+    return OperandSeats(OperandSeats::Context{
+        _current_module->nodes,
+        _pieces.stored(),
+        _collector.core_types,
+        _collector.type_registry,
+        [this]() -> const BorrowFlow & { return borrow_flow(); },
+        [this](ExprNode &init, const ValueType &type) -> VarDeclNode & {
+            return make_temporary(&init, location_of_expression(&init), "temp", &type);
+        },
+        [this](const Handover &taken) { refuse_move_beside_borrow(taken); },
+        [this](ExprNode &place) {
+            _collector.collect_issue<Issue::LostOperand>(
+                code_ref_for(location_of_expression(&place)),
+                "what stands behind this runs code that may move or end what it names, and it cannot be looked up again. "
+                "put what runs into a variable ahead of the statement"
+            );
+        },
+        _handover_reads,
+        _waiting_seats,
+        _may_leave,
+    });
+}
+
+std::vector<VarDeclNode *> OwnershipPass::walk_seats(const std::vector<Seat> &seats)
+{
+    std::vector<VarDeclNode *> decls;
+
+    const auto own = [&](VarDeclNode &decl) {
+        decls.push_back(&decl);
+        _seated.push_back(&decl);
+        _hoisted_seats.push_back(&decl);
+
+        if (_borrow_flow.has_value()) {
+            decl.accept(*_borrow_flow);
+        }
+
+        if (needs_destruction(decl.type())) {
+            _frames.back().locals.push_back(&decl);
+        }
+    };
+
+    for (const Seat &seat : seats) {
+        VarDeclNode &decl = *seat.decl;
+
+        if (seat.is_edge) {
+            decl.init_expr = resolve_value_arrival(decl.init_expr, decl.type(), nullptr, seat.destination);
+            own(decl);
+            continue;
+        }
+
+        const size_t mark = _pending_temporaries.size();
+
+        if (decl.type().is_pointer() && !decl.type().pointee().is_const()) {
+            note_written(decl.init_expr);
+        }
+
+        decl.init_expr = seat.is_walked
+            ? walk_expression(decl.init_expr)
+            : arrive_value(decl.init_expr, decl.type(), nullptr, seat.destination);
+
+        // what it is made of is there for as long as it is
+        for (size_t i = mark; i < _pending_temporaries.size(); i++) {
+            const PendingEdge &edge = _pending_temporaries[i];
+            const bool is_the_value = edge.get() == decl.init_expr;
+            VarDeclNode &made = make_temporary(edge.get(), location_of_expression(edge.owner));
+
+            edge.set(make_place(&made, {}));
+
+            if (is_the_value) {
+                decl.init_expr = edge.get();
+            }
+
+            own(made);
+        }
+
+        _pending_temporaries.resize(mark);
+        own(decl);
+    }
+
+    return decls;
+}
+
+template<typename Walk>
+ExprNode *OwnershipPass::walk_seated(ExprNode *expr, bool plants, Walk &&walk)
+{
+    const std::vector<Seat> seats = operand_seats().plan(expr);
+
+    if (seats.empty()) {
+        return walk(expr);
+    }
+
+    const size_t outside = _seated.size();
+    const std::vector<VarDeclNode *> decls = walk_seats(seats);
+
+    expr = walk(expr);
+    _seated.resize(outside);
+
+    if (plants) {
+        for (VarDeclNode *decl : decls) {
+            _planted_before.push_back(make_ref(decl));
+        }
+
+        return expr;
+    }
+
+    auto &bind = _current_module->nodes.emplace_back<TemporaryBindExprNode>(expr, location_of_expression(expr));
+    bind.temporaries = decls;
+
+    end_temporaries(bind);
+    return &bind;
+}
+
+void OwnershipPass::end_temporaries(TemporaryBindExprNode &bind)
+{
+    for (size_t i = bind.temporaries.size(); i-- > 0;) {
+        VarDeclNode *temp = bind.temporaries[i];
+
+        if (!_state.is_gone(temp) && needs_destruction(temp->type())) {
+            std::vector<std::string> path;
+            emit_remaining_drops(temp, path, temp->type(), bind.teardown);
+        }
+    }
+
+    // they are this expression's, not the frame's
+    std::erase_if(_frames.back().locals, [&](const VarDeclNode *local) {
+        return std::find(bind.temporaries.begin(), bind.temporaries.end(), local) != bind.temporaries.end();
+    });
+
+    for (const VarDeclNode *temp : bind.temporaries) {
+        _state.forget(temp);
+    }
 }
 
 void OwnershipPass::mark_bytewise_copy(ExprNode *expr)
@@ -1940,10 +2610,168 @@ void OwnershipPass::mark_bytewise_copy(ExprNode *expr)
     }
 }
 
+void OwnershipPass::refuse_move_beside_borrow(const Handover &taken)
+{
+    MemberPath path;
+
+    for (const Projection &step : taken.place.projections) {
+        path.push_back(step.field);
+    }
+
+    // a field that may not go at all says so, whatever stands beside it
+    if (const auto refusal = field_move_refusal(taken.place.root, path, method_this_of(_current_function))) {
+        _collector.collect_issue<Issue::PartialMove>(code_ref_for(taken.at), *refusal);
+        return;
+    }
+
+    _collector.collect_issue<Issue::PartialMove>(
+        code_ref_for(taken.at),
+        fmt::format(
+            "'mv' cannot hand '{}' over where a part of it is being written or lent - the borrow would be left "
+            "naming what the move took",
+            taken.place.root->name_full()
+        ),
+        path.empty() ? "" : fmt::format(
+            "move '{}' into a variable, give the field a new value, and then make the call.",
+            place_spelling(taken.place.root, path)
+        )
+    );
+}
+
+void OwnershipPass::refuse_gone(Node &piece)
+{
+    if (const Handover *gone = _pieces.has_gone() ? _pieces.gone_beside(piece, borrow_flow()) : nullptr) {
+        refuse_move_beside_borrow(*gone);
+    }
+}
+
+NodeReference OwnershipPass::walk_piece(const NodeReference &piece)
+{
+    if (!piece.has()) {
+        return piece;
+    }
+
+    // a `mv` is no more once it was walked
+    refuse_gone(*piece.node());
+    StatementPieces after = _pieces;
+    after.note(*piece.node());
+
+    const NodeReference kept = walk_statement(piece);
+    _pieces = std::move(after);
+    return kept;
+}
+
+NodeReference OwnershipPass::walk_last_piece(const NodeReference &statement)
+{
+    if (_pieces.has_gone() && statement.has()) {
+        refuse_gone(*statement.node());
+        _pieces.next_statement();
+    }
+
+    return walk_statement(statement);
+}
+
+const BorrowFlow &OwnershipPass::borrow_flow()
+{
+    if (!_borrow_flow.has_value()) {
+        _borrow_flow.emplace();
+
+        if (_current_function != nullptr) {
+            for (const VarDeclNode *arg : _current_function->args) {
+                _borrow_flow->seed(arg);
+            }
+        }
+
+        if (_current_body != nullptr) {
+            _current_body->accept(*_borrow_flow);
+        }
+
+        for (VarDeclNode *seat : _hoisted_seats) {
+            seat->accept(*_borrow_flow);
+        }
+    }
+
+    return *_borrow_flow;
+}
+
+void OwnershipPass::refuse_place_beside(ExprNode &place, const std::vector<Handover> &taken, const Node &around)
+{
+    for (const Handover &one : taken) {
+        if (!BesideMove(borrow_flow(), around).outlives(place, one, false)) {
+            refuse_move_beside_borrow(one);
+            return;
+        }
+    }
+}
+
+void OwnershipPass::read_operand(ExprNode *&operand)
+{
+    operand = walk_expression(operand);
+
+    if (operand != nullptr && value_is_unowned(*operand)) {
+        request_storage_at(&operand);
+    }
+}
+
+void OwnershipPass::read_comparand(ExprNode *&operand, bool last)
+{
+    if (operand == nullptr || !moves_an_owner(value_result_type(*operand))) {
+        operand = walk_value_edge(operand);
+        return;
+    }
+
+    if (!last) {
+        read_operand(operand);
+        return;
+    }
+
+    operand = walk_seated(operand, false, [this](ExprNode *compared) {
+        MaterializationScope scope(*this, MaterializationScope::BoundValue::t_discarded);
+        read_operand(compared);
+        return scope.close(compared);
+    });
+}
+
+ExprNode *OwnershipPass::take_optional(ExprNode *operand, ValueDestination destination)
+{
+    const ValueType held = operand != nullptr
+        ? ValueType::make_mutable(borrow_target_of(operand->result_type()))
+        : ValueType::make_unknown();
+
+    if (destination == ValueDestination::t_guarded) {
+        return resolve_value_arrival(operand, held, nullptr, destination);
+    }
+
+    // a payload that owns nothing may be a window into the holder, which the enclosing edge outlives
+    return moves_an_owner(held) ? arrive_value(operand, held, nullptr, destination) : walk_expression(operand);
+}
+
+bool OwnershipPass::hands_one_over(const MatchExprNode &match) const
+{
+    return std::any_of(match.arms.begin(), match.arms.end(), [&](const MatchExprNode::Arm &arm) {
+        const ExprNode *value = strip_implicit_casts(arm.value);
+
+        return value != nullptr && (value->get_node_type() == NodeType::n_expr_match
+            ? hands_one_over(static_cast<const MatchExprNode &>(*value))
+            : _handover_reads.count(value) > 0);
+    });
+}
+
 ExprNode *OwnershipPass::arrive_computed_place(ExprNode *expr)
 {
     if (expr == nullptr) {
         return nullptr;
+    }
+
+    // one arm goes where the match does and another is copied, so each arrives on its own
+    if (expr->get_node_type() == NodeType::n_expr_match) {
+        auto &match = static_cast<MatchExprNode &>(*expr);
+
+        if (match.yields_a_place && hands_one_over(match) && copy_needs_constructor(ValueType::make_mutable(value_result_type(match)))) {
+            match.result = ValueType::make_mutable(value_result_type(match));
+            match.yields_a_place = false;
+            return walk_value_edge(expr);
+        }
     }
 
     // t_materializable form, so arrive_value of it never inserts the copy. hang the
@@ -1968,10 +2796,54 @@ ExprNode *OwnershipPass::arrive_computed_place(ExprNode *expr)
     return walk_value_edge(expr);
 }
 
+namespace
+{
+    // what goes on from one place to the next, and does nothing with the whole of the one it starts at
+    bool is_step_of_a_place(NodeType kind)
+    {
+        switch (kind) {
+            case NodeType::n_varref:
+            case NodeType::n_expr_static_property:
+            case NodeType::n_member_access:
+            case NodeType::n_expr_index:
+            case NodeType::n_expr_deref:
+            case NodeType::n_expr_peel:
+            case NodeType::n_expr_addrof:
+            case NodeType::n_type_cast:
+            case NodeType::n_expr_optional_chain:
+            case NodeType::n_expr_chain_base:
+                return true;
+
+            default:
+                return false;
+        }
+    }
+}
+
 ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
 {
     if (expr == nullptr) {
         return nullptr;
+    }
+
+    if (_place_base_depth > 0 && !is_step_of_a_place(expr->get_node_type())) {
+        const size_t outside = std::exchange(_place_base_depth, 0);
+        ExprNode *walked = walk_expression(expr);
+        _place_base_depth = outside;
+        return walked;
+    }
+
+    // several questions may start at one marker, and there is nothing in it to walk
+    if (expr->get_node_type() == NodeType::n_expr_chain_base) {
+        return expr;
+    }
+
+    // what an operand owns is ended, moved or put in a slot by the walk, so a second one does it twice
+    if (!expr->ownership_walk.is_first()) {
+        throw Compiler::InternalCompilerException(fmt::format(
+            "the ownership pass walked one expression twice: {}",
+            expr->node_description()
+        ));
     }
 
     switch (expr->get_node_type()) {
@@ -1996,13 +2868,10 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 break;
             }
 
-            const bool wholly = _flow.moved.count(decl) > 0;
-            const bool partial_whole =
-                _place_base_depth == 0
-                && (_flow.path_moved(decl, {}) || _flow.path_maybe_moved(decl, {}));
+            _named.insert(decl);
 
-            if (wholly || partial_whole) {
-                const bool maybe = _flow.path_maybe_moved(decl, {});
+            if (const auto hole = hole_read(decl, {})) {
+                const bool maybe = *hole == Hole::t_maybe;
 
                 _collector.collect_issue<Issue::UseAfterMove>(
                     code_ref_for(location_of_expression(expr)), fmt::format(
@@ -2024,7 +2893,8 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
             _collector.collect_issue<Issue::GenericError>(
                 code_ref_for(move->token_move),
                 "'mv' needs somewhere to move the value to - use it on the whole right-hand side of "
-                "an assignment, a call argument, or a return");
+                "an assignment, a call argument, or a return"
+            );
             move->operand = walk_value_edge(move->operand);
             break;
         }
@@ -2050,7 +2920,7 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
             // a move inside one is the same leak `||` already refuses: the tree says the value was
             // moved, emission disagrees
             const bool assert_condition = arguments_may_not_run(*call);
-            const FlowFacts before_assert = _flow;
+            const StorageState before_assert = _state;
 
             for (size_t i = 0; i < call->arguments.size(); i++) {
                 const VarDeclNode *param = nullptr;
@@ -2071,53 +2941,37 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                     wanted = echo_printed_type_of(call->arguments[i]->result_type());
                 }
 
-                call->arguments[i] = resolve_value_arrival(call->arguments[i], wanted, param, ValueDestination::t_argument);
+                const auto arrive = [&](ExprNode *argument) {
+                    return resolve_value_arrival(argument, wanted, param, ValueDestination::t_argument);
+                };
+
+                call->arguments[i] = assert_condition && wanted == ValueType(ValueTypePrimitive::t_bool)
+                    ? walk_ended_operand(call->arguments[i], arrive)
+                    : arrive(call->arguments[i]);
             }
 
-            if (call->decl != nullptr
-                && !call->decl->receiver_consumed_paths.empty()
-                && !call->arguments.empty()
-                && !(call->decl->has_receiver() && !call->decl->args.empty()
-                    && call->decl->args[0] != nullptr && call->decl->args[0]->takes_ownership)) {
-                std::vector<std::string> base_path;
-                VarDeclNode *root = member_path_of(call->arguments[0], base_path);
-
-                for (const auto &extra : call->decl->receiver_consumed_paths) {
-                    std::vector<std::string> path = base_path;
-                    path.insert(path.end(), extra.begin(), extra.end());
-
-                    if (root == nullptr) {
-                        continue;
-                    }
-
-                    if (const auto refusal = field_move_refusal(root, path, nullptr)) {
-                        _collector.collect_issue<Issue::PartialMove>(
-                            code_ref_for(location_of_expression(call->arguments[0])),
-                            *refusal);
-                        continue;
-                    }
-
-                    _flow.mark_moved(root, path);
-                }
-            }
+            note_lent(*call);
+            consume_receiver_paths(*call);
 
             if (assert_condition) {
                 std::unordered_set<const VarDeclNode *> temps_moved;
 
-                for (const VarDeclNode *decl : _flow.moved) {
-                    if (decl->statement_temp && before_assert.moved.count(decl) == 0) {
+                for (const VarDeclNode *decl : _state.touched()) {
+                    if (decl->statement_temp && _state.is_gone(decl) && !before_assert.is_gone(decl)) {
                         temps_moved.insert(decl);
                     }
                 }
 
-                std::vector<FlowFacts> joining;
+                std::vector<StorageState> joining;
                 joining.push_back(before_assert);
-                joining.push_back(std::move(_flow));
+                joining.push_back(std::move(_state));
                 const std::optional<BuiltinKind> kind = builtin_kind_of(call->decl);
 
                 const char *remedy = "Move it before the 'assert', whose condition does not run in a release build.";
                 if (kind == BuiltinKind::t_law_decreases) {
                     remedy = "Move it before the 'law::decreases', whose measure never runs.";
+                } else if (kind == BuiltinKind::t_law_shows) {
+                    remedy = "Move it before the 'law::shows', whose condition never runs.";
                 } else if (kind == BuiltinKind::t_law_invariant) {
                     remedy = "Move it before the 'law::invariant', whose condition does not run in a release build.";
                 }
@@ -2128,8 +2982,7 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 // drop it after the callee already took it. TemporaryBind children of the
                 // assert never reach here
                 for (const VarDeclNode *decl : temps_moved) {
-                    _flow.moved.insert(decl);
-                    _flow.maybe_moved.erase(decl);
+                    _state.hand_over(decl);
                 }
             }
 
@@ -2144,7 +2997,7 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
             // print, and the scope that does is the statement's own value edge. binding here would tear it
             // down before the write it was built for
             if (is_print_call(*call) && !call->arguments.empty() && call->arguments[0] != nullptr
-                && !is_place_expression(*call->arguments[0])
+                && (!is_place_expression(*call->arguments[0]) || call->arguments[0]->hands_over)
                 && needs_destruction(call->arguments[0]->result_type())) {
                 request_storage_for(expr);
             }
@@ -2162,7 +3015,7 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
         {
             auto *call = static_cast<IndirectCallExprNode *>(expr);
 
-            call->callee = walk_expression(call->callee);
+            read_operand(call->callee);
 
             const ValueType callee_type = call->callee_type();
             const CallableSignature *signature =
@@ -2178,8 +3031,14 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 // no VarDeclNode: an indirect call has no declaration, so the `mv` annotation a
                 // parameter can carry is not a question this site can ask
                 call->arguments[i] = resolve_value_arrival(
-                    call->arguments[i], wanted, nullptr, ValueDestination::t_argument);
+                    call->arguments[i],
+                    wanted,
+                    nullptr,
+                    ValueDestination::t_argument
+                );
             }
+
+            note_lent(*call);
 
             break;
         }
@@ -2187,28 +3046,19 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
         case NodeType::n_expr_binary:
         {
             auto *bin = static_cast<BinaryExprNode *>(expr);
-            bin->lhs = walk_value_edge(bin->lhs);
+            read_comparand(bin->lhs, false);
 
             const Token::Type op = bin->op_node->op->type;
 
             if (binary_skips_rhs(op)) {
                 bin->rhs = walk_skippable_operand(bin->rhs, bin->op_node->token_literal.value(), [this](ExprNode *rhs) {
-                    return walk_value_edge(rhs);
+                    return walk_ended_operand(rhs, [this](ExprNode *skipped) {
+                        return walk_value_edge(skipped);
+                    });
                 });
             }
             else {
-                bin->rhs = walk_value_edge(bin->rhs);
-            }
-
-            // the enclosing value edge binds around the `==`, so the handle lives through the
-            // icmp and dies after it. wrapping the operand itself would `t_return` a retain of
-            // the temp and leak that copy
-            if (read_drops_a_temporary(bin->lhs)) {
-                request_storage_at(&bin->lhs);
-            }
-
-            if (read_drops_a_temporary(bin->rhs)) {
-                request_storage_at(&bin->rhs);
+                read_comparand(bin->rhs, true);
             }
 
             break;
@@ -2217,14 +3067,7 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
         case NodeType::n_expr_unary:
         {
             auto *un = static_cast<UnaryExprNode *>(expr);
-            un->expr = walk_value_edge(un->expr);
-
-            // `!find()` is the same presence test `$x == null` is, and the same drop
-            if (un->token_operator.type() == Token::Type::t_exclamation
-                && read_drops_a_temporary(un->expr)) {
-                request_storage_at(&un->expr);
-            }
-
+            read_comparand(un->expr, false);
             break;
         }
 
@@ -2275,12 +3118,23 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
         {
             auto *index_expr = static_cast<IndexExprNode *>(expr);
 
+            for (ExprNode *index : index_expr->element_call == nullptr ? index_expr->indices : std::vector<ExprNode *>{}) {
+                refuse_place_beside(*index_expr->base, handovers_in(index, &_pieces.stored()), *index_expr);
+            }
+
             // element_call is not reseated, and its type is why: it holds a *call*, and the only
             // replacement this walk performs wraps a member access. so there is nothing it could
             // become that would not also be a type error here
             walk_expression(index_expr->element_call);
 
             index_expr->base = walk_expression(index_expr->base);
+
+            // an element of a `T[N]` a call answered, the member arm's case
+            if (index_expr->element_call == nullptr && index_expr->base != nullptr
+                && inline_array_base_needs_storage(*index_expr->base)) {
+                request_storage_for(index_expr);
+            }
+
             for (auto *&index : index_expr->indices) {
                 index = walk_value_edge(index);
             }
@@ -2290,7 +3144,24 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
         case NodeType::n_type_cast:
         {
             auto *cast = static_cast<TypeCastNode *>(expr);
-            // a cast is transparent for storage: the operand's requests belong to the enclosing
+
+            // a written cast answers an owner of its own. one that may miss retains on the hit
+            if (!cast->is_implcit && moves_an_owner(cast->result_type())) {
+                if (!explicit_cast_copies_source(*cast)) {
+                    read_operand(cast->expr);
+                    break;
+                }
+
+                cast->expr = arrive_value(
+                    cast->expr,
+                    ValueType::make_mutable(value_result_type(*cast->expr)),
+                    nullptr,
+                    ValueDestination::t_cast
+                );
+                break;
+            }
+
+            // any other is transparent for storage: the operand's requests belong to the enclosing
             // value edge. binding here around a residual `T&` wrap refused the slot the argument
             // `&` had just requested, and TypeChecker reported argument_fit and this pass disagreeing
             cast->expr = walk_expression(cast->expr);
@@ -2304,7 +3175,7 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
         case NodeType::n_expr_instanceof:
         {
             auto *instance_of = static_cast<InstanceOfExprNode *>(expr);
-            instance_of->operand = walk_value_edge(instance_of->operand);
+            read_operand(instance_of->operand);
             break;
         }
 
@@ -2321,28 +3192,15 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
         case NodeType::n_expr_strong:
         {
             auto *strong = static_cast<StrongExprNode *>(expr);
-            strong->operand = walk_value_edge(strong->operand);
+            read_operand(strong->operand);
             break;
         }
 
-        // the two forms that read through a nullable. both branch on a value they may have *upgraded* on
-        // the way in - `AST::optional_operand_of` wraps a `weak<T>` operand in a `strong(...)` - and an
-        // upgrade is a retain. so the operand is given storage and dropped at the end of the statement,
-        // through exactly the machinery a class-returning call's result goes through
-        //
-        // gated on needing destruction, so the overwhelmingly common case - a nullable that was already
-        // a place, or a primitive - binds nothing at all and the tree is left as it was written
+        // the base is looked through and not kept: the result is what the continuation produced
         case NodeType::n_expr_optional_chain:
         {
             auto *chain = static_cast<OptionalChainExprNode *>(expr);
-            chain->base = walk_expression(chain->base);
-
-            // **unlike `??` below, the base is genuinely discarded**: a chain's result is what the
-            // *continuation* produced, so nothing downstream carries the base's reference. that is what
-            // makes a temporary the right answer here and the wrong one there
-            if (!is_place_expression(*chain->base) && needs_destruction(chain->base->result_type())) {
-                request_storage_for(expr);
-            }
+            read_operand(chain->base);
 
             // **a value edge, not a plain walk.** a nested `$a?->child()?->save()` has an inner
             // chain whose base is a call, and that call addresses the *outer* marker. binding
@@ -2353,52 +3211,22 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
             // the continuation is rooted at the marker, which stands for the base rather than
             // holding it - so it cannot ask for the base a second time. a place continuation
             // copies on the present path; a computed one is already an owner
-            chain->continuation = walk_skippable_operand(chain->continuation, "?->", [this](ExprNode *continuation) {
-                return arrive_computed_place(continuation);
-            });
+            const auto arrive = [this](ExprNode *continuation) { return arrive_computed_place(continuation); };
+
+            chain->continuation = chain->is_found_again
+                ? walk_found_again(*chain, arrive)
+                : walk_skippable_operand(chain->continuation, "?->", arrive);
             break;
         }
 
-        // **`??` registers nothing on a computed left side**, and that is not an omission. its result
-        // *is* that value on the path where it was there - an upgrade's retain, a call's payload - so
-        // binding the left as a temporary and dropping it would take back the reference the result
-        // carries, leaving two names on one object and a count of one
-        //
-        // **a place left side is the other case.** extractvalue of a `string?` local aliases `$a`'s
-        // payload, and arrive_value of the `??` itself cannot insert the copy: the node is not a
-        // place (`gen_lvalue` throws). the copy hangs off `present_value`, over the `__value` place
-        // for a tagged optional and over the handle for a flag one - GuardNode::bound_value's shape
-        // and for its reason. a payload that copies as bytes leaves the edge unset, so codegen
-        // unwraps exactly as it always did
+        // the left is kept on the path where it was there, so its payload is what the `??` hands over
         case NodeType::n_expr_null_coalesce:
         {
             auto *coalesce = static_cast<NullCoalesceExprNode *>(expr);
-            coalesce->lhs = walk_expression(coalesce->lhs);
+            coalesce->lhs = take_optional(coalesce->lhs, ValueDestination::t_coalesced);
             coalesce->rhs = walk_skippable_operand(coalesce->rhs, "??", [this](ExprNode *rhs) {
                 return arrive_computed_place(rhs);
             });
-
-            ExprNode *lhs = coalesce->lhs;
-
-            // a living place copies so extractvalue does not alias storage the local still
-            // owns. a member of a temporary is a place that dies with the statement: the
-            // copy's source was `$__temp1` after TemporaryBind of the base had ended
-            if (lhs != nullptr && is_place_expression(*lhs) && place_outlives_statement(lhs)) {
-                const ValueType payload = unwrapped_type_of(lhs->result_type());
-
-                if (copy_needs_constructor(payload)) {
-                    // a `const T?&` place is the optional behind the borrow. is_wrapped_optional
-                    // on the pointer level is false, so peel first or extractvalue aliases the
-                    // element's handle and both ends free it
-                    const ValueType through = borrow_target_of(lhs->result_type());
-                    ExprNode *source = through.is_wrapped_optional()
-                        ? optional_payload_place(lhs, coalesce->token)
-                        : lhs;
-
-                    coalesce->present_value = resolve_value_arrival(
-                        source, payload, nullptr, ValueDestination::t_declaration);
-                }
-            }
 
             break;
         }
@@ -2413,11 +3241,27 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 const ValueType type = temp->has_type() ? temp->type() : ValueType::make_unknown();
 
                 temp->init_expr = resolve_value_arrival(
-                    temp->init_expr, type, nullptr, ValueDestination::t_declaration);
+                    temp->init_expr,
+                    type,
+                    nullptr,
+                    ValueDestination::t_declaration
+                );
+
+                if (needs_destruction(type)) {
+                    _frames.back().locals.push_back(temp);
+                }
             }
 
+            // an interpolation's holes and a match arm's literals, one after the other
+            const StatementPieces outside = _pieces;
+            _pieces.next_statement();
+
             for (auto &stmt : bind->statements) {
-                stmt = walk_statement(stmt);
+                stmt = walk_piece(stmt);
+            }
+
+            if (bind->body != nullptr) {
+                refuse_gone(*bind->body);
             }
 
             // the bind is about to die, so its body hands the temp over the way a `return` does.
@@ -2428,7 +3272,11 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 : ValueType::make_unknown();
 
             bind->body = resolve_value_arrival(
-                bind->body, wanted, nullptr, ValueDestination::t_return);
+                bind->body,
+                wanted,
+                nullptr,
+                ValueDestination::t_return
+            );
 
             if (bind->teardown.empty()) {
                 const std::optional<BorrowChain> body_chain = movable_borrow_chain(bind->body);
@@ -2436,7 +3284,7 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 for (size_t i = bind->temporaries.size(); i-- > 0;) {
                     VarDeclNode *temp = bind->temporaries[i];
 
-                    if (_flow.moved.count(temp) > 0 || !needs_destruction(temp->type())) {
+                    if (_state.is_gone(temp) || !needs_destruction(temp->type())) {
                         continue;
                     }
 
@@ -2451,11 +3299,15 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                 }
             }
 
+            std::erase_if(_frames.back().locals, [&](const VarDeclNode *local) {
+                return std::find(bind->temporaries.begin(), bind->temporaries.end(), local) != bind->temporaries.end();
+            });
+
             for (VarDeclNode *temp : bind->temporaries) {
-                _flow.moved.erase(temp);
-                _flow.maybe_moved.erase(temp);
+                _state.forget(temp);
             }
 
+            _pieces = outside;
             break;
         }
 
@@ -2475,19 +3327,27 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
             auto *node = static_cast<MatchExprNode *>(expr);
 
             if (node->subject != nullptr) {
+                // what a match inside an expression reads is made in its turn, and each time
+                _subject_inside = _statement_match != node ? node->subject : nullptr;
                 walk_statement(make_ref(node->subject));
+
+                const auto &locals = _frames.back().locals;
+
+                if (_unsure > 0 && !locals.empty() && locals.back() == node->subject) {
+                    plant_made_flag(*node->subject);
+                }
             }
 
-            // **each arm starts from the pre-match `_flow`**, the same snapshot/restore an `if`
+            // **each arm starts from the pre-match `_state`**, the same snapshot/restore an `if`
             // uses. walking them against one shared set made `ok => consume(mv $x)` mark `$x`
             // moved before `error => use($x)` was walked, a false use-after-move on exclusive
             // arms. exclusive arms that each initialize an owning field once initialize it once.
             // arms that rejoin merge; arms that leave contribute nothing to the join
-            const auto before = _flow;
-            std::vector<FlowFacts> joining;
+            const StorageState before = _state;
+            std::vector<StorageState> joining;
 
             for (MatchExprNode::Arm &arm : node->arms) {
-                _flow = before;
+                _state = before;
 
                 ExitKind scope_exit = ExitKind::t_none;
 
@@ -2501,17 +3361,21 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
 
                 // mixed arms: the match is t_materializable, so each place arm copies here.
                 // all-place stays a walk - the match itself is the address
+                ++_unsure;
+
                 if (!node->yields_a_place) {
                     arm.value = arrive_computed_place(arm.value);
                 } else {
                     arm.value = walk_value_edge(arm.value);
                 }
 
+                --_unsure;
+
                 if (arm.value != nullptr && expression_never_returns(*arm.value)) {
                     continue;
                 }
 
-                joining.push_back(std::move(_flow));
+                joining.push_back(std::move(_state));
             }
 
             join_exclusive(before, std::move(joining));
@@ -2547,12 +3411,14 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
                         node->captured_values[i],
                         node->environment_type->get_property_type(i),
                         nullptr,
-                        ValueDestination::t_declaration);
+                        ValueDestination::t_declaration
+                    );
                 }
 
                 ensure_deinit(
                     ValueType::make_complex(node->environment_type),
-                    node->token);
+                    node->token
+                );
             }
 
             break;
@@ -2587,19 +3453,15 @@ ExprNode *OwnershipPass::walk_expression(ExprNode *expr)
 
             const bool filling = _fill_root == root && _fill_path == path;
 
-            if (!filling && root != nullptr && !path.empty()
-                && _flow.moved.count(root) == 0
-                && (_flow.path_moved(root, path) || _flow.path_maybe_moved(root, path))) {
-                bool inner_already = false;
+            if (!filling && root != nullptr && !path.empty()) {
+                const std::vector<std::string> holder(path.begin(), path.end() - 1);
 
-                if (path.size() > 1) {
-                    std::vector<std::string> prefix(path.begin(), path.end() - 1);
-                    inner_already = _flow.path_moved(root, prefix)
-                        || _flow.path_maybe_moved(root, prefix);
-                }
+                // what it lies in was refused on the way here
+                const bool is_known = _state.is_gone(root, holder) || _state.may_be_gone(root, holder);
+                const auto hole = is_known ? std::nullopt : hole_read(root, path);
 
-                if (!inner_already) {
-                    const bool maybe = !_flow.path_moved(root, path);
+                if (hole.has_value()) {
+                    const bool maybe = *hole == Hole::t_maybe;
 
                     _collector.collect_issue<Issue::UseAfterMove>(
                         code_ref_for(location_of_expression(expr)), fmt::format(
@@ -2648,6 +3510,19 @@ ExprNode *OwnershipPass::resolve_value_arrival(
         return arrive_value(expr, wanted, param, destination);
     }
 
+    return walk_seated(expr, wanted.is_pointer(), [&](ExprNode *arriving) {
+        return arrive_at_edge(arriving, wanted, param, destination);
+    });
+}
+
+ExprNode *OwnershipPass::arrive_at_edge(
+    ExprNode *expr,
+    const ValueType &wanted,
+    const VarDeclNode *param,
+    ValueDestination destination
+)
+{
+
     if (wanted.is_pointer()) {
         // **the same AddrOf CallResolver plants at an argument.** a T& declaration (and a T&
         // return) keeps an address past the statement, so a place that already answers a
@@ -2674,7 +3549,11 @@ ExprNode *OwnershipPass::resolve_value_arrival(
         const bool addressed = expr != nullptr && expr->get_node_type() == NodeType::n_expr_addrof;
         const size_t mark = _pending_temporaries.size();
 
-        MaterializationScope scope(*this, addressed ? "the address of" : "a borrow of", "would point into a value destroyed at the end of this statement");
+        MaterializationScope scope(
+            *this,
+            addressed ? "the address of" : "a borrow of",
+            "would point into a value destroyed at the end of this statement"
+        );
 
         ExprNode *arrived = arrive_value(expr, wanted, param, destination);
 
@@ -2749,7 +3628,8 @@ ExprNode *OwnershipPass::arrive_value(
             _collector.collect_issue<Issue::PartialMove>(
                 code_ref_for(move->token_move),
                 "'mv' can only move a whole variable - moving a field or an element out of a value "
-                "is not supported yet");
+                "is not supported yet"
+            );
         }
         else if (place.path.empty()
             && place.root->has_type()
@@ -2765,7 +3645,9 @@ ExprNode *OwnershipPass::arrive_value(
             );
         }
         else if (const auto refusal = field_move_refusal(
-            place.root, place.path, method_this_of(_current_function)
+            place.root,
+            place.path,
+            method_this_of(_current_function)
         )) {
             _collector.collect_issue<Issue::PartialMove>(
                 code_ref_for(move->token_move),
@@ -2776,7 +3658,12 @@ ExprNode *OwnershipPass::arrive_value(
             // the read happens before the move: `$b = mv $a` on an already-moved `$a` is a
             // use-after-move, not a second transfer
             move->operand = walk_expression(move->operand);
-            _flow.mark_moved(place.root, place.path);
+            move->operand->hands_over = true;
+            _state.hand_over(place.root, place.path);
+
+            if (place.root == borrowed_receiver()) {
+                _receiver_move_sites.emplace(place.path, move->token_move);
+            }
         }
 
         // the marker's whole job is done. from here the tree is the plain place expression, and
@@ -2809,6 +3696,22 @@ ExprNode *OwnershipPass::arrive_value(
         return walk_expression(expr);
     }
 
+    // `S(mv $l)` at a `T?`: the cast wraps what was moved, and the `mv` is still the whole argument
+    if (expr->get_node_type() == NodeType::n_type_cast) {
+        auto *cast = static_cast<TypeCastNode *>(expr);
+
+        if (cast->is_implcit && cast->expr != nullptr && cast->expr->get_node_type() == NodeType::n_expr_move) {
+            cast->expr = arrive_value(
+                cast->expr,
+                ValueType::make_mutable(value_result_type(*cast->expr)),
+                nullptr,
+                destination
+            );
+
+            return expr;
+        }
+    }
+
     // an implicit cast is transparent: copy the place inside it, as the operand's type. a cast is
     // t_materializable, so skipping this hands the value over with no retain
     if (TypeCastNode *cast = place_under_implicit_cast(*expr)) {
@@ -2817,8 +3720,11 @@ ExprNode *OwnershipPass::arrive_value(
         // skipped make_mutable on that path, so a const ptr<Handle> arrived as a different type
         // than every other copy in this function
         cast->expr = arrive_value(
-            cast->expr, ValueType::make_mutable(value_result_type(*cast->expr)),
-            nullptr, destination);
+            cast->expr,
+            ValueType::make_mutable(value_result_type(*cast->expr)),
+            nullptr,
+            destination
+        );
 
         return expr;
     }
@@ -2828,8 +3734,11 @@ ExprNode *OwnershipPass::arrive_value(
 
         if (explicit_cast_copies_source(*cast)) {
             cast->expr = arrive_value(
-                cast->expr, ValueType::make_mutable(value_result_type(*cast->expr)),
-                nullptr, destination);
+                cast->expr,
+                ValueType::make_mutable(value_result_type(*cast->expr)),
+                nullptr,
+                destination
+            );
 
             return expr;
         }
@@ -2846,7 +3755,15 @@ ExprNode *OwnershipPass::arrive_value(
     // `$p = Probe()->add(1)` and `return make()->unwrap()`: the T& names a compiler temp that dies
     // at the semicolon. skip the copy, do not mark moved here - bind_pending skips that temp's
     // teardown, and a `$__guardN` hoist is marked after its else arm has dropped the holder
-    if (!wanted.is_pointer() && elides_dying_borrow(expr)) {
+    if (!wanted.is_pointer() && destination != ValueDestination::t_coalesced
+        && destination != ValueDestination::t_cast && elides_dying_borrow(expr)) {
+        VarDeclNode *seat = place_root_of(movable_borrow_chain(expr)->root);
+
+        // plain bytes can be read again, as an index is where the base of a `?->` is found again
+        if (seat != nullptr && classify_copy(seat->type()) != CopyKind::t_bytes) {
+            _state.hand_over(seat);
+        }
+
         return expr;
     }
 
@@ -2862,11 +3779,13 @@ ExprNode *OwnershipPass::arrive_value(
         if (!whole) {
             _collector.collect_issue<Issue::PartialMove>(
                 code_ref_for(location_of_expression(expr)),
-                "'mv $this' can only consume a whole owned local");
+                "'mv $this' can only consume a whole owned local"
+            );
             return expr;
         }
 
-        _flow.mark_moved(place.root, {});
+        _state.hand_over(place.root, {});
+        expr->hands_over = true;
         return expr;
     }
 
@@ -2939,7 +3858,8 @@ ExprNode *OwnershipPass::arrive_value(
     const bool implicit_whole = place.path.empty() && source_owns_its_value;
 
     if (moves_implicitly && (implicit_whole || implicit_field) && source_owns_its_value) {
-        _flow.mark_moved(source, place.path);
+        _state.hand_over(source, place.path);
+        expr->hands_over = true;
         return expr;
     }
 
@@ -3008,7 +3928,15 @@ ExprNode *OwnershipPass::arrive_value(
         // nobody has said what a copy of this would mean. an arm of its own now, rather than whatever was
         // left over once a copy-constructor lookup on the way past came back null
         case CopyKind::t_none:
-            reject_uncopyable(expr, wanted, source, place.path, destination);
+            reject_uncopyable(
+                expr,
+                destination == ValueDestination::t_coalesced || destination == ValueDestination::t_guarded
+                    ? unwrapped_type_of(wanted)
+                    : wanted,
+                source,
+                place.path,
+                destination
+            );
             return expr;
 
         // a `T[N]` whose element is not a byte copy. no ComplexType, so no constructor to hang
@@ -3062,13 +3990,15 @@ void OwnershipPass::reject_uncopyable(
             fmt::format(
                 "'{}' may hold a '{}', which owns a resource and cannot be copied.",
                 wanted.get_type_desciption(),
-                payload.get_type_desciption()),
+                payload.get_type_desciption()
+            ),
             fmt::format(
                 "{}. Bind it with 'guard' and copy what that gives you, or give '{}' a copy constructor "
                 "('constructor({}& $other)') to say what a copy of the value inside is.",
                 transfer,
                 payload.get_type_desciption(),
-                payload.get_type_desciption())
+                payload.get_type_desciption()
+            )
         );
 
         return;
@@ -3084,11 +4014,13 @@ void OwnershipPass::reject_uncopyable(
             code_ref_for(location_of_expression(expr)),
             fmt::format(
                 "'{}' is unique: exactly one value may name its storage, so it is moved and never copied.",
-                wanted.get_type_desciption()),
+                wanted.get_type_desciption()
+            ),
             fmt::format(
                 "{}. Or take a borrow ('{}&') if it is only being read.",
                 transfer,
-                wanted.get_type_desciption())
+                wanted.get_type_desciption()
+            )
         );
 
         return;
@@ -3103,12 +4035,14 @@ void OwnershipPass::reject_uncopyable(
             fmt::format(
                 "'{}' owns a resource, so this {} would copy a value that cannot be copied.",
                 wanted.get_type_desciption(),
-                describe(destination)),
+                describe(destination)
+            ),
             fmt::format(
                 "Give '{}' a copy constructor ('constructor({}& $other)') to say what a copy is - "
                 "moving a field or an element out of a value is not supported yet.",
                 wanted.get_type_desciption(),
-                wanted.get_type_desciption())
+                wanted.get_type_desciption()
+            )
         );
 
         return;
@@ -3119,14 +4053,17 @@ void OwnershipPass::reject_uncopyable(
         fmt::format(
             "'{}' owns a resource and cannot be copied implicitly at this {}.",
             wanted.get_type_desciption(),
-            describe(destination)),
+            describe(destination)
+        ),
         fmt::format(
             "Write 'mv {}' to transfer ownership, take a borrow ('{}&') if the value is only being "
             "read, or give '{}' a copy constructor ('constructor({}& $other)').",
             source->name_full(),
             wanted.get_type_desciption(),
             wanted.get_type_desciption(),
-            wanted.get_type_desciption()));
+            wanted.get_type_desciption()
+        )
+    );
 }
 
 void OwnershipPass::collect_unwind(size_t floor_frame, std::vector<NodeReference> &out)
@@ -3143,21 +4080,41 @@ void OwnershipPass::collect_frame_drops(const Frame &frame, std::vector<NodeRefe
     // reverse declaration order: the last thing built is the first thing torn down, so a local
     // holding a borrow of an earlier one is gone before its target is
     for (auto local = frame.locals.rbegin(); local != frame.locals.rend(); ++local) {
-        if (_flow.moved.count(*local) > 0) {
+        if (_state.is_gone(*local)) {
             // "a moved-from local is also not destroyed at the end of its scope; its destructor
             // travelled with the value"
             continue;
         }
 
         std::vector<std::string> path;
-        auto paths = _flow.moved_paths.find(*local);
+        std::vector<NodeReference> ends;
+        emit_remaining_drops(*local, path, (*local)->type(), ends);
 
-        if (paths != _flow.moved_paths.end() && !paths->second.empty()) {
-            emit_remaining_drops(*local, path, (*local)->type(), paths->second, out);
+        if ((*local)->made_flag != nullptr && !ends.empty()) {
+            auto &body = _current_module->nodes.emplace_back<ScopeNode>();
+            body.children = std::move(ends);
+
+            // a loop's condition comes back here, and the next round may not make the value
+            auto &cleared = _current_module->nodes.emplace_back<AssignNode>(
+                &local_place(*_current_module, *(*local)->made_flag),
+                &_current_module->nodes.emplace_back<LiteralBoolExprNode>(
+                    virtual_token("false", Token::Type::t_bool_literal, (*local)->token_varname)
+                ),
+                (*local)->token_varname
+            );
+            body.children.push_back(make_ref(cleared));
+
+            IfStatementNode &branch = branch_on(
+                &local_place(*_current_module, *(*local)->made_flag),
+                &body,
+                (*local)->token_varname
+            );
+            branch.ends_if_made = true;
+            out.push_back(make_ref(branch));
             continue;
         }
 
-        emit_drop(*local, path, (*local)->type(), out);
+        out.insert(out.end(), ends.begin(), ends.end());
     }
 }
 
@@ -3188,10 +4145,12 @@ void OwnershipPass::emit_counted_loop(
     auto &i_type = _current_module->nodes.emplace_back<TypeNode>(usize);
     auto &i_decl = _current_module->nodes.emplace_back<VarDeclNode>(
         virtual_token(fmt::format("$__i{}", ++_temporary_count), Token::Type::t_varname, at),
-        &i_type);
+        &i_type
+    );
     i_decl.init_expr = &_current_module->nodes.emplace_back<LiteralIntExprNode>(
         virtual_token(reverse ? std::to_string(length) : "0", Token::Type::t_integer_literal, at),
-        ValueTypePrimitive::t_usize);
+        ValueTypePrimitive::t_usize
+    );
     into.add_vardecl(i_decl);
 
     const char *cmp_spelling = reverse ? ">" : "<";
@@ -3201,14 +4160,19 @@ void OwnershipPass::emit_counted_loop(
     assert(cmp != nullptr && step != nullptr);
 
     auto &cmp_op = _current_module->nodes.emplace_back<OperatorNode>(
-        virtual_token(cmp_spelling, Token::Type::t_unknown, at), cmp);
+        virtual_token(cmp_spelling, Token::Type::t_unknown, at),
+        cmp
+    );
     auto &step_op = _current_module->nodes.emplace_back<OperatorNode>(
-        virtual_token(step_spelling, Token::Type::t_unknown, at), step);
+        virtual_token(step_spelling, Token::Type::t_unknown, at),
+        step
+    );
 
     auto &i_read = AST::local_place(*_current_module, i_decl);
     auto &bound = _current_module->nodes.emplace_back<LiteralIntExprNode>(
         virtual_token(reverse ? "0" : std::to_string(length), Token::Type::t_integer_literal, at),
-        ValueTypePrimitive::t_usize);
+        ValueTypePrimitive::t_usize
+    );
     auto &condition = _current_module->nodes.emplace_back<BinaryExprNode>(&cmp_op, &i_read, &bound);
 
     auto &loop_scope = _current_module->nodes.emplace_back<ScopeNode>();
@@ -3217,7 +4181,9 @@ void OwnershipPass::emit_counted_loop(
         auto &i_lhs = AST::local_place(*_current_module, i_decl);
         auto &i_rhs = AST::local_place(*_current_module, i_decl);
         auto &one = _current_module->nodes.emplace_back<LiteralIntExprNode>(
-            virtual_token("1", Token::Type::t_integer_literal, at), ValueTypePrimitive::t_usize);
+            virtual_token("1", Token::Type::t_integer_literal, at),
+            ValueTypePrimitive::t_usize
+        );
         auto &next = _current_module->nodes.emplace_back<BinaryExprNode>(&step_op, &i_rhs, &one);
         auto &i_assign = _current_module->nodes.emplace_back<AssignNode>(&i_lhs, &next, at);
         loop_scope.children.push_back(make_ref(i_assign));
@@ -3254,13 +4220,19 @@ void OwnershipPass::emit_inline_array_copies(
     emit_counted_loop(*length, false, at, into, [&](VarDeclNode &index, ScopeNode &body) {
         auto &i_idx = AST::local_place(*_current_module, index);
         auto &dst_elem = _current_module->nodes.emplace_back<IndexExprNode>(
-            dst, std::vector<ExprNode *>{&i_idx}, at);
+            dst,
+            std::vector<ExprNode *>{&i_idx},
+            at
+        );
         dst_elem.slot_is_bound = true;
         dst_elem.is_assignment_target = true;
 
         auto &i_src = AST::local_place(*_current_module, index);
         auto &src_elem = _current_module->nodes.emplace_back<IndexExprNode>(
-            src, std::vector<ExprNode *>{&i_src}, at);
+            src,
+            std::vector<ExprNode *>{&i_src},
+            at
+        );
 
         auto &elem_assign = _current_module->nodes.emplace_back<AssignNode>(&dst_elem, &src_elem, at);
         elem_assign.is_initialization = true;
@@ -3289,7 +4261,10 @@ void OwnershipPass::emit_inline_array_drops(
     emit_counted_loop(*length, true, at, block, [&](VarDeclNode &index, ScopeNode &body) {
         auto &i_idx = AST::local_place(*_current_module, index);
         auto &elem = _current_module->nodes.emplace_back<IndexExprNode>(
-            place, std::vector<ExprNode *>{&i_idx}, at);
+            place,
+            std::vector<ExprNode *>{&i_idx},
+            at
+        );
 
         std::vector<NodeReference> elem_drops;
         emit_drop_of_place(&elem, array_type.array_element(), at, elem_drops);
@@ -3386,7 +4361,8 @@ void OwnershipPass::emit_drop_of_place(
     if (tear_down == nullptr) {
         throw std::runtime_error(
             "ownership: no teardown could be written for '" + type.get_mangled_name()
-            + "', whose layout is incomplete. This is a compiler defect, not a source error.");
+            + "', whose layout is incomplete. This is a compiler defect, not a source error."
+        );
     }
 
     emit_teardown_call(tear_down, place, at, out);
@@ -3441,7 +4417,9 @@ AST::ExprNode *OwnershipPass::receiver_for_teardown(AST::ExprNode *place)
         }
 
         return &mint_strip(
-            ValueType::make_pointer(ValueType::make_mutable(type.pointee()), false), place);
+            ValueType::make_pointer(ValueType::make_mutable(type.pointee()), false),
+            place
+        );
     }
 
     // a mutable place is what every other drop hands over
@@ -3452,7 +4430,9 @@ AST::ExprNode *OwnershipPass::receiver_for_teardown(AST::ExprNode *place)
     auto &address = _current_module->nodes.emplace_back<AddrOfExprNode>(place);
 
     return &mint_strip(
-        ValueType::make_pointer(ValueType::make_mutable(type), false), &address);
+        ValueType::make_pointer(ValueType::make_mutable(type), false),
+        &address
+    );
 }
 
 void OwnershipPass::emit_teardown_call(
@@ -3468,10 +4448,14 @@ void OwnershipPass::emit_teardown_call(
     const TokenReference &receiver_token = virtual_token(
         callee->func_name(),
         callee->name_token.has_value() ? callee->name_token.value().type() : Token::Type::t_identifier,
-        at);
+        at
+    );
 
     out.push_back(make_ref(emit_resolved_member_call(
-        callee, receiver_token, receiver_for_teardown(place))));
+        callee,
+        receiver_token,
+        receiver_for_teardown(place)
+    )));
 }
 
 void OwnershipPass::emit_destructor_call(
@@ -3539,13 +4523,16 @@ IfStatementNode &OwnershipPass::branch_when_case(
 
     auto &literal = _current_module->nodes.emplace_back<LiteralIntExprNode>(
         virtual_token(std::to_string(discriminant), Token::Type::t_integer_literal, at),
-        tag_type.get_primitive_type());
+        tag_type.get_primitive_type()
+    );
 
     const Operator *equals = _collector.operators.get_operator("==");
     assert(equals != nullptr && "the '==' operator is always predefined");
 
     auto &op_node = _current_module->nodes.emplace_back<OperatorNode>(
-        virtual_token("==", Token::Type::t_unknown, at), equals);
+        virtual_token("==", Token::Type::t_unknown, at),
+        equals
+    );
 
     auto &condition = _current_module->nodes.emplace_back<BinaryExprNode>(&op_node, tag, &literal);
 
@@ -3586,13 +4573,15 @@ void OwnershipPass::emit_enum_case_drops(
                 decl.member_kind = MemberKind::t_method;
                 decl.owner_type = layout;
                 decl.return_type = &_current_module->nodes.emplace_back<TypeNode>(
-                    ValueType::make_void());
+                    ValueType::make_void()
+                );
                 add_borrow_parameter(decl, "$this", ValueType::make_complex(layout), at);
                 free_callee = &decl;
             }
 
             case_drops.push_back(make_ref(
-                emit_resolved_member_call(free_callee, at, make_place(root, {}))));
+                emit_resolved_member_call(free_callee, at, make_place(root, {}))
+            ));
         }
 
         // a case that owns nothing reaches no new code at all - not even an empty branch. the same
@@ -3640,25 +4629,23 @@ void OwnershipPass::emit_remaining_drops(
     VarDeclNode *root,
     std::vector<std::string> &path,
     const ValueType &type,
-    const std::set<FlowFacts::MemberPath> &moved,
-    std::vector<NodeReference> &out
+    std::vector<NodeReference> &out,
+    const MovedPlace *moved
 )
 {
-    const bool fully_moved = std::any_of(moved.begin(), moved.end(), [&](const auto &entry) {
-        return AST::path_is_prefix(entry, path);
-    });
-
-    if (fully_moved) {
+    if (_state.is_gone(root, path)) {
         return;
     }
 
-    const bool deeper_hole = std::any_of(moved.begin(), moved.end(), [&](const auto &entry) {
-        return AST::path_is_prefix(path, entry) && entry.size() > path.size();
-    });
-
-    if (!deeper_hole) {
+    if (!_state.has_hole(root, path)) {
         if (needs_destruction(type)) {
-            emit_drop(root, path, type, out);
+            if (moved != nullptr) {
+                std::vector<std::string> inside(path.begin() + static_cast<std::ptrdiff_t>(moved->depth), path.end());
+                emit_drop(moved->decl, inside, type, out);
+            }
+            else {
+                emit_drop(root, path, type, out);
+            }
         }
 
         return;
@@ -3674,7 +4661,7 @@ void OwnershipPass::emit_remaining_drops(
         const ComplexType::Property &prop = ct->get_property(i - 1);
 
         path.push_back(prop.name);
-        emit_remaining_drops(root, path, prop.type, moved, out);
+        emit_remaining_drops(root, path, prop.type, out, moved);
         path.pop_back();
     }
 }
@@ -3685,7 +4672,8 @@ FunctionDeclNode &OwnershipPass::begin_synthesized_decl(const std::string &name,
     // than per template, so there is nothing left for the monomorphizer to bind - which is the default
     // `inherited_type_param_count` of 0, left as declared
     auto &decl = _current_module->nodes.emplace_back<FunctionDeclNode>(
-        virtual_token(name, Token::Type::t_identifier, site));
+        virtual_token(name, Token::Type::t_identifier, site)
+    );
 
     // nobody wrote it, so no module owns its symbol - see AST::function_emission_kind. Set here rather
     // than at each of the two callers, because "this pass built it" is exactly what this function means
@@ -3709,10 +4697,13 @@ VarDeclNode &OwnershipPass::add_borrow_parameter(
 )
 {
     auto &param_type = _current_module->nodes.emplace_back<TypeNode>(
-        ValueType::make_pointer(borrowed, /*nullable=*/false));
+        ValueType::make_pointer(borrowed, /*nullable=*/false)
+    );
 
     auto &param = _current_module->nodes.emplace_back<VarDeclNode>(
-        virtual_token(name, Token::Type::t_varname, site), &param_type);
+        virtual_token(name, Token::Type::t_varname, site),
+        &param_type
+    );
 
     decl.args.push_back(&param);
 
@@ -3906,12 +4897,22 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
     const TokenReference &site = node.decl->token_varname;
 
     StaticInit built;
+    AssignNode *seat = nullptr;
 
     // the initializer, if one was written. a static with none is simply zero - the global is
     // zero-initialized, except a type with no zero value, refused here
     if (node.decl->init_expr == nullptr) {
         if (auto refusal = extern_interface_zero_refusal(stored)) {
             _collector.collect_issue<Issue::GenericError>(code_ref_for(site), *refusal);
+        }
+        else if (auto refusal = zero_value_refusal(stored)) {
+            _collector.collect_issue<Issue::NoValueToStartWith>(
+                code_ref_for(site),
+                fmt::format(
+                    "'{}' needs an initializer: a '{}' has no value to start with, as {}.",
+                    node.decl->name_full(), stored.get_type_desciption(), *refusal
+                )
+            );
         }
     }
 
@@ -3920,7 +4921,9 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
         // a member's mangled name is its owner, its name and its parameter types, and these take
         // no parameters at all. `$` is the compiler's own namespace, as it is for `$deinit`
         auto &decl = begin_synthesized_decl(
-            fmt::format("$static_init{}", node.index), site);
+            fmt::format("$static_init{}", node.index),
+            site
+        );
         const BodyMutationScope mutating(*this, decl);
 
         // the owner is set so AST::enclosing_type_of answers for this body, which is what lets a
@@ -3935,8 +4938,13 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
         // of it. `is_initialization` because the global is fresh, zero-filled storage: there is no
         // previous value owed an ending
         auto &target = _current_module->nodes.emplace_back<StaticPropertyExprNode>(
-            node.token_name, node.owner, node.decl, node.index);
+            node.token_name,
+            node.owner,
+            node.decl,
+            node.index
+        );
         target.resolved = stored;
+        target.seats = true;
 
         // **an instantiation clones the initializer; a plain type moves it.**
         //
@@ -3952,18 +4960,30 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
 
         if (ct->is_instantiated()) {
             TypeSubstitution subst = TypeSubstitution::positional(
-                ct->template_or_self()->type_parameters, ct->instantiation_args);
+                ct->template_or_self()->type_parameters,
+                ct->instantiation_args
+            );
 
             CloneContext cc(_current_module->nodes, subst, _collector.type_registry);
             initializer = static_cast<ExprNode *>(node.decl->init_expr->clone(cc));
-            publish_cloned_closures(
-                *initializer, _current_file, &decl, ct->instantiation_args);
+
+            // the file root may be the scope being walked, which is rebuilt, so they go in with the drain
+            auto &closures = _current_module->nodes.emplace_back<ScopeNode>();
+            publish_cloned_closures(*initializer, &closures, &decl, ct->instantiation_args);
+
+            for (const NodeReference &closure : closures.children) {
+                publish_synthesized_decl(*closure.get_ptr<FunctionDeclNode>());
+            }
         }
 
         auto &assign = _current_module->nodes.emplace_back<AssignNode>(
-            &target, initializer, site);
+            &target,
+            initializer,
+            site
+        );
 
         assign.is_initialization = true;
+        seat = &assign;
 
         decl.body->children.push_back(AST::make_ref(assign));
 
@@ -3988,14 +5008,20 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
     // is seated, and `main`'s epilogue walks it - LIFO, so reverse of initialization
     if (needs_destruction(stored)) {
         auto &decl = begin_synthesized_decl(
-            fmt::format("$static_deinit{}", node.index), site);
+            fmt::format("$static_deinit{}", node.index),
+            site
+        );
         const BodyMutationScope mutating(*this, decl);
 
         decl.owner_type = ct;
         decl.return_type = &_current_module->nodes.emplace_back<TypeNode>(ValueType::make_void());
 
         auto &place = _current_module->nodes.emplace_back<StaticPropertyExprNode>(
-            node.token_name, node.owner, node.decl, node.index);
+            node.token_name,
+            node.owner,
+            node.decl,
+            node.index
+        );
         place.resolved = stored;
 
         place.init = built.init;
@@ -4009,6 +5035,11 @@ void OwnershipPass::ensure_static_init(StaticPropertyExprNode &node)
 
         publish_synthesized_decl(decl);
         built.deinit = &decl;
+
+        // what a function the initializer calls wrote into the static ends as any old value does
+        if (seat != nullptr && !static_stops_in_flight(stored)) {
+            seat->ends_what_was_written = &decl;
+        }
     }
 
     _static_inits[key] = built;
@@ -4268,8 +5299,14 @@ FunctionDeclNode *OwnershipPass::ensure_copy_constructor(const ValueType &type, 
         ExprNode *target = make_place(&this_decl, path);
         ExprNode *source = make_place(&other_decl, path);
 
+        // every write of this property belongs here, or it reads storage another case or nobody wrote
+        ScopeNode *guarded = present != nullptr && i == k_optional_value_index
+            ? present
+            : case_scope_of_property[i];
+        ScopeNode &into = guarded != nullptr ? *guarded : body;
+
         if (prop.type.is_inline_array() && classify_copy(prop.type) == CopyKind::t_elements) {
-            emit_inline_array_copies(target, source, prop.type, at.value(), body);
+            emit_inline_array_copies(target, source, prop.type, at.value(), into);
             continue;
         }
 
@@ -4278,26 +5315,23 @@ FunctionDeclNode *OwnershipPass::ensure_copy_constructor(const ValueType &type, 
         // the same re-seating form the synthesized field-wise constructor spells
         if (prop.type.is_pointer()) {
             target = &_current_module->nodes.emplace_back<PointerValueNode>(
-                target, virtual_token(prop.name, Token::Type::t_identifier, at.value()));
+                target,
+                virtual_token(prop.name, Token::Type::t_identifier, at.value())
+            );
         }
 
         auto &assign = _current_module->nodes.emplace_back<AssignNode>(
-            target, source, virtual_token(prop.name, Token::Type::t_identifier, at.value()));
+            target,
+            source,
+            virtual_token(prop.name, Token::Type::t_identifier, at.value())
+        );
 
         // fresh storage, so no teardown is owed and a `const` property gets its one legitimate write
         assign.is_initialization = true;
 
         // and deliberately *not* hands_over_value: `$other` is a borrow this constructor does not own,
         // so its fields are copied - which is the whole point - rather than moved out of it
-        if (present != nullptr && i == k_optional_value_index) {
-            present->children.push_back(make_ref(assign));
-        }
-        else if (case_scope_of_property[i] != nullptr) {
-            case_scope_of_property[i]->children.push_back(make_ref(assign));
-        }
-        else {
-            body.children.push_back(make_ref(assign));
-        }
+        into.children.push_back(make_ref(assign));
     }
 
     // the guard, appended after the tag's own write so the two read in the order they run. the same
@@ -4320,7 +5354,8 @@ FunctionDeclNode *OwnershipPass::ensure_copy_constructor(const ValueType &type, 
                 alloc.member_kind = MemberKind::t_method;
                 alloc.owner_type = ct;
                 alloc.return_type = &_current_module->nodes.emplace_back<TypeNode>(
-                    ValueType::make_void());
+                    ValueType::make_void()
+                );
                 add_borrow_parameter(alloc, "$this", ValueType::make_complex(ct), at.value());
                 alloc_callee = &alloc;
             }
@@ -4328,11 +5363,16 @@ FunctionDeclNode *OwnershipPass::ensure_copy_constructor(const ValueType &type, 
             scope->children.insert(
                 scope->children.begin(),
                 make_ref(emit_resolved_member_call(
-                    alloc_callee, at.value(), make_place(&this_decl, {}))));
+                    alloc_callee,
+                    at.value(),
+                    make_place(&this_decl, {})
+                ))
+            );
         }
 
         body.children.push_back(
-            make_ref(branch_when_case(&other_decl, ct, entry->discriminant, scope, at.value())));
+            make_ref(branch_when_case(&other_decl, ct, entry->discriminant, scope, at.value()))
+        );
     }
 
     close_constructor_body(*_current_module, decl, this_decl);
@@ -4380,7 +5420,9 @@ FunctionDeclNode *OwnershipPass::ensure_inline_array_copy(
 
     auto &dst_type = _current_module->nodes.emplace_back<TypeNode>(own_type);
     auto &dst_decl = _current_module->nodes.emplace_back<VarDeclNode>(
-        virtual_token("$dst", Token::Type::t_varname, site), &dst_type);
+        virtual_token("$dst", Token::Type::t_varname, site),
+        &dst_type
+    );
     body.add_vardecl(dst_decl);
 
     emit_inline_array_copies(
@@ -4388,10 +5430,12 @@ FunctionDeclNode *OwnershipPass::ensure_inline_array_copy(
         &local_place(*_current_module, other_decl),
         own_type,
         site,
-        body);
+        body
+    );
 
     auto &ret = _current_module->nodes.emplace_back<ReturnNode>(
-        &local_place(*_current_module, dst_decl));
+        &local_place(*_current_module, dst_decl)
+    );
     body.children.push_back(make_ref(ret));
 
     _inline_array_copies[own_type] = &decl;
@@ -4403,14 +5447,9 @@ FunctionDeclNode *OwnershipPass::ensure_inline_array_copy(
 ExprNode *OwnershipPass::member_place(ExprNode *base, const std::string &name, const TokenReference &at)
 {
     return &_current_module->nodes.emplace_back<MemberAccessNode>(
-        make_ref(base), virtual_token(name, Token::Type::t_identifier, at));
-}
-
-ExprNode *OwnershipPass::optional_payload_place(ExprNode *optional_place, const TokenReference &at)
-{
-    // an ordinary member access, which is the whole dividend of the pair being a layout: `__value` is a
-    // property, so nothing here needs a node kind of its own and every pass already knows what this is
-    return member_place(optional_place, k_optional_value_name, at);
+        make_ref(base),
+        virtual_token(name, Token::Type::t_identifier, at)
+    );
 }
 
 ExprNode *OwnershipPass::make_place(VarDeclNode *root, const std::vector<std::string> &path)

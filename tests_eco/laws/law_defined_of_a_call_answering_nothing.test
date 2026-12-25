@@ -1,0 +1,24 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/law_defined_of_a_call_answering_nothing.eco::check::small
+unproven  main/law_defined_of_a_call_answering_nothing.eco::check::anything
+1 law proven, 1 not proven
+[error] LawOperationNotShownDefined  law_defined_of_a_call_answering_nothing.eco:11:5
+
+  The law 'check::anything' reaches a call that stops the program in 'check', and nothing shows that it cannot happen.
+
+  10 | law check::small(usize $x) where $x <= 10 => law::defined(check($x));
+  11 | law check::anything(usize $x) where $x <= 11 => law::defined(check($x));
+     :     ^^^^^
+  12 | 
+
+  5 |     if ($x > 10) {
+  6 |         die('too big');
+    :         --- reached here
+  7 |     }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+1 error, nothing was compiled.

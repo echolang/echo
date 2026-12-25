@@ -55,6 +55,16 @@ namespace AST
     // AST::body_is_object_private asks it too, since a body a caller reads is not its object's alone
     bool borrow_result_reads_body(const FunctionDeclNode &fn);
 
+    // **does this function answer a borrow of an element, in a block its container allocated for such elements
+    // alone**, taken out of its first argument: it is marked `#[echoc::element]`, or every `return` of it is the
+    // answer of one that does. a field of one is not, since it may be an enum's payload, and neither is what an
+    // element points to. a `no` costs speed, a wrong `yes` is a miscompile (notes/aliasing.md), so whatever is not
+    // understood answers no: no body, one that is a framework image's, one still arriving, a cycle
+    bool hands_out_element(const FunctionDeclNode &fn);
+
+    // would hands_out_element read this callee's body. a caller waits for one, and it is never object-private
+    bool element_answer_reads_body(const FunctionDeclNode &fn);
+
     // peels Deref, implicit casts, and T& calls `borrow_result_of` answers, down to the
     // value the chain names. none when a link does not name its receiver
     std::optional<BorrowChain> borrow_chain_of(ExprNode *expr);

@@ -7,25 +7,25 @@ function twice(int32 $a) : int32
     return $a + $a;
 }
 
-#[echoc::axiom]
-law about_a_body(int32 $a) => twice($a) == $a * 2;
+axiom about_a_body(int32 $a) => twice($a) == $a * 2;
 
-#[echoc::axiom]
-law about_nothing(int32 $a) => $a + 1 > $a;
+axiom about_nothing(int32 $a) => $a + 1 > $a;
 
-#[echoc::axiom]
-law with_a_proof(int32 $a) => smallest($a, $a) == $a
+axiom with_a_proof(int32 $a) => smallest($a, $a) == $a
 {
     int32 $b = $a;
 }
 
+unsafe axiom in_doubt(int32 $a) => smallest($a, $a) == $a;
+
 interface ordered
 {
-    #[echoc::axiom]
-    law reflexive(int32 $a) => $a <= $a;
+    axiom reflexive(int32 $a) => $a <= $a;
 }
 
-#[echoc::axiom]
-function not_a_law() : void
+struct pair
 {
+    int32 $a;
+
+    axiom least() => smallest($this->a, $this->a) == $this->a;
 }

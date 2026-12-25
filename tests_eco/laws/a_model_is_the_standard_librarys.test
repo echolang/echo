@@ -6,14 +6,32 @@ expect: fail
 
   'fixed_sequence' is internal to the module 'stdlib', so the module 'main' cannot name it. Write 'public' on the declaration to make it part of what 'stdlib' offers.
 
-  2 | // standard library may give a type one: a program naming a `law::` model is refused
-  3 | struct bag : law::fixed_sequence
+  2 | // standard library may give a type one, and its `law::` interfaces are nobody else's to name
+  3 | struct bag : law::fixed_sequence<int32>
     :                   ^^^^^^^^^^^^^^
   4 | {
 
-  77 | #[echoc::core: law_fixed_sequence]
-  78 | internal interface fixed_sequence
+  40 | #[echoc::core: law_fixed_sequence]
+  41 | internal interface fixed_sequence<T>
      :                    -------------- declared here
-  79 | {
+  42 | {
 
-1 error, nothing was compiled.
+[error] ReservedAxiom  a_model_is_the_standard_librarys.eco:13:1
+
+  An axiom is taken without proof, so only the standard library states one. State a 'law', and prove it.
+
+  12 | 
+  13 | axiom bag : law::fixed_sequence<int32>;
+     : ^^^^^
+  14 | 
+
+[error] UnmetInterfaceRequirement  a_model_is_the_standard_librarys.eco:3:8
+
+  'bag' says it conforms to 'law::fixed_sequence<int32>' but does not satisfy 'const empty() : bool' - it declares no 'empty'.
+
+  2 | // standard library may give a type one, and its `law::` interfaces are nobody else's to name
+  3 | struct bag : law::fixed_sequence<int32>
+    :        ^^^
+  4 | {
+
+3 errors, nothing was compiled.

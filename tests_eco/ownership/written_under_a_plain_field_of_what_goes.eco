@@ -1,0 +1,71 @@
+// what is written into a container a call answers, under a key or an index that is a plain field of the value moved in
+struct Enc
+{
+    public uint64 $ordinal;
+    public string $s;
+}
+
+class Reg
+{
+    public map<uint64, Enc> $m;
+    public map<uint64, Enc?> $o;
+    public array<Enc> $a;
+
+    function at2() : map<uint64, Enc>& { return &$this->m; }
+}
+
+struct Grid
+{
+    public array<Enc> $cells;
+}
+
+operator (Grid& $g)[usize $i] = (Enc $v) : void { $g->cells[$i] = mv $v; }
+
+function pick(map<uint64, Enc>& $m) : map<uint64, Enc>& { return $m; }
+function maybe(Reg $q) : map<uint64, Enc?>& { return &$q->o; }
+function row(Reg $q) : array<Enc>& { return &$q->a; }
+function grid(Grid& $g) : Grid& { return $g; }
+function same(Reg $q) : Reg { return $q; }
+function id(Enc $e) : Enc { return Enc($e->ordinal + 100, "{$e->s}!"); }
+function enc(uint64 $n) : Enc { return Enc($n, "a string that is long enough {$n}"); }
+
+function a(map<uint64, Enc>& $m, Enc $e) : void { pick($m)[$e->ordinal] = mv $e; }
+function b(Reg $q, Enc $e) : void { $q->at2()[$e->ordinal] = mv $e; }
+function c(Reg $q, Enc $e) : void { same($q)->m[$e->ordinal] = mv $e; }
+function d(Reg $q, Enc $e) : void { $q->m[$e->ordinal] = id(mv $e); }
+function e(Reg $q, Enc $e) : void { pick($q->m)[$e->ordinal] = id(mv $e); }
+function f(Reg $q, Enc $e) : void { maybe($q)[$e->ordinal] = mv $e; }
+function g(Reg $q, Enc $e) : void { row($q)[$e->ordinal as usize] = mv $e; }
+function h(Reg $q, Enc $e) : void { row($q)[$e->ordinal as usize] = id(mv $e); }
+function i(Grid& $g, Enc $e) : void { grid($g)[$e->ordinal as usize] = mv $e; }
+function j(Grid& $g, Enc $e) : void { grid($g)[$e->ordinal as usize] = id(mv $e); }
+
+function go() : void
+{
+    $q = Reg(map<uint64, Enc>(), map<uint64, Enc?>(), [enc(0), enc(0)]);
+    a($q->m, enc(1));
+    b($q, enc(2));
+    c($q, enc(3));
+    d($q, enc(4));
+    e($q, enc(5));
+    f($q, enc(6));
+    g($q, enc(0));
+    h($q, enc(1));
+
+    $g = Grid([enc(0), enc(0)]);
+    i($g, enc(0));
+    j($g, enc(1));
+
+    for (uint64 $n = 1; $n < 6; $n = $n + 1) {
+        echo $q->m[$n]->s;
+    }
+
+    echo $q->o[6 as uint64]?->s ?? "none";
+    echo $q->a[0]->s;
+    echo $q->a[1]->s;
+    echo $g->cells[0]->s;
+    echo $g->cells[1]->s;
+}
+
+go();
+echo mem::live_allocations();

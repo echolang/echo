@@ -1,0 +1,66 @@
+internal class Bus
+{
+    public array<Sub> $subs;
+
+    public function on(string $who, function<bool(int32)> $f) : void
+    {
+        $this->subs[] = Sub($who, $f);
+    }
+
+    public function fire(int32 $n) : void
+    {
+        array<Sub> $keep = [];
+        array<Sub> $now = [];
+        $now->take_from($this->subs);
+
+        while (!$now->empty()) {
+            Sub $s = $now->remove(0);
+            bool $ok = $s->f($n);
+
+            if (!$ok) {
+                continue;
+            }
+
+            $keep[] = mv $s;
+        }
+
+        $keep->take_from($this->subs);
+        $this->subs = mv $keep;
+    }
+}
+
+internal struct Sub
+{
+    public string $who;
+    public function<bool(int32)> $f;
+}
+
+internal function run() : void
+{
+    $b = Bus([]);
+    weak<Bus> $w = &$b;
+
+    $b->on('a', function(int32 $n) : bool {
+        echo "A got {$n}";
+        return true;
+    });
+
+    $b->on('b', function(int32 $n) : bool {
+        echo "B got {$n}";
+
+        $w?->on('c', function(int32 $m) : bool {
+            echo "C got {$m}";
+            return true;
+        });
+
+        return false;
+    });
+
+    $b->fire(1);
+    $b->fire(2);
+    echo "{$b->subs->count()} left";
+}
+
+run();
+int64 $n0 = mem::live_allocations();
+echo "live {$n0}";

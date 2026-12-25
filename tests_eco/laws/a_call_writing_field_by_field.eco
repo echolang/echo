@@ -1,0 +1,33 @@
+// a call that writes its argument field by field leaves every other field as it was lent, so a law
+// reads the unwritten ones after it without opening the callee
+
+struct Cursor
+{
+    public const int32 $limit;
+    public int32 $at;
+}
+
+// writes `$at` alone, however deep it goes
+function advance(Cursor& $c, uint32 $n) : void
+{
+    if ($n > 0) {
+        $c->at = $c->at + 1;
+        advance($c, $n - 1);
+    }
+}
+
+law function keepsLimit(Cursor $c, uint32 $n) : bool
+{
+    int32 $before = $c->limit;
+    advance($c, $n);
+    return $c->limit == $before;
+}
+
+law advance::keeps_limit(Cursor $c, uint32 $n) => keepsLimit($c, $n);
+
+test advances
+{
+    Cursor $c = Cursor(5, 0);
+    advance($c, 3);
+    assert($c->at == 3 && $c->limit == 5);
+}

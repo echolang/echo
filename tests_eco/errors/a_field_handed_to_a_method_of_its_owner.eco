@@ -1,0 +1,13 @@
+struct Lines
+{
+    public string $cur = 'the line that is built';
+    function emit(string $s) : void { echo $s; }
+    function flush() : void { $this->emit(mv $this->cur); $this->cur = ''; }
+}
+
+class Shared { public string $cur = 'a line'; function put(string $s) : void { echo $s; } }
+
+$l = Lines();
+$l->flush();
+$k = Shared();
+$k->put(mv $k->cur);

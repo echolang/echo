@@ -412,6 +412,31 @@ namespace AST
         return ArgumentFit::t_widening;
     }
 
+    // `&$obj` where a `weak<T>` of its class is wanted
+    inline bool asks_for_weak_reference(const ExprNode *expr, const ValueType &to)
+    {
+        if (expr == nullptr || !to.is_weak() || expr->get_node_type() != NodeType::n_expr_addrof) {
+            return false;
+        }
+
+        const auto &address = static_cast<const AddrOfExprNode &>(*expr);
+        const ValueType counted = borrow_target_of(address.operand->result_type());
+
+        return !address.weak_wanted && counted.is_class() && !counted.is_nullable()
+            && ValueType::make_mutable(counted) == ValueType::make_mutable(to.weak_target());
+    }
+
+    // true where the flag was set just now
+    inline bool bind_weak_reference_to(ExprNode *expr, const ValueType &destination)
+    {
+        if (!asks_for_weak_reference(expr, destination)) {
+            return false;
+        }
+
+        static_cast<AddrOfExprNode *>(expr)->weak_wanted = true;
+        return true;
+    }
+
     // **the** rule for "does this argument answer this parameter" - the only implementation, with
     // three readers that each take a different amount of it:
     //
@@ -465,6 +490,11 @@ namespace AST
             }
         }
 
+        // the destination says whether a written `&` is a weak reference, bind_weak_reference_to flips it
+        if (asks_for_weak_reference(expr, to)) {
+            return ArgumentFit::t_conversion;
+        }
+
         // a short `(params) => expr` is `function<unknown(P...)>`: a top-level callable is
         // determined, so the walk has to see inside the signature
         if (from.is_callable() && to.is_callable()) {
@@ -485,7 +515,10 @@ namespace AST
         //
         // the peeled pair would rank `Feet?` at `Meters?` through `Feet`'s conversion, which cannot
         // take the absence. implicit_conversion_for is asked the unpeeled pair and is the retrieval
-        if (arrival_wraps_optional(from, to)) {
+        //
+        // a borrow of that very `T?` wraps nothing: it is read through below
+        if (arrival_wraps_optional(from, to)
+            && !(from.is_pointer() && ValueType::make_mutable(value_type_of(from)) == ValueType::make_mutable(to))) {
             const ArgumentFit fit =
                 argument_fit(arrival_source_of(from, to), expr, arrival_destination_of(from, to));
 
@@ -589,7 +622,11 @@ namespace AST
         if (parameter_auto_borrows(to) && expr != nullptr && !from.is_pointer()
             && can_bind_temporary(*expr) && borrow_type_matches(from, to)) {
             return borrow_rank(
-                from, to, ArgumentFit::t_borrow_temporary, ArgumentFit::t_borrow_temporary_const);
+                from,
+                to,
+                ArgumentFit::t_borrow_temporary,
+                ArgumentFit::t_borrow_temporary_const
+            );
         }
 
         return ArgumentFit::t_none;

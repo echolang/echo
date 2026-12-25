@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 180000
+
+--- OUT --->
+ok   1/1  main/callee_law_used_at_a_call.eco::signatures
+1 test passed

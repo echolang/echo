@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/staged_invariants.eco::counts_gaps_at_run_time
+1 test passed

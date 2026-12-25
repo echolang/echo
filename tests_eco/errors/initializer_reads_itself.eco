@@ -1,0 +1,11 @@
+// a forgotten declaration reads as one: `$s = $s * 3;` with no `$s` above it declares `$s`
+function untyped() : int64 { $s = $s * 3; return 1; }
+function plain() : int64 { $s = $s; return 1; }
+function typed() : int64 { int64 $s = $s * 3; return $s; }
+function called() : int32 { int32 $s = add($s, 1); return $s; }
+function add(int32 $a, int32 $b) : int32 { return $a + $b; }
+function method() : string { string $t = $t->clone(); return $t; }
+function captured() : int32 { $f = (int32 $n) : int32 => $f($n - 1); return $f(3); }
+function captured_typed() : int32 { function<int32(int32)> $f = function(int32 $n) : int32 { return $f($n); }; return $f(3); }
+
+echo untyped();

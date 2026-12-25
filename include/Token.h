@@ -17,7 +17,8 @@ namespace AST { class File; };
 struct Token
 {
 public:
-    enum class Type
+    // narrow, so that `minted` sits beside it: a program is some hundred thousand of these
+    enum class Type : uint16_t
     {
         t_identifier,
         t_semicolon,                // ;
@@ -125,6 +126,12 @@ public:
     };
 
     Type type;
+
+    // this compiler invented the token rather than lexing it - a `$__it`, a decorated operator
+    // name, a synthesized drop's callee. **not** "file is null": a minted token inherits `at`'s
+    // file so a location can still name a line, and a token another module owns has a file too
+    bool minted = false;
+
     uint32_t line;
     uint32_t char_offset; // if you have a file source file thats 2GB, you're have other problems
 
@@ -133,13 +140,8 @@ public:
     // its own file needs neither. incomplete type: this header must not include AST
     AST::File *file = nullptr;
 
-    // this compiler invented the token rather than lexing it - a `$__it`, a decorated operator
-    // name, a synthesized drop's callee. **not** "file is null": a minted token inherits `at`'s
-    // file so a location can still name a line, and a token another module owns has a file too
-    bool minted = false;
-
     Token(Type type, uint32_t line, uint32_t char_offset, AST::File *file = nullptr, bool minted = false)
-        : type(type), line(line), char_offset(char_offset), file(file), minted(minted) {}
+        : type(type), minted(minted), line(line), char_offset(char_offset), file(file) {}
 
     inline bool is_a(Type type) const {
         return this->type == type;
@@ -230,6 +232,32 @@ struct TokenCollection
         token_values.clear();
         doc_comments.clear();
         appending_file = nullptr;
+    }
+
+    void reserve(size_t count) {
+        tokens.reserve(count);
+        token_values.reserve(count);
+    }
+
+    // takes the tokens of `more`, behind these and in their order
+    void append(TokenCollection &more) {
+        const size_t offset = tokens.size();
+
+        tokens.insert(tokens.end(), more.tokens.begin(), more.tokens.end());
+        std::move(more.token_values.begin(), more.token_values.end(), std::back_inserter(token_values));
+
+        for (DocComment &doc : more.doc_comments) {
+            doc.next_token_index += offset;
+
+            // one at the end of the file before documents nothing
+            if (!doc_comments.empty() && doc_comments.back().next_token_index == doc.next_token_index) {
+                doc_comments.pop_back();
+            }
+
+            doc_comments.push_back(std::move(doc));
+        }
+
+        more.clear();
     }
 
     // the last `/** ... */` whose following token is `index`, or null

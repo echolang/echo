@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] UseAfterMove  an_operand_reads_what_went_ahead_of_it.eco:14:25
+
+  '$p' has been moved out of.
+
+  13 |         .leave => { return 3; },
+  14 |         .stay => refill($p)
+     :                         ^^
+  15 |     });
+
+1 error, nothing was compiled.

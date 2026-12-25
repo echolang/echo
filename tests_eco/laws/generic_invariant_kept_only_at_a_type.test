@@ -1,0 +1,53 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/generic_invariant_kept_only_at_a_type.eco::run::size
+proven  main/generic_invariant_kept_only_at_a_type.eco::Tenths::sized
+proven  main/generic_invariant_kept_only_at_a_type.eco::Tenths::same_width
+proven  main/generic_invariant_kept_only_at_a_type.eco::Tenths::steps
+unproven  main/generic_invariant_kept_only_at_a_type.eco::Acc::finish::size
+proven  main/generic_invariant_kept_only_at_a_type.eco::Acc<C>::constructor::below
+unproven  main/generic_invariant_kept_only_at_a_type.eco::Acc<C>::go::below
+proven  main/generic_invariant_kept_only_at_a_type.eco::Acc<C>::finish::below
+proven  main/generic_invariant_kept_only_at_a_type.eco::Acc<C>::$zero::below
+proven  main/generic_invariant_kept_only_at_a_type.eco::Acc<Tenths>::constructor::below
+proven  main/generic_invariant_kept_only_at_a_type.eco::Acc<Tenths>::go::below
+proven  main/generic_invariant_kept_only_at_a_type.eco::Acc<Tenths>::finish::below
+proven  main/generic_invariant_kept_only_at_a_type.eco::Acc<Tenths>::$zero::below
+11 laws proven, 2 not proven
+[error] InvariantNotEstablished  generic_invariant_kept_only_at_a_type.eco:29:21
+
+  The method 'Acc::go(usize)' is not shown to keep the invariant 'below' of 'Acc<C>'.
+
+  28 | 
+  29 |     public function go(usize $n) : void
+     :                     ^^
+  30 |     {
+
+  note: stuck on: (width((step$defined($this->state, (1 + ($n % 8))) ? step$answer($this->state, (1 + ($n % 8))) : unreachable())->$this) < 64)
+  help: every law handed a 'Acc<C>' assumes 'below' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  generic_invariant_kept_only_at_a_type.eco:29:21
+
+  Where the search for 'Acc<C>::go::below' stopped, it still had to show (go$out(Acc<C>(x2, step(x3, (($n % 8) + 1))->$this, width(Acc<C>(x2, step(x3, (($n % 8) + 1))->$this, x4)->state)))->$this->pending < 64).
+
+  28 | 
+  29 |     public function go(usize $n) : void
+     :                     ^^
+  30 |     {
+
+  note: known there: (x4 < 64)
+
+[error] LawRestsOnInvariant  generic_invariant_kept_only_at_a_type.eco:49:5
+
+  The law 'Acc::finish::size' holds where its 'Acc<C>' keeps the invariant 'below', which the method 'Acc::go(usize)' is not shown to keep.
+
+  48 | 
+  49 | law Acc::finish::size<C: Stepper<C>>(Acc<C> $a) => $a->finish()->size() == $a->width();
+     :     ^^^
+  50 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+2 errors, nothing was compiled.

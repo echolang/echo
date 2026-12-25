@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/law_function_forms.eco::an_ordinary_name
+1 test passed

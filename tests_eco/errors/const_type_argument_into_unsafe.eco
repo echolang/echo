@@ -1,0 +1,21 @@
+// a generic body may set a pointee's `const` aside inside `unsafe`, promising its storage keeps what a
+// `T` promises: at a `const` type argument that is a write to storage declared const, refused outside
+// `unsafe`
+struct T
+{
+    public static const int32 $k = 5;
+}
+
+function getk() : int32
+{
+    return T::$k;
+}
+
+law getk::five() => getk() == 5;
+
+int32 $src = 9;
+mem::copy<const int32>(&T::$k, &$src, 1);
+echo getk();
+echo ' ';
+mem::zero<const int32>(&T::$k, 1);
+echo getk();

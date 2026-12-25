@@ -1,0 +1,38 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InvariantFieldWrite  a_field_written_out_of_sight.eco:28:9
+
+  'l' is a field of 'Pair', whose invariant 'one' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  27 | 
+  28 | $p->l?->push(2);
+     :         ^^^^
+  29 | grow(match (Side::left) { .left => $p->m, .right => $q->m });
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  a_field_written_out_of_sight.eco:29:6
+
+  'm' is a field of 'Pair', whose invariant 'one' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  28 | $p->l?->push(2);
+  29 | grow(match (Side::left) { .left => $p->m, .right => $q->m });
+     :      ^^^^^
+  30 | 
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  a_field_written_out_of_sight.eco:32:15
+
+  'm' is a field of 'Pair', whose invariant 'one' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  31 | array<Pair?> $some = [Pair()];
+  32 | $some[0]?->m->push(2);
+     :               ^^^^
+  33 | 
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+3 errors, nothing was compiled.

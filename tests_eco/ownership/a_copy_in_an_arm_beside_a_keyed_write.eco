@@ -1,0 +1,58 @@
+enum Side { case left; case right; }
+
+class Hub { public array<Row> $rows; public bool $on; }
+
+struct Row { public map<int32, Gate> $gates; }
+
+struct Gate
+{
+    public int32 $n;
+    public Hub $hub;
+
+    constructor(int32 $n, Hub $hub) { $this->n = $n; $this->hub = $hub; }
+
+    constructor(const Gate& $other)
+    {
+        $this->n = $other->n;
+        $this->hub = $other->hub;
+
+        if ($this->hub->on) {
+            $this->hub->on = false;
+
+            for (int32 $i = 0; $i < 40; $i++) {
+                $this->hub->rows[] = Row(map<int32, Gate>());
+            }
+        }
+    }
+}
+
+function go(Hub $hub, Side $side) : void
+{
+    Gate $a = Gate(7, $hub);
+    Gate $b = Gate(8, $hub);
+
+    $hub->on = true;
+    $hub->rows[0]->gates[1] = match ($side) { .left => $a, .right => $b, };
+}
+
+function either(Hub $hub, Gate? $first) : void
+{
+    Gate $b = Gate(8, $hub);
+
+    $hub->on = true;
+    $hub->rows[0]->gates[2] = $first ?? $b;
+}
+
+Hub $hub = Hub([Row(map<int32, Gate>())], false);
+go($hub, .left);
+echo $hub->rows[0]->gates->count();
+
+foreach ($hub->rows[0]->gates as $k => const &$gate) {
+    echo $k;
+    echo $gate->n;
+}
+
+$hub->rows = [Row(map<int32, Gate>())];
+either($hub, null);
+echo $hub->rows[0]->gates->count();
+$hub->rows = [];

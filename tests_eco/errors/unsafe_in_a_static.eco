@@ -1,0 +1,7 @@
+// a static's initializer stands in a body the compiler writes, and asks for the block all the same
+enum K : int32 { case a = 3; case b = 4; }
+unsafe function danger() : int32 { return 3; }
+struct Table { public static int32 $n = danger(); }
+struct Gen<T> { public static int32 $n = danger(); }
+echo Table::$n;
+echo Gen<K>::$n;

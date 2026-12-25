@@ -1,0 +1,26 @@
+flags: --track-allocations
+--- OUT --->
+a
+4
+4
+b
+4
+4
+c
+41
+d
+62
+e
+f
+63
+g
+h
+54
+-1
+i
+5
+j
+gone
+1
+-1
+0

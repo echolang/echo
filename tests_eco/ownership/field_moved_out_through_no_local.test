@@ -1,0 +1,31 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  field_moved_out_through_no_local.eco:56:23
+
+  'take' moves '$this->i' out of the value it is called on, and this one is not a variable or a field of one, so nothing would remember that it is gone. Move the value into a variable first, or let 'take' give the field a new value before it returns.
+
+  55 | {
+  56 |     return eat(shelf::$kept->take());
+     :                       ^^^^^
+  57 | }
+
+[error] PartialMove  field_moved_out_through_no_local.eco:61:16
+
+  'take' moves '$this->i' out of the value it is called on, and this one is not a variable or a field of one, so nothing would remember that it is gone. Move the value into a variable first, or let 'take' give the field a new value before it returns.
+
+  60 | {
+  61 |     return eat(make()->take());
+     :                ^^^^
+  62 | }
+
+[error] PartialMove  field_moved_out_through_no_local.eco:51:20
+
+  'take' moves '$this->i' out of the value it is called on, and this one is not a variable or a field of one, so nothing would remember that it is gone. Move the value into a variable first, or let 'take' give the field a new value before it returns.
+
+  50 | {
+  51 |     return eat($all[0]->take());
+     :                    ^
+  52 | }
+
+3 errors, nothing was compiled.

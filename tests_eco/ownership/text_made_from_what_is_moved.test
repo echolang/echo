@@ -1,0 +1,10 @@
+flags: --track-allocations
+
+--- OUT --->
+build: done 1
+<test> 2
+trim 3
+build 1
+test 5
+3
+0

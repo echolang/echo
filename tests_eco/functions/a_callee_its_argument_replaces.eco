@@ -1,0 +1,12 @@
+// the function that is called is the one that was there when the call began
+$n = 100;
+function<int32(int32)> $f = (int32 $x) => $x + $n;
+
+function replace(function<int32(int32)>& $f) : int32
+{
+    $f = (int32 $x) => $x + 900;
+    return 5;
+}
+
+echo $f(replace($f));
+echo mem::live_allocations();

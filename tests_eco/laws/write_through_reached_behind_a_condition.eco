@@ -1,0 +1,27 @@
+// a function a claim first reaches behind `==>` runs whole wherever it is called, so a write through an
+// argument in its own body is a plain statement of it, not a call that may not run
+
+function step(usize $at, string& $out) : usize?
+{
+    if ($at > 10) {
+        return null;
+    }
+
+    $out->push(1);
+    return $at + 1;
+}
+
+function stepped(usize $a) : usize
+{
+    string $s = '';
+    usize? $e = step($a, $s);
+    return $e ?? 0;
+}
+
+law stepped::small(usize $a) => $a < 5 ==> stepped($a) == $a + 1;
+
+test steps
+{
+    assert(stepped(2) == 3);
+    assert(stepped(11) == 0);
+}

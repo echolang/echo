@@ -1,0 +1,49 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InvariantOverBorrow  invariant_over_borrowed_storage.eco:9:54
+
+  The invariant 'rooted' reads what 'text' borrows, a 'string::view': whoever owns that storage writes it with no constructor or method of the struct running.
+
+   8 | 
+   9 |     law rooted() => $this->text->size == 0 || $this->text->byte(0) == 47;
+     :                                                      ^^^^
+  10 | }
+
+  help: an invariant speaks of what the struct holds itself, a borrowed run's length included; keep a copy to speak of the contents
+
+[error] InvariantOverBorrow  invariant_over_borrowed_storage.eco:24:23
+
+  The invariant 'counted' reads what 'all' borrows, a 'slice<int32>': whoever owns that storage writes it with no constructor or method of the struct running.
+
+  23 | 
+  24 |         return $this->all[0];
+     :                       ^^^
+  25 |     }
+
+  help: an invariant speaks of what the struct holds itself, a borrowed run's length included; keep a copy to speak of the contents
+
+[error] InvariantOverBorrow  invariant_over_borrowed_storage.eco:37:30
+
+  The invariant 'positive' reads what 'place' borrows, a 'const int32&': whoever owns that storage writes it with no constructor or method of the struct running.
+
+  36 | 
+  37 |     law positive() => $this->place > 0;
+     :                              ^^^^^
+  38 | }
+
+  help: an invariant speaks of what the struct holds itself, a borrowed run's length included; keep a copy to speak of the contents
+
+[error] InvariantOverBorrow  invariant_over_borrowed_storage.eco:24:23
+
+  The invariant 'deep' reads what 'all' borrows, a 'slice<int32>': whoever owns that storage writes it with no constructor or method of the struct running.
+
+  23 | 
+  24 |         return $this->all[0];
+     :                       ^^^
+  25 |     }
+
+  help: an invariant speaks of what the struct holds itself, a borrowed run's length included; keep a copy to speak of the contents
+
+4 errors, nothing was compiled.

@@ -1,0 +1,26 @@
+expect: fail
+
+--- OUT --->
+[error] ContainerBuiltFromFields  container_built_from_its_fields.eco:5:27
+
+  a 'string::view' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+  4 | string::view $v = $s->view();
+  5 | string::view $w = string::view($v->bytes, 9223372036854775900);
+    :                           ^^^^
+  6 | echo $w->size;
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+[error] ContainerBuiltFromFields  container_built_from_its_fields.eco:10:22
+
+  a 'slice<int32>' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+   9 | slice<int32> $all = $a->sub();
+  10 | slice<int32> $long = slice<int32>($all->data, 9223372036854775900);
+     :                      ^^^^^
+  11 | echo $long->count();
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+2 errors, nothing was compiled.

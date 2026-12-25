@@ -1,0 +1,39 @@
+// what a constructor builds is handed on as a law's argument is: its sequence fits and lies below half
+// the address space, and its type's invariant holds. a contract that assumes those of its argument is
+// read at a value the constructor made, which no law states anything of
+
+struct Tally
+{
+    internal array<uint8> $seen;
+    internal usize $total;
+
+    law counted() => $this->total == $this->seen->count();
+
+    internal constructor(from: const string& $s)
+    {
+        $this->seen = array<uint8>();
+        $this->total = 0;
+        usize $i = 0;
+
+        while ($i < $s->size()) {
+            law::invariant($i <= $s->size() && $this->seen->count() == $i && $this->total == $i);
+            $this->seen->push($s->byte($i));
+            $this->total = $this->total + 1;
+            $i = $i + 1;
+        }
+    }
+
+    internal const function next() : usize
+    {
+        return $this->total + 1;
+    }
+}
+
+// one past the count is above it: the count of a value handed in is below the top of its sort
+law Tally::next::above(const Tally& $t) => $t->next() > $t->seen->count();
+
+law Tally::next::of_a_string(string $s) => Tally(from: $s)->next() > Tally(from: $s)->seen->count()
+{
+    Tally $t = Tally(from: $s);
+    Tally::next::above($t);
+}

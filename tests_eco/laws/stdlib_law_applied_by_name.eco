@@ -1,0 +1,13 @@
+// a proof applies a law of the standard library by its namespace and name, as a call names a function:
+// `str::lpad::widens` is `public` there. the standard library's laws are not checked here, so the one
+// applied is lent to the run, proven in it, and read at the arguments written
+
+function framed(string $t) : usize
+{
+    return $t->size() + 2;
+}
+
+law framed::padded(string $t) where $t->size() < 8 => framed(str::lpad($t, 8, 32)) == 10
+{
+    str::lpad::widens($t, 8, 32);
+}

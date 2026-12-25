@@ -12,6 +12,8 @@
 
 namespace std::process;
 
+use std::io::os_handle;
+
 #[if: family != windows]
 internal extern {
     function posix_spawn as c_posix_spawn(
@@ -151,23 +153,23 @@ internal extern {
         uint32 $in_buffer,
         uint32 $timeout,
         ptr<uint8> $security
-    ) : ptr<uint8>;
+    ) : ptr<os_handle>;
 
     function CreatePipe as c_CreatePipe(
-        ptr<ptr<uint8>> $read, ptr<ptr<uint8>> $write, ptr<security_attributes> $security, uint32 $size) : int32;
+        ptr<ptr<os_handle>> $read, ptr<ptr<os_handle>> $write, ptr<security_attributes> $security, uint32 $size) : int32;
 
     function DuplicateHandle as c_DuplicateHandle(
-        ptr<uint8> $source_process,
-        ptr<uint8> $source,
-        ptr<uint8> $target_process,
-        ptr<ptr<uint8>> $target,
+        ptr<os_handle> $source_process,
+        ptr<os_handle> $source,
+        ptr<os_handle> $target_process,
+        ptr<ptr<os_handle>> $target,
         uint32 $access,
         int32 $inherit,
         uint32 $options
     ) : int32;
 
-    function GetCurrentProcess as c_GetCurrentProcess() : ptr<uint8>;
-    function GetStdHandle as c_GetStdHandle(uint32 $which) : ptr<uint8>;
+    function GetCurrentProcess as c_GetCurrentProcess() : ptr<os_handle>;
+    function GetStdHandle as c_GetStdHandle(uint32 $which) : ptr<os_handle>;
     function GetSystemDirectoryW as c_GetSystemDirectoryW(ptr<uint16> $buf, uint32 $size) : uint32;
 
     function InitializeProcThreadAttributeList as c_InitializeProcThreadAttributeList(
@@ -184,15 +186,15 @@ internal extern {
     function DeleteProcThreadAttributeList as c_DeleteProcThreadAttributeList(ptr<uint8> $list) : void;
 
     function WaitForMultipleObjects as c_WaitForMultipleObjects(
-        uint32 $count, ptr<ptr<uint8>> $handles, int32 $wait_all, uint32 $ms) : uint32;
-    function GetExitCodeProcess as c_GetExitCodeProcess(ptr<uint8> $process, ptr<uint32> $code) : int32;
-    function TerminateProcess as c_TerminateProcess(ptr<uint8> $process, uint32 $code) : int32;
-    function CancelIoEx as c_CancelIoEx(ptr<uint8> $handle, ptr<std::io::overlapped> $ov) : int32;
+        uint32 $count, ptr<ptr<os_handle>> $handles, int32 $wait_all, uint32 $ms) : uint32;
+    function GetExitCodeProcess as c_GetExitCodeProcess(ptr<os_handle> $process, ptr<uint32> $code) : int32;
+    function TerminateProcess as c_TerminateProcess(ptr<os_handle> $process, uint32 $code) : int32;
+    function CancelIoEx as c_CancelIoEx(ptr<os_handle> $handle, ptr<std::io::overlapped> $ov) : int32;
 
-    function CreateJobObjectW as c_CreateJobObjectW(ptr<uint8> $attr, ptr<uint16> $name) : ptr<uint8>;
-    function AssignProcessToJobObject as c_AssignProcessToJobObject(ptr<uint8> $job, ptr<uint8> $process) : int32;
-    function TerminateJobObject as c_TerminateJobObject(ptr<uint8> $job, uint32 $code) : int32;
-    function ResumeThread as c_ResumeThread(ptr<uint8> $thread) : uint32;
+    function CreateJobObjectW as c_CreateJobObjectW(ptr<uint8> $attr, ptr<uint16> $name) : ptr<os_handle>;
+    function AssignProcessToJobObject as c_AssignProcessToJobObject(ptr<os_handle> $job, ptr<os_handle> $process) : int32;
+    function TerminateJobObject as c_TerminateJobObject(ptr<os_handle> $job, uint32 $code) : int32;
+    function ResumeThread as c_ResumeThread(ptr<os_handle> $thread) : uint32;
 }
 
 // STARTUPINFOEXW on a 64-bit target: STARTUPINFOW's 104 bytes, then the attribute list. 112 bytes
@@ -215,9 +217,9 @@ internal struct startup_info
     uint16 $reserved2_size = 0;
     uint32 $pad1 = 0;
     ptr<uint8> $reserved2;
-    ptr<uint8> $stdin;
-    ptr<uint8> $stdout;
-    ptr<uint8> $stderr;
+    ptr<os_handle> $stdin;
+    ptr<os_handle> $stdout;
+    ptr<os_handle> $stderr;
     ptr<uint8> $attributes;
 
     constructor()
@@ -236,8 +238,8 @@ internal struct startup_info
 // PROCESS_INFORMATION. 24 bytes
 internal struct process_information
 {
-    ptr<uint8> $process;
-    ptr<uint8> $thread;
+    ptr<os_handle> $process;
+    ptr<os_handle> $thread;
     uint32 $pid = 0;
     uint32 $tid = 0;
 

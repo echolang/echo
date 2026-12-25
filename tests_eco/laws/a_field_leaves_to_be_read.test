@@ -1,0 +1,11 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_field_leaves_to_be_read.eco::get::positive
+proven  main/a_field_leaves_to_be_read.eco::Positive::constructor::positive
+proven  main/a_field_leaves_to_be_read.eco::Positive::copy::positive
+proven  main/a_field_leaves_to_be_read.eco::Positive::seen::positive
+proven  main/a_field_leaves_to_be_read.eco::Positive::wide::positive
+proven  main/a_field_leaves_to_be_read.eco::Positive::itself::positive
+proven  main/a_field_leaves_to_be_read.eco::Positive::$zero::positive
+7 laws proven

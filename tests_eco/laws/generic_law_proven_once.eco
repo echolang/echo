@@ -1,0 +1,26 @@
+// a law over a type parameter is proven once, for every type, with the parameter a type nothing else names
+function id<T>(T $x) : T
+{
+    return $x;
+}
+
+function pushed<T>(array<T> $a, T $x) : array<T>
+{
+    $a->push($x);
+    return $a;
+}
+
+function first_or<T, E>(result<T, E> $r, T $fallback) : T
+{
+    return $r->or($fallback);
+}
+
+law id::same<T>(T $x) => id($x) === $x;
+
+law pushed::counts<T>(array<T> $a, T $x) => pushed($a, $x)->count() == $a->count() + 1;
+
+law pushed::last<T>(array<T> $a, T $x) where $a->count() < ~(0 as usize) => pushed($a, $x)[$a->count()] === $x;
+
+law first_or::keeps<T, E>(T $v, T $f) => first_or(result<T, E>::ok($v), $f) === $v;
+
+echo id(7);

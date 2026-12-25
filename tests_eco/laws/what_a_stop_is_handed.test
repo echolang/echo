@@ -1,0 +1,94 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/what_a_stop_is_handed.eco::of::bounded
+proven  main/what_a_stop_is_handed.eco::Kept::constructor::kept
+unprovable  main/what_a_stop_is_handed.eco::Kept::dies::kept
+unprovable  main/what_a_stop_is_handed.eco::Kept::exits::kept
+unprovable  main/what_a_stop_is_handed.eco::Kept::in_an_arm::kept
+unprovable  main/what_a_stop_is_handed.eco::Kept::where_absent::kept
+unprovable  main/what_a_stop_is_handed.eco::Kept::lends_itself::kept
+unprovable  main/what_a_stop_is_handed.eco::Kept::shows_one::kept
+proven  main/what_a_stop_is_handed.eco::Kept::says::kept
+proven  main/what_a_stop_is_handed.eco::Kept::shows::kept
+proven  main/what_a_stop_is_handed.eco::Kept::$zero::kept
+4 laws proven, 7 not proven
+[error] InvariantObligationUnchecked  what_a_stop_is_handed.eco:14:14
+
+  The method 'Kept::dies(int32)' cannot be checked against the invariant 'kept' of 'Kept': the static property '$kept', which is not 'const': it is shared state any function may write in 'dies'.
+
+  13 | 
+  14 |     function dies(int32 $k) : void { $this->n = 500; if ($k <= 0) { die(shown(of(Shared::$kept))); } $this->n = 1; }
+     :              ^^^^
+  15 |     function exits(int32 $k) : void { $this->n = 500; if ($k <= 0) { std::env::exit(of(Shared::$kept)); } $this->n = 1; }
+
+  note: no law handed a 'Kept' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  what_a_stop_is_handed.eco:15:14
+
+  The method 'Kept::exits(int32)' cannot be checked against the invariant 'kept' of 'Kept': the static property '$kept', which is not 'const': it is shared state any function may write in 'exits'.
+
+  14 |     function dies(int32 $k) : void { $this->n = 500; if ($k <= 0) { die(shown(of(Shared::$kept))); } $this->n = 1; }
+  15 |     function exits(int32 $k) : void { $this->n = 500; if ($k <= 0) { std::env::exit(of(Shared::$kept)); } $this->n = 1; }
+     :              ^^^^^
+  16 |     function in_an_arm(Way $w) : void { $this->n = 500; $this->n = match ($w) { .on => 1, .off => die(shown(of(Shared::$kept))) }; }
+
+  note: no law handed a 'Kept' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  what_a_stop_is_handed.eco:16:14
+
+  The method 'Kept::in_an_arm(Way)' cannot be checked against the invariant 'kept' of 'Kept': the static property '$kept', which is not 'const': it is shared state any function may write in 'in_an_arm'.
+
+  15 |     function exits(int32 $k) : void { $this->n = 500; if ($k <= 0) { std::env::exit(of(Shared::$kept)); } $this->n = 1; }
+  16 |     function in_an_arm(Way $w) : void { $this->n = 500; $this->n = match ($w) { .on => 1, .off => die(shown(of(Shared::$kept))) }; }
+     :              ^^^^^^^^^
+  17 |     function where_absent(int32? $k) : void { $this->n = 500; $this->n = $k ?? die(shown(of(Shared::$kept))); $this->n = 1; }
+
+  note: no law handed a 'Kept' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  what_a_stop_is_handed.eco:17:14
+
+  The method 'Kept::where_absent(int32?)' cannot be checked against the invariant 'kept' of 'Kept': the static property '$kept', which is not 'const': it is shared state any function may write in 'where_absent'.
+
+  16 |     function in_an_arm(Way $w) : void { $this->n = 500; $this->n = match ($w) { .on => 1, .off => die(shown(of(Shared::$kept))) }; }
+  17 |     function where_absent(int32? $k) : void { $this->n = 500; $this->n = $k ?? die(shown(of(Shared::$kept))); $this->n = 1; }
+     :              ^^^^^^^^^^^^
+  18 |     function lends_itself(int32 $k) : void { $this->n = 500; if ($k <= 0) { die(shown(of($this))); } $this->n = 1; }
+
+  note: no law handed a 'Kept' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  what_a_stop_is_handed.eco:18:14
+
+  The method 'Kept::lends_itself(int32)' cannot be checked against the invariant 'kept' of 'Kept': '$this' is lent to 'of', which a law speaks of before 'kept' holds of it again, so a value the invariant does not hold of is seen.
+
+  17 |     function where_absent(int32? $k) : void { $this->n = 500; $this->n = $k ?? die(shown(of(Shared::$kept))); $this->n = 1; }
+  18 |     function lends_itself(int32 $k) : void { $this->n = 500; if ($k <= 0) { die(shown(of($this))); } $this->n = 1; }
+     :              ^^^^^^^^^^^^
+  19 |     function shows_one(int32 $k, Sly $s) : void { $this->n = 500; if ($k <= 0) { die("no {$s} {$k}"); } $this->n = 1; }
+
+  note: no law handed a 'Kept' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  what_a_stop_is_handed.eco:19:14
+
+  The method 'Kept::shows_one(int32, Sly)' cannot be checked against the invariant 'kept' of 'Kept': the static property '$kept', which is not 'const': it is shared state any function may write in 'from'.
+
+  18 |     function lends_itself(int32 $k) : void { $this->n = 500; if ($k <= 0) { die(shown(of($this))); } $this->n = 1; }
+  19 |     function shows_one(int32 $k, Sly $s) : void { $this->n = 500; if ($k <= 0) { die("no {$s} {$k}"); } $this->n = 1; }
+     :              ^^^^^^^^^
+  20 | 
+
+  note: no law handed a 'Kept' is proven while one of its producers is not checked
+
+[error] LawRestsOnInvariant  what_a_stop_is_handed.eco:35:5
+
+  The law 'of::bounded' holds where its 'Kept' keeps the invariant 'kept', which the method 'Kept::dies(int32)' is not shown to keep.
+
+  34 | function of(const Kept& $g) : int32 { return $g->get(); }
+  35 | law of::bounded(const Kept& $g) => of($g) <= 100;
+     :     ^^
+  36 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+7 errors, nothing was compiled.

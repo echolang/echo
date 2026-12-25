@@ -1,0 +1,13 @@
+struct Hub { static map<int32, Val> $m = map<int32, Val>(); static bool $on = false; static int32 $live = 0; }
+struct Val { public int32 $n; public string $s;
+  constructor(int32 $n) { $this->n = $n; $this->s = "value number {$n} on the heap, far"; }
+  constructor(const Val& $o) { $this->n = $o->n; $this->s = $o->s;
+    if (Hub::$on) { Hub::$on = false; for (int32 $i = 100; $i < 200; $i++) { Hub::$m[$i] = Val($i); } } }
+}
+for (int32 $i = 0; $i < 10; $i++) { Hub::$m[$i] = Val($i); }
+Hub::$on = true;
+$c = Hub::$m;
+echo $c->count(); echo Hub::$m->count();
+int32 $bad = 0;
+foreach ($c as $k => const &$v) { if ($v->n != $k || $v->s != "value number {$k} on the heap, far") { $bad = $bad + 1; } }
+echo $bad;

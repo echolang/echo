@@ -1,0 +1,11 @@
+function per(int32 $a, int32 $b) : int32
+{
+    return $a / $b;
+}
+
+function safe(int32 $b) : bool
+{
+    return law::defined(per(1, $b));
+}
+
+echo safe(2);

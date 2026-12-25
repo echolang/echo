@@ -1,19 +1,12 @@
 enum Nat { case zero; indirect case succ(Nat $pred); }
 
-function even(const Nat& $n) : bool
+function add(const Nat& $a, const Nat& $b) : Nat
 {
-    return match ($n) {
-        Nat::zero => true,
-        Nat::succ($p) => !even($p),
+    return match ($a) {
+        Nat::zero => $b,
+        Nat::succ($p) => Nat::succ(add($p, $b)),
     };
 }
 
-function odd(const Nat& $n) : bool
-{
-    return match ($n) {
-        Nat::zero => false,
-        Nat::succ($p) => !odd($p),
-    };
-}
-
-law one_or_other(const Nat& $n) => even($n) != odd($n);
+// true, but its induction needs `add($m, succ($p)) == succ(add($m, $p))`, which nothing here states
+law add_comm(const Nat& $n, const Nat& $m) => add($n, $m) === add($m, $n);

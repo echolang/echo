@@ -1,0 +1,20 @@
+modules: modules/lib_laws
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InaccessibleDeclaration  law_of_a_module_is_its_own.eco:9:20
+
+  'lawlib::twice::sums' is internal to the module 'lawlib', so the module 'main' cannot name it. Write 'public' on the declaration to make it part of what 'lawlib' offers.
+
+   8 | {
+   9 |     lawlib::twice::sums($x);
+     :                    ^^^^
+  10 | }
+
+   9 | 
+  10 | law twice::sums(uint32 $x) => twice($x) == $x + $x;
+     :     ----- declared here
+  11 | 
+
+1 error, nothing was compiled.

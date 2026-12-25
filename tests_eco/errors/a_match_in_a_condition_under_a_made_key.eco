@@ -1,0 +1,5 @@
+// the key would have to be made anew each time the condition is asked
+enum E { case i(int32 $v); case n; }
+$l = [0 => E::i(4), 1 => .n]; $i = 0;
+while (match ($l[$i + 0]) { .i($x) => $x, .n => 0, } > 0) { $i++; }
+echo $i;

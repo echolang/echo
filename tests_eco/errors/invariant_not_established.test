@@ -1,0 +1,31 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/invariant_not_established.eco::hours
+refuted  main/invariant_not_established.eco::Clock::constructor::in_a_day
+proven  main/invariant_not_established.eco::Clock::$zero::in_a_day
+1 law proven, 2 not proven
+[error] InvariantBroken  invariant_not_established.eco:9:5
+
+  The constructor 'Clock(int32)' breaks the invariant 'in_a_day' of 'Clock'.
+
+   8 | 
+   9 |     constructor(int32 $m)
+     :     ^^^^^^^^^^^
+  10 |     {
+
+  note: it does for $m = -1
+
+[error] LawRestsOnInvariant  invariant_not_established.eco:15:5
+
+  The law 'hours' holds where its 'Clock' keeps the invariant 'in_a_day', which the constructor 'Clock(int32)' is not shown to keep.
+
+  14 | 
+  15 | law hours(Clock $c) => $c->minutes / 60 < 24;
+     :     ^^^^^
+  16 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+2 errors, nothing was compiled.

@@ -81,7 +81,8 @@ void refuse_leftover_attributes(Parser::Payload &payload)
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(attribute->attribute_tokens),
             "an attribute belongs to a declaration, and an 'extension' block is not one. "
-            "write it on the conversion inside");
+            "write it on the conversion inside"
+        );
     }
 
     Parser::discard_attributes(payload);
@@ -90,11 +91,7 @@ void refuse_leftover_attributes(Parser::Payload &payload)
 // `function a::b(` - the prefix and the namespaced name parse_funcdecl reads in an extension
 bool starts_namespaced_funcdecl(Parser::Cursor &cursor)
 {
-    size_t offset = 0;
-
-    while (cursor.peek_is_type(offset, Token::Type::t_static) || cursor.peek_is_type(offset, Token::Type::t_const)) {
-        offset++;
-    }
+    const size_t offset = Parser::function_modifier_length(cursor);
 
     return cursor.peek_is_type(offset, Token::Type::t_function)
         && cursor.peek_is_type(offset + 1, Token::Type::t_identifier)
@@ -117,7 +114,9 @@ bool refuse_standard_library_operation(Parser::Payload &payload, AST::TypeDeclNo
         fmt::format(
             "'{}' is the standard library's, and an 'extension' cannot give it an operator or a "
             "function of another namespace - only a conversion. wrap it in a type of your own",
-            owner.type_name()));
+            owner.type_name()
+        )
+    );
     return true;
 }
 
@@ -148,7 +147,9 @@ void refuse_unanchored_operation(Parser::Payload &payload, AST::TypeDeclNode &ow
         payload.context.code_ref(decl.declaration_site_token()),
         fmt::format(
             "'{}' is declared in an 'extension' of '{}', so one of its parameters has to be a '{}'",
-            decl.func_name(), owner.type_name(), owner.type_name()));
+            decl.func_name(), owner.type_name(), owner.type_name()
+        )
+    );
 }
 
 void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
@@ -165,9 +166,11 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
 
     const AST::ValueType self_value_type = owner.value_type();
     auto &self_type_node = payload.context.emplace_node<AST::TypeNode>(
-        AST::ValueType::make_pointer(self_value_type, false));
+        AST::ValueType::make_pointer(self_value_type, false)
+    );
     auto &self_const_type_node = payload.context.emplace_node<AST::TypeNode>(
-        AST::ValueType::make_pointer(AST::ValueType::make_const(self_value_type), false));
+        AST::ValueType::make_pointer(AST::ValueType::make_const(self_value_type), false)
+    );
 
     AST::SelfScope self_scope(payload.context, &owner, &self_type_node, &self_const_type_node);
     AST::ExtensionScope extension_scope(payload.context, owner.complex_type());
@@ -178,6 +181,8 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
         const Parser::VisibilityPrefix visibility =
             Parser::parse_visibility_prefix(payload, Parser::VisibilityPosition::t_declaration);
 
+        Parser::refuse_misplaced_unsafe(payload);
+
         if (cursor.is_type(Token::Type::t_hash)) {
             // the modifier goes ahead of the attribute, not behind it. the arm consumes the
             // attribute and comes back around, at which point the prefix is gone - so without
@@ -186,7 +191,8 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
                 payload,
                 visibility,
                 "A visibility modifier belongs to the declaration, so it goes after the attributes and "
-                "directly ahead of the member it is about.");
+                "directly ahead of the member it is about."
+            );
 
             Parser::parse_attribute(payload);
             continue;
@@ -211,6 +217,17 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
         }
 
         if (Parser::starts_funcdecl(cursor)) {
+            if (cursor.is_type(Token::Type::t_identifier)) {
+                payload.collector.collect_issue<AST::Issue::GenericError>(
+                    payload.context.code_ref(cursor.current()),
+                    "an 'extension' gives a type what programs run, and no program runs a 'law function'. "
+                    "declare it at file scope or in the type itself"
+                );
+                Parser::discard_attributes(payload);
+                Parser::skip_refused_function(payload);
+                continue;
+            }
+
             // `function hash::of(...)`: a function of another namespace, given to this type
             if (starts_namespaced_funcdecl(cursor)) {
                 if (refuse_standard_library_operation(payload, owner, cursor.current())) {
@@ -248,9 +265,10 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
                 );
 
                 if (AST::FunctionDeclNode *fn = Parser::parse_funcdecl_at_name(
-                        payload,
-                        Parser::FuncDeclKind::t_normal,
-                        *modifiers)) {
+                    payload,
+                    Parser::FuncDeclKind::t_normal,
+                    *modifiers
+                )) {
                     refuse_unanchored_operation(payload, owner, *fn);
                 }
                 continue;
@@ -260,7 +278,8 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
                 payload.collector.collect_issue<AST::Issue::GenericError>(
                     payload.context.code_ref(cursor.current()),
                     "an 'extension' block holds conversions, operators and functions of another "
-                    "namespace, and this is a method. declare it in the type itself");
+                    "namespace, and this is a method. declare it in the type itself"
+                );
                 Parser::discard_attributes(payload);
                 Parser::skip_refused_function(payload);
                 continue;
@@ -273,7 +292,8 @@ void parse_extension_body(Parser::Payload &payload, AST::TypeDeclNode &owner)
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(cursor.here()),
             "an 'extension' block holds conversions, operators and functions of another namespace, "
-            "and this is none of them. declare it in the type itself");
+            "and this is none of them. declare it in the type itself"
+        );
         Parser::discard_attributes(payload);
         skip_refused_extension_member(payload);
     }
@@ -299,14 +319,16 @@ void Parser::parse_file_scope_extension(
     Parser::refuse_visibility_prefix(
         payload,
         visibility,
-        "An extension's members write their own visibility - there is nobody for a modifier on the block to describe.");
+        "An extension's members write their own visibility - there is nobody for a modifier on the block to describe."
+    );
 
     refuse_leftover_attributes(payload);
 
     if (block_token.has_value()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(at),
-            "An extension belongs at file or namespace scope.");
+            "An extension belongs at file or namespace scope."
+        );
         cursor.skip();
         skip_type_shape(cursor);
         skip_extension_body(cursor);
@@ -331,7 +353,9 @@ void Parser::parse_file_scope_extension(
 
     if (auto unknown = AST::unresolved_type_name_refusal(*named)) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
-            payload.context.code_ref(unknown->at), unknown->sentence);
+            payload.context.code_ref(unknown->at),
+            unknown->sentence
+        );
         skip_extension_body(cursor);
         return;
     }
@@ -340,28 +364,34 @@ void Parser::parse_file_scope_extension(
     if (owner == nullptr) {
         refusal = fmt::format(
             "an 'extension' names a struct, a class or an enum, and '{}' is not one",
-            target.get_type_desciption());
+            target.get_type_desciption()
+        );
     }
     else if (owner->is_generic() || AST::contains_type_param(target)) {
         refusal = fmt::format(
             "'{}' is generic, and an implicit conversion on a generic type is not supported yet",
-            owner->type_name());
+            owner->type_name()
+        );
     }
     else if (owner->complex_type().is_interface_kind()
         || owner->complex_type().is_extern_interface_kind()) {
         refusal = fmt::format(
             "an 'extension' names a struct, a class or an enum, and '{}' is an interface",
-            owner->type_name());
+            owner->type_name()
+        );
     }
     else if (owner->complex_type().is_opaque_kind()) {
         refusal = fmt::format(
             "an 'extension' names a struct, a class or an enum, and '{}' is incomplete",
-            owner->type_name());
+            owner->type_name()
+        );
     }
 
     if (!refusal.empty()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
-            payload.context.code_ref(at), refusal);
+            payload.context.code_ref(at),
+            refusal
+        );
         skip_extension_body(cursor);
         return;
     }

@@ -109,17 +109,20 @@ namespace AST
         // concrete type that already won
         ValueType bound;
 
-        // set when the refusal came from a `where` clause rather than the parameter's own
-        // constraint. empty means the diagnostic names `param->constraint_spelling`
-        std::string constraint_spelling;
+        // t_constraint: the `where` clause that refused, null when it was the parameter's own constraint
+        const FunctionDeclNode::WhereClause *where_clause = nullptr;
 
         const std::string &constraint_label() const {
-            if (!constraint_spelling.empty()) {
-                return constraint_spelling;
+            if (where_clause != nullptr) {
+                return where_clause->spelling;
             }
 
             static const std::string empty;
             return param != nullptr ? param->constraint_spelling : empty;
+        }
+
+        const std::vector<ValueType> &constraint_atoms() const {
+            return where_clause != nullptr ? where_clause->atoms : param->constraint;
         }
 
         // t_argument_shape, t_conflicting_binding: which argument, indexed into the call's
@@ -151,7 +154,8 @@ namespace AST
     TypeSubstitution default_receiver_bindings(
         const FunctionDeclNode *tmpl,
         const ValueType &receiver,
-        TypeRegistry &registry);
+        TypeRegistry &registry
+    );
 
     // instantiate from argument types plus any explicit type args. `argument_defers` marks untyped
     // literals so `pick(0, $n)` over a `usize $n` does not bind T=int32. `static_owner` seeds a
@@ -163,7 +167,8 @@ namespace AST
         const std::vector<ValueType> &explicit_type_args = {},
         const ValueType &static_owner = ValueType::make_unknown(),
         const std::vector<bool> &argument_defers = {},
-        bool finalizing = false);
+        bool finalizing = false
+    );
 
     // the same question asked of a call node: argument types are read off the arguments, type
     // arguments off `explicit_type_args`. for a caller that has not already got the argument types
@@ -174,7 +179,8 @@ namespace AST
         const FunctionDeclNode *tmpl,
         const FunctionCallExprNode &call,
         Collector &collector,
-        bool finalizing = false);
+        bool finalizing = false
+    );
 
     // true when any argument still names a type parameter, so finalize stays silent: the call
     // sits in an un-instantiated template, and the clone reports with concrete types
@@ -198,13 +204,12 @@ namespace AST
     // missed. `pending` is a parameter whose atom still names a type parameter after
     // substitution, which is not an admission: the instantiation stays undecided while a
     // binding is still open, and becomes `violation` once every argument is concrete.
-    // `spelling` is set when the miss came from a `where` clause; empty means the diagnostic
-    // names `param->constraint_spelling`
+    // `where_clause` is set when the miss came from one, and is the function's own
     struct ConstraintJudgement
     {
         std::optional<size_t> violation;
         std::optional<size_t> pending;
-        std::string spelling;
+        const FunctionDeclNode::WhereClause *where_clause = nullptr;
     };
 
     // **the** constraint rule, for a parameter's own constraint and for a function's `where`
@@ -222,7 +227,8 @@ namespace AST
         const std::vector<TypeParamDecl *> &params,
         const std::vector<ValueType> &args,
         TypeRegistry &registry,
-        const std::vector<FunctionDeclNode::WhereClause> &where_clauses = {});
+        const std::vector<FunctionDeclNode::WhereClause> &where_clauses = {}
+    );
 };
 
 #endif

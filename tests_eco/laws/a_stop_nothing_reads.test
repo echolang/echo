@@ -1,0 +1,182 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_stop_nothing_reads.eco::popped::one
+unproven  main/a_stop_nothing_reads.eco::popped_once::one
+unproven  main/a_stop_nothing_reads.eco::popped_past::one
+unproven  main/a_stop_nothing_reads.eco::popped_twice::one
+unproven  main/a_stop_nothing_reads.eco::popped_and_cleared::one
+unproven  main/a_stop_nothing_reads.eco::popped_by::one
+unproven  main/a_stop_nothing_reads.eco::popped_field::one
+unproven  main/a_stop_nothing_reads.eco::written::one
+unproven  main/a_stop_nothing_reads.eco::cut::one
+unproven  main/a_stop_nothing_reads.eco::pushed::one
+proven  main/a_stop_nothing_reads.eco::popped::one_of_some
+proven  main/a_stop_nothing_reads.eco::popped_past::one_of_some
+proven  main/a_stop_nothing_reads.eco::popped_by::one_of_some
+proven  main/a_stop_nothing_reads.eco::popped_field::one_of_some
+proven  main/a_stop_nothing_reads.eco::written::one_inside
+proven  main/a_stop_nothing_reads.eco::cut::one_inside
+6 laws proven, 10 not proven
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:25:5
+
+  The law 'popped::one' reaches a pop from an empty sequence in 'popped', and nothing shows that it cannot happen.
+
+  24 | // false of an empty array, or past an end
+  25 | law popped::one(array<int64> $a) => popped($a) == 1;
+     :     ^^^^^^
+  26 | law popped_once::one(array<int64> $a, bool $b) => popped_once($a, $b) == 1;
+
+  12 | 
+  13 | function popped(array<int64> $a) : int32 { $a->pop(); return 1; }
+     :                                                --- reached here
+  14 | function popped_once(array<int64> $a, bool $b) : int32 { if ($b) { $a->pop(); } return 1; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:26:5
+
+  The law 'popped_once::one' reaches a pop from an empty sequence in 'popped_once', and nothing shows that it cannot happen.
+
+  25 | law popped::one(array<int64> $a) => popped($a) == 1;
+  26 | law popped_once::one(array<int64> $a, bool $b) => popped_once($a, $b) == 1;
+     :     ^^^^^^^^^^^
+  27 | law popped_past::one(array<int64> $a, bool $b) => popped_past($a, $b) == 1;
+
+  13 | function popped(array<int64> $a) : int32 { $a->pop(); return 1; }
+  14 | function popped_once(array<int64> $a, bool $b) : int32 { if ($b) { $a->pop(); } return 1; }
+     :                                                                        --- reached here
+  15 | function popped_past(array<int64> $a, bool $b) : int32 { if ($b) { return 1; } $a->pop(); return 1; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:27:5
+
+  The law 'popped_past::one' reaches a pop from an empty sequence in 'popped_past', and nothing shows that it cannot happen.
+
+  26 | law popped_once::one(array<int64> $a, bool $b) => popped_once($a, $b) == 1;
+  27 | law popped_past::one(array<int64> $a, bool $b) => popped_past($a, $b) == 1;
+     :     ^^^^^^^^^^^
+  28 | law popped_twice::one(array<int64> $a) where !$a->empty() => popped_twice($a) == 1;
+
+  14 | function popped_once(array<int64> $a, bool $b) : int32 { if ($b) { $a->pop(); } return 1; }
+  15 | function popped_past(array<int64> $a, bool $b) : int32 { if ($b) { return 1; } $a->pop(); return 1; }
+     :                                                                                    --- reached here
+  16 | function popped_twice(array<int64> $a) : int32 { $a->pop(); $a->pop(); return 1; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:28:5
+
+  The law 'popped_twice::one' reaches a pop from an empty sequence in 'popped_twice', and nothing shows that it cannot happen.
+
+  27 | law popped_past::one(array<int64> $a, bool $b) => popped_past($a, $b) == 1;
+  28 | law popped_twice::one(array<int64> $a) where !$a->empty() => popped_twice($a) == 1;
+     :     ^^^^^^^^^^^^
+  29 | law popped_and_cleared::one(array<int64> $a) => popped_and_cleared($a) == 1;
+
+  15 | function popped_past(array<int64> $a, bool $b) : int32 { if ($b) { return 1; } $a->pop(); return 1; }
+  16 | function popped_twice(array<int64> $a) : int32 { $a->pop(); $a->pop(); return 1; }
+     :                                                                 --- reached here
+  17 | function popped_and_cleared(array<int64> $a) : int32 { $a->pop(); $a->clear(); return 1; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:29:5
+
+  The law 'popped_and_cleared::one' reaches a pop from an empty sequence in 'popped_and_cleared', and nothing shows that it cannot happen.
+
+  28 | law popped_twice::one(array<int64> $a) where !$a->empty() => popped_twice($a) == 1;
+  29 | law popped_and_cleared::one(array<int64> $a) => popped_and_cleared($a) == 1;
+     :     ^^^^^^^^^^^^^^^^^^
+  30 | law popped_by::one(array<int64> $a) => popped_by($a) == 1;
+
+  16 | function popped_twice(array<int64> $a) : int32 { $a->pop(); $a->pop(); return 1; }
+  17 | function popped_and_cleared(array<int64> $a) : int32 { $a->pop(); $a->clear(); return 1; }
+     :                                                            --- reached here
+  18 | function popped_by(array<int64> $a) : int32 { shorten($a); return 1; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:30:5
+
+  The law 'popped_by::one' reaches a pop from an empty sequence in 'shorten', and nothing shows that it cannot happen.
+
+  29 | law popped_and_cleared::one(array<int64> $a) => popped_and_cleared($a) == 1;
+  30 | law popped_by::one(array<int64> $a) => popped_by($a) == 1;
+     :     ^^^^^^^^^
+  31 | law popped_field::one(array<int64> $a) => popped_field($a) == 1;
+
+  10 | 
+  11 | function shorten(array<int64>& $a) : void { $a->pop(); }
+     :                                                 --- reached here
+  12 | 
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:31:5
+
+  The law 'popped_field::one' reaches a pop from an empty sequence in 'drop', and nothing shows that it cannot happen.
+
+  30 | law popped_by::one(array<int64> $a) => popped_by($a) == 1;
+  31 | law popped_field::one(array<int64> $a) => popped_field($a) == 1;
+     :     ^^^^^^^^^^^^
+  32 | law written::one(array<int64> $a, usize $i) => written($a, $i) == 1;
+
+  7 | 
+  8 |     public function drop() : void { $this->items->pop(); }
+    :                                                   --- reached here
+  9 | }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:32:5
+
+  The law 'written::one' reaches an index past the end in 'written', and nothing shows that it cannot happen.
+
+  31 | law popped_field::one(array<int64> $a) => popped_field($a) == 1;
+  32 | law written::one(array<int64> $a, usize $i) => written($a, $i) == 1;
+     :     ^^^^^^^
+  33 | law cut::one(string $s, usize $i) => cut($s, $i) == 1;
+
+  19 | function popped_field(array<int64> $a) : int32 { $s = Stack($a); $s->drop(); return 1; }
+  20 | function written(array<int64> $a, usize $i) : int32 { $a[$i] = 5; return 1; }
+     :                                                              - reached here
+  21 | function cut(string $s, usize $i) : int32 { $s->sub($i, 1); return 1; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:33:5
+
+  The law 'cut::one' reaches a substring that ends past the end in 'cut', and nothing shows that it cannot happen.
+
+  32 | law written::one(array<int64> $a, usize $i) => written($a, $i) == 1;
+  33 | law cut::one(string $s, usize $i) => cut($s, $i) == 1;
+     :     ^^^
+  34 | law pushed::one(string $s, usize $i) => pushed($s, $i) == 1;
+
+  20 | function written(array<int64> $a, usize $i) : int32 { $a[$i] = 5; return 1; }
+  21 | function cut(string $s, usize $i) : int32 { $s->sub($i, 1); return 1; }
+     :                                                 --- reached here
+  22 | function pushed(string $s, usize $i) : int32 { $s->push($s->byte($i)); return 1; }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawOperationNotShownDefined  a_stop_nothing_reads.eco:34:5
+
+  The law 'pushed::one' reaches an index past the end in 'pushed', and nothing shows that it cannot happen.
+
+  33 | law cut::one(string $s, usize $i) => cut($s, $i) == 1;
+  34 | law pushed::one(string $s, usize $i) => pushed($s, $i) == 1;
+     :     ^^^^^^
+  35 | 
+
+  21 | function cut(string $s, usize $i) : int32 { $s->sub($i, 1); return 1; }
+  22 | function pushed(string $s, usize $i) : int32 { $s->push($s->byte($i)); return 1; }
+     :                                                             ---- reached here
+  23 | 
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+10 errors, nothing was compiled.

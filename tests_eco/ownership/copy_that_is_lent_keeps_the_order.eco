@@ -1,0 +1,30 @@
+// the copy a call is lent stands where the call stood, after what is written ahead of it
+struct J
+{
+    public string $s;
+    public int32 $n;
+
+    function set(string $v) : int32
+    {
+        echo "set";
+        $this->s = $v;
+
+        return 1;
+    }
+
+    const function key() : const string&
+    {
+        return $this->s;
+    }
+}
+function pick(const string& $a, const string& $b) : const string& { echo "pick:{$a}"; return $a; }
+function f(int32 $a, string::view $v, int32 $b, J $j) : void { { $q = mv $j; } echo "{$a} {$v} {$b}"; }
+function g(string $s) : int32 { echo "g:{$s}"; return 2; }
+function eat(J $j) : int32 { echo "eat"; return 3; }
+function f2(int32 $a, string::view $v, int32 $b, int32 $c) : void { echo "{$a} {$v} {$b} {$c}"; }
+function go() : void {
+    $j = J("one", 1); f($j->set("two"), pick($j->s, "x")->view(), g("b"), mv $j);
+    $j = J("one", 1); f2($j->set("two"), pick($j->key(), "x")->view(), g($j->s), eat(mv $j));
+    $j = J("one", 1); f2(g("a"), pick("{$j->s}!", $j->s)->view(), $j->set("two"), eat(mv $j));
+}
+go(); echo mem::live_allocations();

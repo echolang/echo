@@ -1,0 +1,93 @@
+// `prove` reads an optional by its value, so the compiled read has to be one: each function here answered
+// something else, or ended a buffer twice, while its law was proven
+
+struct Bag
+{
+    public array<int32>? $sizes;
+    public int32 $k;
+
+    public function get() : array<int32>?&
+    {
+        return $this->sizes;
+    }
+}
+
+function load() : Bag
+{
+    return Bag([4, 4, 4, 4], 1);
+}
+
+function churn() : int32
+{
+    array<int32> $a = [9, 9, 9, 9];
+    array<int32> $b = [9, 9, 9, 9];
+    return $a[0] + $b[1];
+}
+
+function coalesced() : int32
+{
+    array<int32> $none = [];
+    array<int32> $s = load()->sizes ?? $none;
+    int32 $c = churn();
+    return $s[2] + $c;
+}
+
+function through_a_borrow() : int32
+{
+    array<int32> $none = [];
+    Bag $b = load();
+    array<int32> $s = $b->get() ?? $none;
+    $s[2] = 7;
+    array<int32> $t = $b->sizes ?? $none;
+    return $s[2] * 10 + $t[2];
+}
+
+function against_null() : int32
+{
+    if (load()->sizes == null) {
+        return 0;
+    }
+
+    int32 $c = churn();
+    return $c;
+}
+
+function guarded() : int32
+{
+    array<int32> $s = guard load()->sizes else { return 0; }
+    int32 $c = churn();
+    return $s[0] + $c;
+}
+
+function bump(int32& $n) : int32
+{
+    $n = $n + 10;
+    return $n;
+}
+
+function three(int32 $a, array<int32> $l, int32 $b) : int32
+{
+    return $a * 10000 + $l[0] * 100 + $b;
+}
+
+// the literal is made before the rest of the statement runs, and `prove` reads it there too
+function in_order() : int32
+{
+    int32 $n = 1;
+    return three($n, [bump($n)], bump($n));
+}
+
+law coalesced::value() => coalesced() == 22;
+law through_a_borrow::value() => through_a_borrow() == 74;
+law against_null::value() => against_null() == 18;
+law guarded::value() => guarded() == 22;
+law in_order::value() => in_order() == 111121;
+
+test the_program_agrees
+{
+    assert(coalesced() == 22);
+    assert(through_a_borrow() == 74);
+    assert(against_null() == 18);
+    assert(guarded() == 22);
+    assert(in_order() == 111121);
+}

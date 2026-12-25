@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_borrow_parameter_is_read_after_the_call.eco::go::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_borrow_parameter_is_read_after_the_call.eco:29:5
+
+  The law 'go::first' cannot be checked: it reaches a write to '$s' while '$h', which names its storage, is read after it, which a law would read as what it named before in 'stash'.
+
+  28 | 
+  29 | law go::first() => go() == 97;
+     :     ^^
+  30 | 
+
+  10 |     $h->v = $s->view();
+  11 |     $s->clear();
+     :         ----- reached here
+  12 |     $s->push(120);
+
+1 error, nothing was compiled.

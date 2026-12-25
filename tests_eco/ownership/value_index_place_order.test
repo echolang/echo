@@ -1,0 +1,16 @@
+flags: --track-allocations
+
+--- OUT --->
+say 5
+idx 1
+idx 0
+say 6
+idx 0
+say 1
+say 7
+idx 0
+say 2
+say 1
+say 3
+idx 1
+23

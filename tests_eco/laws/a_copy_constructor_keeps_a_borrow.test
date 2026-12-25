@@ -1,0 +1,42 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_copy_constructor_keeps_a_borrow.eco::kept_first
+unproven  main/a_copy_constructor_keeps_a_borrow.eco::Kept::constructor::positive
+unproven  main/a_copy_constructor_keeps_a_borrow.eco::Kept::set::positive
+unproven  main/a_copy_constructor_keeps_a_borrow.eco::Kept::$zero::positive
+0 laws proven, 4 not proven
+[error] LawBorrowKeptPastMove  a_copy_constructor_keeps_a_borrow.eco:6:9
+
+  The invariant 'positive' of 'Kept' holds while only its own members write what it stores, and this program still uses a borrow kept in an object, a static or a closure naming storage after that storage changed hands.
+
+  5 | 
+  6 |     law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+    :         ^^^^^^^^^^^^
+  7 | 
+
+  80 | 
+  81 |     $kept->set(mv $q);
+     :                   -- moved or given back here
+  82 | }
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_copy_constructor_keeps_a_borrow.eco:32:5
+
+  The law 'kept_first' holds where its 'Kept' keeps the invariant 'positive', and this program still uses a borrow kept in an object, a static or a closure naming storage after that storage changed hands.
+
+  31 | 
+  32 | law kept_first(Kept $k) => $k->first() > 0;
+     :     ^^^^^^^^^^
+  33 | 
+
+  80 | 
+  81 |     $kept->set(mv $q);
+     :                   -- moved or given back here
+  82 | }
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+2 errors, nothing was compiled.

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -235,7 +236,9 @@ namespace Compiler
     // sees end-of-file after the last line; empty inherits the caller's stdin.
     //
     // a fired deadline kills the process group (POSIX) or the job object (Windows), so `echoc build`
-    // cannot leave clang running after the parent is gone.
+    // cannot leave clang running after the parent is gone. `memory_limit`, in bytes, 0 for none, does the
+    // same to a child seen holding more than that: its memory is read every 100 ms, since macOS enforces
+    // no address-space limit a child could be started with.
     //
     // `stdout_text` / `stderr_text` are the two fds (Windows `stdout` is a stdio macro). `output` is
     // stdout then stderr after `\r` is stripped. two pipes cannot reconstruct write-order
@@ -251,6 +254,27 @@ namespace Compiler
 
         // POSIX signal number, or 0. Windows has no signals; a crash is a non-zero exit_code
         int signal = 0;
+
+        // killed for holding more memory than `memory_limit`, and the most it was seen holding. the peak is
+        // read only where a limit was asked for
+        bool out_of_memory = false;
+        std::uint64_t peak_memory = 0;
+    };
+
+    // what `timeout_ms` is counted from: the spawn, or the last byte the child wrote, for a child that
+    // reports as it goes and is hung only once it stops
+    enum class CaptureDeadline
+    {
+        t_total,
+        t_idle,
+    };
+
+    // whose process group a captured child runs in. its own lets a deadline end what it started too; the
+    // caller's ends with the caller, for a child that starts nothing and is worth nothing without it
+    enum class ChildGroup
+    {
+        t_own,
+        t_callers,
     };
 
     CapturedProcess run_captured(
@@ -258,8 +282,14 @@ namespace Compiler
         unsigned timeout_ms = 0,
         const std::filesystem::path &working_directory = {},
         const std::vector<std::pair<std::string, std::string>> &extra_env = {},
-        const std::string &stdin_content = {}
+        const std::string &stdin_content = {},
+        CaptureDeadline deadline = CaptureDeadline::t_total,
+        std::uint64_t memory_limit = 0,
+        ChildGroup group = ChildGroup::t_own
     );
+
+    // the memory installed in this machine, in bytes. 0 when it cannot be read
+    std::uint64_t physical_memory();
 
     // same spawn, streamed: child's stdout joined to this stderr. for a program that runs *before*
     // the one being built, so `echoc run > out.txt` is still the program's. 127 if it would not start

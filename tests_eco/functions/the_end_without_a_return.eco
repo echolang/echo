@@ -1,0 +1,35 @@
+// a function that answers something and reaches its end stops there. it handed out whatever the register held
+
+struct Wide
+{
+    public int64 $a;
+    public int64 $b;
+    public int64 $c;
+    public array<int32> $l;
+}
+
+function wide(int32 $k) : Wide
+{
+    if ($k > 0) {
+        return Wide(1, 2, 3, [$k]);
+    }
+}
+
+// neither of these has an end to reach
+function counted(int32 $k) : int32
+{
+    while (true) {
+        $k = $k + 1;
+        if ($k > 10) { return $k; }
+    }
+}
+
+function either(bool $b) : int32
+{
+    if ($b) { return 1; } else { return 2; }
+}
+
+echo counted(1);
+echo either(false);
+echo wide(3)->l[0];
+echo wide(0)->l->count();

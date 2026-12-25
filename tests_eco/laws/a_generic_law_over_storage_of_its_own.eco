@@ -1,0 +1,26 @@
+// the same shapes as a_generic_law_over_one_storage, called at types that meet but never with one storage
+struct Q { public int32 $x = 0; }
+
+function store<T, U>(T& $a, const U& $b, T $v) : U
+{
+    $a = $v;
+    return $b;
+}
+
+function first<T>(T& $a, int32& $n, T $v) : int32
+{
+    $n = 5;
+    $a = $v;
+    return $n;
+}
+
+law store::keeps<T, U>(T $a, U $b, T $v) => store($a, $b, $v) === $b;
+law first::five<T>(T $a, int32 $n, T $v) => first($a, $n, $v) == 5;
+
+int32 $z = 4;
+int32 $y = 4;
+echo store($z, $y, 9);
+
+Q $q;
+Q $other;
+echo first($q, $other->x, Q(7));

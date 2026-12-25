@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] cast_of_an_owner_drops_const.eco:11:13
+
+  cannot convert 'const Named&' to 'Named&' - that drops the pointee's const
+
+  10 | {
+  11 |     $y = $z as Named&;
+     :             ^^
+  12 |     return $y->n;
+
+1 error, nothing was compiled.

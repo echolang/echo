@@ -1,0 +1,13 @@
+// what a literal or an interpolation ended is gone for whatever stands behind it in the same statement
+struct Doc { public string $title; public array<string> $lines; }
+class Eater { public int32 $n = 0; function eat(Doc $d) : string { return "e"; } }
+function eats(Doc $d) : string { return "e"; }
+function both(const string& $a, array<string> $b) : string { return "{$a}{$b[0]}"; }
+function pick(Doc& $d) : array<string>& { return $d->lines; }
+
+function an_element() : void { $x = Doc("a", ["b"]); const string& $r = &$x->lines[0]; $z = [eats(mv $x), $r]; }
+function an_argument() : void { $x = Doc("a", ["b"]); const string& $r = &$x->lines[0]; echo both($r, [eats(mv $x)]); }
+function a_hole() : void { $x = Doc("a", ["b"]); $e = Eater(); const string& $r = &$x->lines[0]; echo "{$e->eat(mv $x)}{$r}"; }
+function a_target() : void { $x = Doc("a", ["b"]); array<string>& $r = pick($x); $r = [eats(mv $x)]; }
+function a_borrow_written() : void { $x = Doc("a", ["b"]); string& $r = &$x->lines[0]; $r = eats(mv $x); }
+function a_borrow_filled() : void { $x = Doc("a", ["b"]); $e = Eater(); string& $r = &$x->lines[0]; $r = "{$e->eat(mv $x)}-"; }

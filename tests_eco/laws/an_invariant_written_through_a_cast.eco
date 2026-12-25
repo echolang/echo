@@ -1,0 +1,55 @@
+// a method that writes its field through a cast address, or leaves one behind, is not shown to keep the
+// invariant, and no law handed the type is proven
+struct Stash
+{
+    public static ptr<uint8> $at;
+}
+
+function poke(ptr<uint8> $p) : void
+{
+    $p:$[1] = 200;
+}
+
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+
+    constructor(int32 $m)
+    {
+        $this->minutes = 0;
+
+        if ($m >= 0 && $m < 1440) {
+            $this->minutes = $m;
+        }
+    }
+
+    function write() : void
+    {
+        ptr<uint8> $p = ptr<uint8>(&$this->minutes);
+        $p:$[1] = 200;
+    }
+
+    function lend() : void
+    {
+        poke(ptr<uint8>(&$this->minutes));
+    }
+
+    function keep() : void
+    {
+        Stash::$at:$ = ptr<uint8>(&$this->minutes);
+    }
+}
+
+function hour_of(Clock $c) : int32
+{
+    return $c->minutes / 60;
+}
+
+law hour_of::in_a_day(Clock $c) => hour_of($c) < 24;
+
+Clock $c = Clock(5);
+$c->keep();
+Stash::$at:$[1] = 200;
+echo hour_of($c);

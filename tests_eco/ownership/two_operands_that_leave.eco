@@ -1,0 +1,15 @@
+// each of two operands that leave ends what was made ahead of it, and nothing else
+struct Gate { public int32 $n; destructor() { echo "end {$this->n}\n"; } }
+enum E { case none; case one(Gate $g); }
+function make(int32 $n) : E { if ($n == 0) { return .none; } return .one(Gate($n)); }
+function plus(int32 $n, const Gate& $g) : int32 { return $n + $g->n; }
+function go(int32 $n, int32 $m) : int32
+{
+    return plus(match (make($n)) { .none => { return 0; }, .one($g) => $g->n, }, match (make($m)) { .none => { return 0; }, .one($g) => Gate(8), });
+}
+int32 $a = go(1, 2);
+echo "{$a}\n";
+int32 $b = go(1, 0);
+echo "{$b}\n";
+int32 $c = go(0, 1);
+echo "{$c}\n";

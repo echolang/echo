@@ -1,0 +1,35 @@
+// a call and an address of an `unsafe function` both want the block, wherever they stand
+struct Box
+{
+    public int32 $n;
+    unsafe function peek() : int32 { return $this->n; }
+    unsafe static function make() : Box { return Box(1); }
+    public int32 $held = danger();
+}
+
+extern { unsafe function abs as c_abs(int32 $n) : int32; }
+
+unsafe function danger() : int32 { return 3; }
+unsafe function wide<T>(T $v) : T { return $v; }
+unsafe function outer() : int32 { return danger(); }
+function defaulted(int32 $n = danger()) : int32 { return $n; }
+
+$box = Box(1);
+echo $box->peek();
+echo Box::make()->n;
+echo c_abs(-1);
+echo danger();
+echo wide(4);
+function<int32()> $f = &danger;
+echo defaulted();
+
+mem::buffer<int32> $slots;
+$slots->resize(2);
+$slots->put(0, 1);
+echo $slots->at(100000000);
+
+unsafe {
+    // the block does not reach into a function written inside it
+    function inner() : int32 { return danger(); }
+    echo inner();
+}

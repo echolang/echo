@@ -1,0 +1,67 @@
+// the write stands above the move, and the loop comes back to it
+struct Kept
+{
+    private array<int32> $a;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor()
+    {
+        $this->a = [1, 1];
+    }
+
+    function set(mv array<int32> $x) : void
+    {
+        if ($x->count() > 0) {
+            $x[0] = 1;
+        }
+
+        $this->a = mv $x;
+    }
+
+    const function first() : int32
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law kept_first(Kept $k) => $k->first() > 0;
+
+enum Command
+{
+    case go(int32 $n);
+    case stop;
+}
+
+function ran(Command $c) : int32
+{
+    Kept $kept = Kept();
+    array<int32> $q = [5, 6];
+    int32& $e = $q[0];
+
+    match ($c) {
+        .go($n) => {
+            for (int32 $i = 0; $i < $n; $i++) {
+                if ($i == 1) {
+                    $e = -7;
+                }
+
+                if ($i == 0) {
+                    $kept->set(mv $q);
+                    $q = [3, 3];
+                }
+            }
+        },
+        .stop => {
+            echo 0;
+        }
+    }
+
+    return $kept->first();
+}
+
+echo ran(.go(2));

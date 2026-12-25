@@ -1,0 +1,18 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_over_a_conformer_overload.eco::via_mut::agrees
+0 laws proven, 1 not proven
+[error] LawGenericTypeOutside  generic_law_over_a_conformer_overload.eco:33:5
+
+  The law 'via_mut::agrees' is about every type its parameters stand for, and 'Foo' conforms but is not one it speaks for: it declares another 'value' beside the one answering its interface, which a call in generic code may choose instead.
+
+  32 | 
+  33 | law via_mut::agrees<T: valued<T>>(T $a) => via_mut($a) == via_const($a);
+     :     ^^^^^^^
+  34 | 
+
+  help: a law about every type reads each as a value whose answers are functions of their arguments: a class, a struct holding a handle, and an answer that writes shared state are none
+
+1 error, nothing was compiled.

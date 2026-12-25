@@ -1,0 +1,27 @@
+// what `guard` and `try` take out of a result is the reference itself, and no object it was upgraded to
+class K { public int32 $n; destructor() { echo "end {$this->n}"; } }
+
+function ok(K $k) : result<weak<K>, string> { weak<K> $w = &$k; return .ok($w); }
+function tried(K $k) : result<int32, string> { weak<K> $w = try ok($k); return .ok(strong($w)?->n ?? 0); }
+
+function taken<T>(result<T, string> $r) : T { T $v = guard $r else { die('none'); }; return $v; }
+
+function run() : void
+{
+    $k = K(4);
+
+    for (int32 $i = 0; $i < 3; $i++) {
+        weak<K> $v = guard ok($k) else ($e) { echo $e; continue; }
+        echo strong($v)?->n ?? 0;
+        echo tried($k)->or(0);
+        weak<K> $t = taken(ok($k));
+        echo $t?->n ?? 0;
+    }
+
+    weak<K> $own = &$k;
+    K $s = guard $own else { return; };
+    echo $s->n;
+}
+
+run();
+echo mem::live_allocations();

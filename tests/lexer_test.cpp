@@ -4,6 +4,7 @@
 
 #include <Lexer.h>
 #include <Parser/ConditionalFilter.h>
+#include <Parser/DroppedDeclaration.h>
 #include <Compiler/TargetFacts.h>
 
 
@@ -370,7 +371,8 @@ TEST_CASE("a doc comment moves with its token when a region before it is dropped
         "function gone() {}\n"
         "#[end]\n"
         "/** kept */\n"
-        "function kept() {}\n");
+        "function kept() {}\n"
+    );
 
     REQUIRE(tokens.token_values[0] == "function");
     REQUIRE(tokens.doc_comment_at(0) != nullptr);
@@ -384,7 +386,8 @@ TEST_CASE("a doc comment inside a dropped region goes with it", "[lexer][conditi
         "/** windows only */\n"
         "function gone() {}\n"
         "#[end]\n"
-        "function next() {}\n");
+        "function next() {}\n"
+    );
 
     REQUIRE(tokens.doc_comments.empty());
     REQUIRE(tokens.doc_comment_at(0) == nullptr);
@@ -396,7 +399,8 @@ TEST_CASE("a doc comment above a directive documents what the region keeps", "[l
         "/** linux only */\n"
         "#[if: os == linux]\n"
         "function here() {}\n"
-        "#[end]\n");
+        "#[end]\n"
+    );
 
     REQUIRE(tokens.token_values[0] == "function");
     REQUIRE(tokens.doc_comment_at(0) != nullptr);
@@ -408,7 +412,8 @@ TEST_CASE("a doc comment on a dropped test block is not lent to the next declara
     const TokenCollection tokens = filtered(
         "/** about the test */\n"
         "test adds_up { }\n"
-        "function after() {}\n");
+        "function after() {}\n"
+    );
 
     REQUIRE(tokens.token_values[0] == "function");
     REQUIRE(tokens.doc_comment_at(0) == nullptr);
@@ -468,32 +473,52 @@ TEST_CASE("a law outside test and prove never reaches pass 1", "[lexer][conditio
         == "function after ( ) { }");
 
     REQUIRE(kept_without_laws(
-        "#[echoc::axiom]\n"
-        "law ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
-        "echo 1;\n") == "echo 1 ;");
+        "axiom ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
+        "echo 1;\n"
+    ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
         "law f::proven(int32 $a) => f($a) == $a { apply holds($a); }\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
-        "#[echoc::axiom]\n"
-        "law {\n"
+        "public axiom {\n"
         "    ones(uint64 $x) where $x == 0 => count_ones($x) == 0;\n"
         "    #[inline] twos(uint64 $x) => count_ones($x) == count_ones($x);\n"
         "}\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
+}
+
+TEST_CASE("an axiom about a type is never dropped", "[lexer][conditional]")
+{
+    // every build reads it: the type's fields are nobody else's to write
+    REQUIRE(kept_without_laws(
+        "axiom array<T> : law::sequence<T>;\n"
+        "axiom ones(uint64 $x) => count_ones($x) == count_ones($x);\n"
+        "axiom str::text : law::text_builder;\n"
+    ) == "axiom array < T > : law :: sequence < T > ; axiom str :: text : law :: text_builder ;");
+}
+
+TEST_CASE("a declaration named law or axiom is no law", "[lexer][conditional]")
+{
+    REQUIRE(kept_without_laws("struct axiom {\n    int32 $law;\n}\n") == "struct axiom { int32 $law ; }");
+    REQUIRE(kept_without_laws("struct law {\n    int32 $axiom;\n}\n") == "struct law { int32 $axiom ; }");
+    REQUIRE(kept_without_laws("function axiom() {}\nfunction law() {}\n") == "function axiom ( ) { } function law ( ) { }");
 }
 
 TEST_CASE("a law's claim may hold the braces of a match or a closure", "[lexer][conditional]")
 {
     REQUIRE(kept_without_laws(
         "law matched(Nat $n) => match ($n) { .zero => 0, else => 1 } == 1 { no proof here }\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 
     REQUIRE(kept_without_laws(
         "law closed(int32 $a) => apply(function (int32 $b) : bool { return true; }, $a);\n"
-        "echo 1;\n") == "echo 1 ;");
+        "echo 1;\n"
+    ) == "echo 1 ;");
 }
 
 TEST_CASE("a dropped declaration takes its visibility word with it", "[lexer][conditional]")
@@ -514,7 +539,8 @@ TEST_CASE("a proof and a waiver in a type body are dropped with the laws", "[lex
         "    int32 $rank;\n"
         "    law irreflexive { nonsense; }\n"
         "    unsafe law transitive 'a reason';\n"
-        "}\n") == "struct Gate : contract :: comparable < Gate > { int32 $rank ; }");
+        "}\n"
+    ) == "struct Gate : contract :: comparable < Gate > { int32 $rank ; }");
 }
 
 TEST_CASE("`law` stays a name wherever it starts no law", "[lexer][conditional]")
@@ -558,6 +584,51 @@ TEST_CASE("a dropped law whose end cannot be found is refused where it starts", 
     REQUIRE(law_refusal("struct S { unsafe law p 'why' }\n").message == "a waiver ends with ';'");
     REQUIRE(law_refusal("law {\n    open(int32 $a) => true;\n").message
         == "this block of laws is never closed - add '}'");
+}
+
+TEST_CASE("a word that names something owes a claim no brace", "[lexer][conditional]")
+{
+    REQUIRE(kept_without_laws(
+        "law named(const M& $k) => $k->match == $k->function { law::shows(true); }\n"
+        "echo 1;\n"
+    ) == "echo 1 ;");
+
+    REQUIRE(kept_without_laws(
+        "law typed(int32 $k) => of<function<int32()>>($k) { law::shows(true); }\n"
+        "echo 1;\n"
+    ) == "echo 1 ;");
+}
+
+TEST_CASE("where a law or a test ends is asked of the tokens its conditions keep", "[lexer][conditional]")
+{
+    const std::string cut =
+        "law w(int32 $k) => $k == $k\n"
+        "#[if: nowhere]\n{\n#[end]\n;\n"
+        "echo 1;\n"
+        "#[if: nowhere]\n}\n#[end]\n";
+
+    REQUIRE(kept_without_laws(cut) == "echo 1 ;");
+    REQUIRE(kept_without_laws("test t {\n#[if: nowhere]\n{\n#[end]\n}\necho 1;\n") == "echo 1 ;");
+}
+
+TEST_CASE("a law or a test read otherwise than it would be dropped is named", "[lexer][conditional]")
+{
+    Lexer lexer;
+    TokenCollection tokens;
+    lexer.tokenize(tokens, "#[inline] public law w(int32 $a) => $a == $a;\ntest t { }\necho 1;\n");
+
+    const size_t law = 5;
+    const size_t test = 16;
+    REQUIRE(tokens.token_values[law] == "law");
+    REQUIRE(tokens.token_values[test] == "test");
+
+    const size_t all = tokens.size();
+    REQUIRE(Parser::misread_declarations(tokens, all, { { law, test }, { test, test + 4 } }).empty());
+
+    // one that ends elsewhere, one the parser never read, and one the scan never sees
+    REQUIRE(Parser::misread_declarations(tokens, all, { { law, test + 4 }, { test, test + 4 } }) == std::vector<size_t> { law });
+    REQUIRE(Parser::misread_declarations(tokens, all, { { law, test } }) == std::vector<size_t> { test });
+    REQUIRE(Parser::misread_declarations(tokens, all, { { law, test }, { test, test + 4 }, { all - 3, all } }) == std::vector<size_t> { all - 3 });
 }
 
 TEST_CASE("a build that checks laws keeps every token of one", "[lexer][conditional]")

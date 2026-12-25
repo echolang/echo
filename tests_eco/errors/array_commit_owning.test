@@ -1,8 +1,15 @@
 expect: fail
 
-# die is baked into the method, so the location names array.eco. update the number if
-# the die moves; the claim is that an owning element is refused rather than committed
+# the bytes of a string are no string until something writes one, so the call itself is refused
 
 --- OUT --->
-fatal error: commit() needs elements that are just bytes - C cannot construct an owning T
-  at core/array.eco:381
+[error] UnsatisfiedTypeConstraint  array_commit_owning.eco:4:9
+
+  Type parameter 'T' of 'commit' is constrained to 'plain' but was given 'string': a 'string' holds the address of storage, so not every byte pattern is one
+
+  3 | array<string> $words = arr::room<string>(2);
+  4 | $words->commit(1);
+    :         ^^^^^^
+  5 | 
+
+1 error, nothing was compiled.

@@ -76,6 +76,22 @@ bool AST::access_families_may_alias(AST::AccessFamily a, AST::AccessFamily b)
     return a == b;
 }
 
+bool AST::accesses_may_alias(
+    AST::AccessFamily a,
+    AST::AccessStorage a_storage,
+    AST::AccessFamily b,
+    AST::AccessStorage b_storage
+)
+{
+    // both may name one enum's payload, an `int32` of one case and a `float64` of another
+    if (a_storage == AST::AccessStorage::t_reused && b_storage == AST::AccessStorage::t_reused) {
+        return true;
+    }
+
+    // one of them names bytes that hold one family for good
+    return AST::access_families_may_alias(a, b);
+}
+
 const char *AST::access_family_name(AST::AccessFamily family)
 {
     switch (family) {

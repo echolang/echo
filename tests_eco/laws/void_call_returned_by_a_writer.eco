@@ -1,0 +1,8 @@
+// a void call returned by a function that writes through its parameter is the write itself
+function put(int32& $x, int32 $v) : void { $x = $v; }
+function via(int32& $x, int32 $v) : void { return put($x, $v + 1); }
+function t1(int32 $a) : int32 { $q = 5; via($q, $a); return $q; }
+function other(int32 $a) : int32 { return $a; }
+law t1::right(int32 $a) => t1($a) == $a + 1;
+law other::id(int32 $a) => other($a) == $a;
+echo t1(4);

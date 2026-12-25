@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/two_bytes_pushed_and_read_back.eco::utf8LeadWidth::bounded
+proven  main/two_bytes_pushed_and_read_back.eco::decodeAt::steps
+proven  main/two_bytes_pushed_and_read_back.eco::decodeAt::in_bounds
+proven  main/two_bytes_pushed_and_read_back.eco::pushCp::two_byte_round_trip
+4 laws proven

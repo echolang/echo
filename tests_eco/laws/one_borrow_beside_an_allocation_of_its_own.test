@@ -1,0 +1,24 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/one_borrow_beside_an_allocation_of_its_own.eco::made::none
+proven  main/one_borrow_beside_an_allocation_of_its_own.eco::read::none
+1 law proven, 1 not proven
+[error] LawBorrowKeptPastMove  one_borrow_beside_an_allocation_of_its_own.eco:10:5
+
+  The law 'made::none' reads the arguments of 'made' as storage of their own, and this program still uses '$r' naming storage after that storage changed hands.
+
+   9 | 
+  10 | law made::none(int32 $x) => made($x)[1] == 0;
+     :     ^^^^
+  11 | 
+
+  20 | const int32& $r = $q[0];
+  21 | $q = [];
+     :    - moved or given back here
+  22 | echo made($r)->count();
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+1 error, nothing was compiled.

@@ -1,0 +1,98 @@
+enum E { case x; case y; }
+
+function inner_match(E $a, E $b) : int32
+{
+    int32 $r = match ($a) {
+        .x => {
+            match ($b) {
+                .x => { return 1; },
+                .y => { return 2; },
+            };
+        },
+        .y => 3,
+    };
+
+    return $r;
+}
+
+function inner_if(E $a, bool $b) : string
+{
+    string $r = match ($a) {
+        .x => {
+            if ($b) {
+                match ($a) { .x => { return "one"; }, .y => { return "no"; } };
+            }
+            else {
+                return "two";
+            }
+        },
+        .y => "three",
+    };
+
+    return $r;
+}
+
+function inner_guard(E $a, int32? $n) : int32
+{
+    int32 $r = match ($a) {
+        .x => {
+            $v = guard $n else {
+                match ($a) { .x => { return -1; }, else => { return -2; } };
+            }
+
+            return $v;
+        },
+        .y => 3,
+    };
+
+    return $r;
+}
+
+// a value arm that is such a match
+function inner_value(E $a, E $b) : int32
+{
+    return match ($a) {
+        .x => match ($b) { .x => die('gone'), .y => 5, },
+        .y => 3,
+    };
+}
+
+function last(E $a) : int32
+{
+    match ($a) {
+        .x => { return 1; },
+        .y => { match ($a) { .x => { return 2; }, .y => { return 3; } }; },
+    };
+}
+
+function side(int32 $i) : E { if ($i == 2) { return .x; } return .y; }
+
+function in_a_loop(E $a) : int32
+{
+    int32 $sum = 0;
+
+    for (int32 $i = 0; $i < 4; $i++) {
+        int32 $n = match ($a) {
+            .x => { match (side($i)) { .x => { break; }, .y => { continue; } }; },
+            .y => $i,
+        };
+
+        $sum = $sum + $n;
+    }
+
+    return $sum;
+}
+
+// a fallback that leaves on every way
+function a_fallback(E $a, int32? $n) : int32
+{
+    return $n ?? match ($a) { .x => die('gone'), .y => 7, };
+}
+
+echo inner_match(.x, .x); echo inner_match(.x, .y); echo inner_match(.y, .x);
+echo inner_if(.x, true); echo inner_if(.x, false); echo inner_if(.y, true);
+echo inner_guard(.x, 9); echo inner_guard(.x, null); echo inner_guard(.y, null);
+echo inner_value(.x, .y); echo inner_value(.y, .x);
+echo last(.x); echo last(.y);
+echo in_a_loop(.x); echo in_a_loop(.y);
+echo a_fallback(.y, null);

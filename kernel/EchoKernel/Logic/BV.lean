@@ -11,7 +11,7 @@ to what the kernel has to get right.
 a partial operator (`/`, `%`, a shift) is read as what it computes where it is defined, which is
 the only place a term that holds it evaluates. a signed `/` and `%` go through each operand's sign
 mask and a cast through an extract or an append (`BVLemmas.lean`). a variable is read at the sort the
-sequent gives it, and no wider than 64 bits.
+sequent gives it, and no wider than 64 bits. a boolean variable is the lowest bit of its word.
 
 a value of a datatype is read as the index of its constructor, 64 bits wide. a `match` over one is
 a chain of tests of that index, and an equality is one test where no constructor holds a field,
@@ -128,6 +128,9 @@ mutual
       | _, _ => none
 end
 
+-- the boolean variable `i`, read off the lowest bit of the word it is packed in
+def bvBool (i : Nat) : BVLogicalExpr := .literal (.getLsbD (.var i : BVExpr 1) 0)
+
 -- `a < b` at a sort, read as a formula
 def bvLt (w : Nat) (signed : Bool) (A B : BVExpr w) : BVLogicalExpr :=
   if signed then
@@ -138,6 +141,8 @@ def bvLt (w : Nat) (signed : Bool) (A B : BVExpr w) : BVLogicalExpr :=
 mutual
   def bvForm (P : Program) (Γ : Ctx) : Term → Option BVLogicalExpr
     | .bool b => some (.const b)
+    -- a truth is packed as 0 or 1, so its lowest bit is the truth
+    | .var i .bool => if Γ i = some .bool then some (bvBool i) else none
     | .un .not .bool .bool p => (bvForm P Γ p).map .not
     | .ite c t e =>
       match bvForm P Γ c, bvForm P Γ t, bvForm P Γ e with

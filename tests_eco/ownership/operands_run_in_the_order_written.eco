@@ -1,0 +1,54 @@
+// with an operand that may leave, everything before it has run by then and nothing after it has
+struct Gate { public int32 $id; constructor(int32 $id) { $this->id = $id; echo "+{$id} "; } destructor() { echo "-{$this->id} "; } }
+struct Rail { public Gate $from; public int32 $n; public Gate $to; }
+enum E { case none; case some(int32 $n); }
+
+function say(int32 $n) : int32 { echo "s{$n} "; return $n; }
+function link(const Gate& $a, int32 $n, const Gate& $b) : int32 { return $a->id * 100 + $n * 10 + $b->id; }
+
+function lent(E $e) : int32
+{
+    return link(Gate(1), say(2) + match ($e) { .none => { return 0; }, .some($n) => $n }, Gate(3));
+}
+
+function built(E $e) : int32
+{
+    $r = Rail(Gate(1), match ($e) { .none => { return 0; }, .some($n) => say($n) }, Gate(3));
+    return $r->n;
+}
+
+function filled(E $e) : int32
+{
+    array<Gate> $l = [Gate(1), Gate(2)];
+    $l[(say(3) + match ($e) { .none => { return 0; }, .some($n) => $n }) as usize % 2] = match ($e) { .none => Gate(4), .some($n) => Gate($n + 4) };
+    return $l[0]->id;
+}
+
+function looped(E $e) : int32
+{
+    int32 $sum = 0;
+    for (int32 $i = 0; $i < 2; $i = $i + 1) {
+        $sum = $sum + link(Gate($i), match ($e) { .none => { continue; }, .some($n) => $n }, Gate(9));
+    }
+    return $sum;
+}
+
+function called(E $e) : int32
+{
+    $f = function(int32 $a, Gate $g, int32 $b) : int32 { return $a + $g->id + $b; };
+    Gate $own = Gate(5);
+    return $f(say(1), mv $own, match ($e) { .none => { return 0; }, .some($n) => $n });
+}
+
+function show(string $name, int32 $n) : void { echo "= {$name} {$n}\n"; }
+
+show('lent', lent(.some(1)));
+show('lent', lent(.none));
+show('built', built(.some(1)));
+show('built', built(.none));
+show('filled', filled(.some(1)));
+show('filled', filled(.none));
+show('looped', looped(.some(1)));
+show('looped', looped(.none));
+show('called', called(.some(1)));
+show('called', called(.none));

@@ -1,0 +1,12 @@
+// storage nothing wrote holds any bytes at all, and a closed enum is only ever one of its cases
+enum Two : int32 { case a = 1; case b = 2; }
+
+array<Two> $all = arr::room<Two>(4);
+Two& $slot = $all->slot();
+$all->commit(1);
+Two& $appended = &$all[];
+mem::buffer<Two> $buffer;
+$buffer->resize(4);
+echo $buffer->at(0)->value();
+echo mem::bit_cast<Two, int32>(7)->value();
+mem::zero<Two>(&$all[0], 1);

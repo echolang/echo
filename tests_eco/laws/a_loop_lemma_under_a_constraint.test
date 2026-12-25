@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_loop_lemma_under_a_constraint.eco::Tenths::steps
+proven  main/a_loop_lemma_under_a_constraint.eco::stepped::ends
+2 laws proven

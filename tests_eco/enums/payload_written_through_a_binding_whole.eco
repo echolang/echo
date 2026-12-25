@@ -1,0 +1,77 @@
+// the cases of an enum share their bytes, and a `match` binding is an ordinary borrow of them. the loop
+// makes one case and writes it as int32s, then makes another and writes it as an int64, and the store of
+// the whole enum between the two is one an optimizer removes. the last write has to stay the last
+struct Small
+{
+    private int64 $v;
+
+    constructor(int64 $v) { $this->v = $v & 63; }
+
+    function set(int64 $v) : void { $this->v = $v & 63; }
+    const function get() : int64 { return $this->v; }
+}
+
+enum E
+{
+    case a(Small $x);
+    case b(int32 $x, int32 $y);
+    case c(float64 $x);
+    case d(int16 $x, int16 $y, int16 $z, int16 $w);
+    case f(float32 $x, float32 $y);
+    case z(int64 $x, int64 $y);
+    case w(float64 $x, float64 $y);
+}
+
+function pick(bool $c, E& $a, E& $b) : E&
+{
+    if ($c) {
+        return $a;
+    }
+
+    return $b;
+}
+
+function rd(const E& $e) : int64
+{
+    return match ($e) {
+        .a($x) => $x->get() * 3,
+        .b($x, $y) => ($x as int64) * 3 + ($y as int64) * 4,
+        .c($x) => 0 as int64,
+        .d($x, $y, $z, $w) => ($x as int64) * 3 + ($y as int64) * 4 + ($z as int64) * 5 + ($w as int64) * 6,
+        .f($x, $y) => ($x as int64) * 3 + ($y as int64) * 4,
+        .z($x, $y) => 0 as int64,
+        .w($x, $y) => ($x as int64) * 3 + ($y as int64) * 4
+    };
+}
+
+function walk(usize $j, int32 $n) : int64
+{
+    int64 $s = 1;
+    E $first = E::a(Small(28));
+    E $second = E::c(1.0);
+    E& $e = pick($j > 0, $first, $second);
+
+    for (int32 $z = 0; $z < 1; $z++) {
+        for (int32 $i = 0; $i < $n; $i++) {
+            $s = $s + 1;
+            $e = E::b(0, 0);
+
+            match ($e) {
+                .b($x, $y) => { $y = 63; },
+                else => { }
+            }
+
+            $e = E::a(Small(0));
+
+            match ($e) {
+                .a($x) => { $x->set(48); },
+                else => { }
+            }
+        }
+    }
+
+    return rd($e);
+}
+
+$a = std::env::argc();
+echo walk($a as usize, $a + 4);

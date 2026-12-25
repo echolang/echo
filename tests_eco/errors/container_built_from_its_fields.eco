@@ -1,0 +1,16 @@
+// a container built field by field takes its length and its address on trust: outside the standard
+// library that is `unsafe`, as writing either field is
+string $s = 'abc';
+string::view $v = $s->view();
+string::view $w = string::view($v->bytes, 9223372036854775900);
+echo $w->size;
+
+array<int32> $a = [1, 2];
+slice<int32> $all = $a->sub();
+slice<int32> $long = slice<int32>($all->data, 9223372036854775900);
+echo $long->count();
+
+unsafe {
+    string::view $short = string::view($v->bytes, 2);
+    echo $short->size;
+}

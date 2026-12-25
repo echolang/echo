@@ -77,14 +77,16 @@ llvm::Value *ClassCodegen::gen_class_box_alloc(const AST::ValueType &class_type)
         handle,
         llvm::ConstantInt::get(llvm::Type::getInt8Ty(*_ctx.llvm_context), 0),
         llvm::ConstantInt::get(i64, block_size),
-        llvm::MaybeAlign(_ctx.layout().getABITypeAlign(layout.box)));
+        llvm::MaybeAlign(_ctx.layout().getABITypeAlign(layout.box))
+    );
 
     // one strong reference: the value this expression hands back. it is the constructor's `$this`, a
     // body-local, and the implicit `return $this` moves it out - so the +1 travels to the caller
     // without a retain anywhere
     _ctx.builder->CreateStore(
         llvm::ConstantInt::get(i64, 1),
-        gen_header_ptr(handle, layout.box, ClassBox::strong_index, "strong_ptr"));
+        gen_header_ptr(handle, layout.box, ClassBox::strong_index, "strong_ptr")
+    );
 
     // and one weak reference, held by the strong ones collectively rather than by any handle a program
     // can name. it is what keeps the block readable for as long as anybody owns the object, and the
@@ -92,11 +94,13 @@ llvm::Value *ClassCodegen::gen_class_box_alloc(const AST::ValueType &class_type)
     // teardown and a free are two moments instead of one. see Codegen/ClassLayout.h
     _ctx.builder->CreateStore(
         llvm::ConstantInt::get(i64, 1),
-        gen_header_ptr(handle, layout.box, ClassBox::weak_index, "weak_ptr"));
+        gen_header_ptr(handle, layout.box, ClassBox::weak_index, "weak_ptr")
+    );
 
     _ctx.builder->CreateStore(
         layout.typeinfo,
-        gen_header_ptr(handle, layout.box, ClassBox::typeinfo_index, "typeinfo_ptr"));
+        gen_header_ptr(handle, layout.box, ClassBox::typeinfo_index, "typeinfo_ptr")
+    );
 
     return handle;
 }
@@ -107,7 +111,11 @@ llvm::Value *ClassCodegen::gen_callable_retain(llvm::Value *callable)
     // is the shared one, and that is all a count needs. the layout is exactly what a callable does not know
     gen_count_inc(
         _ctx.builder->CreateExtractValue(callable, 1, "retain.env"),
-        nullptr, ClassBox::strong_index, "env.retain", CountAccess::t_atomic);
+        nullptr,
+        ClassBox::strong_index,
+        "env.retain",
+        CountAccess::t_atomic
+    );
 
     // the value flows through: a retain is a side effect on the environment, not a new callable
     return callable;
@@ -164,7 +172,8 @@ llvm::Function *ClassCodegen::get_or_create_weak_release_thunk()
             _ctx.memory->gen_free(handle);
         },
         CountAccess::t_from_typeinfo,
-        "weak");
+        "weak"
+    );
 }
 
 llvm::Value *ClassCodegen::gen_weak_of(llvm::Value *handle, const AST::ValueType &class_type)
@@ -173,8 +182,12 @@ llvm::Value *ClassCodegen::gen_weak_of(llvm::Value *handle, const AST::ValueType
         _ctx.types->get_or_create_class_layout(class_type.get_complex_type(), *_ctx.current_cmp_unit);
 
     gen_count_inc(
-        handle, &layout, ClassBox::weak_index, "weak.retain",
-        count_access_for(class_type.get_complex_type()));
+        handle,
+        &layout,
+        ClassBox::weak_index,
+        "weak.retain",
+        count_access_for(class_type.get_complex_type())
+    );
 
     // the same address, differently typed. a weak handle *is* the block pointer - what makes it weak is
     // which word it moved and that reading it needs an upgrade, not a second representation
@@ -220,7 +233,8 @@ llvm::Value *ClassCodegen::gen_strong_upgrade(llvm::Value *weak_handle, const AS
     _ctx.builder->CreateCondBr(
         _ctx.builder->CreateICmpSLE(strong, llvm::ConstantInt::get(i64, 0), "upgrade.dead"),
         done_block,
-        live_block);
+        live_block
+    );
 
     // one more owner, and it is this one that makes the handed-back handle safe to read through: the
     // count cannot reach zero while the caller holds it
@@ -233,21 +247,26 @@ llvm::Value *ClassCodegen::gen_strong_upgrade(llvm::Value *weak_handle, const AS
         // whose deinit ran. the CAS makes "not zero" and "I took one" the same instant. a failed
         // CAS reloads rather than trusting the old value, so a concurrent last-release is seen
         llvm::Value *next = _ctx.builder->CreateAdd(
-            strong, llvm::ConstantInt::get(i64, 1), "strong.inc");
+            strong,
+            llvm::ConstantInt::get(i64, 1),
+            "strong.inc"
+        );
         llvm::AtomicCmpXchgInst *cas = _ctx.builder->CreateAtomicCmpXchg(
             strong_ptr,
             strong,
             next,
             CountAtomics::word(),
             CountAtomics::upgrade_success(),
-            CountAtomics::upgrade_failure());
+            CountAtomics::upgrade_failure()
+        );
         llvm::Value *ok = _ctx.builder->CreateExtractValue(cas, 1, "upgrade.ok");
         _ctx.builder->CreateCondBr(ok, done_block, read_block);
         success_block = live_block;
     } else {
         _ctx.builder->CreateStore(
             _ctx.builder->CreateAdd(strong, llvm::ConstantInt::get(i64, 1), "strong.inc"),
-            strong_ptr);
+            strong_ptr
+        );
         _ctx.builder->CreateBr(done_block);
     }
 
@@ -265,9 +284,7 @@ llvm::Value *ClassCodegen::gen_strong_upgrade(llvm::Value *weak_handle, const AS
 
 void ClassCodegen::gen_retain_expr(AST::RetainExprNode &node)
 {
-    node.operand->accept(*_ctx.visitor);
-
-    llvm::Value *handle = _ctx.pop_scalar();
+    llvm::Value *handle = _ctx.gen_scalar(*node.operand);
 
     // the handle flows straight through - the retain is a side effect on the block, so the value this
     // expression hands its consumer is the one the operand produced
@@ -349,7 +366,10 @@ void ClassCodegen::gen_call_release_thunk(llvm::Value *object, llvm::Value *thun
 {
     llvm::Type *opaque_ptr = llvm::PointerType::get(*_ctx.llvm_context, 0);
     auto *thunk_type = llvm::FunctionType::get(
-        llvm::Type::getVoidTy(*_ctx.llvm_context), { opaque_ptr }, false);
+        llvm::Type::getVoidTy(*_ctx.llvm_context),
+        { opaque_ptr },
+        false
+    );
 
     _ctx.builder->CreateCall(thunk_type, thunk, { object });
 }
@@ -367,11 +387,19 @@ void ClassCodegen::gen_iface_release(llvm::Value *erased)
     llvm::Value *release = _ctx.builder->CreateLoad(
         opaque_ptr,
         _ctx.builder->CreateConstGEP1_64(
-            opaque_ptr, vtable, IfaceValue::vtable_release_slot, "iface.release_slot"),
-        "iface.release");
+            opaque_ptr,
+            vtable,
+            IfaceValue::vtable_release_slot,
+            "iface.release_slot"
+        ),
+        "iface.release"
+    );
 
     auto *thunk_type = llvm::FunctionType::get(
-        llvm::Type::getVoidTy(*_ctx.llvm_context), { opaque_ptr }, false);
+        llvm::Type::getVoidTy(*_ctx.llvm_context),
+        { opaque_ptr },
+        false
+    );
 
     // the thunk null-checks its own handle, exactly as a direct release does, so a null erased value needs
     // no guard here either
@@ -387,8 +415,7 @@ void ClassCodegen::gen_instanceof(AST::InstanceOfExprNode &node)
     const bool against_interface = node.queried_type.is_interface();
 
     if (!node.queried_type.is_class() && !against_interface) {
-        node.operand->accept(*_ctx.visitor);
-        _ctx.pop_scalar();
+        _ctx.gen_scalar(*node.operand);
         _ctx.push_scalar(llvm::ConstantInt::get(i1, 0));
         return;
     }
@@ -402,10 +429,11 @@ void ClassCodegen::gen_instanceof(AST::InstanceOfExprNode &node)
     llvm::Type *operand_box = from_interface
         ? _ctx.types->class_header_llvm_type()
         : _ctx.types->get_or_create_class_layout(
-            operand_type.get_complex_type(), *_ctx.current_cmp_unit).box;
+            operand_type.get_complex_type(),
+            *_ctx.current_cmp_unit
+        ).box;
 
-    node.operand->accept(*_ctx.visitor);
-    llvm::Value *handle = _ctx.pop_scalar();
+    llvm::Value *handle = _ctx.gen_scalar(*node.operand);
 
     // the object the erased value holds is what carries the identity; the vtable slot beside it says
     // nothing about which class is inside
@@ -431,19 +459,25 @@ void ClassCodegen::gen_instanceof(AST::InstanceOfExprNode &node)
 
     if (against_interface) {
         llvm::Value *row = gen_conformance_scan(
-            handle, operand_box, *node.queried_type.get_complex_type());
+            handle,
+            operand_box,
+            *node.queried_type.get_complex_type()
+        );
         answer = _ctx.builder->CreateIsNotNull(row, "conforms");
     }
     else {
         llvm::Value *typeinfo = _ctx.builder->CreateLoad(
             llvm::PointerType::get(*_ctx.llvm_context, 0),
             gen_header_ptr(handle, operand_box, ClassBox::typeinfo_index, "typeinfo_ptr"),
-            "typeinfo");
+            "typeinfo"
+        );
 
         // an interface has no layout of its own - it is never allocated and never lowered - so only this
         // arm has a second one to resolve, and it is resolved where it is read
         const ClassLayout queried_layout = _ctx.types->get_or_create_class_layout(
-            node.queried_type.get_complex_type(), *_ctx.current_cmp_unit);
+            node.queried_type.get_complex_type(),
+            *_ctx.current_cmp_unit
+        );
 
         // an address comparison against the class's own linkonce_odr global. exact identity, with no
         // numbering scheme to keep stable across modules - the linker already keeps one definition
@@ -478,7 +512,8 @@ llvm::Value *ClassCodegen::gen_conformance_scan(
     llvm::Value *typeinfo = _ctx.builder->CreateLoad(
         opaque_ptr,
         gen_header_ptr(handle, box_type, ClassBox::typeinfo_index, "typeinfo_ptr"),
-        "typeinfo");
+        "typeinfo"
+    );
 
     // the descriptor's two slots: how many interfaces, and where the rows are. asked of the one
     // function that spells its shape, so the writer that mints it and this scan cannot disagree about
@@ -488,14 +523,24 @@ llvm::Value *ClassCodegen::gen_conformance_scan(
     llvm::Value *count = _ctx.builder->CreateLoad(
         i64,
         _ctx.builder->CreateStructGEP(
-            info_type, typeinfo, ClassTypeInfo::conformance_count_index, "conformance_count_ptr"),
-        "conformance_count");
+            info_type,
+            typeinfo,
+            ClassTypeInfo::conformance_count_index,
+            "conformance_count_ptr"
+        ),
+        "conformance_count"
+    );
 
     llvm::Value *table = _ctx.builder->CreateLoad(
         opaque_ptr,
         _ctx.builder->CreateStructGEP(
-            info_type, typeinfo, ClassTypeInfo::conformances_index, "conformances_ptr"),
-        "conformances");
+            info_type,
+            typeinfo,
+            ClassTypeInfo::conformances_index,
+            "conformances_ptr"
+        ),
+        "conformances"
+    );
 
     llvm::BasicBlock *read_block = _ctx.builder->GetInsertBlock();
     llvm::BasicBlock *loop_block = llvm::BasicBlock::Create(*_ctx.llvm_context, "conforms.loop", function);
@@ -506,7 +551,9 @@ llvm::Value *ClassCodegen::gen_conformance_scan(
     // the null table, since `conformances` is only non-null when the count is not zero
     _ctx.builder->CreateCondBr(
         _ctx.builder->CreateICmpEQ(count, llvm::ConstantInt::get(i64, 0), "conforms.empty"),
-        exit_block, loop_block);
+        exit_block,
+        loop_block
+    );
 
     _ctx.set_insert_point(loop_block);
     llvm::PHINode *index = _ctx.builder->CreatePHI(i64, 2, "conforms.i");
@@ -516,8 +563,13 @@ llvm::Value *ClassCodegen::gen_conformance_scan(
     llvm::Value *found = _ctx.builder->CreateLoad(
         opaque_ptr,
         _ctx.builder->CreateStructGEP(
-            entry_type, slot, ClassConformance::identity_index, "conforms.id_ptr"),
-        "conforms.entry");
+            entry_type,
+            slot,
+            ClassConformance::identity_index,
+            "conforms.id_ptr"
+        ),
+        "conforms.entry"
+    );
     llvm::Value *hit = _ctx.builder->CreateICmpEQ(found, wanted, "conforms.hit");
     _ctx.builder->CreateCondBr(hit, exit_block, next_block);
 
@@ -525,7 +577,10 @@ llvm::Value *ClassCodegen::gen_conformance_scan(
     llvm::Value *stepped = _ctx.builder->CreateAdd(index, llvm::ConstantInt::get(i64, 1), "conforms.i.next");
     index->addIncoming(stepped, next_block);
     _ctx.builder->CreateCondBr(
-        _ctx.builder->CreateICmpULT(stepped, count, "conforms.more"), loop_block, exit_block);
+        _ctx.builder->CreateICmpULT(stepped, count, "conforms.more"),
+        loop_block,
+        exit_block
+    );
 
     // three ways in and only one of them is a yes: the table was empty, the whole table was walked, or an
     // entry matched. a PHI of the row pointer rather than a flag, so instanceof is `icmp ne` and recast
@@ -533,10 +588,14 @@ llvm::Value *ClassCodegen::gen_conformance_scan(
     _ctx.set_insert_point(exit_block);
     llvm::PHINode *result = _ctx.builder->CreatePHI(opaque_ptr, 3, "conforms.row");
     result->addIncoming(
-        llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(opaque_ptr)), read_block);
+        llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(opaque_ptr)),
+        read_block
+    );
     result->addIncoming(slot, loop_block);
     result->addIncoming(
-        llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(opaque_ptr)), next_block);
+        llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(opaque_ptr)),
+        next_block
+    );
 
     return result;
 }
@@ -560,7 +619,8 @@ llvm::Value *ClassCodegen::gen_iface_recast(
 
     const std::string miss_detail = fmt::format(
         "'{}' cannot be read as a '{}' - the object does not conform",
-        from.get_type_desciption(), dest.get_type_desciption());
+        from.get_type_desciption(), dest.get_type_desciption()
+    );
 
     llvm::Value *handle = value;
     if (from.is_interface()) {
@@ -571,8 +631,13 @@ llvm::Value *ClassCodegen::gen_iface_recast(
         return _ctx.builder->CreateLoad(
             opaque_ptr,
             _ctx.builder->CreateStructGEP(
-                entry_type, row, ClassConformance::vtable_index, "recast.vt_ptr"),
-            "recast.vt");
+                entry_type,
+                row,
+                ClassConformance::vtable_index,
+                "recast.vt_ptr"
+            ),
+            "recast.vt"
+        );
     };
 
     auto seat = [&](llvm::Value *obj, llvm::Value *vtable) {
@@ -586,7 +651,8 @@ llvm::Value *ClassCodegen::gen_iface_recast(
         llvm::Value *typeinfo = _ctx.builder->CreateLoad(
             opaque_ptr,
             gen_header_ptr(obj, header, ClassBox::typeinfo_index, "typeinfo_ptr"),
-            "typeinfo");
+            "typeinfo"
+        );
         const ClassLayout wanted =
             _ctx.types->get_or_create_class_layout(dest.get_complex_type(), *_ctx.current_cmp_unit);
         return _ctx.builder->CreateICmpEQ(typeinfo, wanted.typeinfo, "recast.same");
@@ -604,7 +670,11 @@ llvm::Value *ClassCodegen::gen_iface_recast(
         }
 
         _ctx.abort->gen_abort_if(
-            _ctx.builder->CreateNot(class_matches(handle)), "fatal error", miss_detail, at);
+            _ctx.builder->CreateNot(class_matches(handle)),
+            "fatal error",
+            miss_detail,
+            at
+        );
         return handle;
     }
 
@@ -651,9 +721,14 @@ llvm::Value *ClassCodegen::gen_iface_recast(
             ok_wrapped,
             llvm::ConstantInt::getTrue(*_ctx.llvm_context),
             { AST::k_optional_has_index },
-            "recast.has");
+            "recast.has"
+        );
         ok_wrapped = _ctx.builder->CreateInsertValue(
-            ok_wrapped, ok_payload, { AST::k_optional_value_index }, "recast.val");
+            ok_wrapped,
+            ok_payload,
+            { AST::k_optional_value_index },
+            "recast.val"
+        );
         ok_result = ok_wrapped;
         result_ty = opt_ty;
     }
@@ -679,8 +754,12 @@ llvm::Value *ClassCodegen::gen_retain(llvm::Value *handle, const AST::ValueType 
         _ctx.types->get_or_create_class_layout(class_type.get_complex_type(), *_ctx.current_cmp_unit);
 
     gen_count_inc(
-        handle, &layout, ClassBox::strong_index, "retain",
-        count_access_for(class_type.get_complex_type()));
+        handle,
+        &layout,
+        ClassBox::strong_index,
+        "retain",
+        count_access_for(class_type.get_complex_type())
+    );
 
     // the handle itself, unchanged. a retain is a side effect on the block, not a new value
     return handle;
@@ -722,13 +801,15 @@ void ClassCodegen::gen_count_inc(
                 count_ptr,
                 llvm::ConstantInt::get(i64, 1),
                 CountAtomics::word(),
-                CountAtomics::increment());
+                CountAtomics::increment()
+            );
             inc->setName(name + ".inc");
         } else {
             llvm::Value *count = _ctx.builder->CreateLoad(i64, count_ptr, name);
             _ctx.builder->CreateStore(
                 _ctx.builder->CreateAdd(count, llvm::ConstantInt::get(i64, 1), name + ".inc"),
-                count_ptr);
+                count_ptr
+            );
         }
 
         return nullptr;
@@ -769,7 +850,10 @@ llvm::Value *ClassCodegen::gen_count(
     // the count's address is only well defined once the handle is known non-null, as above
     const std::string name = count_name(index);
     llvm::LoadInst *count = _ctx.builder->CreateLoad(
-        i64, gen_header_ptr(handle, layout.box, index, name + "_ptr"), name);
+        i64,
+        gen_header_ptr(handle, layout.box, index, name + "_ptr"),
+        name
+    );
     if (_ctx.options.codegen.has_os_threads()
         && AST::counts_are_atomic(*class_type.get_complex_type())) {
         count->setAtomic(CountAtomics::observe());
@@ -846,7 +930,8 @@ llvm::Function *ClassCodegen::build_release_thunk(
                     access, complex->namespaced_name(), complex->mangled_token(),
                     [this, complex](llvm::Value *handle) {
                         gen_deinit_call(complex, handle);
-                    });
+                    }
+                );
 
                 _ctx.builder->CreateCall(teardown, { handle });
             }
@@ -857,7 +942,8 @@ llvm::Function *ClassCodegen::build_release_thunk(
             _ctx.builder->CreateCall(weak_release, { handle });
         },
         access,
-        complex != nullptr ? complex->mangled_token() : std::string("env"));
+        complex != nullptr ? complex->mangled_token() : std::string("env")
+    );
 }
 
 // the payload's teardown, when there is any. the deinit takes `Foo&` - a pointer to a *slot* holding a
@@ -881,7 +967,8 @@ void ClassCodegen::gen_deinit_call(const AST::ComplexType *complex, llvm::Value 
         throw _ctx.error(fmt::format(
             "Class '{}' has a deinit that is not declared in compilation unit '{}'",
             complex->name.value_or("<anonymous>"),
-            _ctx.current_cmp_unit->ast_module ? _ctx.current_cmp_unit->ast_module->name : "<unknown>"));
+            _ctx.current_cmp_unit->ast_module ? _ctx.current_cmp_unit->ast_module->name : "<unknown>"
+        ));
     }
 
     // a deinit takes its receiver by address, so the handle is spilled to one. through
@@ -890,7 +977,9 @@ void ClassCodegen::gen_deinit_call(const AST::ComplexType *complex, llvm::Value 
     llvm::Value *slot = _ctx.entry_alloca(_ctx.opaque_ptr_type(), "self_slot");
     _ctx.builder->CreateStore(handle, slot);
     _ctx.builder->CreateCall(
-        _ctx.current_cmp_unit->function_table.get_llvm_function(deinit_id), { slot });
+        _ctx.current_cmp_unit->function_table.get_llvm_function(deinit_id),
+        { slot }
+    );
 }
 
 void ClassCodegen::gen_guarded_teardown(
@@ -941,7 +1030,8 @@ void ClassCodegen::gen_guarded_teardown(
         _ctx.builder->CreateICmpNE(after, parked, "teardown.escaped"),
         "fatal error",
         "a destructor kept a reference to the object it was destroying: " + type_name,
-        symbol_stem + "_escaped");
+        symbol_stem + "_escaped"
+    );
 
     // back to zero, so a stale release after this is still the underflow the audit is looking for
     store(zero);
@@ -962,10 +1052,14 @@ llvm::Function *ClassCodegen::get_or_create_guarded_teardown(
 
     llvm::Function *teardown = llvm::Function::Create(
         llvm::FunctionType::get(
-            llvm::Type::getVoidTy(*_ctx.llvm_context), { _ctx.opaque_ptr_type() }, false),
+            llvm::Type::getVoidTy(*_ctx.llvm_context),
+            { _ctx.opaque_ptr_type() },
+            false
+        ),
         llvm::GlobalValue::LinkOnceODRLinkage,
         name,
-        _ctx.current_module());
+        _ctx.current_module()
+    );
 
     teardown->getArg(0)->setName("obj");
     teardown->addFnAttr(llvm::Attribute::NoInline);
@@ -994,10 +1088,14 @@ llvm::Function *ClassCodegen::get_or_create_env_teardown(CountAccess access)
     llvm::Type *opaque_ptr = _ctx.opaque_ptr_type();
     llvm::Function *teardown = llvm::Function::Create(
         llvm::FunctionType::get(
-            llvm::Type::getVoidTy(*_ctx.llvm_context), { opaque_ptr, opaque_ptr }, false),
+            llvm::Type::getVoidTy(*_ctx.llvm_context),
+            { opaque_ptr, opaque_ptr },
+            false
+        ),
         llvm::GlobalValue::LinkOnceODRLinkage,
         name,
-        _ctx.current_module());
+        _ctx.current_module()
+    );
 
     teardown->getArg(0)->setName("obj");
     teardown->getArg(1)->setName("deinit");
@@ -1013,7 +1111,8 @@ llvm::Function *ClassCodegen::get_or_create_env_teardown(CountAccess access)
         _ctx.builder->CreateCall(
             llvm::FunctionType::get(llvm::Type::getVoidTy(*_ctx.llvm_context), { opaque_ptr }, false),
             teardown->getArg(1),
-            { slot });
+            { slot }
+        );
     });
 
     _ctx.builder->CreateRetVoid();
@@ -1031,12 +1130,18 @@ void ClassCodegen::gen_typeinfo_deinit_call(llvm::Value *handle, CountAccess acc
     llvm::Value *typeinfo = _ctx.builder->CreateLoad(
         opaque_ptr,
         gen_header_ptr(handle, header, ClassBox::typeinfo_index, "typeinfo_ptr"),
-        "typeinfo");
+        "typeinfo"
+    );
     llvm::Value *deinit = _ctx.builder->CreateLoad(
         opaque_ptr,
         _ctx.builder->CreateStructGEP(
-            info_type, typeinfo, ClassTypeInfo::deinit_index, "deinit.ptr"),
-        "deinit");
+            info_type,
+            typeinfo,
+            ClassTypeInfo::deinit_index,
+            "deinit.ptr"
+        ),
+        "deinit"
+    );
 
     auto *call = llvm::BasicBlock::Create(*_ctx.llvm_context, "env.deinit", fn);
     auto *skip = llvm::BasicBlock::Create(*_ctx.llvm_context, "env.no_deinit", fn);
@@ -1045,9 +1150,11 @@ void ClassCodegen::gen_typeinfo_deinit_call(llvm::Value *handle, CountAccess acc
         _ctx.builder->CreateICmpNE(
             deinit,
             llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(opaque_ptr)),
-            "has.deinit"),
+            "has.deinit"
+        ),
         call,
-        skip);
+        skip
+    );
 
     _ctx.set_insert_point(call);
 
@@ -1072,7 +1179,8 @@ llvm::Function *ClassCodegen::declare_release_thunk(const std::string &name, con
         llvm::FunctionType::get(void_type, { opaque_ptr }, false),
         llvm::GlobalValue::LinkOnceODRLinkage,
         name,
-        _ctx.current_module());
+        _ctx.current_module()
+    );
 
     thunk->getArg(0)->setName(handle_name);
 
@@ -1118,20 +1226,29 @@ llvm::Function *ClassCodegen::build_count_release_thunk(
     // weak thunk pays the typeinfo split once. the cheap half is the debug default;
     // `--check-refcounts` is poison instead of free, so a later release still has a word
     llvm::Value *next = decrement_count(
-        _ctx, access, handle, box_type, count_ptr, count.c_str());
+        _ctx,
+        access,
+        handle,
+        box_type,
+        count_ptr,
+        count.c_str()
+    );
 
     if (_ctx.options.checking_refcounts() || _ctx.options.assertions_enabled()) {
         // **near zero only**: a release inside a teardown takes the parked ClassBox::deiniting_count back
         // down to itself, which is negative and is not an underflow
         llvm::Value *negative = _ctx.builder->CreateICmpSLT(next, llvm::ConstantInt::get(i64, 0));
         llvm::Value *near_zero = _ctx.builder->CreateICmpSGT(
-            next, llvm::ConstantInt::getSigned(i64, ClassBox::deiniting_count / 2));
+            next,
+            llvm::ConstantInt::getSigned(i64, ClassBox::deiniting_count / 2)
+        );
 
         _ctx.abort->gen_abort_if(
             _ctx.builder->CreateAnd(negative, near_zero, count + ".dead"),
             "fatal error",
             "released an object that was already destroyed: " + audit_label,
-            audit_label + "_" + count);
+            audit_label + "_" + count
+        );
     }
 
     const bool needs_zero_fence = access != CountAccess::t_plain;
@@ -1139,7 +1256,8 @@ llvm::Function *ClassCodegen::build_count_release_thunk(
     _ctx.builder->CreateCondBr(
         _ctx.builder->CreateICmpEQ(next, llvm::ConstantInt::get(i64, 0), "is_last_" + count),
         zero_block,
-        return_block);
+        return_block
+    );
 
     _ctx.set_insert_point(zero_block);
     if (needs_zero_fence) {

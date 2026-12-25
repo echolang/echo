@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] InvalidTypeConversion  cast_of_an_element_binding.eco:4:37
+
+  Invalid type conversion: 'int32&' cannot be read as a 'string'
+
+  3 | $l = [E::a(4)];
+  4 | match ($l[0]) { .a($x) => { echo $x as string; }, .b => { } }
+    :                                     ^^
+  5 | 
+
+1 error, nothing was compiled.

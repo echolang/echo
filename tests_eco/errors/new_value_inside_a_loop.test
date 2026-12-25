@@ -1,0 +1,40 @@
+expect: fail
+
+--- OUT --->
+[error] ConditionalMove  new_value_inside_a_loop.eco:9:7
+
+  '$x' owns a resource, was moved out of before a loop and gets a new value inside it, so from the second round on nothing would destroy the one before. Give it the new value before the loop, or move it on at the end of every round.
+
+   8 | {
+   9 |     S $x = S("a", "b");
+     :       ^^
+  10 |     echo eat(mv $x);
+
+[error] ConditionalMove  new_value_inside_a_loop.eco:19:7
+
+  '$x->s' owns a resource, was moved out of before a loop and gets a new value inside it, so from the second round on nothing would destroy the one before. Give it the new value before the loop, or move it on at the end of every round.
+
+  18 | {
+  19 |     S $x = S("a", "b");
+     :       ^^
+  20 |     echo eat(mv $x->s);
+
+[error] ConditionalMove  new_value_inside_a_loop.eco:34:7
+
+  '$x' owns a resource and is moved out of on only one branch, so nothing would destroy it on the other. Give it a new value on every way out of the loop, or on none.
+
+  33 | {
+  34 |     S $x = S("a", "b");
+     :       ^^
+  35 |     echo eat(mv $x);
+
+[error] new_value_inside_a_loop.eco:47:7
+
+  '$x' is moved out of inside a loop, so the next iteration would move a value that is no longer there. Move it after the loop, or declare it inside one.
+
+  46 | {
+  47 |     S $x = S("a", "b");
+     :       ^^
+  48 | 
+
+4 errors, nothing was compiled.

@@ -1,0 +1,87 @@
+// the copy constructor leaves the borrow in an object, and the array it names moves on afterwards
+struct Kept
+{
+    private array<int32> $a;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor()
+    {
+        $this->a = [1, 1];
+    }
+
+    function set(mv array<int32> $x) : void
+    {
+        if ($x->count() > 0) {
+            $x[0] = 1;
+        }
+
+        $this->a = mv $x;
+    }
+
+    const function first() : int32
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law kept_first(Kept $k) => $k->first() > 0;
+
+class Holder
+{
+    public int32& $r;
+}
+
+struct Registry
+{
+    public static Holder? $last = null;
+
+    static function poke() : void
+    {
+        Holder $h = guard Registry::$last else {
+            return;
+        };
+
+        $h->r = -7;
+    }
+}
+
+struct Named
+{
+    public int32& $r;
+
+    constructor(int32& $x)
+    {
+        $this->r:$ = &$x;
+    }
+
+    constructor(const Named& $o)
+    {
+        $this->r:$ = $o->r:$;
+        Registry::$last = Holder($o->r);
+    }
+}
+
+struct Outer
+{
+    public Named $named;
+}
+
+function pick(Kept& $kept, array<int32> $q) : void
+{
+    {
+        Outer $o = Outer(Named($q[0]));
+        Outer $copy = $o;
+    }
+
+    $kept->set(mv $q);
+}
+
+Kept $kept = Kept();
+pick($kept, [4, 5]);
+Registry::poke();
+echo $kept->first();

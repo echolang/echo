@@ -1,0 +1,7 @@
+flags: --release
+expect: fail
+
+--- OUT --->
+x
+fatal error: a cursor was read before advance() found an element
+  at <runtime>:0

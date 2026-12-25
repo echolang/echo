@@ -1,0 +1,18 @@
+// what the compiler calls on its own cannot ask its caller for a block
+struct Raw
+{
+    public int32 $n;
+    unsafe constructor(int32 $n) { $this->n = $n; }
+    unsafe destructor() { echo 'gone'; }
+}
+
+struct Made
+{
+    public int32 $n;
+    public int32 $twice;
+    unsafe init { $this->twice = $this->n * 2; }
+}
+
+unsafe operator (const Raw& $a) + (const Raw& $b) : int32 { return $a->n + $b->n; }
+
+echo Raw(1)->n;

@@ -1,0 +1,31 @@
+// a method that consumes `$this` owes the invariant nothing, so it may not write a field
+struct Pos
+{
+    private int32 $n;
+
+    law natural() => $this->n >= 0;
+
+    constructor()
+    {
+        $this->n = 1;
+    }
+
+    function spoil(mv $this) : Pos
+    {
+        $this->n = -5;
+        return $this;
+    }
+
+    const function get() : int32
+    {
+        return $this->n;
+    }
+}
+
+function read(const Pos& $p) : int32
+{
+    return $p->get();
+}
+
+law read::natural(Pos $p) => read($p) >= 0;
+

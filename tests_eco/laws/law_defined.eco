@@ -1,0 +1,18 @@
+// `law::defined` claims that evaluating its argument reaches no stop, a call that answers nothing included
+function per(int32 $a, int32 $b) : int32
+{
+    return $a / $b;
+}
+
+function bump(int32& $x, int32 $by) : void
+{
+    $x = $x + 100 / $by;
+}
+
+law per::defined(int32 $a, int32 $b) where $b > 0 => law::defined(per($a, $b));
+
+law bump::defined(int32 $x, int32 $by) where $by != 0, $by != -1 => law::defined(bump($x, $by));
+
+law per::anywhere(int32 $a, int32 $b) => law::defined(per($a, $b));
+
+echo per(6, 3);

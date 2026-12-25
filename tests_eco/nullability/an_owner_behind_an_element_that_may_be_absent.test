@@ -1,0 +1,12 @@
+flags: --track-allocations
+
+--- OUT --->
+new zero long heap 1
+new one long heap 2
+new zero long heap
+4
+d 9 long heap
+new one long heap
+e long heap long
+zero on the heap, long 6
+0

@@ -1,0 +1,57 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/arguments_that_are_one_storage.eco::clear::keeps
+unproven  main/arguments_that_are_one_storage.eco::take::keeps
+unproven  main/arguments_that_are_one_storage.eco::drain::keeps
+0 laws proven, 3 not proven
+[error] LawArgumentsOverlap  arguments_that_are_one_storage.eco:10:5
+
+  The law 'clear::keeps' reads the arguments of 'clear' as storage of their own, and this program calls it where two of them may be one.
+
+   9 | 
+  10 | law clear::keeps(int32 $a, int32 $b) => clear($a, $b) == $b;
+     :     ^^^^^
+  11 | 
+
+  36 | int32& $y = $x;
+  37 | echo clear($x, $y);
+     :      ----- called here
+  38 | echo through($x, $x);
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_that_are_one_storage.eco:23:5
+
+  The law 'take::keeps' reads the arguments of 'take' as storage of their own, and this program calls it where two of them may be one.
+
+  22 | 
+  23 | law take::keeps(int32 $a, int32 $b) => take($a, $b) == $b;
+     :     ^^^^
+  24 | 
+
+  37 | echo clear($x, $y);
+  38 | echo through($x, $x);
+     :      ------- called here
+  39 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  arguments_that_are_one_storage.eco:33:5
+
+  The law 'drain::keeps' reads the arguments of 'drain' as storage of their own, and this program calls it where two of them may be one.
+
+  32 | 
+  33 | law drain::keeps(int32 $a, int32 $b) => drain($a, $b) == $b;
+     :     ^^^^^
+  34 | 
+
+  41 | Counter $other = $one;
+  42 | echo drain($one->n, $other->n);
+     :      ----- called here
+  43 | 
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+3 errors, nothing was compiled.

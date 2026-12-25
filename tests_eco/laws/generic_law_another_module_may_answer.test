@@ -1,0 +1,40 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_another_module_may_answer.eco::open::one
+proven  main/generic_law_another_module_may_answer.eco::settled::one
+unprovable  main/generic_law_another_module_may_answer.eco::lends::one
+proven  main/generic_law_another_module_may_answer.eco::first::element
+proven  main/generic_law_another_module_may_answer.eco::head::element
+proven  main/generic_law_another_module_may_answer.eco::added::grows
+4 laws proven, 2 not proven
+[error] LawReachesUnprovable  generic_law_another_module_may_answer.eco:9:5
+
+  The law 'open::one' cannot be checked: it reaches a call to 'one' over the law's type parameter, which another module could declare again for its own type in 'open'.
+
+   8 | function open<T>(Box<T> $b) : int32 { return one($b); }
+   9 | law open::one<T>(Box<T> $b) => open<T>($b) == 1;
+     :     ^^^^
+  10 | 
+
+  7 | 
+  8 | function open<T>(Box<T> $b) : int32 { return one($b); }
+    :                                              --- reached here
+  9 | law open::one<T>(Box<T> $b) => open<T>($b) == 1;
+
+[error] LawReachesUnprovable  generic_law_another_module_may_answer.eco:17:5
+
+  The law 'lends::one' cannot be checked: it reaches a call to 'reads' over the law's type parameter, which another module could declare again for its own type in 'lends'.
+
+  16 | function lends<T>(Box<T> $b) : int32 { return reads<T>($b); }
+  17 | law lends::one<T>(Box<T> $b) => lends<T>($b) == 1;
+     :     ^^^^^
+  18 | 
+
+  15 | function reads<T>(const Box<T>& $b) : int32 { return 1; }
+  16 | function lends<T>(Box<T> $b) : int32 { return reads<T>($b); }
+     :                                               ----- reached here
+  17 | law lends::one<T>(Box<T> $b) => lends<T>($b) == 1;
+
+2 errors, nothing was compiled.

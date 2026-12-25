@@ -1,0 +1,41 @@
+// where an element goes is read out of the value before the value is handed over
+struct Job
+{
+    public string $name;
+    public usize $slot;
+    public array<usize> $tags;
+    const function key() : usize { return $this->slot; }
+}
+
+function run(Job $job) : string { return "done {$job->name}"; }
+function keep(Job $job) : Job { return $job; }
+function near(usize $n) : usize { echo "near {$n}"; return $n; }
+function made(string $s) : string { echo "made"; return $s; }
+
+function go() : void
+{
+    $done = ["", "", "", ""];
+
+    $a = Job("one", 2, [1]);
+    $done[$a->key()] = run(mv $a);
+    $b = Job("two", 2, [1]);
+    $done[$b->tags->count() - 1] = run(mv $b);
+    $c = Job("six", 2, [1]);
+    $done[$c->name->size()] = run(mv $c);
+    $d = Job("four", 2, [1]);
+    $done[near($d->tags[0])] = made(run(mv $d));
+    echo str::join($done, ",");
+
+    $jobs = [Job("", 0, []), Job("", 0, [])];
+    $e = Job("five", 1, [0]);
+    $jobs[$e->tags[0]] = keep(mv $e);
+    echo $jobs[0]->name;
+
+    map<string, string> $by = ["k" => ""];
+    $f = Job("k", 1, [0]);
+    $by[$f->name] = run(mv $f);
+    echo $by["k"];
+}
+
+go();
+echo mem::live_allocations();

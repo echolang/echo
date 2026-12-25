@@ -1,0 +1,15 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  borrow_of_what_is_moved_beside_it.eco:8:25
+
+  'mv' cannot hand '$x' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  7 |     string& $r0 = &$x->in->b;
+  8 |     echo both($r0, eats(mv $x->in));
+    :                         ^^
+  9 | }
+
+  help: move '$x->in' into a variable, give the field a new value, and then make the call.
+
+1 error, nothing was compiled.

@@ -1,0 +1,59 @@
+// a constructor may not read, hand on or leave out a field whose zero-filled storage is no value
+
+enum Two : int32
+{
+    case one = 1;
+    case two = 2;
+}
+
+function code(const Two& $t) : int32
+{
+    return $t->value();
+}
+
+struct Reads
+{
+    public Two $t;
+    public int32 $n;
+
+    constructor()
+    {
+        $this->n = code($this->t);
+        $this->t = .one;
+    }
+}
+
+struct HandsOn
+{
+    public Two $t;
+    public int32 $n;
+
+    constructor()
+    {
+        $this->n = look($this);
+        $this->t = .one;
+    }
+}
+
+function look(const HandsOn& $h) : int32
+{
+    return code($h->t);
+}
+
+struct LeavesOut
+{
+    public Two[2] $t;
+    public int32 $n;
+
+    constructor()
+    {
+        $this->n = 1;
+    }
+}
+
+struct Shared
+{
+    public static Two $t;
+}
+
+echo Reads()->n + HandsOn()->n + LeavesOut()->n + code(Shared::$t);

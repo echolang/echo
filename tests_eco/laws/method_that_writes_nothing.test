@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/method_that_writes_nothing.eco::of::bounded
+proven  main/method_that_writes_nothing.eco::Still::constructor::kept
+proven  main/method_that_writes_nothing.eco::Still::read::kept
+proven  main/method_that_writes_nothing.eco::Still::$zero::kept
+4 laws proven

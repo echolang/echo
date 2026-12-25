@@ -1,53 +1,94 @@
 #include "AST/ASTLastRead.h"
 
+#include "AST/ASTBorrowFlow.h"
 #include "AST/ASTControlFlow.h"
-#include "AST/ASTOps.h"
+#include "AST/ASTMemberLookup.h"
+#include "AST/ASTModule.h"
 #include "AST/ASTOperatorSemantics.h"
+#include "AST/ASTOps.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTRecursiveVisitor.h"
+#include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
 #include "AST/ForStatementNode.h"
 #include "AST/FunctionDeclNode.h"
+#include "AST/GuardNode.h"
 #include "AST/IfStatementNode.h"
+#include "AST/LoopControlNode.h"
 #include "AST/MatchExprNode.h"
 #include "AST/MemberAccessNode.h"
 #include "AST/OperatorNode.h"
 #include "AST/ReturnNode.h"
 #include "AST/ScopeNode.h"
+#include "AST/TemporaryBindExprNode.h"
 #include "AST/VarDeclNode.h"
 #include "AST/VarRefNode.h"
 #include "AST/WhileStatementNode.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace
 {
-    // **where in the body's control flow a node sits**, as the two counts that decide whether a move
-    // there would run twice or run on only one of two paths. compared against the declaration's own
-    // pair rather than tested for zero: a local declared inside a loop is a fresh value every
-    // iteration, so a read of it inside that same loop repeats no more than the declaration does
-    struct Position
-    {
-        size_t loops = 0;
-        size_t branches = 0;
+    typedef std::unordered_set<const AST::Node *> NodeSet;
 
-        bool operator==(const Position &other) const
+    // a number or an address owns nothing, and so a read of one hands nothing over
+    bool is_scalar(const AST::VarDeclNode &decl)
+    {
+        return decl.has_type() && (decl.type().is_primitive() || decl.type().is_pointer());
+    }
+
+    // **may a body hand anything over at all**, asked of every body and yes of few
+    struct HandoverFinder : public AST::RecursiveVisitor
+    {
+        bool has_owned = false;
+        bool answers = false;
+        bool has_statement_temp = false;
+
+        HandoverFinder() : AST::RecursiveVisitor(WrittenTypes::t_passed_over) {};
+
+        void visitFunctionDecl(AST::FunctionDeclNode &) override {}
+        void visit_type_decl(AST::TypeDeclNode &) override {}
+
+        void visitReturn(AST::ReturnNode &node) override
         {
-            return loops == other.loops && branches == other.branches;
+            answers |= node.expr != nullptr;
+            AST::RecursiveVisitor::visitReturn(node);
         }
+
+        void visitVarDecl(AST::VarDeclNode &node) override
+        {
+            note(node);
+            AST::RecursiveVisitor::visitVarDecl(node);
+        }
+
+        void note(const AST::VarDeclNode &decl)
+        {
+            has_owned |= !is_scalar(decl);
+            has_statement_temp |= decl.statement_temp;
+        }
+
+        bool found() const { return has_owned && (answers || has_statement_temp); }
     };
 
-    bool argument_takes_value(const AST::FunctionCallExprNode &node, size_t i)
+    struct PlaceKey
     {
-        if (node.decl == nullptr || i >= node.decl->args.size()) {
-            return false;
-        }
+        const AST::VarDeclNode *decl = nullptr;
+        std::vector<std::string> path;
 
-        const AST::VarDeclNode *param = node.decl->args[i];
-        return param != nullptr && param->has_type() && !param->type().is_pointer();
-    }
+        bool operator<(const PlaceKey &other) const
+        {
+            return decl != other.decl ? decl < other.decl : path < other.path;
+        }
+    };
 
     // one appearance of a declaration in the body. every way a place can name one bottoms out at a
     // VarRefNode - a read, an assignment's target, the operand of an `&`, a member or index base - so
@@ -58,111 +99,155 @@ namespace
         const AST::VarDeclNode *decl = nullptr;
         std::vector<std::string> path;
         const AST::ExprNode *node = nullptr;
-        size_t statement = 0;
+
+        // is it part of what a `return` answers
         bool returning = false;
-        // 0: not in a returning match. sibling arms of one returning match share a group so
-        // each arm's last mention of a decl can all be handovers (`return match { => f($x) }`)
-        size_t match_group = 0;
-        // a by-value destination: the arm value of a `return match`, or a by-value argument.
+
+        // a by-value destination: what is returned, what an arm answers, a by-value argument.
         // a borrow (`label($sys)`, `$x->tag`) is a last mention that does not consume
         bool consuming = false;
-        Position at;
-    };
 
-    struct PlaceKey
-    {
-        const AST::VarDeclNode *decl = nullptr;
-        std::vector<std::string> path;
+        // the `return` or statement it is evaluated for, match arms included
+        size_t whole = 0;
 
-        bool operator<(const PlaceKey &other) const
+        // is it handed to a callee that may do more than store it
+        bool foreign = false;
+
+        // the innermost of the calls and statements it is evaluated for, into FlowCollector::around
+        size_t around = 0;
+
+        bool overlaps(const Mention &other) const
         {
-            if (decl != other.decl) {
-                return decl < other.decl;
-            }
-
-            return path < other.path;
+            return decl == other.decl && AST::paths_overlap(path, other.path);
         }
     };
 
-    class MentionCollector : public AST::RecursiveVisitor
+    enum class StepKind
+    {
+        t_mention,
+        t_declaration,
+
+        // what is evaluated inside one is done with at its end
+        t_statement,
+
+        // exactly one of the parts runs, or none where one may be left out
+        t_ways,
+
+        // the condition and the body, then the step
+        t_loop,
+
+        t_break,
+        t_continue,
+
+        // a `return`, or a call that stops
+        t_leave,
+    };
+
+    // **the body as the order its places are named in**, and nothing else of it
+    struct Step
+    {
+        StepKind kind = StepKind::t_mention;
+        size_t mention = 0;
+        const AST::VarDeclNode *decl = nullptr;
+        std::vector<std::vector<Step>> parts;
+        bool may_be_left_out = false;
+    };
+
+    typedef std::vector<Step> Flow;
+
+    class FlowCollector : public AST::RecursiveVisitor
     {
     public:
+        FlowCollector() : AST::RecursiveVisitor(WrittenTypes::t_passed_over) {};
+
         std::vector<Mention> mentions;
+        Flow flow;
 
-        // where each declaration was written, which is the pair every mention of it is compared with
-        std::unordered_map<const AST::VarDeclNode *, Position> declared;
+        // the calls that may write what they are lent: the mentions before each, and its statement
+        std::vector<std::pair<size_t, size_t>> writers;
 
-        // declarations a closure captured. the capture is read whenever the callable is, which is a
-        // moment no walk of this body can place, so nothing about this declaration's last read is
-        // knowable any more
+        // each call and statement a mention sits in, and the one around it. entry 0 is the body
+        std::vector<std::pair<const AST::Node *, size_t>> around{{nullptr, 0}};
+
+        // what is declared in here, or taken by value. nothing else is this body's to give away
+        std::unordered_set<const AST::VarDeclNode *> owned;
+
+        // a capture is read whenever the callable is, which no walk of this body can place
         std::unordered_set<const AST::VarDeclNode *> captured;
 
-        // did any mention at all sit under a `return`? a hand-over is one by definition, so a body
-        // where this stayed false has an empty answer and owes none of the work below - which is
-        // every void function, every constructor and every file root. a statement-temp mention is
-        // the other reason to keep going: `f([1, 2])` on a file root has no return
+        // a body with neither has nothing to hand over and owes no more work
         bool saw_returning = false;
         bool saw_statement_temp = false;
 
-        // completing arms of a returning match, keyed by match_group. a group hands `$x` over
-        // only when every completing arm consumes it; mixed take/read copies, it does not
-        // ConditionalMove (libtcp `failure()`)
-        std::unordered_map<size_t, size_t> completing_arms;
-
-        void seed_parameter(const AST::VarDeclNode *decl)
+        NodeSet around_of(const Mention &mention) const
         {
-            if (decl != nullptr) {
-                declared[decl] = Position{};
+            NodeSet nodes;
+
+            for (size_t at = mention.around; at != 0; at = around[at].second) {
+                nodes.insert(around[at].first);
             }
+
+            return nodes;
         }
 
-        // **the statement numbering**, and the reason this arm exists at all: two mentions in one
-        // statement are two reads of one declaration with the hand-over between them, so neither is
-        // one. restored on the way out, so the statements of a nested scope do not renumber the one
-        // they sit inside
         void visitScope(AST::ScopeNode &node) override
         {
-            for (size_t i = 0; i < node.children.size(); i++) {
-                const size_t enclosing = _statement;
-                _statement = ++_statements;
+            for (AST::NodeReference &child : node.children) {
+                const bool returning = std::exchange(_returning, false);
+                const bool consuming = std::exchange(_consuming, false);
+                const size_t enclosing = std::exchange(_whole, returning ? _whole : ++_statements);
 
-                statement_edge(node.children[i].node());
+                in_a_statement([&]() { statement_edge(child.node()); });
 
-                _statement = enclosing;
+                _whole = enclosing;
+                _consuming = consuming;
+                _returning = returning;
             }
         }
 
         // the gate: a mention under here is one the enclosing scope ends on
         void visitReturn(AST::ReturnNode &node) override
         {
-            const bool enclosing = _returning;
-            _returning = true;
+            const bool returning = std::exchange(_returning, true);
+            const bool consuming = std::exchange(_consuming, true);
 
             AST::RecursiveVisitor::visitReturn(node);
 
-            _returning = enclosing;
+            _consuming = consuming;
+            _returning = returning;
+            add(StepKind::t_leave);
+        }
+
+        void visit_loop_control(AST::LoopControlNode &node) override
+        {
+            AST::RecursiveVisitor::visit_loop_control(node);
+            add(node.kind == AST::LoopControlKind::t_break ? StepKind::t_break : StepKind::t_continue);
         }
 
         void visitVarDecl(AST::VarDeclNode &node) override
         {
-            declared[&node] = _position;
+            add(StepKind::t_declaration).decl = &node;
+            owned.insert(&node);
 
+            const size_t outside = enter(node);
             AST::RecursiveVisitor::visitVarDecl(node);
+            _around = outside;
+        }
+
+        void visit_assign(AST::AssignNode &node) override
+        {
+            const size_t outside = enter(node);
+            AST::RecursiveVisitor::visit_assign(node);
+            _around = outside;
         }
 
         void visitVarRef(AST::VarRefNode &node) override
         {
             // a member-access base is the spine to a field, not a use of the whole local
-            if (_member_base) {
-                AST::RecursiveVisitor::visitVarRef(node);
-                return;
-            }
+            const AST::VarDeclNode *decl = _member_base ? nullptr : AST::place_root_of(&node);
 
-            if (const AST::VarDeclNode *decl = AST::place_root_of(&node)) {
-                mentions.push_back(Mention{
-                    decl, {}, &node, _statement, _returning, _match_group, _consuming, _position});
-                saw_returning |= _returning;
-                saw_statement_temp |= decl->statement_temp;
+            if (decl != nullptr) {
+                add_mention(decl, {}, node);
             }
 
             AST::RecursiveVisitor::visitVarRef(node);
@@ -170,33 +255,22 @@ namespace
 
         void visitMemberAccess(AST::MemberAccessNode &node) override
         {
-            const bool was = _member_base;
-            _member_base = true;
+            std::vector<std::string> path;
+            const AST::VarDeclNode *root = AST::member_path_of(&node, path);
+
+            // a base that is no path to a local reads whatever it names whole
+            const bool was = std::exchange(_member_base, root != nullptr);
             AST::RecursiveVisitor::visitMemberAccess(node);
             _member_base = was;
 
-            if (_member_base) {
-                return;
+            if (!_member_base && root != nullptr && !path.empty()) {
+                add_mention(root, std::move(path), node);
             }
-
-            std::vector<std::string> path;
-            AST::VarDeclNode *root = AST::member_path_of(&node, path);
-
-            if (root == nullptr || path.empty()) {
-                return;
-            }
-
-            mentions.push_back(Mention{
-                root, std::move(path), &node, _statement, _returning, _match_group, _consuming,
-                _position});
-            saw_returning |= _returning;
-            saw_statement_temp |= root->statement_temp;
         }
 
         AST::ExprNode *rewrite_place_edge(AST::ExprNode *expr) override
         {
-            const bool was = _consuming;
-            _consuming = false;
+            const bool was = std::exchange(_consuming, false);
             AST::ExprNode *out = AST::RecursiveVisitor::rewrite_place_edge(expr);
             _consuming = was;
             return out;
@@ -205,121 +279,138 @@ namespace
         void visitFunctionCallExpr(AST::FunctionCallExprNode &node) override
         {
             type_edges(node.explicit_type_args);
+            visit_call(node, AST::only_stores_arguments(node));
 
-            for (size_t i = 0; i < node.arguments.size(); i++) {
-                const bool was = _consuming;
-                _consuming = argument_takes_value(node, i);
-                value_edge(node.arguments[i]);
-                _consuming = was;
+            if (AST::expression_never_returns(node)) {
+                add(StepKind::t_leave);
             }
+        }
+
+        void visit_indirect_call_expr(AST::IndirectCallExprNode &node) override
+        {
+            only_read(node.callee);
+            visit_call(node, false);
         }
 
         void visitWhileStatement(AST::WhileStatementNode &node) override
         {
-            // the condition is inside the loop too: it is what every iteration is entered through
-            _position.loops++;
-            AST::RecursiveVisitor::visitWhileStatement(node);
-            _position.loops--;
+            visit_loop(node.condition, node.loop_scope, nullptr);
         }
 
         void visit_for_statement(AST::ForStatementNode &node) override
         {
-            _position.loops++;
-            AST::RecursiveVisitor::visit_for_statement(node);
-            _position.loops--;
+            visit_loop(node.condition, node.loop_scope, node.step);
         }
 
         void visitIfStatement(AST::IfStatementNode &node) override
         {
-            value_edge(node.condition);
+            only_read(node.condition);
 
-            walk_arm(node.if_scope);
-            walk_arm(node.else_scope);
+            Step ways{StepKind::t_ways};
+            ways.may_be_left_out = node.else_scope == nullptr;
+
+            for (AST::ScopeNode *arm : {node.if_scope, node.else_scope}) {
+                if (arm != nullptr) {
+                    ways.parts.push_back(flow_of([&]() { statement_edge(arm); }));
+                }
+            }
+
+            _into->push_back(std::move(ways));
+        }
+
+        void visit_guard(AST::GuardNode &node) override
+        {
+            statement_edge(node.decl);
+            value_edge(node.subject);
+            value_edge(node.presence_test);
+
+            Step ways{StepKind::t_ways};
+            ways.may_be_left_out = true;
+            ways.parts.push_back(flow_of([&]() { statement_edge(node.else_scope); }));
+            _into->push_back(std::move(ways));
         }
 
         void visit_match(AST::MatchExprNode &node) override
         {
-            statement_edge(node.subject);
+            // looked at before any arm runs. what an arm's binding still names is BorrowFlow's to say
+            in_a_statement([&]() {
+                const bool consuming = std::exchange(_consuming, false);
+                statement_edge(node.subject);
+                _consuming = consuming;
+            });
 
-            // a match that *is* the operand of a `return` ends the function on every completing
-            // arm, the same way `if { return f($x); }` does. incrementing branches made
-            // `return match { => f($x) }` copy. sibling arms share a group so each arm's
-            // last mention can all be handovers; a later mention after the match replaces them
-            const size_t enclosing_stmt = _statement;
-            const size_t group = _returning ? ++_match_groups : 0;
-            const size_t saved_group = _match_group;
+            Step ways{StepKind::t_ways};
 
             for (AST::MatchExprNode::Arm &arm : node.arms) {
-                const bool leaves =
-                    (arm.scope != nullptr && AST::scope_always_exits(*arm.scope))
-                    || (arm.value != nullptr && AST::expression_never_returns(*arm.value));
-
-                if (group != 0 && !leaves) {
-                    completing_arms[group]++;
-                }
-
-                const bool rejoins = !leaves && !_returning;
-
-                if (rejoins) {
-                    _position.branches++;
-                }
-
-                _match_group = group;
-                _statement = ++_statements;
-
-                statement_edge(arm.scope);
-
-                const bool was_consuming = _consuming;
-                _consuming = group != 0;
-                value_edge(arm.value);
-                _consuming = was_consuming;
-
-                _statement = enclosing_stmt;
-                _match_group = saved_group;
-
-                if (rejoins) {
-                    _position.branches--;
-                }
+                ways.parts.push_back(flow_of([&]() {
+                    statement_edge(arm.scope);
+                    value_edge(arm.value);
+                }));
             }
+
+            _into->push_back(std::move(ways));
+        }
+
+        // each piece is done with where it ends, the body reads what they left
+        void visit_temporary_bind(AST::TemporaryBindExprNode &node) override
+        {
+            for (AST::VarDeclNode *temporary : node.temporaries) {
+                in_a_statement([&]() { statement_edge(temporary); });
+            }
+
+            for (AST::NodeReference &piece : node.statements) {
+                in_a_statement([&]() { statement_edge(piece.node()); });
+            }
+
+            value_edge(node.body);
         }
 
         void visitBinaryExpr(AST::BinaryExprNode &node) override
         {
-            value_edge(node.lhs);
+            only_read(node.lhs);
 
-            const Token::Type op = node.op_node->op->type;
-            const bool skippable = AST::binary_skips_rhs(op);
-
-            if (skippable) {
-                _position.branches++;
+            if (AST::binary_skips_rhs(node.op_node->op->type)) {
+                left_out([&]() { only_read(node.rhs); });
+                return;
             }
 
-            value_edge(node.rhs);
+            only_read(node.rhs);
+        }
 
-            if (skippable) {
-                _position.branches--;
-            }
+        void visitUnaryExpr(AST::UnaryExprNode &node) override
+        {
+            only_read(node.expr);
+        }
+
+        void visit_strong_expr(AST::StrongExprNode &node) override
+        {
+            only_read(node.operand);
+        }
+
+        void visit_instanceof_expr(AST::InstanceOfExprNode &node) override
+        {
+            const bool was = std::exchange(_consuming, false);
+            AST::RecursiveVisitor::visit_instanceof_expr(node);
+            _consuming = was;
+        }
+
+        void visit_index_expr(AST::IndexExprNode &node) override
+        {
+            const bool was = std::exchange(_consuming, false);
+            AST::RecursiveVisitor::visit_index_expr(node);
+            _consuming = was;
         }
 
         void visit_null_coalesce(AST::NullCoalesceExprNode &node) override
         {
             value_edge(node.lhs);
-
-            // the present-arm copy and the fallback each run on only one path
-            _position.branches++;
-            value_edge(node.present_value);
-            value_edge(node.rhs);
-            _position.branches--;
+            left_out([&]() { value_edge(node.rhs); });
         }
 
         void visit_optional_chain(AST::OptionalChainExprNode &node) override
         {
-            value_edge(node.base);
-
-            // and the continuation only when it was there
-            _position.branches++;
-            value_edge(node.continuation);
-            _position.branches--;
+            only_read(node.base);
+            left_out([&]() { value_edge(node.continuation); });
         }
 
         void visit_closure_expr(AST::ClosureExprNode &node) override
@@ -333,53 +424,430 @@ namespace
             AST::RecursiveVisitor::visit_closure_expr(node);
         }
 
-        // a nested declaration is its own body, walked as one. descending would number its statements
-        // into this body's sequence and record its locals as though they were these
-        void visitFunctionDecl(AST::FunctionDeclNode &) override
-        {
-        }
-
-        // and a type declaration is not flow at all - its properties are ordinary VarDeclNodes, whose
-        // initializers belong to the constructor bodies that seat them
-        void visit_type_decl(AST::TypeDeclNode &) override
-        {
-        }
+        // a nested declaration is its own body, walked as one, and a type's properties belong to the
+        // constructor bodies that seat them
+        void visitFunctionDecl(AST::FunctionDeclNode &) override {}
+        void visit_type_decl(AST::TypeDeclNode &) override {}
 
     private:
-        // **an arm that always leaves is not a branch for this purpose.** it does not reach the code
-        // after the `if`, so what it moved is not visible there and there is no other arm for it to
-        // disagree with - which is exactly the reading AST::OwnershipPass's own merge takes. that is
-        // what keeps `if (...) { return .ok($out); }` in
-        void walk_arm(AST::ScopeNode *arm)
+        Step &add(StepKind kind)
         {
-            if (arm == nullptr) {
-                return;
+            _into->push_back(Step{kind});
+            return _into->back();
+        }
+
+        template<typename Walk>
+        Flow flow_of(Walk &&walk)
+        {
+            Flow made;
+            Flow *outside = std::exchange(_into, &made);
+            walk();
+            _into = outside;
+            return made;
+        }
+
+        template<typename Walk>
+        void in_a_statement(Walk &&walk)
+        {
+            Step statement{StepKind::t_statement};
+            statement.parts.push_back(flow_of(walk));
+            _into->push_back(std::move(statement));
+        }
+
+        template<typename Walk>
+        void left_out(Walk &&walk)
+        {
+            Step ways{StepKind::t_ways};
+            ways.may_be_left_out = true;
+            ways.parts.push_back(flow_of(walk));
+            _into->push_back(std::move(ways));
+        }
+
+        void only_read(AST::ExprNode *&edge)
+        {
+            const bool was = std::exchange(_consuming, false);
+            value_edge(edge);
+            _consuming = was;
+        }
+
+        void visit_loop(AST::ExprNode *&condition, AST::ScopeNode *body, AST::Node *step)
+        {
+            Step loop{StepKind::t_loop};
+            loop.parts.push_back(flow_of([&]() {
+                only_read(condition);
+                statement_edge(body);
+            }));
+            loop.parts.push_back(flow_of([&]() { statement_edge(step); }));
+            _into->push_back(std::move(loop));
+        }
+
+        void visit_call(AST::ExprNode &call, bool only_stores)
+        {
+            const size_t outside = enter(call);
+            const size_t foreign = only_stores ? 0 : 1;
+            std::vector<AST::ExprNode *> &arguments = *AST::call_arguments_of(call);
+            _foreign += foreign;
+
+            for (size_t i = 0; i < arguments.size(); i++) {
+                const AST::ValueType wanted = AST::called_parameter_type(call, i);
+                const bool was = std::exchange(_consuming, !AST::is_undetermined_type(wanted) && !wanted.is_pointer());
+                value_edge(arguments[i]);
+                _consuming = was;
             }
 
-            const bool rejoins = !AST::scope_always_exits(*arm);
+            _foreign -= foreign;
+            _around = outside;
 
-            if (rejoins) {
-                _position.branches++;
-            }
-
-            statement_edge(arm);
-
-            if (rejoins) {
-                _position.branches--;
+            if (foreign != 0) {
+                writers.emplace_back(mentions.size(), _whole);
             }
         }
 
-        Position _position;
+        size_t enter(const AST::Node &node)
+        {
+            around.emplace_back(&node, _around);
+            return std::exchange(_around, around.size() - 1);
+        }
+
+        void add_mention(const AST::VarDeclNode *decl, std::vector<std::string> path, const AST::ExprNode &node)
+        {
+            add(StepKind::t_mention).mention = mentions.size();
+            mentions.push_back(Mention{decl, std::move(path), &node, _returning, _consuming, _whole, _foreign > 0, _around});
+            saw_returning |= _returning;
+            saw_statement_temp |= decl->statement_temp;
+        }
+
+        Flow *_into = &flow;
 
         bool _returning = false;
         bool _consuming = false;
         bool _member_base = false;
 
         size_t _statements = 0;
-        size_t _statement = 0;
+        size_t _whole = 0;
+        size_t _foreign = 0;
+        size_t _around = 0;
+    };
 
-        size_t _match_groups = 0;
-        size_t _match_group = 0;
+    // **which reads are the last of what they name, found backwards.** nothing is marked and taken back later:
+    // what is named again is known when a read is reached, and a way that leaves starts from nothing
+    class LastReads
+    {
+    public:
+        typedef std::function<bool(size_t)> Asked;
+
+        LastReads(const FlowCollector &body, Asked is_free) : _body(body), _is_free(std::move(is_free))
+        {
+            for (const Mention &mention : body.mentions) {
+                if (may_go(mention)) {
+                    _asked.insert(mention.decl);
+                }
+            }
+
+            if (_asked.empty()) {
+                return;
+            }
+
+            note_waiting(body.flow);
+
+            Way end;
+            walk(body.flow, end, nullptr);
+            keep(end.given);
+        }
+
+        std::unordered_set<const AST::ExprNode *> found;
+
+    private:
+        // a place and the reads that take it, one on each way that gets here
+        typedef std::map<PlaceKey, std::vector<size_t>> Given;
+
+        // what is behind one point of the body
+        struct Way
+        {
+            // named again further on
+            std::vector<size_t> named;
+
+            Given given;
+
+            // does it reach the end of what is around it
+            bool comes_back = true;
+        };
+
+        struct Loop
+        {
+            std::vector<size_t> broke;
+            std::vector<size_t> continued;
+        };
+
+        static void unite(std::vector<size_t> &into, const std::vector<size_t> &from)
+        {
+            if (from.empty() || into == from) {
+                return;
+            }
+
+            std::vector<size_t> both;
+            std::set_union(into.begin(), into.end(), from.begin(), from.end(), std::back_inserter(both));
+            into = std::move(both);
+        }
+
+        // is it this body's to give away here, whatever is named behind it
+        bool may_go(const Mention &mention) const
+        {
+            return !is_scalar(*mention.decl) && (mention.returning || (mention.decl->statement_temp && mention.consuming))
+                && _body.owned.count(mention.decl) > 0 && _body.captured.count(mention.decl) == 0;
+        }
+
+        bool names(const std::vector<size_t> &among, const Mention &read) const
+        {
+            return std::any_of(among.begin(), among.end(), [&](size_t at) { return _body.mentions[at].overlaps(read); });
+        }
+
+        // named ahead of a read in an expression that still waits for it, whose reader finds nothing afterwards
+        void note_waiting(const Flow &flow)
+        {
+            for (const Step &step : flow) {
+                const size_t outside = _waiting.size();
+
+                if (step.kind == StepKind::t_mention) {
+                    const Mention &mention = _body.mentions[step.mention];
+
+                    if (_asked.count(mention.decl) == 0) {
+                        continue;
+                    }
+
+                    if (may_go(mention) && names(_waiting, mention)) {
+                        _waited_for.insert(step.mention);
+                    }
+
+                    _waiting.push_back(step.mention);
+                    continue;
+                }
+
+                std::vector<size_t> after;
+
+                for (const Flow &part : step.parts) {
+                    note_waiting(part);
+                    after.insert(after.end(), _waiting.begin() + static_cast<std::ptrdiff_t>(outside), _waiting.end());
+                    _waiting.resize(outside);
+                }
+
+                if (step.kind == StepKind::t_ways) {
+                    _waiting.insert(_waiting.end(), after.begin(), after.end());
+                }
+            }
+        }
+
+        void walk(const Flow &flow, Way &way, Loop *loop)
+        {
+            for (size_t i = flow.size(); i-- > 0;) {
+                step(flow[i], way, loop);
+            }
+        }
+
+        void step(const Step &step, Way &way, Loop *loop)
+        {
+            switch (step.kind) {
+                case StepKind::t_mention:
+                    read(step.mention, way);
+                    return;
+
+                case StepKind::t_declaration:
+                    if (_asked.count(step.decl) == 0) {
+                        return;
+                    }
+
+                    std::erase_if(way.named, [&](size_t at) { return _body.mentions[at].decl == step.decl; });
+
+                    for (auto &[place, reads] : way.given) {
+                        if (place.decl == step.decl) {
+                            keep(reads);
+                        }
+                    }
+
+                    std::erase_if(way.given, [&](const auto &one) { return one.first.decl == step.decl; });
+                    return;
+
+                case StepKind::t_statement:
+                    walk(step.parts[0], way, loop);
+                    return;
+
+                case StepKind::t_ways:
+                    meet(step, way, loop);
+                    return;
+
+                case StepKind::t_loop:
+                    go_round(step, way);
+                    return;
+
+                case StepKind::t_leave:
+                    way = {};
+                    way.comes_back = false;
+                    return;
+
+                // what was handed over on the way out of a loop is not followed any further
+                case StepKind::t_break:
+                case StepKind::t_continue:
+                    way = {};
+                    way.comes_back = false;
+
+                    if (loop != nullptr) {
+                        way.named = step.kind == StepKind::t_break ? loop->broke : loop->continued;
+                    }
+                    return;
+            }
+        }
+
+        void read(size_t at, Way &way)
+        {
+            const Mention &mention = _body.mentions[at];
+
+            if (_asked.count(mention.decl) == 0) {
+                return;
+            }
+
+            if (may_go(mention) && _waited_for.count(at) == 0 && !names(way.named, mention)
+                && is_free(at)) {
+                way.given[PlaceKey{mention.decl, mention.path}] = {at};
+            }
+
+            const auto place = std::lower_bound(way.named.begin(), way.named.end(), at);
+
+            if (place == way.named.end() || *place != at) {
+                way.named.insert(place, at);
+            }
+        }
+
+        bool is_free(size_t at)
+        {
+            const auto [known, is_new] = _free.try_emplace(at, false);
+
+            if (is_new) {
+                known->second = _is_free(at);
+            }
+
+            return known->second;
+        }
+
+        // **what one way hands over every other has to hand over as well**, or nobody would know whether to end
+        // it. a way that does not come back answers for itself
+        void meet(const Step &step, Way &way, Loop *loop)
+        {
+            const Way behind = way;
+            std::vector<Way> back;
+            way = {};
+            way.comes_back = false;
+
+            for (const Flow &part : step.parts) {
+                Way arm;
+                arm.named = behind.named;
+                walk(part, arm, loop);
+                unite(way.named, arm.named);
+
+                if (arm.comes_back) {
+                    back.push_back(std::move(arm));
+                }
+                else {
+                    keep(arm.given);
+                }
+            }
+
+            if (step.may_be_left_out) {
+                unite(way.named, behind.named);
+                back.push_back({});
+            }
+
+            if (back.empty()) {
+                return;
+            }
+
+            way.comes_back = behind.comes_back;
+            way.given = behind.given;
+
+            for (const auto &[place, first] : back[0].given) {
+                std::vector<size_t> reads;
+
+                for (const Way &arm : back) {
+                    const auto given = arm.given.find(place);
+
+                    // a borrow is the last to name it and takes nothing
+                    if (given == arm.given.end() || !std::all_of(given->second.begin(), given->second.end(), [&](size_t at) {
+                            return back.size() == 1 || _body.mentions[at].consuming;
+                        })) {
+                        reads.clear();
+                        break;
+                    }
+
+                    reads.insert(reads.end(), given->second.begin(), given->second.end());
+                }
+
+                if (!reads.empty()) {
+                    way.given[place] = std::move(reads);
+                }
+            }
+        }
+
+        void go_round(const Step &step, Way &way)
+        {
+            // named after it, and by any later round
+            std::vector<size_t> named = way.named;
+
+            const auto one_round = [&]() {
+                Way end;
+                end.named = named;
+                walk(step.parts[1], end, nullptr);
+                end.given.clear();
+
+                Loop loop{way.named, end.named};
+                walk(step.parts[0], end, &loop);
+                return end;
+            };
+
+            ++_rehearsals;
+
+            for (bool is_settled = false; !is_settled;) {
+                std::vector<size_t> again = named;
+                unite(again, one_round().named);
+                is_settled = again == named;
+                named = std::move(again);
+            }
+
+            --_rehearsals;
+
+            // a body that comes round hands nothing over that was there before it
+            const Way end = one_round();
+
+            if (!end.comes_back) {
+                keep(end.given);
+            }
+
+            way.named = std::move(named);
+        }
+
+        void keep(const std::vector<size_t> &reads)
+        {
+            for (size_t at : _rehearsals == 0 ? reads : std::vector<size_t>{}) {
+                found.insert(_body.mentions[at].node);
+            }
+        }
+
+        void keep(const Given &given)
+        {
+            for (const auto &one : given) {
+                keep(one.second);
+            }
+        }
+
+        const FlowCollector &_body;
+        Asked _is_free;
+
+        // the locals some read may take. what is said of any other is never asked for
+        std::unordered_set<const AST::VarDeclNode *> _asked;
+        std::vector<size_t> _waiting;
+        std::unordered_set<size_t> _waited_for;
+        std::unordered_map<size_t, bool> _free;
+
+        // rounds of a loop walked before it is known what a later one names
+        size_t _rehearsals = 0;
     };
 }
 
@@ -388,139 +856,57 @@ std::unordered_set<const AST::ExprNode *> AST::handover_reads_in(
     const std::vector<AST::VarDeclNode *> &parameters
 )
 {
-    MentionCollector collector;
+    HandoverFinder finder;
 
     for (const AST::VarDeclNode *parameter : parameters) {
-        collector.seed_parameter(parameter);
+        finder.note(*parameter);
     }
 
+    body.accept(finder);
+
+    if (!finder.found()) {
+        return {};
+    }
+
+    FlowCollector collector;
+    collector.owned.insert(parameters.begin(), parameters.end());
     body.accept(collector);
 
-    // **nothing under a `return` and no statement-temp means nothing to hand over**, and saying
-    // so here is what keeps the two maps below off every body that could never have an answer
     if (!collector.saw_returning && !collector.saw_statement_temp) {
         return {};
     }
 
-    // the last mention of each declaration, and whether anything else shares its statement. one pass
-    // over the list, since a later mention simply replaces the candidate an earlier one left
-    struct Candidate
-    {
-        std::vector<size_t> indices;
-        bool shared_statement = false;
+    // **a value another argument may name is copied.** the callee ends what it was handed, and the other
+    // argument would be left naming it. built for the first read that asks
+    std::optional<AST::BorrowFlow> flow;
+
+    // a read only stored is safe from the callee and not from a call that runs before the storing does
+    const auto is_free = [&](size_t index) {
+        const Mention &read = collector.mentions[index];
+
+        if (!read.foreign && std::none_of(collector.writers.begin(), collector.writers.end(), [&](const auto &writer) {
+            return writer.first > index && writer.second == read.whole;
+        })) {
+            return true;
+        }
+
+        if (!flow.has_value()) {
+            flow.emplace();
+            body.accept(*flow);
+        }
+
+        const NodeSet around = collector.around_of(read);
+
+        if (flow->escaped(read.decl, around)) {
+            return false;
+        }
+
+        const auto after = collector.mentions.begin() + static_cast<std::ptrdiff_t>(read.foreign ? 0 : index);
+
+        return std::none_of(after, collector.mentions.end(), [&](const Mention &other) {
+            return other.whole == read.whole && other.decl != read.decl && flow->reaches(other.decl, read.decl, around);
+        });
     };
 
-    std::map<PlaceKey, Candidate> last;
-
-    for (size_t i = 0; i < collector.mentions.size(); i++) {
-        const Mention &mention = collector.mentions[i];
-        const PlaceKey key{mention.decl, mention.path};
-        bool overlap_shared = false;
-
-        for (auto &[other_key, other] : last) {
-            if (other_key.decl != mention.decl || other.indices.empty()) {
-                continue;
-            }
-
-            if (!AST::paths_overlap(other_key.path, mention.path)) {
-                continue;
-            }
-
-            const Mention &prev = collector.mentions[other.indices.front()];
-
-            if (prev.statement == mention.statement) {
-                other.shared_statement = true;
-                overlap_shared = true;
-            }
-        }
-
-        Candidate &candidate = last[key];
-
-        if (!candidate.indices.empty()) {
-            bool sibling = false;
-
-            for (size_t prev_i : candidate.indices) {
-                const Mention &prev = collector.mentions[prev_i];
-
-                if (prev.statement == mention.statement) {
-                    candidate.shared_statement = true;
-                    sibling = true;
-                    break;
-                }
-
-                if (prev.match_group != 0 && prev.match_group == mention.match_group) {
-                    sibling = true;
-                    break;
-                }
-            }
-
-            if (candidate.shared_statement) {
-                continue;
-            }
-
-            if (sibling) {
-                candidate.indices.push_back(i);
-                continue;
-            }
-        }
-
-        candidate.indices = {i};
-        candidate.shared_statement = overlap_shared;
-    }
-
-    std::unordered_set<const AST::ExprNode *> reads;
-
-    for (const auto &[key, candidate] : last) {
-        if (candidate.shared_statement || collector.captured.count(key.decl) > 0) {
-            continue;
-        }
-
-        const auto declared = collector.declared.find(key.decl);
-
-        if (declared == collector.declared.end()) {
-            continue;
-        }
-
-        const Mention &head = collector.mentions[candidate.indices.front()];
-
-        if (head.match_group != 0) {
-            const size_t completing = collector.completing_arms[head.match_group];
-            size_t consuming_arms = 0;
-            bool all_consume = true;
-
-            for (size_t index : candidate.indices) {
-                if (!collector.mentions[index].consuming) {
-                    all_consume = false;
-                    break;
-                }
-
-                consuming_arms++;
-            }
-
-            // mixed take/read, or a completing arm that never names the decl: copy, do not
-            // ConditionalMove. every completing arm consuming is `return f($x)` / `=> $x`
-            if (!all_consume || consuming_arms != completing) {
-                continue;
-            }
-        }
-
-        const bool hoist_temp = key.decl->statement_temp;
-
-        for (size_t index : candidate.indices) {
-            const Mention &mention = collector.mentions[index];
-
-            if (!(mention.at == declared->second)) {
-                continue;
-            }
-
-            // a `$__litN` at a borrow (`str::join([...], $sep)`) is still live for the call;
-            // only a by-value last mention hands it over. returning is the other gate, same as
-            // a named local: `return [1, 2]` moves the hoist
-            if (mention.returning || (hoist_temp && mention.consuming)) {
-                reads.insert(mention.node);
-            }
-        }
-    }
-
-    return reads;
+    return LastReads(collector, is_free).found;
 }

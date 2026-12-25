@@ -1,0 +1,11 @@
+flags: --track-allocations
+
+--- OUT --->
+0 boot
+5 tick 1
+5 net: hello from afar
+10 tick 2
+15 tick 3
+15 stop
+left 2
+live 0

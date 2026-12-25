@@ -1,0 +1,19 @@
+// the key and the value are copied before the hash runs
+struct S { static bool $on = false; static map<J, string> $m = map<J, string>(); }
+struct J { public string $t; }
+extension J
+{
+    operator (const J& $a) == (const J& $b) : bool { return $a->t == $b->t; }
+    public function hash::of(const J& $j) : uint64
+    {
+        if (S::$on) { S::$on = false; S::$m->clear(); }
+        return hash::of($j->t);
+    }
+}
+
+for (int32 $i = 0; $i < 6; $i++) { $j = J("key {$i}, a text on the heap"); S::$m[$j] = "value {$i}, a text on the heap"; }
+map<J, string> $b = map<J, string>();
+S::$on = true;
+$b->extend(S::$m);
+foreach ($b as $k => const &$v) { echo "{$k->t}: {$v}"; }
+echo mem::live_allocations();

@@ -41,8 +41,8 @@ namespace AST
         const TypeAliasDeclNode *alias = nullptr;
 
         // a name that missed only because the module declaring it is out of reach. the origin of
-        // that declaration; unresolved_type_name_refusal words it through reach_refusal
-        std::optional<DeclarationOrigin> hidden_origin;
+        // that declaration, held by its type; unresolved_type_name_refusal words it through reach_refusal
+        const DeclarationOrigin *hidden_origin = nullptr;
 
         TypeNode(ValueType type, TokenReference type_token)
             : type(type), type_token(type_token)
@@ -104,15 +104,17 @@ namespace AST
                 ? leaf->type_token->value()
                 : leaf->written_spelling;
 
-            if (leaf->hidden_origin.has_value()) {
+            if (leaf->hidden_origin != nullptr) {
                 return UnresolvedTypeName(
                     reach_refusal(*leaf->hidden_origin, origin_of(leaf->type_token.value()), name),
-                    leaf->type_token.value());
+                    leaf->type_token.value()
+                );
             }
 
             return UnresolvedTypeName(
                 "Unknown type '" + name + "'",
-                leaf->type_token.value());
+                leaf->type_token.value()
+            );
         }
 
         return std::nullopt;

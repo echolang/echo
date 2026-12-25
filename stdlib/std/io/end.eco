@@ -14,6 +14,9 @@
 
 namespace std::io;
 
+// what a kernel handle names. nothing of the program's own memory, so a kept one is no borrow of it
+internal extern struct os_handle;
+
 internal struct raw_end
 {
     // -1 once closed, and when this end is a handle
@@ -21,8 +24,8 @@ internal struct raw_end
 
 #[if: os == windows]
     // an overlapped pipe handle, and the manual-reset event its I/O waits on. null for a descriptor
-    ptr<uint8> $handle;
-    ptr<uint8> $event;
+    ptr<os_handle> $handle;
+    ptr<os_handle> $event;
 #[end]
 
     constructor(int32 $fd)
@@ -74,9 +77,9 @@ internal struct raw_end
 /**
  * An end over an overlapped pipe handle this now owns, with a fresh event to wait on.
  */
-internal function overlapped_end(ptr<uint8> $handle) : result<raw_end, ioerror>
+internal function overlapped_end(ptr<os_handle> $handle) : result<raw_end, ioerror>
 {
-    ptr<uint8> $event = c_CreateEventW(ptr<uint8>(null), 1, 0, ptr<uint16>(null));
+    ptr<os_handle> $event = c_CreateEventW(ptr<uint8>(null), 1, 0, ptr<uint16>(null));
 
     if ($event:$ == null) {
         ioerror $e = win32_ioerror();
@@ -109,7 +112,10 @@ internal function raw_write(raw_end $e, ptr<const uint8> $src, usize $count) : i
 {
 #[if: os == windows]
     if ($e->handle:$ != null) {
-        return overlapped_io($e, ptr<uint8>($src:$), $count, false);
+        // a write only reads the bytes it is handed
+        unsafe {
+            return overlapped_io($e, ptr<uint8>($src:$), $count, false);
+        }
     }
 #[end]
 
@@ -159,9 +165,9 @@ internal struct overlapped
     usize $internal_high = 0;
     uint32 $offset = 0;
     uint32 $offset_high = 0;
-    ptr<uint8> $event;
+    ptr<os_handle> $event;
 
-    constructor(ptr<uint8> $event)
+    constructor(ptr<os_handle> $event)
     {
         $this->event:$ = $event;
     }

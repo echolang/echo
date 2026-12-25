@@ -11,6 +11,7 @@
 #include "AST/OperatorNode.h"
 
 #include <optional>
+#include <utility>
 
 namespace AST
 {
@@ -18,6 +19,20 @@ namespace AST
     class Namespace;
     class VarDeclNode;
     class VarRefNode;
+
+    // was this expression walked by the ownership pass. a copy of the node was not
+    class WalkedOnce
+    {
+    public:
+        WalkedOnce() {};
+        WalkedOnce(const WalkedOnce &) {};
+        WalkedOnce &operator=(const WalkedOnce &) { return *this; };
+
+        bool is_first() { return !std::exchange(_walked, true); };
+
+    private:
+        bool _walked = false;
+    };
 
     class ExprNode : public Node
     {
@@ -39,6 +54,11 @@ namespace AST
 
         // OwnershipPass decided this arrival is a bytewise copy. codegen reads it when profiling
         bool bytewise_copy = false;
+
+        // OwnershipPass decided this read moves its place's value out: the place's storage ends here
+        bool hands_over = false;
+
+        WalkedOnce ownership_walk;
 
         ExprNode() {};
         ExprNode(bool implicit) : is_implcit(implicit) {};
@@ -172,6 +192,12 @@ namespace AST
         // because the arms that fail are the two that no substitution changes - a tie decided on
         // known types, and an argument argument_fit answered t_none rather than t_undetermined for
         CallSettlement settlement = CallSettlement::t_unresolved;
+
+        // an AssignNode::fills_literal that became a call
+        bool fills_literal = false;
+
+        // minted by the compiler, or by an `as`, to make another type of its one argument
+        bool is_conversion = false;
 
         // where a free call looked its name up, so the lookup can be repeated in a later round.
         // null for a member call, whose candidates come from its receiver's type instead - which is
@@ -710,6 +736,9 @@ namespace AST
         // GuardNode::plan_decided is
         bool resolved = false;
 
+        // what the parser read it for. unknown where nothing around it says
+        ValueType destination = ValueType::make_unknown();
+
         // the destination asked for an Echo callable, not a C function pointer. `&name` is
         // still the same node; result_type() and codegen are what change. a null env and a
         // thunk that ignores it, so the indirect call's convention is untouched
@@ -751,6 +780,18 @@ namespace AST
         return expr.get_node_type() == NodeType::n_expr_call
             || expr.get_node_type() == NodeType::n_expr_indirect_call;
     }
+
+    // what either kind of call knows of its callee, so a rule over a call's arguments is written once.
+    // the arguments, or null when `expr` is no call
+    std::vector<ExprNode *> *call_arguments_of(ExprNode &expr);
+
+    // the declaration a call runs. `&name(...)` still names one, a call through any other value has none
+    FunctionDeclNode *called_declaration(const ExprNode &call);
+
+    size_t called_parameter_count(const ExprNode &call);
+
+    // the declaration's parameter, or the one the callee's type names. unknown past the last
+    ValueType called_parameter_type(const ExprNode &call, size_t index);
 
     class RetainExprNode : public ExprNode
     {
@@ -843,10 +884,6 @@ namespace AST
         ExprNode *lhs;
         ExprNode *rhs;
 
-        // the present arm's value, when the payload needs a real copy. written by OwnershipPass.
-        // null when codegen can unwrap lhs itself
-        ExprNode *present_value = nullptr;
-
         TokenReference token;
 
         NullCoalesceExprNode(ExprNode *lhs, ExprNode *rhs, TokenReference token) :
@@ -938,6 +975,11 @@ namespace AST
         ExprNode *continuation;
 
         ChainBaseNode *chain_base;
+
+        // one of the questions AST::OperandSeats asks again behind the arguments, and the end of what was made for the call
+        // where the base is gone by then
+        bool is_found_again = false;
+        NodeReferenceList ended_if_absent;
 
         TokenReference token;
 

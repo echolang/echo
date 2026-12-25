@@ -1,0 +1,128 @@
+/**
+ * Where one text first stands in another: what `string::view::find` runs, and the laws about it.
+ */
+
+namespace str;
+
+/**
+ * Whether `$needle`, which is not empty, stands at byte `$at` of `$t`.
+ */
+#[inline]
+internal function occurs(const string::view& $t, string::view $needle, usize $at) : bool
+{
+    return $at < $t->size && $t->byte($at) == $needle->byte(0)
+        && $needle->size <= $t->size - $at && $t->sub($at, $needle->size)->equals($needle);
+}
+
+/**
+ * The first place from `$end` on that holds the last byte of `$needle`, which is not empty, or
+ * `$t->size` when there is none.
+ */
+#[inline]
+internal function next_end(const string::view& $t, string::view $needle, usize $end) : usize
+{
+    return $t->index_of($needle->byte($needle->size - 1), $end);
+}
+
+/**
+ * The first place from `$from` on where `$needle` stands, or `$t->size` when there is none.
+ *
+ * `memchr` the last byte, reject on the first, then `memcmp`. A first-byte walk calls `memchr` once
+ * per common prefix; the last byte is the one a miss can prove in a single scan.
+ */
+#[inline]
+internal function find_from(const string::view& $t, string::view $needle, usize $from) : usize
+{
+    usize $m = $t->size;
+
+    if ($from >= $m) {
+        return $m;
+    }
+
+    if ($needle->size == 0) {
+        return $from;
+    }
+
+    if ($needle->size > $m - $from) {
+        return $m;
+    }
+
+    usize $back = $needle->size - 1;
+    usize $end = $from + $back;
+
+    while (true) {
+        law::decreases($m - $end);
+        law::invariant($back <= $end && $end <= $m);
+        law::invariant(first_from($t, $needle, $from) == first_from($t, $needle, $end - $back));
+
+        $end = next_end($t, $needle, $end);
+
+        if ($end >= $m) {
+            return $m;
+        }
+
+        if (occurs($t, $needle, $end - $back)) {
+            return $end - $back;
+        }
+
+        $end = $end + 1;
+    }
+
+    return $m;
+}
+
+// `$needle` stands at `$at`
+public law function stands(string::view $t, string::view $needle, usize $at) : bool
+{
+    return $at <= $t->size && $needle->size <= $t->size - $at && $t->sub($at, $needle->size) == $needle;
+}
+
+/**
+ * What `find` answers: a place the needle stands at, none before it holding one, and the size only
+ * where there is none.
+ */
+public law find_stands(string $t, string $n)
+    where $t->find($n) < $t->size()
+    => stands($t, $n, $t->find($n))
+{
+    find_reads($t, $n);
+    first_from::found($t, $n, 0);
+}
+
+public law find_is_first(string $t, string $n, usize $i)
+    where $i < $t->find($n), $i < $t->size()
+    => !stands($t, $n, $i)
+{
+    find_reads($t, $n);
+    first_from::first($t, $n, 0, $i);
+}
+
+public law find_from_stands(string $t, string $n, usize $from)
+    where $from <= $t->size(), $t->find($n, $from) < $t->size()
+    => $t->find($n, $from) >= $from && stands($t, $n, $t->find($n, $from))
+{
+    find_reads_from($t, $n, $from);
+    first_from::found($t, $n, $from);
+    first_from::inside($t, $n, $from);
+}
+
+public law find_from_is_first(string $t, string $n, usize $from, usize $i)
+    where $from <= $i, $i < $t->find($n, $from), $i < $t->size()
+    => !stands($t, $n, $i)
+{
+    find_reads_from($t, $n, $from);
+    first_from::first($t, $n, $from, $i);
+}
+
+public law contains_agrees(string $t, string $n) => $t->contains($n) == ($t->find($n) < $t->size());
+
+public law contains_every_place(string $t, string $n, usize $i)
+    where $i < $t->size(), stands($t, $n, $i)
+    => $t->contains($n)
+{
+    contains_agrees($t, $n);
+
+    if ($t->find($n) >= $t->size()) {
+        find_is_first($t, $n, $i);
+    }
+}

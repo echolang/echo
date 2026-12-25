@@ -8,6 +8,7 @@
 #include "Compiler/CompilerOptions.h"
 #include "Compiler/TerminalCapabilities.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -126,6 +127,9 @@ namespace Compiler
         bool audit = false;
         std::filesystem::path emit_obligations;
 
+        // `prove` and `test --prove`: the bytes the law checker may hold, 0 for its default
+        std::uint64_t checker_memory = 0;
+
         // `install` only, and stated only: empty means no `--dir`
         // Compiler::resolve_install_dir is the arm order
         // not on `options`, because where a binary is copied changes no emitted byte
@@ -173,7 +177,8 @@ namespace Compiler
         friend bool resolve_driver_options(
             const CommandLine &cli,
             DriverOptions &out,
-            std::string &out_error);
+            std::string &out_error
+        );
     };
 
     // false with a sentence, the shape every other resolver in this compiler has.
@@ -185,7 +190,8 @@ namespace Compiler
     bool resolve_driver_options(
         const CommandLine &cli,
         DriverOptions &out,
-        std::string &out_error);
+        std::string &out_error
+    );
 
     // **can `run` exec a host binary of this program**: one for this machine. `--explain prune` is a jit
     // question, so it still runs in the compiler

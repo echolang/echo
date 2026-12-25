@@ -1,0 +1,38 @@
+// a float outside an integer's range becomes the nearest value the integer has, and a NaN 0. the same in every
+// build: a value the optimizer may assume away decided a branch behind it
+
+const TOO_BIG = 1000000000000000000000000000000.0;
+
+function scale(float64 $x) : int32
+{
+    return ($x * 1000000.0) as int32;
+}
+
+function all(float64 $x) : void
+{
+    int8 $a = $x; uint8 $b = $x; int16 $c = $x; uint16 $d = $x;
+    int32 $e = $x; uint32 $f = $x; int64 $g = $x; uint64 $h = $x;
+    echo "{$a} {$b} {$c} {$d} {$e} {$f} {$g} {$h}";
+}
+
+function narrow(float32 $x) : void
+{
+    echo $x as int8;
+    echo $x as uint32;
+}
+
+all(1.9); all(-1.9); all(300.7); all(-70000.0); all(5000000000.0); all(TOO_BIG); all(-TOO_BIG);
+
+float64 $zero = 0.0;
+all($zero / $zero);
+all(1.0 / $zero);
+narrow(-3.5f); narrow(1000.0f);
+
+echo scale(5000.0);
+
+float64 $low = -1.0;
+usize $at = $low;
+
+if ($at < 3) {
+    echo 'in range';
+}

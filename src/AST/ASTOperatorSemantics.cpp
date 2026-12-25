@@ -9,6 +9,7 @@
 #include "AST/ASTReach.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
+#include "AST/TemporaryBindExprNode.h"
 
 #include <fmt/core.h>
 
@@ -59,6 +60,11 @@ namespace AST
             operator_function_name(OperatorRegistry::bracket_spelling(), OpFixity::t_index_write);
 
         return name;
+    }
+
+    bool is_index_operator(const FunctionDeclNode &decl)
+    {
+        return decl.func_name() == index_operator_name() || decl.func_name() == index_write_operator_name();
     }
 
     ValueType operator_receiver_type(const FunctionDeclNode &decl)
@@ -120,7 +126,12 @@ namespace AST
     {
         // the receiver, then every index, then the value
         return first_index_overload(
-            collector, receiver, index_count + 2, index_write_operator_name(), reach);
+            collector,
+            receiver,
+            index_count + 2,
+            index_write_operator_name(),
+            reach
+        );
     }
 
     const FunctionDeclNode *find_index(
@@ -131,7 +142,12 @@ namespace AST
     )
     {
         return first_index_overload(
-            collector, receiver, index_count + 1, index_operator_name(), reach);
+            collector,
+            receiver,
+            index_count + 1,
+            index_operator_name(),
+            reach
+        );
     }
 
     bool declares_index_write(
@@ -202,6 +218,11 @@ namespace AST
 
     OperandFacts parse_time_operand(const ExprNode *expr)
     {
+        // what was made for a value is around it, and the value is read inside
+        while (expr != nullptr && expr->get_node_type() == NodeType::n_expr_temp_bind) {
+            expr = static_cast<const TemporaryBindExprNode *>(expr)->body;
+        }
+
         if (expr == nullptr) {
             return {};
         }
@@ -273,7 +294,10 @@ namespace AST
     }
 
     bool binary_has_builtin_meaning(
-        const Operator *op, const OperandFacts &lhs, const OperandFacts &rhs)
+        const Operator *op,
+        const OperandFacts &lhs,
+        const OperandFacts &rhs
+    )
     {
         if (op == nullptr) {
             return false;
@@ -473,7 +497,9 @@ namespace AST
             }
 
             return simd_lane_op_lowers(
-                op->type, ValueType::make_mutable(operand.type.simd_element()));
+                op->type,
+                ValueType::make_mutable(operand.type.simd_element())
+            );
         }
 
         // negation over a number, which is the whole of gen_unary_expr - plus unary `+`, which the
@@ -516,7 +542,10 @@ namespace AST
     }
 
     std::optional<std::string> binary_operand_refusal(
-        const Operator *op, const OperandFacts &lhs_facts, const OperandFacts &rhs_facts)
+        const Operator *op,
+        const OperandFacts &lhs_facts,
+        const OperandFacts &rhs_facts
+    )
     {
         if (op == nullptr) {
             return std::nullopt;
@@ -580,7 +609,8 @@ namespace AST
             && (is_address_operand(lhs) || is_address_operand(rhs))) {
             return fmt::format(
                 "cannot compare '{}' against '{}' - an address only compares against another address",
-                lhs.get_type_desciption(), rhs.get_type_desciption());
+                lhs.get_type_desciption(), rhs.get_type_desciption()
+            );
         }
 
         // a vector has no implicit broadcast. a literal beside one used to look like integer
@@ -595,7 +625,8 @@ namespace AST
             const auto applied = [&](const char *why) {
                 return fmt::format(
                     "cannot apply '{}' to '{}' and '{}' - {}",
-                    op->spelling, lhs.get_type_desciption(), rhs.get_type_desciption(), why);
+                    op->spelling, lhs.get_type_desciption(), rhs.get_type_desciption(), why
+                );
             };
 
             if (op->is_shift()) {
@@ -640,18 +671,25 @@ namespace AST
 
             if (kind == nullptr) {
                 return fmt::format(
-                    "operator '{}' is not supported on vectors", op->spelling);
+                    "operator '{}' is not supported on vectors",
+                    op->spelling
+                );
             }
 
             return fmt::format(
-                "operator '{}' is not supported on {} vectors", op->spelling, kind);
+                "operator '{}' is not supported on {} vectors",
+                op->spelling, kind
+            );
         }
 
         return std::nullopt;
     }
 
     std::string binary_unsupported_operands(
-        const Operator *op, const OperandFacts &lhs, const OperandFacts &rhs)
+        const Operator *op,
+        const OperandFacts &lhs,
+        const OperandFacts &rhs
+    )
     {
         return fmt::format("operator '{}' is not supported on operands of type '{}' and '{}'", op != nullptr ? op->spelling : "?", lhs.type.get_type_desciption(), rhs.type.get_type_desciption());
     }
@@ -716,7 +754,9 @@ namespace AST
                 const ValueType &vec = lhs.is_simd() ? lhs : rhs;
 
                 return ValueType::make_simd(
-                    ValueType(ValueTypePrimitive::t_bool), vec.simd_length());
+                    ValueType(ValueTypePrimitive::t_bool),
+                    vec.simd_length()
+                );
             }
 
             return ValueType(ValueTypePrimitive::t_bool);
@@ -743,7 +783,9 @@ namespace AST
 
         return fmt::format(
             "this shifts a '{}' by {} or more bits, which at runtime is undefined; here it is simply "
-            "refused.", shifted.get_type_desciption(), bits);
+            "refused.",
+            shifted.get_type_desciption(), bits
+        );
     }
 
     std::optional<std::string> division_by_zero_refusal(uint64_t bits)

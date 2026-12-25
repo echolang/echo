@@ -1,32 +1,49 @@
 #include "Compiler/DeclsJson.h"
 #include "Compiler/DeclsJsonType.h"
+#include "Compiler/Fnv.h"
 #include "AST/ASTFramework.h"
 
 #include "AST/TypeAliasDeclNode.h"
 #include "AST/ASTAccess.h"
 #include "AST/ASTAttributes.h"
 #include "AST/ASTConstness.h"
+#include "AST/ASTConstruction.h"
 #include "AST/ASTCoreTypes.h"
+#include "AST/ASTEnumMapType.h"
 #include "AST/ASTExternInterface.h"
 #include "AST/ASTFile.h"
 #include "AST/ASTMangler.h"
+#include "AST/ASTMemberLookup.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTNamespace.h"
+#include "AST/ASTObjectPrivacy.h"
+#include "AST/ASTPlaceExpr.h"
+#include "AST/ASTRecursiveVisitor.h"
+#include "AST/ASTReturnedPlace.h"
+#include "AST/ASTSourceToken.h"
 #include "AST/ASTSymbol.h"
 #include "AST/ASTTypeParam.h"
 #include "AST/ASTValueType.h"
 #include "AST/ConstDeclNode.h"
+#include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
+#include "AST/MemberAccessNode.h"
+#include "AST/ReturnNode.h"
+#include "AST/ScopeNode.h"
 #include "AST/TypeDeclNode.h"
 #include "AST/VarDeclNode.h"
 #include "Token.h"
 #include "eco.h"
 
+#include <fmt/core.h>
 #include <nlohmann/json.hpp>
 
 #include <cassert>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
+#include <set>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -424,6 +441,136 @@ Json json_symbol(const AST::FunctionDeclNode &fn)
     return AST::mangle_function_name(&fn);
 }
 
+// a path from `$this` outward, or nothing where the place starts somewhere else
+std::optional<std::string> path_from_receiver(AST::ExprNode &place, const AST::VarDeclNode *self)
+{
+    std::string path;
+    AST::ExprNode *at = AST::strip_implicit_casts(&place);
+
+    while (at != nullptr && at->get_node_type() == AST::NodeType::n_member_access) {
+        auto &member = static_cast<AST::MemberAccessNode &>(*at);
+        AST::NodeReference &base = member.get_base_node();
+
+        path = "->" + member.get_member_name().value() + path;
+        at = base.has() && base.is_expression_node() ? AST::strip_implicit_casts(base.unsafe_ptr<AST::ExprNode>()) : nullptr;
+    }
+
+    if (at == nullptr || AST::place_root_of(at) != self) {
+        return std::nullopt;
+    }
+
+    return "$this" + path;
+}
+
+// **what a caller reads off a body**, and compiles in: what the method moves out of its receiver, and the
+// place its `T&` names. a later body that differs in these ends a value twice in a program built before
+void add_body_facts(const AST::FunctionDeclNode &fn, Json &out)
+{
+    if (!fn.has_receiver() || fn.args.empty() || fn.args[0] == nullptr) {
+        return;
+    }
+
+    if (fn.args[0]->takes_ownership) {
+        out["moves_receiver"] = true;
+    }
+
+    if (fn.body == nullptr) {
+        return;
+    }
+
+    struct Walk : public AST::RecursiveVisitor
+    {
+        const AST::VarDeclNode *self = nullptr;
+        std::set<std::string> moved;
+        std::set<std::string> returned;
+
+        void visitFunctionDecl(AST::FunctionDeclNode &) override {}
+        void visit_type_decl(AST::TypeDeclNode &) override {}
+
+        void visit_move_expr(AST::MoveExprNode &node) override
+        {
+            if (node.operand != nullptr) {
+                if (const auto path = path_from_receiver(*node.operand, self)) {
+                    moved.insert(*path);
+                }
+            }
+
+            AST::RecursiveVisitor::visit_move_expr(node);
+        }
+
+        void visitReturn(AST::ReturnNode &node) override
+        {
+            if (node.expr != nullptr) {
+                returned.insert(node.expr->node_description());
+            }
+
+            AST::RecursiveVisitor::visitReturn(node);
+        }
+    };
+
+    Walk walk;
+    walk.self = fn.args[0];
+    fn.body->accept(walk);
+
+    if (!walk.moved.empty()) {
+        out["moves"] = walk.moved;
+    }
+
+    if (!AST::borrow_result_reads_body(fn)) {
+        return;
+    }
+
+    const AST::BorrowResult named = AST::borrow_result_of(const_cast<AST::FunctionDeclNode *>(&fn));
+
+    switch (named.kind) {
+        case AST::BorrowResultKind::t_whole:
+            out["names"] = "$this";
+            break;
+
+        case AST::BorrowResultKind::t_field:
+        {
+            std::string path = "$this";
+
+            for (const std::string &step : named.path) {
+                path += "->" + step;
+            }
+
+            out["names"] = path;
+            break;
+        }
+
+        // a chain of calls is settled later than this is read, so it is held to what it says
+        case AST::BorrowResultKind::t_none:
+            for (const std::string &text : walk.returned) {
+                if (text.find("call") != std::string::npos) {
+                    out["names"] = walk.returned;
+                    break;
+                }
+            }
+            break;
+    }
+}
+
+// a body a framework ships because each program compiles it in, by what is written there
+Json compiled_in(const AST::FunctionDeclNode &fn)
+{
+    const AST::Module *home = fn.declared_in.module;
+    const auto span = AST::written_body_span(fn);
+
+    if (home == nullptr || !home->in_framework() || !(fn.is_generic() || fn.is_inline) || !span.has_value()) {
+        return nullptr;
+    }
+
+    const TokenCollection &tokens = fn.body->token_brace->get_collection_ref();
+    uint64_t hash = Compiler::k_fnv_offset_basis;
+
+    for (size_t i = span->first; i <= span->second && i < tokens.size(); i++) {
+        hash = Compiler::fnv1a64(tokens[i].value() + " ", hash);
+    }
+
+    return fmt::format("{:016x}", hash);
+}
+
 Json json_function(Emit &emit, const AST::FunctionDeclNode &fn)
 {
     const AST::CoreTypes &core = emit.core;
@@ -457,9 +604,20 @@ Json json_function(Emit &emit, const AST::FunctionDeclNode &fn)
         { "generics", json_generics(fn.type_parameters, fn.inherited_type_param_count) },
     };
 
+    if (fn.is_unsafe) {
+        out["unsafe"] = true;
+    }
+
     // a requirement written with a body, which a conformer may leave out
     if (fn.default_decl != nullptr) {
         out["default"] = true;
+    }
+
+    add_body_facts(fn, out);
+
+    // a default is compiled into the program whose type leaves it out
+    if (Json body = compiled_in(fn.default_decl != nullptr ? *fn.default_decl : fn); !body.is_null()) {
+        out["compiled_in"] = std::move(body);
     }
 
     return out;
@@ -531,6 +689,10 @@ Json json_enum_case(
         out["value"] = entry.backing_string.value();
     }
 
+    if (entry.is_indirect) {
+        out["indirect"] = true;
+    }
+
     return out;
 }
 
@@ -592,6 +754,67 @@ Json json_type_alias(Emit &emit, const AST::TypeAliasDeclNode &alias)
     };
 }
 
+// a named map's associations as written. a program compiles the table in
+Json json_enum_maps(const AST::ComplexType &type)
+{
+    Json out = Json::array();
+
+    for (const AST::EnumMap *map : type.enum_maps()) {
+        Json entries = Json::object();
+
+        for (const AST::EnumMap::Association &entry : map->associations) {
+            const TokenSpan &value = entry.value_span;
+            entries[entry.case_name] = value.tokens != nullptr
+                ? source_text(*value.tokens, value.start_index, value.end_index + 1) : Json(nullptr);
+        }
+
+        out.push_back({
+            { "name", map->name },
+            { "visibility", visibility_name(map->visibility) },
+            { "range", map->value_type.get_type_desciption() },
+            { "entries", std::move(entries) },
+        });
+    }
+
+    return out;
+}
+
+// what a layout says beside its fields: how a value is counted, copied, made and ended. only what is so
+// is written
+void add_ownership_facts(const AST::TypeDeclNode &decl, Json &out)
+{
+    const AST::ComplexType &type = decl.complex_type();
+
+    if (type.is_unique) {
+        out["unique"] = true;
+    }
+
+    if (type.is_atomic) {
+        out["atomic"] = true;
+    }
+
+    if (const AST::ComplexType::EnumCase *leftover = type.open_remainder()) {
+        out["open"] = leftover->name;
+    }
+
+    if (const AST::FunctionDeclNode *copy = AST::find_copy_constructor(&type); copy != nullptr && !copy->is_implicitly_generated) {
+        out["copies"] = true;
+    }
+
+    if (type.type_init() != nullptr) {
+        const std::unordered_set<std::string> derived = AST::derived_fields_of(decl);
+        out["init"] = std::set<std::string>(derived.begin(), derived.end());
+
+        if (Json body = compiled_in(*type.type_init()); !body.is_null()) {
+            out["init_compiled_in"] = std::move(body);
+        }
+    }
+
+    if (!type.enum_maps().empty()) {
+        out["maps"] = json_enum_maps(type);
+    }
+}
+
 Json json_type_decl(Emit &emit, AST::TypeDeclNode &decl)
 {
     const AST::CoreTypes &core = emit.core;
@@ -624,6 +847,8 @@ Json json_type_decl(Emit &emit, AST::TypeDeclNode &decl)
     if (type.is_frozen) {
         out["frozen"] = true;
     }
+
+    add_ownership_facts(decl, out);
 
     const auto owned = emit.owned_constants.find(&type);
     if (owned != emit.owned_constants.end()) {

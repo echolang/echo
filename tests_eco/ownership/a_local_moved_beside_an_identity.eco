@@ -1,0 +1,83 @@
+// a `type_id` names no storage, a copy of a map is no borrow of it, and a place is where its own path leads:
+// a local moved into somebody else's field, borrow parameter or object is beside nothing it owns
+struct Route { type_id $type; string $action; }
+struct Request { public map<string, string> $params = map<string, string>(); }
+struct Payload { public Request $request; public Route? $route = null; }
+class Session { public Payload $payload; }
+struct Run { string $id; string $name; }
+struct Fed { Run $run; function<void(const string&)> $report; }
+
+struct Node
+{
+    type_id $type;
+    string $id;
+    public Fed? $fed = null;
+
+    public static function of(const string& $id) : Node { return Node(type_id<Run>(), $id); }
+}
+
+function find(map<string, string>& $params, int32 $n) : Route?
+{
+    foreach ([1, 2, 3] as $i) {
+        map<string, string> $found = ["k" => "v{$i}"];
+
+        if ($i < $n) {
+            $params = $found;
+            continue;
+        }
+
+        $params = mv $found;
+        return Route(type_id<Request>(), "act{$i}");
+    }
+
+    return null;
+}
+
+function feed(Run $run, function<void(const string&)> $report) : Node
+{
+    $n = Node::of($run->id);
+    $n->fed = Fed(mv $run, $report);
+    return $n;
+}
+
+function handle() : void
+{
+    $payload = Payload(Request());
+    map<string, string> $params = [];
+    $payload->route = find($params, 2);
+    $payload->request->params = mv $params;
+    echo $payload->request->params["k"];
+    echo $payload->route?->action ?? "none";
+
+    $session = Session(Payload(Request()));
+    map<string, string> $more = [];
+    $session->payload->route = find($more, 3);
+    $session->payload->request->params = mv $more;
+    echo $session->payload->request->params["k"];
+
+    $node = feed(Run("id-{$payload->request->params["k"]}", "n"), function(const string& $s) : void { echo $s; });
+    Fed $fed = guard $node->fed else { return; };
+    $report = $fed->report;
+    $report($fed->run->id);
+}
+
+handle();
+echo mem::live_allocations();
+
+// a copy names what its source names and never the source, though a closure in it may hold anything
+struct Held { public string $name; public function<string(string)> $call; public string $s = ""; }
+struct Shell { public Held $held; }
+
+function through(Shell& $shell) : void
+{
+    Held& $to = &$shell->held;
+    $v = Held("v", (string $a) : string => "{$a}!");
+    $w = $v;
+    $shell->held = $w;
+    $to = mv $v;
+    $call = $shell->held->call;
+    echo $call($shell->held->name);
+}
+
+$shell = Shell(Held("h", (string $a) : string => $a));
+through($shell);

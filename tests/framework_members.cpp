@@ -210,6 +210,36 @@ TEST_CASE("a generic a program instantiates is checked where it is compiled in",
 #endif
 }
 
+TEST_CASE("a function a framework names by address is held to what a call of it is", "[framework]")
+{
+#if defined(_WIN32)
+    SKIP("a framework is ELF or Mach-O");
+#else
+    Members members("address");
+    members.write_ui("1.0", std::string(k_ui) +
+        "\n"
+        "#[inline]\n"
+        "public function shipped() : extern function<int32()> { return &layout::gap; }\n");
+
+    const ProcessResult shipped = members.build_framework();
+    INFO(shipped.output);
+    REQUIRE(shipped.exit_code != 0);
+    REQUIRE(contains(shipped.output, "it calls 'gap', which is not public"));
+
+    members.write_ui("1.1", std::string(k_ui) +
+        "\n"
+        "#[available: \"1.1\"]\n"
+        "public function later() : int32 { return 7; }\n");
+    members.release(members.sdk() / "ui.ecoi");
+
+    members.write_app("1.0", "extern function<int32()> $f = &ui::later;\nint32 $n = $f();\necho $n;\n");
+    const ProcessResult unguarded = members.build_app();
+    INFO(unguarded.output);
+    REQUIRE(unguarded.exit_code != 0);
+    REQUIRE(contains(unguarded.output, "'later' is in 'ui' since 1.1"));
+#endif
+}
+
 TEST_CASE("a type a later framework added is available with its members", "[framework]")
 {
 #if defined(_WIN32)
@@ -257,14 +287,7 @@ TEST_CASE("a type a later framework added is available with its members", "[fram
     REQUIRE(contains(on_new.output, "fancy 7"));
 
     // the older image has no Fancy: the program still loads
-    std::error_code ec;
-    fs::copy_file(
-        members.root() / "v10" / members.image_name(),
-        members.sdk() / "ui.ecoi" / members.image_name(),
-        fs::copy_options::overwrite_existing,
-        ec
-    );
-    REQUIRE_FALSE(ec);
+    members.ship_image_of(members.root() / "v10");
 
     const ProcessResult on_old = members.run_app();
     INFO(on_old.output);

@@ -1,0 +1,15 @@
+// a loop stepping `$at` while `$at + 64` fits needs no `law::decreases`: the distance from `$at` to the
+// end shrinks, which is the measure the comparison names without its literal
+function tail64(string $data) : usize
+{
+    usize $at = 0;
+
+    while ($at + 64 <= $data->size()) {
+        law::invariant($at <= $data->size());
+        $at = $at + 64;
+    }
+
+    return $data->size() - $at;
+}
+
+law tail64::below(string $d) => tail64($d) < 64;

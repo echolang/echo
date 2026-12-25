@@ -1,0 +1,79 @@
+internal class Item
+{
+    public string $name;
+    public int32 $n;
+    public int32 $price;
+}
+
+internal struct Shelf
+{
+    public array<Item> $items;
+    public string $label;
+
+    public function add(Item $i) : Shelf&
+    {
+        $this->items[] = $i;
+        return $this;
+    }
+
+    public const function total() : int32
+    {
+        int32 $t = 0;
+
+        foreach ($this->items as const &$i) {
+            $t = $t + $i->n * $i->price;
+        }
+
+        return $t;
+    }
+
+    public const function cheapest() : Item?
+    {
+        Item? $b = null;
+
+        foreach ($this->items as $i) {
+            if (($b?->price ?? 1000000) > $i->price) {
+                $b = $i;
+            }
+        }
+
+        return $b;
+    }
+}
+
+internal function run() : void
+{
+    Shelf $s = Shelf([], 'tools');
+    Item $bolt = Item('bolt', 10, 5);
+    $s->add($bolt)->add(Item('nut', 40, 1));
+    $bolt->n = $bolt->n + 2;
+
+    foreach ($s->items as const &$i) {
+        echo "{$i->name} {$i->n} of {$i->price}";
+    }
+
+    echo "total {$s->total()}";
+    $c = $s->cheapest()?->name ?? 'none';
+    echo "cheapest {$c}";
+    Shelf $o = Shelf([], 'other');
+    $s->add(Item('saw', 1, 30));
+    $kept = arr::room<Item>(4);
+
+    while (!$s->items->empty()) {
+        Item $i = $s->items->pop();
+
+        if ($i->price > 4) {
+            $o->items[] = mv $i;
+        }
+        else {
+            $kept[] = mv $i;
+        }
+    }
+
+    $s->items->take_from($kept);
+    echo "moved {$o->items->count()}, left {$s->items->count()}";
+}
+
+run();
+int64 $n0 = mem::live_allocations();
+echo "live {$n0}";

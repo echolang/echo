@@ -1,0 +1,16 @@
+mode: build
+flags: --track-allocations --optimize whole
+
+--- OUT --->
+3 finds 2:65
+1 finds 0:0
+0
+3 finds 2:65
+1 finds 20:2741
+0
+3 finds 0:0
+1 finds 20:2850
+0
+3 finds 2:65
+1 finds 0:0
+0

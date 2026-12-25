@@ -1,0 +1,53 @@
+// copies of a class share one object, and a struct holding one shares it too: a law about every type
+// reads a copy as a value of its own, which neither is
+
+interface counter
+{
+    function bump() : void;
+    const function get() : int32;
+}
+
+class Cell : counter
+{
+    public int32 $n;
+
+    constructor(int32 $n)
+    {
+        $this->n = $n;
+    }
+
+    function bump() : void
+    {
+        $this->n = $this->n + 1;
+    }
+
+    const function get() : int32
+    {
+        return $this->n;
+    }
+}
+
+struct Shared : counter
+{
+    public Cell $cell;
+
+    function bump() : void
+    {
+        $this->cell->n = $this->cell->n + 1;
+    }
+
+    const function get() : int32
+    {
+        return $this->cell->n;
+    }
+}
+
+function indep<T: counter>(T $a) : bool
+{
+    int32 $before = $a->get();
+    T $b = $a;
+    $b->bump();
+    return $a->get() == $before;
+}
+
+law indep::holds<T: counter>(T $a) => indep($a);

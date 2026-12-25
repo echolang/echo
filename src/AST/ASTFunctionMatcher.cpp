@@ -19,7 +19,18 @@ namespace
     bool wraps_at(const Viable &v, size_t i)
     {
         return AST::arrival_wraps_optional(
-            v.candidate->argument_types[i], v.candidate->parameter_types[i]);
+            v.candidate->argument_types[i],
+            v.candidate->parameter_types[i]
+        );
+    }
+
+    // one type, whatever borrow and `const` stand around it
+    bool same_place_type(const AST::ValueType &a, const AST::ValueType &b)
+    {
+        const AST::ValueType left = a.is_pointer() ? a.pointee() : a;
+        const AST::ValueType right = b.is_pointer() ? b.pointee() : b;
+
+        return AST::ValueType::make_mutable(left) == AST::ValueType::make_mutable(right);
     }
 
     // "is `a` at least as good as `b` on every argument, and better on at least one" - the
@@ -66,6 +77,63 @@ namespace
 
         return better_somewhere;
     }
+}
+
+bool AST::could_meet(const ValueType &from, const ValueType &to)
+{
+    const auto peeled = [](ValueType type) {
+        while (true) {
+            if (type.is_pointer()) {
+                type = ValueType(type.pointee());
+            }
+            else if (type.is_wrapped_optional()) {
+                type = ValueType(type.optional_payload());
+            }
+            else {
+                return type;
+            }
+        }
+    };
+
+    const ValueType a = peeled(from);
+    const ValueType b = peeled(to);
+
+    if (a.is_unknown() || b.is_unknown() || a.is_type_param() || b.is_type_param()) {
+        return true;
+    }
+
+    if (!contains_type_param(a) && !contains_type_param(b)) {
+        return ValueType::make_mutable(a) == ValueType::make_mutable(b);
+    }
+
+    if (a.is_inline_array() != b.is_inline_array() || a.has_complex_type() != b.has_complex_type()) {
+        return false;
+    }
+
+    if (a.is_inline_array()) {
+        return could_meet(a.array_element(), b.array_element()) && could_meet(a.array_length(), b.array_length());
+    }
+
+    if (!a.has_complex_type()) {
+        return true;
+    }
+
+    const ComplexType *left = a.get_complex_type();
+    const ComplexType *right = b.get_complex_type();
+
+    if (left->template_or_self() != right->template_or_self()) {
+        return false;
+    }
+
+    const size_t shared = std::min(left->instantiation_args.size(), right->instantiation_args.size());
+
+    for (size_t i = 0; i < shared; i++) {
+        if (!could_meet(left->instantiation_args[i], right->instantiation_args[i])) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 AST::FunctionMatch AST::match_function(const std::vector<AST::FunctionCandidate> &candidates)
@@ -125,9 +193,18 @@ AST::FunctionMatch AST::match_function(const std::vector<AST::FunctionCandidate>
 
     // 3. score, dropping anything an argument cannot reach at all
     std::vector<Viable> viable;
+
+    // the candidates a type in a parameter's place could still bring in, or take back
+    std::vector<FunctionDeclNode *> open;
     for (const auto *candidate : by_arity) {
+        if (candidate->may_match_later) {
+            open.push_back(candidate->decl);
+            continue;
+        }
+
         Viable scored { candidate, {} };
         bool fits = true;
+        bool depends = false;
 
         const std::vector<ValueType> &arg_types = candidate->argument_types;
         const std::vector<ExprNode *> &arg_exprs = candidate->arguments;
@@ -142,6 +219,17 @@ AST::FunctionMatch AST::match_function(const std::vector<AST::FunctionCandidate>
             auto *expr = i < arg_exprs.size() ? arg_exprs[i] : nullptr;
             const auto fit = argument_fit(arg_types[i], expr, candidate->parameter_types[i]);
 
+            // what a type parameter scores is every type's answer only where the shapes agree
+            const bool decided_later = contains_type_param(arg_types[i])
+                && (fit == ArgumentFit::t_none || fit == ArgumentFit::t_undetermined)
+                && !same_place_type(arg_types[i], candidate->parameter_types[i])
+                && could_meet(arg_types[i], candidate->parameter_types[i]);
+
+            if (decided_later) {
+                depends = true;
+                continue;
+            }
+
             if (fit == ArgumentFit::t_none) {
                 fits = false;
                 break;
@@ -150,9 +238,23 @@ AST::FunctionMatch AST::match_function(const std::vector<AST::FunctionCandidate>
             scored.fits.push_back(fit);
         }
 
-        if (fits) {
+        if (fits && depends) {
+            open.push_back(candidate->decl);
+        }
+        else if (fits) {
             viable.push_back(std::move(scored));
         }
+    }
+
+    if (!open.empty()) {
+        result.outcome = FunctionMatch::Outcome::t_undecidable;
+        result.tied = std::move(open);
+
+        for (const Viable &v : viable) {
+            result.tied.push_back(v.candidate->decl);
+        }
+
+        return result;
     }
 
     if (viable.empty()) {

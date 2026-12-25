@@ -1,0 +1,5 @@
+expect: fail
+
+--- OUT --->
+fatal error: a static was used by its own initializer
+  at <runtime>:0

@@ -2,6 +2,8 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_stops_the_program.eco::reaches_the_stop
+0 laws proven, 1 not proven
 [error] LawOperationNotShownDefined  law_stops_the_program.eco:10:5
 
   The law 'reaches_the_stop' reaches a call that stops the program in 'checked', and nothing shows that it cannot happen.

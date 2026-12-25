@@ -12,17 +12,18 @@
 namespace std::process;
 
 use std::io::ioerror;
+use std::io::os_handle;
 
 public class child
 {
     private int32 $pid;
 
     // the process HANDLE on Windows, closed when the last handle to this child goes. null on POSIX
-    private ptr<uint8> $process;
+    private ptr<os_handle> $process;
 
     // a job object when `command->group()` ran on Windows. null on POSIX, and on Windows when the
     // child stayed in this process's group
-    private ptr<uint8> $job;
+    private ptr<os_handle> $job;
 
     private bool $grouped;
 
@@ -34,8 +35,8 @@ public class child
 
     internal constructor(
         int32 $pid,
-        ptr<uint8> $process,
-        ptr<uint8> $job,
+        ptr<os_handle> $process,
+        ptr<os_handle> $job,
         bool $grouped,
         std::io::pipe_writer? $in,
         std::io::pipe_reader? $out,

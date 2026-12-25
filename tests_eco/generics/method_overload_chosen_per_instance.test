@@ -1,0 +1,5 @@
+--- OUT --->
+int32, any, plus int32 box
+any, bool, plus any box
+any, any, plus any box
+string any string

@@ -1,0 +1,11 @@
+// a prover's assertion is an obligation where it stands: here it fails where the bounds meet
+
+function halfway(usize $lo, usize $hi) : usize
+{
+    usize $m = $lo + ($hi - $lo) / 2;
+    law::shows($m < $hi);
+
+    return $m;
+}
+
+law halfway::below(usize $lo, usize $hi) where $lo <= $hi => halfway($lo, $hi) <= $hi;

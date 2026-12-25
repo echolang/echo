@@ -1,0 +1,29 @@
+// a `break` ends the frames it leaves before it jumps: a view of a string of the loop body outlives it
+function go() : uint8
+{
+    string $k = 'k';
+    string::view $v = $k->view();
+    int32 $n = 0;
+
+    while ($n < 1) {
+        string $t;
+
+        for (int32 $i = 0; $i < 40; $i = $i + 1) {
+            $t->push(97);
+        }
+
+        $v = $t->view();
+        $n = $n + 1;
+        break;
+    }
+
+    string $u;
+
+    for (int32 $j = 0; $j < 40; $j = $j + 1) {
+        $u->push(120);
+    }
+
+    return $v->byte(0);
+}
+
+law go::first() => go() == 97;

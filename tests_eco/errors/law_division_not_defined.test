@@ -2,6 +2,10 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_division_not_defined.eco::no_premise
+unproven  main/law_division_not_defined.eco::not_minus_one
+unproven  main/law_division_not_defined.eco::short_circuit
+0 laws proven, 3 not proven
 [error] LawOperationNotShownDefined  law_division_not_defined.eco:6:5
 
   The law 'no_premise' reaches a division by zero in 'per', and nothing shows that it cannot happen.

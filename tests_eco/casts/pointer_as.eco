@@ -3,8 +3,10 @@
 $n = 0;
 ptr<int> $ints = &$n;
 
-ptr<uint8> $bytes = $ints:$ as ptr<uint8>;
-$bytes:$[0] = 255;
+unsafe {
+    ptr<uint8> $bytes = $ints:$ as ptr<uint8>;
+    $bytes:$[0] = 255;
+}
 
 echo $n;
 

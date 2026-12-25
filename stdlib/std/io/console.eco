@@ -39,7 +39,7 @@ internal function is_console(int32 $fd) : bool
  */
 internal function console_write(int32 $fd, ptr<const uint8> $buf, usize $count) : isize
 {
-    ptr<uint8> $handle = c_get_osfhandle($fd);
+    ptr<os_handle> $handle = c_get_osfhandle($fd);
     uint32 $mode = 0;
 
     if (c_GetConsoleMode($handle, &$mode) == 0) {
@@ -150,7 +150,7 @@ internal function console_write(int32 $fd, ptr<const uint8> $buf, usize $count) 
 
 internal function console_columns(int32 $fd) : int32
 {
-    ptr<uint8> $handle = c_get_osfhandle($fd);
+    ptr<os_handle> $handle = c_get_osfhandle($fd);
     console_screen_buffer_info $info = console_screen_buffer_info(
         console_coord(0, 0),
         console_coord(0, 0),

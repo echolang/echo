@@ -1,0 +1,37 @@
+// `$x` handed over on every arm of an inner match, and not named on the outer match's other arm: that is one branch
+// of two, so the inner arms copy. it was reported as a move on only one branch, of a program that wrote no `mv`
+
+enum Which
+{
+    case a;
+    case b;
+}
+
+function keep(array<int32> $l) : usize
+{
+    return $l->count();
+}
+
+function pick(const Which& $outer, const Which& $inner, array<int32> $x) : usize
+{
+    return match ($outer) {
+        .a => 0 as usize,
+        .b => match ($inner) {
+            .a => keep($x),
+            .b => keep($x) + 10,
+        },
+    };
+}
+
+// and an arm that names it only on the right of a `??` may come back without it
+function either(const Which& $w, array<int32>? $o, array<int32> $x) : usize
+{
+    return keep(match ($w) { .a => $x, .b => $o ?? $x, });
+}
+
+echo pick(.a, .a, [1, 2]);
+echo pick(.b, .a, [1, 2]);
+echo pick(.b, .b, [1, 2]);
+echo either(.a, null, [1]);
+echo either(.b, null, [1]);
+echo either(.b, [1, 2, 3], [1]);

@@ -1,0 +1,78 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_method_leaves_a_way_in.eco::lends_first
+unproven  main/a_method_leaves_a_way_in.eco::walks_first
+unproven  main/a_method_leaves_a_way_in.eco::Lends::constructor::positive
+unproven  main/a_method_leaves_a_way_in.eco::Lends::leave::positive
+unproven  main/a_method_leaves_a_way_in.eco::Lends::$zero::positive
+unproven  main/a_method_leaves_a_way_in.eco::Walks::constructor::positive
+unproven  main/a_method_leaves_a_way_in.eco::Walks::leave::positive
+unproven  main/a_method_leaves_a_way_in.eco::Walks::$zero::positive
+0 laws proven, 8 not proven
+[error] LawBorrowKeptPastMove  a_method_leaves_a_way_in.eco:12:9
+
+  The invariant 'positive' of 'Lends' holds while only its own members write what it stores, and this program leaves '$out' able to write what one of its methods lent out.
+
+  11 | 
+  12 |     law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+     :         ^^^^^^^^^^^^
+  13 | 
+
+  19 | 
+  20 |     function leave(Window& $out) : void
+     :              ----- left by this method
+  21 |     {
+
+  help: hand out a copy, or a 'const' view of it
+
+[error] LawBorrowKeptPastMove  a_method_leaves_a_way_in.eco:48:9
+
+  The invariant 'positive' of 'Walks' holds while only its own members write what it stores, and this program leaves '$out' able to write what one of its methods lent out.
+
+  47 | 
+  48 |     law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+     :         ^^^^^^^^^^^^
+  49 | 
+
+  55 | 
+  56 |     function leave(slice_iterator<int64>& $out) : void
+     :              ----- left by this method
+  57 |     {
+
+  help: hand out a copy, or a 'const' view of it
+
+[error] LawBorrowKeptPastMove  a_method_leaves_a_way_in.eco:41:5
+
+  The law 'lends_first' holds where its 'Lends' keeps the invariant 'positive', and this program leaves '$out' able to write what one of its methods lent out.
+
+  40 | 
+  41 | law lends_first(Lends $l) => $l->first() > 0;
+     :     ^^^^^^^^^^^
+  42 | 
+
+  19 | 
+  20 |     function leave(Window& $out) : void
+     :              ----- left by this method
+  21 |     {
+
+  help: hand out a copy, or a 'const' view of it
+
+[error] LawBorrowKeptPastMove  a_method_leaves_a_way_in.eco:72:5
+
+  The law 'walks_first' holds where its 'Walks' keeps the invariant 'positive', and this program leaves '$out' able to write what one of its methods lent out.
+
+  71 | 
+  72 | law walks_first(Walks $w) => $w->first() > 0;
+     :     ^^^^^^^^^^^
+  73 | 
+
+  55 | 
+  56 |     function leave(slice_iterator<int64>& $out) : void
+     :              ----- left by this method
+  57 |     {
+
+  help: hand out a copy, or a 'const' view of it
+
+4 errors, nothing was compiled.

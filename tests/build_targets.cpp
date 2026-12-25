@@ -47,7 +47,8 @@ ProcessResult exported_symbols(const fs::path &lib)
     return EchoTests::run_process({ "llvm-readobj", "--coff-exports", lib.string() });
 #else
     return EchoTests::run_process(
-        { "llvm-nm", "--extern-only", "--defined-only", lib.string() });
+        { "llvm-nm", "--extern-only", "--defined-only", lib.string() }
+    );
 #endif
 }
 
@@ -246,6 +247,70 @@ TEST_CASE("run takes exactly one program, and says which there were", "[targets]
     REQUIRE(named.exit_code == 0);
     REQUIRE(named.output.find("SERVE") != std::string::npos);
     REQUIRE(named.output.find("CLOCK") == std::string::npos);
+}
+
+TEST_CASE("running one target after the other runs the one that was named", "[targets]")
+{
+    ScopedProject project("run_alternates");
+    write_two_target_project(project);
+
+    // both name one object file, and `run` keeps the binary it linked last
+    for (const char *name : { "clock", "serve", "clock", "serve", "serve" }) {
+        const bool clock = std::string(name) == "clock";
+        const ProcessResult ran = project.echoc(std::string("run --target ") + name);
+
+        INFO(name << ": " << ran.output);
+        REQUIRE(ran.exit_code == 0);
+        REQUIRE((ran.output.find("CLOCK") != std::string::npos) == clock);
+        REQUIRE((ran.output.find("SERVE") != std::string::npos) == !clock);
+    }
+}
+
+TEST_CASE("an application lays out a cached library's enum as the library did", "[targets][cache]")
+{
+    ScopedProject project("cached_enum_layout");
+
+    write_file(project.root() / "lib/module.eco", "#[module: \"lib\"]\n#[sources: \"*.eco\"]\n");
+    write_file(project.root() / "lib/body.eco",
+        "public enum Body { case none; indirect case list(int8 $s, Body? $rest, int64 $line); }\n"
+        "public function lines(const Body& $b) : int64\n"
+        "{\n"
+        "    return match ($b) { .none => 0 as int64, .list($s, $rest, $line) => $line + others($rest) };\n"
+        "}\n"
+        "public function others(Body? $b) : int64\n"
+        "{\n"
+        "    $x = guard $b else { return 0; };\n"
+        "    return lines($x);\n"
+        "}\n");
+    write_file(project.root() / "module.eco",
+        "#[module: \"app\"]\n"
+        "#[depends: \"lib\"]\n"
+        "#[sources: \"src/*.eco\"]\n"
+        "#[target: exe { name: \"app\", entry: \"src/main.eco\" }]\n");
+
+    // `Body?` is the first thing this unit lays out once the library comes from the cache
+    const std::string source =
+        "function first(Body? $b) : int8\n"
+        "{\n"
+        "    $x = guard $b else { return 0; };\n"
+        "    return match ($x) { .none => 1 as int8, .list($s, $r, $l) => $s };\n"
+        "}\n"
+        "Body $b = .list(3, Body::list(4, null, 20), 10);\n"
+        "echo lines($b);\n"
+        "echo first($b);\n";
+
+    for (const std::string &edit : { std::string(), std::string("echo 5;\n") }) {
+        write_file(project.root() / "src/main.eco", source + edit);
+
+        const ProcessResult built = project.echoc("build");
+        INFO(built.output);
+        REQUIRE(built.exit_code == 0);
+
+        const ProcessResult ran = EchoTests::run_binary(project.root() / "ecobuild/app");
+        INFO(ran.output);
+        REQUIRE(ran.exit_code == 0);
+        REQUIRE(ran.output == (edit.empty() ? "30\n3\n" : "30\n3\n5\n"));
+    }
 }
 
 TEST_CASE("a target that was never declared is refused with the ones that were", "[targets]")
@@ -540,10 +605,12 @@ TEST_CASE("a wasi command and reactor do not share cache keys", "[targets][wasi]
         "public function add(int32 $a, int32 $b) : int32 { return $a + $b; }\n");
 
     const ProcessResult exe = project.echoc(
-        "build --target app --explain cache --no-stdlib --target-os wasi");
+        "build --target app --explain cache --no-stdlib --target-os wasi"
+    );
     INFO(exe.output);
     const ProcessResult lib = project.echoc(
-        "build --target plug --explain cache --no-stdlib --target-os wasi");
+        "build --target plug --explain cache --no-stdlib --target-os wasi"
+    );
     INFO(lib.output);
 
     const std::string exe_key = cache_hex(EchoTests::line_starting_with(exe.output, "both"));
@@ -877,15 +944,18 @@ TEST_CASE("a native lib hides C globals from #[cc:]", "[targets][cbuild]")
         "#[module: \"cclib\"]\n"
         "#[sources: \"src/*.eco\"]\n"
         "#[cc: sources \"c/*.c\"]\n"
-        "#[target: lib { name: \"cclib\" }]\n");
+        "#[target: lib { name: \"cclib\" }]\n"
+    );
     write_file(
         project.root() / "src/lib.eco",
         "#[export]\n"
-        "public function bump() : int32 { return 1; }\n");
+        "public function bump() : int32 { return 1; }\n"
+    );
     write_file(
         project.root() / "c/shim.c",
         "int eco_cc_secret = 1;\n"
-        "int eco_cc_fn(void) { return eco_cc_secret; }\n");
+        "int eco_cc_fn(void) { return eco_cc_secret; }\n"
+    );
 
     const ProcessResult built = project.echoc("build");
     INFO(built.output);
@@ -923,11 +993,13 @@ TEST_CASE("track-allocations is refused on a lib", "[targets]")
         project.root() / "module.eco",
         "#[module: \"greeter\"]\n"
         "#[sources: \"src/*.eco\"]\n"
-        "#[target: lib { name: \"greeter\" }]\n");
+        "#[target: lib { name: \"greeter\" }]\n"
+    );
     write_file(
         project.root() / "src/lib.eco",
         "#[export]\n"
-        "public function add(int32 $a, int32 $b) : int32 { return $a + $b; }\n");
+        "public function add(int32 $a, int32 $b) : int32 { return $a + $b; }\n"
+    );
 
     const ProcessResult built = project.echoc("build --track-allocations");
     INFO(built.output);
@@ -941,7 +1013,8 @@ TEST_CASE("exporting open is not a reserved runtime name", "[targets]")
     write_file(
         project.root() / "open.eco",
         "#[export]\n"
-        "function open() : void {}\n");
+        "function open() : void {}\n"
+    );
 
     const ProcessResult ir = project.echoc("build --no-stdlib -p ir -o open.o open.eco");
     INFO(ir.output);

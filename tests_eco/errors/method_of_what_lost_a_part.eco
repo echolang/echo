@@ -1,0 +1,19 @@
+// a method may read any field, so it is called on a whole value, on the way to a field of its answer too
+struct Page { public string $head; public string? $foot; const function me() : const Page& { return $this; } }
+struct Book { public Page $page; const function first() : const Page& { return $this->page; } }
+
+function one() : void {
+    $p = Page("head", "foot");
+    $q = mv $p->foot;
+    echo $p->me()->head;
+}
+
+function two() : void {
+    $b = Book(Page("head", "foot"));
+    $q = mv $b->page->foot;
+    echo $b->first()->head;
+    echo $b->page->head;
+}
+
+one();
+two();

@@ -2,9 +2,17 @@ law digit_in_range(uint8 $b) => str::digit($b) >= -1 && str::digit($b) <= 9;
 law digit_is_a_digit(uint8 $b) where $b >= 48, $b <= 57 => str::digit($b) == ($b as int32) - 48;
 law str_not_equals_negates(string $a, string $b) => ($a != $b) == !($a == $b);
 law str_starts_itself(string $a) => $a->starts($a);
-law str_starts_concat(string $a, string $b) where $b->size() <= ~(0 as usize) - $a->size() => $a->concat($b)->starts($a);
+law str_starts_concat(string $a, string $b) where $b->size() <= std::math::MAX_USIZE - $a->size() => $a->concat($b)->starts($a);
 law str_uint_reads() => (str::uint('123') ?? 0) == 123 && (str::uint('0x1F') ?? 0) == 31 && str::uint('12a') == null;
 law iequals_itself(string::view $s) => str::iequals($s, $s);
+law iequals_symmetric(string::view $a, string::view $b) => str::iequals($a, $b) == str::iequals($b, $a);
+
+// the digits accumulate below zero and never wrap: a written minus answers no positive value, and the
+// edges of `int64` parse while one past them does not
+law int_minus_is_not_positive(string $t) where $t->size() > 0, $t->byte(0) == 45 => (str::int($t) ?? 0) <= 0;
+law int_plain_is_not_negative(string $t) where $t->size() > 0, $t->byte(0) != 45 => (str::int($t) ?? 0) >= 0;
+law int_edges() => (str::int('9223372036854775807') ?? 0) == std::math::MAX_INT64 && str::int('9223372036854775808') == null
+    && (str::int('-9223372036854775808') ?? 0) == std::math::MIN_INT64 && str::int('-9223372036854775809') == null;
 law count_within_size(string::view $s) => $s->count() <= $s->size;
 
 // ASCII whitespace, as the trims read it
@@ -93,6 +101,29 @@ test join_round_trips_a_split
 }
 
 #[group: "core"]
+test join_round_trips_the_edges
+{
+    foreach (['', ',', ',,', ',a', 'a,', 'a,,b', 'abcab', 'no separator'] as const &$t) {
+        foreach ([',', '', 'ab', 'a,', 'longer than the text itself'] as const &$sep) {
+            assert(str::join(str::split($t, $sep), $sep) == $t);
+            assert(str::join(str::split($t, $sep, 2), $sep) == $t);
+            assert(str::join(str::split($t, $sep, 0), $sep) == $t);
+        }
+    }
+}
+
+#[group: "core"]
+test split_stops_at_the_limit
+{
+    $p = str::split('a,b,c', ',', 2);
+    assert($p->count() == 2);
+    assert(str::split('a,b,c', ',', 1)->count() == 1);
+    assert($p->at(1) == 'b,c');
+    assert(str::split('a,b,c', '')->count() == 1);
+    assert(str::split('a,b,', ',')->at(2) == '');
+}
+
+#[group: "core"]
 test join_an_array
 {
     $parts = ['a', 'b', 'c'];
@@ -145,6 +176,23 @@ test uint_parses_an_unsigned
     uint64 $n = guard str::uint('42');
     assert($n == 42 as uint64);
     assert(str::uint('-1') == null);
+}
+
+#[group: "core"]
+test integers_parse_to_the_last_one
+{
+    assert((str::int('9223372036854775807') ?? 0) == std::math::MAX_INT64);
+    assert((str::int('-9223372036854775808') ?? 0) == std::math::MIN_INT64);
+    assert(str::int('9223372036854775808') == null);
+    assert(str::int('-9223372036854775809') == null);
+    assert((str::uint('18446744073709551615') ?? 0) == std::math::MAX_UINT64);
+    assert(str::uint('18446744073709551616') == null);
+    assert(str::uint('99999999999999999999') == null);
+    assert(str::int('') == null);
+    assert(str::int('-') == null);
+    assert(str::int('1 2') == null);
+    assert(str::from(std::math::MIN_INT64) == '-9223372036854775808');
+    assert(str::from(std::math::MAX_UINT64) == '18446744073709551615');
 }
 
 #[group: "core"]

@@ -1,0 +1,36 @@
+flags: --track-allocations
+
+--- OUT --->
+one text on the heap!
+one text on the heap!
+row one text on the heap
+z one text on the heap
+row one text on the heap
+one text on the heap?
+one text on the heap
+two texts on the heap
+one text on the heap!
+two texts on the heap!
+raw one text on the heap
+a z one text on the heap
+raw one text on the heap
+one text on the heap?
+one text on the heap
+two texts on the heap
+one text on the heap!
+one text on the heap!
+raw one text on the heap
+z one text on the heap
+row one text on the heap
+one text on the heap?
+one text on the heap
+two texts on the heap
+one text on the heap!
+one text on the heap!
+raw one text on the heap
+z one text on the heap
+row one text on the heap
+one text on the heap?
+one text on the heap
+two texts on the heap
+0

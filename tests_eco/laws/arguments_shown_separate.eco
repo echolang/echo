@@ -1,0 +1,87 @@
+// calls that show two storages, so the laws of what they call stand
+struct S { public int32 $a; public int32 $b; }
+struct Both { public S $s; public int32 $n; }
+struct Holder { public S& $of; public function touch() : void {} }
+struct Lists { public array<int32> $xs; public array<int32> $ys; public string $name; public string $note; }
+
+class Cell
+{
+    public S $s;
+    public int32 $n;
+    public Lists $lists;
+
+    public constructor(S $s)
+    {
+        $this->s = $s;
+        $this->n = 1;
+        $this->lists = Lists([1], [2], 'a', 'b');
+    }
+
+    public function own() : int32 { return over($this->s, $this->n); }
+    public function with(const int32& $x) : int32 { return over($this->s, $x); }
+}
+
+class Owner { public Cell $cell; public int32 $n; public constructor(Cell $cell) { $this->cell = $cell; $this->n = 5; } }
+class Shared { public static int32 $n = 1; }
+
+function over(S& $s, const int32& $x) : int32 { $s = S(9, 8); return $x; }
+law over::keeps(S $s, int32 $x) => over($s, $x) == $x;
+
+function grow(array<int32>& $to, const array<int32>& $from) : usize { $to->push(1); return $from->count(); }
+law grow::keeps(array<int32> $a, array<int32> $b) => grow($a, $b) == $b->count();
+
+function wipe(string& $s, const string::view& $v) : usize { $s->clear(); return $v->size; }
+law wipe::keeps(string $s, string::view $v) => wipe($s, $v) == $v->size;
+
+function forward(S& $s, const int32& $x) : int32 { S& $t = &$s; return over($t, $x); }
+function pick(Both& $b) : S& { return $b->s; }
+
+int32 $x = 4;
+S $a = S(1, 2);
+S $copy = $a;
+echo over($a, $x);
+echo over($a, $copy->a);
+echo over($a, $a->a + 1);
+echo over($a, Shared::$n);
+echo forward($a, $x);
+
+Both $both = Both(S(1, 2), 3);
+echo over($both->s, $both->n);
+echo over(pick($both), $x);
+
+Cell $cell = Cell(S(1, 2));
+Owner $owner = Owner($cell);
+echo over($cell->s, $cell->n);
+echo over($cell->s, $owner->n);
+echo $cell->own();
+echo $cell->with($x);
+echo grow($cell->lists->xs, $cell->lists->ys);
+echo wipe($cell->lists->name, $cell->lists->note);
+
+Holder $h = Holder(&$copy);
+$h->touch();
+echo over($h->of, $a->a);
+
+array<S> $all = [S(1, 2), S(3, 4)];
+array<int32> $numbers = [7];
+echo over($all[0], $all[1]->a);
+
+foreach ($all as &$e) {
+    foreach ($numbers as const &$n) {
+        echo over($e, $n);
+    }
+}
+
+map<string, S> $m = map<string, S>();
+$m['a'] = S(1, 2);
+echo over($m['a'], $x);
+
+box<S> $boxed = box<S>(S(1, 2));
+echo over($boxed->get(), $x);
+
+string $out = 'a'->clone();
+string $src = 'q,r'->clone();
+
+foreach (str::split($src, ',') as $part) {
+    echo wipe($out, $part);
+}

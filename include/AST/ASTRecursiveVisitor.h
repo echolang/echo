@@ -18,6 +18,17 @@ namespace AST
     class RecursiveVisitor : public Visitor
     {
     public:
+        // what a walk does with a written type. under a TypeNode there are only TypeNodes, so one that
+        // overrides neither visitType nor statement_edge loses nothing by passing them over
+        enum class WrittenTypes
+        {
+            t_visited,
+            t_passed_over,
+        };
+
+        RecursiveVisitor() = default;
+        explicit RecursiveVisitor(WrittenTypes types) : _written_types(types) {};
+
         virtual ~RecursiveVisitor();
 
         void visitScope(ScopeNode &node) override;
@@ -123,6 +134,11 @@ namespace AST
         // names an expression
         void type_edge(TypeNode *node);
         void type_edges(std::vector<TypeNode *> &edges);
+
+    private:
+        WrittenTypes _written_types = WrittenTypes::t_visited;
+
+    protected:
 
         // the TypeNodes a declaration owns on its signature: return type and parameter types,
         // or a type's property types. the generic early-return in TypeChecker walks these and

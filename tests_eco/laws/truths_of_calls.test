@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/truths_of_calls.eco::one_or_other
+1 law proven

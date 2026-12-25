@@ -1,0 +1,31 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_view_beside_its_string_in_one_value.eco::go::first
+unprovable  main/a_view_beside_its_string_in_one_value.eco::Self::poke::first
+0 laws proven, 2 not proven
+[error] LawReachesUnprovable  a_view_beside_its_string_in_one_value.eco:28:5
+
+  The law 'go::first' cannot be checked: it reaches a call to 'poke', which writes through '$x' while what is stored there names it in 'go'.
+
+  27 | 
+  28 | law go::first() => go() == 97;
+     :     ^^
+  29 | 
+
+  24 |     $x->v = $x->s->view();
+  25 |     return $x->poke();
+     :                ---- reached here
+  26 | }
+
+[error] LawReachesUnprovable  a_view_beside_its_string_in_one_value.eco:30:5
+
+  The law 'Self::poke::first' cannot be checked: it reaches a call to 'poke', which writes through '$x' while what is stored there names it.
+
+  29 | 
+  30 | law Self::poke::first(Self $x) where $x->v->count() > 0 => $x->poke() == $x->v->byte(0);
+     :     ^^^^
+  31 | 
+
+2 errors, nothing was compiled.

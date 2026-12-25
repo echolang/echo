@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_contracted_call_a_case_split_computes.eco::floor_mod::three
+proven  main/a_contracted_call_a_case_split_computes.eco::Day::plus::cycle
+proven  main/a_contracted_call_a_case_split_computes.eco::Day::next::undone
+3 laws proven

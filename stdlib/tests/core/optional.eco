@@ -1,0 +1,21 @@
+// a value in a `T?` is what `??` answers, and an absent one is the fallback: about every `T`
+function some<T>(T $v) : T?
+{
+    return $v;
+}
+
+function none<T>() : T?
+{
+    return null;
+}
+
+law some_or<T>(T $v, T $f) => (some($v) ?? $f) === $v;
+law none_or<T>(T $f) => (none<T>() ?? $f) === $f;
+
+#[group: "core"]
+test optional_or_falls_back
+{
+    assert((some(3) ?? 4) == 3);
+    assert((none<int32>() ?? 4) == 4);
+    assert((some('a') ?? 'b') == 'a');
+}

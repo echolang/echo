@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_borrow_handed_back_through_a_parameter.eco::via_callee::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_borrow_handed_back_through_a_parameter.eco:25:5
+
+  The law 'via_callee::first' cannot be checked: it reaches a write to '$s' while '$h', which names its storage, is read after it, which a law would read as what it named before in 'via_callee'.
+
+  24 | 
+  25 | law via_callee::first() => via_callee() == 97;
+     :     ^^^^^^^^^^
+  26 | 
+
+  19 |     stash($h, $s);
+  20 |     $s->clear();
+     :         ----- reached here
+  21 |     $s->push(120);
+
+1 error, nothing was compiled.

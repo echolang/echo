@@ -1,4 +1,6 @@
 #include "Compiler/LLVM/CodegenContext.h"
+
+#include "AST/ExprNode.h"
 #include "Compiler/LLVM/Codegen/DebugInfoCodegen.h"
 #include "Compiler/LLVM/Codegen/TypeLowering.h"
 
@@ -13,6 +15,7 @@
 #include <llvm/IR/Function.h>
 #include <llvm/Support/raw_ostream.h>
 
+#include <optional>
 #include <vector>
 
 namespace Compiler::LLVM
@@ -33,6 +36,51 @@ namespace Compiler::LLVM
         }
 
         return types->create_llvm_func_decl(decl, *current_cmp_unit);
+    }
+
+    std::optional<CodegenValue> CodegenContext::try_gen_value(AST::ExprNode &expr)
+    {
+        const size_t depth_before = value_stack.size();
+        expr.accept(*visitor);
+
+        if (!block_is_terminated()) {
+            return value_stack.size() > depth_before ? std::optional(pop_value()) : std::nullopt;
+        }
+
+        unreached_block = llvm::BasicBlock::Create(*llvm_context, "unreached", builder->GetInsertBlock()->getParent());
+        set_insert_point(unreached_block);
+
+        const AST::ValueType type = expr.result_type();
+
+        // coerce_value makes it one of whatever the reader wants
+        if (type.is_void() || AST::is_undetermined_type(type)) {
+            return CodegenValue::unreached(llvm::Type::getInt1Ty(*llvm_context), false);
+        }
+
+        llvm::Type *llvm_type = types->get_llvm_type(type, *current_cmp_unit);
+
+        return CodegenValue::unreached(llvm_type, aggregate_lives_in_memory(llvm_type, layout()));
+    }
+
+    CodegenValue CodegenContext::gen_value(AST::ExprNode &expr)
+    {
+        std::optional<CodegenValue> value = try_gen_value(expr);
+
+        // TypeChecker refuses a void expression in a value position; this is the seam if that gate is bypassed
+        if (!value.has_value()) {
+            throw error("value stack empty - a void expression was used as a value");
+        }
+
+        return *value;
+    }
+
+    void CodegenContext::close_unreached_block()
+    {
+        if (unreached_block != nullptr && unreached_block == builder->GetInsertBlock() && !block_is_terminated()) {
+            builder->CreateUnreachable();
+        }
+
+        unreached_block = nullptr;
     }
 
     llvm::CallInst *CodegenContext::emit_call(
@@ -64,8 +112,10 @@ namespace Compiler::LLVM
             // register the hidden pointer travels in, and LLVM's fallback to the callee's own attributes stops
             // working the moment a merge leaves this unit's `%string` and the callee's as two types
             call->setAttributes(call->getAttributes().addParamAttributes(
-                *llvm_context, 0,
-                indirect_return_attributes(*llvm_context, abi, layout())));
+                *llvm_context,
+                0,
+                indirect_return_attributes(*llvm_context, abi, layout())
+            ));
 
             // the call answers `void`, so the value this expression produces is what the callee wrote.
             // a large aggregate stays the slot; loading it as SSA is the pathology sret exists to avoid
@@ -109,14 +159,19 @@ namespace Compiler::LLVM
         }
 
         AST::FunctionDeclNode *to_view = AST::find_implicit_conversion(
-            type, core_types().string_view_type());
+            type,
+            core_types().string_view_type()
+        );
 
         if (to_view == nullptr) {
             // a hand-declared `#[echoc::core: string]` with no conversion: the stored window is the truth
             const AST::CoreStringLayout &layout = core_string_layout();
 
             return builder->CreateExtractValue(
-                value, { static_cast<unsigned>(layout.window_index) }, fmt::format("{}window", prefix));
+                value,
+                { static_cast<unsigned>(layout.window_index) },
+                fmt::format("{}window", prefix)
+            );
         }
 
         llvm::Type *string_ty = types->get_llvm_type(type, *current_cmp_unit);
@@ -140,7 +195,11 @@ namespace Compiler::LLVM
         // between bodies - an attribute table, into the entry unit - has no insert block of its own,
         // and the builder's is the last body of whichever unit was walked before it
         return ctx.builder->CreateGlobalStringPtr(
-            llvm::StringRef(bytes.data(), bytes.size()), "str", 0, ctx.current_module());
+            llvm::StringRef(bytes.data(), bytes.size()),
+            "str",
+            0,
+            ctx.current_module()
+        );
     }
 
     llvm::Constant *string_view_from_bytes(
@@ -209,7 +268,8 @@ namespace Compiler::LLVM
         string_fields[layout.window_index] = string_view_from_bytes(*this, bytes, view_struct);
         string_fields[layout.owner_index] =
             llvm::ConstantPointerNull::get(
-                llvm::cast<llvm::PointerType>(string_struct->getElementType(layout.owner_index)));
+                llvm::cast<llvm::PointerType>(string_struct->getElementType(layout.owner_index))
+            );
 
         return llvm::ConstantStruct::get(string_struct, string_fields);
     }
@@ -223,9 +283,15 @@ namespace Compiler::LLVM
 
         return StringWindow{
             builder->CreateExtractValue(
-                view, { static_cast<unsigned>(layout.bytes_index) }, fmt::format("{}bytes", prefix)),
+                view,
+                { static_cast<unsigned>(layout.bytes_index) },
+                fmt::format("{}bytes", prefix)
+            ),
             builder->CreateExtractValue(
-                view, { static_cast<unsigned>(layout.size_index) }, fmt::format("{}size", prefix)),
+                view,
+                { static_cast<unsigned>(layout.size_index) },
+                fmt::format("{}size", prefix)
+            ),
         };
     }
 

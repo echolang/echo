@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+proven  main/an_enum_that_holds_itself_six_ways.eco::same::one
+proven  main/an_enum_that_holds_itself_six_ways.eco::swapped::two
+2 laws proven

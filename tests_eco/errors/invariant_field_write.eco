@@ -1,0 +1,30 @@
+// a field of a type with an invariant is written only through `$this` of its own constructors and
+// methods, so a write from anywhere else is refused where laws are checked
+struct Clock
+{
+    public int32 $minutes;
+
+    law in_a_day() => 0 <= $this->minutes && $this->minutes < 1440;
+
+    constructor()
+    {
+        $this->minutes = 0;
+    }
+
+    // another value of the type is not `$this`, even in a method of its own
+    function copy_into(Clock& $other) : void
+    {
+        $other->minutes = $this->minutes;
+    }
+}
+
+function midnight(Clock& $c) : void
+{
+    $c->minutes = 1440;
+}
+
+function bump(Clock& $c) : void
+{
+    int32& $m = &$c->minutes;
+    $m = $m + 1;
+}

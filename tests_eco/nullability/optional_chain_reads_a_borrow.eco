@@ -1,0 +1,63 @@
+// a method that answers a borrow, reached through `?->`: the chain answers what is there, not its address
+
+struct Part
+{
+    public int32 $n;
+    public array<int32> $l;
+
+    public function set(int32 $n) : Part&
+    {
+        $this->n = $n;
+        return $this;
+    }
+}
+
+struct Whole
+{
+    public Part $part;
+    public Part? $maybe;
+    public int32 $k;
+
+    public function at() : Part&
+    {
+        return $this->part;
+    }
+
+    public function count() : int32&
+    {
+        return $this->k;
+    }
+
+    public function perhaps() : Part?&
+    {
+        return $this->maybe;
+    }
+}
+
+function whole(bool $there) : Whole?
+{
+    if (!$there) {
+        return null;
+    }
+
+    return Whole(Part(1, [1]), Part(2, [2, 2]), 3);
+}
+
+Whole? $w = whole(true);
+Whole? $gone = whole(false);
+
+echo $w?->count() ?? 0;
+echo $gone?->count() ?? 0;
+echo $w?->at() == null;
+echo $gone?->at() == null;
+echo $w?->perhaps()?->n ?? 0;
+echo whole(true)?->perhaps()?->n ?? 0;
+
+// the borrow itself is still what the rest of the chain goes through
+$w?->at()->set(8);
+echo $w?->at()->n ?? 0;
+
+Part $p = whole(true)?->at() ?? Part(9, [9]);
+echo $p->l[0];
+Part $q = whole(false)?->perhaps() ?? Part(9, [9]);
+echo $q->l[0];

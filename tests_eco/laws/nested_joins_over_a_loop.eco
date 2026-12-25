@@ -1,0 +1,37 @@
+// three joins, one of them over what a loop built: the loop's function is read through its law, and
+// what it answers is known to fit, so each join's length and its end are read one after the other
+
+// `$count` bytes of `$fill`
+function filled(uint8 $fill, usize $count) : string
+{
+    $out = '';
+
+    for (usize $i = 0; $i < $count; $i = $i + 1) {
+        law::invariant($i <= $count && $out->size() == $i);
+        $out->push($fill);
+    }
+
+    return $out;
+}
+
+law filled::size(uint8 $fill, usize $count) where $count < 0x7000000000000000 => filled($fill, $count)->size() == $count;
+
+// a marker, the filling, then two parts
+function block(const string& $info, const string& $digest, usize $size) : string
+{
+    string $b = "\0\x01";
+
+    $b->append(filled(255, $size - 2 - $info->size() - $digest->size()));
+    $b->append($info);
+    $b->append($digest);
+    return $b;
+}
+
+law block::ends_with_digest(string $info, string $digest, usize $size)
+    where $info->size() == 20, $digest->size() == 32, $size >= 62, $size < 0x7000000000000000
+    => block($info, $digest, $size)->sub($size - 32, 32) == $digest;
+
+test blocks
+{
+    assert(block('i', 'd', 8)->size() == 8);
+}

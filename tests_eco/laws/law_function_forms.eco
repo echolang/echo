@@ -1,0 +1,49 @@
+// a `law function` as a method, a static and a generic, and `law` as an ordinary name beside them
+
+struct Tank
+{
+    public uint32 $level;
+
+    function pour(uint32 $by) : void
+    {
+        $this->level = $this->level + $by;
+    }
+
+    law const function twice() : uint32
+    {
+        return $this->level + $this->level;
+    }
+
+    private law static function poured(Tank $t, uint32 $by) : uint32
+    {
+        $t->pour($by);
+        return $t->level;
+    }
+
+    static function level_after(Tank $t, uint32 $by) : uint32
+    {
+        $t->pour($by);
+        law::shows($t->level == Tank::poured(Tank($t->level), 0));
+        return $t->level;
+    }
+}
+
+law function first<T>(array<T> $a) : T
+{
+    return $a->get(0);
+}
+
+function law(int32 $law) : int32
+{
+    return $law + 1;
+}
+
+law twice_is_even(const Tank& $t) => $t->twice() % 2 == 0;
+law Tank::level_after::adds(Tank $t, uint32 $by) => Tank::level_after($t, $by) == $t->level + $by;
+law first_of_a_copy<T>(array<T> $a) where $a->count() > 0 => first<T>($a) === $a->get(0);
+
+test an_ordinary_name
+{
+    assert(law(1) == 2);
+    assert(Tank::level_after(Tank(3), 4) == 7);
+}

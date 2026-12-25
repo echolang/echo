@@ -1,0 +1,28 @@
+expect: fail
+
+--- OUT --->
+[error] UnexpectedToken  enum_payload_is_no_type.eco:1:17
+
+  Unexpected token 'integer_literal' found. Expected 'varname'
+
+  1 | enum E { case a(0;) 
+    :                 ^ expected varname
+  2 | 
+
+[error] UnexpectedToken  enum_payload_is_no_type.eco:1:19
+
+  Unexpected token 'unknown' found. Expected 'semicolon (;)'
+
+  1 | enum E { case a(0;) 
+    :                   ^ expected semicolon (;)
+  2 | 
+
+[error] UnexpectedToken  enum_payload_is_no_type.eco:1:19
+
+  Unexpected token 'unknown' found. Expected 'close_brace '}''
+
+  1 | enum E { case a(0;) 
+    :                   ^ expected close_brace '}'
+  2 | 
+
+3 errors, nothing was compiled.

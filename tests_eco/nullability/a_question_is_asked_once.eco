@@ -1,0 +1,98 @@
+// an object a `?->` found is held while the arguments run, and gets the call whatever they do
+class Log
+{
+    public array<string> $lines = [];
+    public string $name;
+
+    constructor(string $name) { $this->name = $name; }
+    destructor() { echo "end {$this->name}"; }
+
+    function put(string $s) : int32 { $this->lines[] = mv $s; return $this->lines->count() as int32; }
+    function lend(const string& $s) : int32 { echo "{$this->name}: {$s}"; return 1; }
+    function pair(const string& $a, string $b) : int32 { echo "{$this->name}: {$a} {$b}"; return 2; }
+    function both(array<string> $all) : int32 { echo "{$this->name}: {$all[0]} {$all->count()}"; return 3; }
+}
+
+struct Box
+{
+    public Log? $log = null;
+    public Inner? $inner = null;
+}
+
+struct Inner
+{
+    public string $text;
+    public Log? $log = null;
+
+    function add(const string& $s, string $end) : int32 { $this->text = "{$this->text}, {$s}{$end}"; echo $this->text; return 4; }
+}
+
+class App
+{
+    public string $name;
+    public Log? $log = null;
+    public App? $next = null;
+    public Box? $box = null;
+
+    function age() : int32 { return 7; }
+    function title() : string { return "{$this->name}!"; }
+    function label(const string& $s) : string { return "{$this->name}:{$s}"; }
+    function moved() : void { $this->log?->put("moved {$this->title()}"); $this->next?->log?->pair($this->name, $this->title()); }
+
+    // the last handle to the log and to the box
+    function drop() : string { echo 'drop'; $this->log = null; $this->next = null; $this->box = null; return 'dropped, on the heap'; }
+}
+
+function line(const string& $who, int32 $age) : string { return "{$who} is {$age}"; }
+function find(App $a) : App? { return $a; }
+
+function app(string $name) : App
+{
+    return App($name, Log("{$name}'s log"), null, Box(Log("{$name}'s boxed log"), Inner('a text on the heap', null)));
+}
+
+// a line made of a field and a call, a message out of another object that may be absent
+function ordinary() : void
+{
+    $a = app('ann');
+    $a->next = app('bob');
+    weak<App> $w = &$a;
+    Log? $l = $a->log;
+
+    $l?->lend(line($a->name, $a->age()));
+    $l?->lend($a->next?->label($a->title()) ?? 'none');
+    $w?->log?->lend($a->title());
+    find($a)?->log?->put($a->title());
+    $a->next?->log?->put("from {$a->name}");
+    $a->next?->log?->both([$a->title(), $a->title()]);
+    strong($w)?->next?->box?->log?->pair($a->name, $a->title());
+    $a->next?->box?->inner?->add($a->name, $a->title());
+    $a->moved();
+    echo $a->log?->lines->count() ?? 0;
+}
+
+// what the argument lets go of is there until the call is over
+function held() : void
+{
+    $a = app('cid');
+    echo $a->log?->pair('held', $a->drop()) ?? -1;
+    echo $a->log?->pair('never', $a->drop()) ?? -1;
+
+    $b = app('dan');
+    $b->next = app('eve');
+    echo $b->next?->log?->pair('held', $b->drop()) ?? -1;
+}
+
+// a struct is written where it lies, so it is looked for again, and gone is gone
+function looked_for() : void
+{
+    $a = app('fay');
+    echo $a->box?->inner?->add('once', $a->title()) ?? -1;
+    echo $a->box?->inner?->text ?? 'none';
+    echo $a->box?->inner?->add('never', $a->drop()) ?? -1;
+}
+
+function run() : void { ordinary(); echo '-'; held(); echo '-'; looked_for(); }
+
+run();
+echo mem::live_allocations();

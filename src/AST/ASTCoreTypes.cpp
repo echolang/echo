@@ -29,10 +29,10 @@ namespace
             { "law_sequence", AST::CoreTypeKind::t_law_sequence },
             { "law_fixed_sequence", AST::CoreTypeKind::t_law_fixed_sequence },
             { "law_window", AST::CoreTypeKind::t_law_window },
-            { "law_const_window", AST::CoreTypeKind::t_law_const_window },
             { "law_cursor", AST::CoreTypeKind::t_law_cursor },
             { "law_text", AST::CoreTypeKind::t_law_text },
             { "law_owned_text", AST::CoreTypeKind::t_law_owned_text },
+            { "law_text_builder", AST::CoreTypeKind::t_law_text_builder },
             { "variadic_args", AST::CoreTypeKind::t_variadic_args },
             { "crash_info", AST::CoreTypeKind::t_crash_info },
             { "type_id", AST::CoreTypeKind::t_type_id },
@@ -55,6 +55,10 @@ std::optional<AST::CoreTypeKind> AST::core_type_kind_for(const std::string &name
 void AST::CoreTypes::bind(AST::CoreTypeKind kind, AST::TypeDeclNode *decl)
 {
     _bound[kind] = decl;
+
+    if (kind == CoreTypeKind::t_type_id && decl != nullptr) {
+        decl->complex_type().is_identity = true;
+    }
 }
 
 void AST::CoreTypes::bind_source_here(AST::FunctionDeclNode *decl)
@@ -214,7 +218,8 @@ std::optional<AST::CoreCrashInfoLayout> AST::resolve_core_crash_info_layout(
     if (info.property_count() != 4) {
         out_error = fmt::format(
             "'{}' must have exactly the four crash fields ($headline, $message, $file, $line)",
-            info.namespaced_name());
+            info.namespaced_name()
+        );
         return std::nullopt;
     }
 

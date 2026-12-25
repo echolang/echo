@@ -1,0 +1,9 @@
+// each instance holds a larger one, so none of them is the last
+
+enum Nest<T>
+{
+    case none;
+    indirect case more(Nest<Nest<T>> $next);
+}
+
+Nest<int32> $n = .none;

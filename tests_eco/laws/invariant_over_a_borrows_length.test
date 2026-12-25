@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/invariant_over_a_borrows_length.eco::sizes_agree
+proven  main/invariant_over_a_borrows_length.eco::Token::constructor::measured
+proven  main/invariant_over_a_borrows_length.eco::Token::$zero::measured
+3 laws proven

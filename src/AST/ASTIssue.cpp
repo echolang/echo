@@ -5,6 +5,8 @@
 
 #include <fmt/core.h>
 
+#include <cctype>
+
 #define ISSUE_MESSAGE_FNC(className) \
 std::string AST::Issue::className::message() const
 
@@ -79,7 +81,8 @@ ISSUE_MESSAGE_FNC(VariableRedeclaration)
 {
     return fmt::format(
         "The variable '{}' is already declared and cannot be redeclared with a different type",
-        previous_declaration->name());
+        previous_declaration->name()
+    );
 }
 
 std::vector<AST::IssueLabel> AST::Issue::VariableRedeclaration::labels() const
@@ -127,7 +130,8 @@ ISSUE_MESSAGE_FNC(UnknownConstant)
     return fmt::format(
         "Unknown constant '{}'. A variable carries a '$' - did you mean '${}'? A constant is declared at "
         "file, namespace or struct scope, as `const {} = ...;`",
-        constant_name, constant_name, constant_name);
+        constant_name, constant_name, constant_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(InterpolationWithoutDollar)
@@ -135,7 +139,8 @@ ISSUE_MESSAGE_FNC(InterpolationWithoutDollar)
     return fmt::format(
         "'{}' is not a hole - a hole starts with '{{$'. Bind the value first, or write '\\{{' for a "
         "literal brace",
-        snippet);
+        snippet
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::InterpolationWithoutDollar::notes() const
@@ -205,7 +210,11 @@ void AST::report_unknown_member(
 )
 {
     collector.collect_issue<AST::Issue::UnknownMember>(
-        at, member_name, type_name, default_interface_name(receiver));
+        at,
+        member_name,
+        type_name,
+        default_interface_name(receiver)
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnknownMember::notes() const
@@ -217,7 +226,8 @@ std::vector<AST::IssueNote> AST::Issue::UnknownMember::notes() const
     return { IssueNote { NoteKind::t_note, fmt::format(
         "this is a default body of '{}', checked against each conformer it is instantiated for - a default "
         "can rely only on what '{}' requires",
-        in_default_of, in_default_of) } };
+        in_default_of, in_default_of
+    ) } };
 }
 
 ISSUE_MESSAGE_FNC(UnknownStaticFunction)
@@ -269,7 +279,8 @@ ISSUE_MESSAGE_FNC(UnboundShorthandCall)
 {
     return fmt::format(
         "'.{}(...)' takes its type from where its value goes, and nothing here says what that is",
-        function_name);
+        function_name
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnboundShorthandCall::notes() const
@@ -403,6 +414,11 @@ ISSUE_MESSAGE_FNC(InitAssignsOnSomePaths)
     return _message;
 }
 
+ISSUE_MESSAGE_FNC(NoValueToStartWith)
+{
+    return _message;
+}
+
 ISSUE_MESSAGE_FNC(ConstructionLeavesFieldUnassigned)
 {
     return _message;
@@ -463,12 +479,30 @@ ISSUE_MESSAGE_FNC(DuplicateFunctionSignature)
     return _message;
 }
 
+ISSUE_MESSAGE_FNC(OperatorTakenOver)
+{
+    return fmt::format(
+        "'{}' would take over '{}', which '{}' declares for its own type. Only the module a type is from may "
+        "declare its operators again.",
+        taking, own, module_name
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::OperatorTakenOver::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        is_bracket
+            ? "Wrap the type in one of your own, or index it by a type its own operator does not take."
+            : "Wrap the type in one of your own and declare the operator for that." } };
+}
+
 ISSUE_MESSAGE_FNC(DuplicateExportName)
 {
     return fmt::format(
         "'{}' is already exported - two exports cannot share a name, because "
         "the name is the symbol the host looks up",
-        export_name);
+        export_name
+    );
 }
 
 std::vector<AST::IssueLabel> AST::Issue::DuplicateExportName::labels() const
@@ -501,7 +535,8 @@ ISSUE_MESSAGE_FNC(UnsafePromotion)
         "cannot form '{}' from a raw address outside an 'unsafe' block. A borrow is a trusted typed "
         "view: every access through it, here and in everything it is passed to, is optimized as '{}' "
         "- so establishing one over raw storage is a promise only you can make.",
-        borrow_type, borrow_type);
+        borrow_type, borrow_type
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnsafePromotion::notes() const
@@ -519,7 +554,8 @@ ISSUE_MESSAGE_FNC(UnsafeFunctionPointerCast)
         "cannot read a '{}' as a '{}' outside an 'unsafe' block. A C function pointer is a trusted "
         "typed callable: calling through it is the signature you wrote, so establishing one over a "
         "raw word - or extracting the word - is a promise only you can make.",
-        from_type, to_type);
+        from_type, to_type
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::UnsafeFunctionPointerCast::notes() const
@@ -528,6 +564,22 @@ std::vector<AST::IssueNote> AST::Issue::UnsafeFunctionPointerCast::notes() const
         "inside 'unsafe { }' you assert the word is the address of a function with that signature, "
         "or that you are extracting that address to store it. The compiler does not check either. "
         "'&name' is the safe producer" } };
+}
+
+ISSUE_MESSAGE_FNC(UnsafePointerCast)
+{
+    return fmt::format(
+        "cannot read a '{}' as a '{}' outside an 'unsafe' block. {}.",
+        from_type, to_type, reason
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::UnsafePointerCast::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        "inside 'unsafe { }' you assert that what is written through the address keeps every promise its "
+        "storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler "
+        "does not check either" } };
 }
 
 ISSUE_MESSAGE_FNC(AssumeRequiresUnsafe)
@@ -569,8 +621,8 @@ std::vector<AST::IssueNote> AST::Issue::LawTypeParameters::notes() const
 {
     return { IssueNote {
         NoteKind::t_note,
-        "a law is proven against resolved code, and a generic body is resolved only once something "
-        "instantiates it"
+        "a law in a type's body is about that type's own parameters; a law about every type of its own "
+        "belongs at file scope, `law name<T>(...) => ...;`"
     } };
 }
 
@@ -584,12 +636,22 @@ ISSUE_MESSAGE_FNC(LawSameOutsideALaw)
     return reason;
 }
 
+ISSUE_MESSAGE_FNC(LawDefinedOutsideALaw)
+{
+    return reason;
+}
+
 ISSUE_MESSAGE_FNC(LawDecreasesOutsideAProof)
 {
     return reason;
 }
 
 ISSUE_MESSAGE_FNC(LawInvariantOutsideALoop)
+{
+    return reason;
+}
+
+ISSUE_MESSAGE_FNC(SpecificationCalledByProgram)
 {
     return reason;
 }
@@ -699,6 +761,39 @@ std::vector<AST::IssueNote> AST::Issue::LawInvariantNotKept::notes() const
     return notes;
 }
 
+ISSUE_MESSAGE_FNC(LawInvariantStageNotShown)
+{
+    return fmt::format(
+        "The law '{}' reaches a loop in '{}' with a loop invariant no round is shown to keep.",
+        law_name,
+        function
+    );
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawInvariantStageNotShown::labels() const
+{
+    return label_outside_primary(code_ref, stated, "not shown to hold where the next round starts");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawInvariantStageNotShown::notes() const
+{
+    std::vector<IssueNote> notes;
+
+    if (!first) {
+        notes.push_back(IssueNote {
+            NoteKind::t_note,
+            "the invariants above it were shown first, and a round knows them where it starts and where it ends"
+        });
+    }
+
+    notes.push_back(IssueNote {
+        NoteKind::t_help,
+        "an invariant this one needs goes above it: a round knows the ones above where it starts and where it ends, and none below"
+    });
+
+    return notes;
+}
+
 ISSUE_MESSAGE_FNC(LawLoopRoundNotShown)
 {
     return fmt::format(
@@ -715,10 +810,20 @@ std::vector<AST::IssueLabel> AST::Issue::LawLoopRoundNotShown::labels() const
 
 std::vector<AST::IssueNote> AST::Issue::LawLoopRoundNotShown::notes() const
 {
-    return { IssueNote {
-        NoteKind::t_help,
-        "each invariant has to hold again after a round from the invariants and the condition alone, and `law::decreases` can say what a round makes smaller"
-    } };
+    return {
+        IssueNote {
+            NoteKind::t_note,
+            "no values echoc tried start a round that breaks an invariant or an operation, so it cannot name which part is not shown"
+        },
+        IssueNote {
+            NoteKind::t_help,
+            "each invariant has to hold again after a round from the invariants and the condition alone, and `law::decreases` can say what a round makes smaller"
+        },
+        IssueNote {
+            NoteKind::t_help,
+            "invariants written as `law::invariant` lines of their own are shown one at a time, each from the ones above it"
+        },
+    };
 }
 
 ISSUE_MESSAGE_FNC(LawRefuted)
@@ -768,10 +873,232 @@ ISSUE_MESSAGE_FNC(LawNotCertified)
 
 std::vector<AST::IssueNote> AST::Issue::LawNotCertified::notes() const
 {
+    if (!reason.empty()) {
+        return {
+            IssueNote { NoteKind::t_note, fmt::format("the checker refused the certificate the search built: {}", reason) },
+            IssueNote { NoteKind::t_help, "a proof body can make the case splits and apply the laws a certificate needs" },
+        };
+    }
+
     return {
         IssueNote { NoteKind::t_note, "the checker accepted no certificate for it, and only the checker decides that a law is proven" },
         IssueNote { NoteKind::t_help, "a proof body can make the case splits and apply the laws a certificate needs" },
     };
+}
+
+namespace
+{
+    // a phrase opening a sentence
+    std::string capitalized(std::string phrase)
+    {
+        if (!phrase.empty()) {
+            phrase[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(phrase[0])));
+        }
+
+        return phrase;
+    }
+};
+
+ISSUE_MESSAGE_FNC(InvariantNotEstablished)
+{
+    return fmt::format("{} is not shown to keep the invariant '{}' of '{}'.", capitalized(producer), invariant, type_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::InvariantNotEstablished::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note, fmt::format("stuck on: {}", goal) },
+        IssueNote {
+            NoteKind::t_help,
+            fmt::format(
+                "every law handed a '{}' assumes '{}' of it, so each constructor, and each method that changes one, has to leave it holding",
+                type_name,
+                invariant
+            )
+        },
+    };
+}
+
+ISSUE_MESSAGE_FNC(InvariantBroken)
+{
+    return fmt::format("{} breaks the invariant '{}' of '{}'.", capitalized(producer), invariant, type_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::InvariantBroken::notes() const
+{
+    if (counterexample.empty()) {
+        return {};
+    }
+
+    return { IssueNote { NoteKind::t_note, fmt::format("it does for {}", counterexample) } };
+}
+
+ISSUE_MESSAGE_FNC(InvariantObligationUnchecked)
+{
+    return fmt::format(
+        "{} cannot be checked against the invariant '{}' of '{}': {}.",
+        capitalized(producer),
+        invariant,
+        type_name,
+        reason
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::InvariantObligationUnchecked::notes() const
+{
+    return { IssueNote {
+        NoteKind::t_note,
+        fmt::format("no law handed a '{}' is proven while one of its producers is not checked", type_name)
+    } };
+}
+
+ISSUE_MESSAGE_FNC(LawRestsOnInvariant)
+{
+    return fmt::format(
+        "The law '{}' holds where its '{}' keeps the invariant '{}', which {} is not shown to keep.",
+        law_name,
+        type_name,
+        invariant,
+        producer
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawRestsOnInvariant::notes() const
+{
+    return { IssueNote {
+        NoteKind::t_note,
+        "the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it"
+    } };
+}
+
+ISSUE_MESSAGE_FNC(InvariantOverBorrow)
+{
+    return fmt::format(
+        "The invariant '{}' reads what {} borrows, a '{}': whoever owns that storage writes it with no constructor "
+        "or method of the struct running.",
+        law_name, field, type_name
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::InvariantOverBorrow::notes() const
+{
+    return { IssueNote {
+        NoteKind::t_help,
+        "an invariant speaks of what the struct holds itself, a borrowed run's length included; keep a copy to speak of the contents"
+    } };
+}
+
+ISSUE_MESSAGE_FNC(InvariantFieldWrite)
+{
+    return sentence;
+}
+
+ISSUE_MESSAGE_FNC(UnsafeExternWrite)
+{
+    return fmt::format(
+        "a '{}' keeps a promise about its storage, and handing its address to an external function that may write through "
+        "it is 'unsafe'.",
+        type_name
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::UnsafeExternWrite::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        "inside 'unsafe { }' you assert that what the function writes keeps that promise; or hand it a 'ptr<const T>'" } };
+}
+
+ISSUE_MESSAGE_FNC(UnsafeCall)
+{
+    if (is_reference) {
+        return fmt::format(
+            "'{}' is an 'unsafe function', and a call through its address could not say so: taking it is 'unsafe'.",
+            function
+        );
+    }
+
+    return fmt::format("'{}' is an 'unsafe function', and calling it is 'unsafe'.", function);
+}
+
+std::vector<AST::IssueNote> AST::Issue::UnsafeCall::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        "inside 'unsafe { }' you promise what the function asks of its caller, which its documentation says" } };
+}
+
+ISSUE_MESSAGE_FNC(MisplacedUnsafe)
+{
+    return fmt::format("'{}' cannot be an 'unsafe function': {}.", function, reason);
+}
+
+ISSUE_MESSAGE_FNC(InvariantOfAnyBytes)
+{
+    return fmt::format(
+        "'{}' takes a 'plain' type and may make a '{}' of any bytes, which need not keep its invariant '{}'.",
+        function,
+        type_name,
+        law_name
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::InvariantOfAnyBytes::notes() const
+{
+    return { IssueNote { NoteKind::t_help,
+        "build the value with its constructor; inside 'unsafe { }' you assert that the bytes keep the invariant" } };
+}
+
+ISSUE_MESSAGE_FNC(ContainerFieldWrite)
+{
+    return fmt::format(
+        "'{}' is a field of '{}', whose length and storage its own code keeps consistent: written from outside the "
+        "standard library, it is 'unsafe'.",
+        field,
+        type_name
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::ContainerFieldWrite::notes() const
+{
+    return { IssueNote { NoteKind::t_help, "use the container's own operations, or write it inside an 'unsafe' block" } };
+}
+
+ISSUE_MESSAGE_FNC(ContainerBuiltFromFields)
+{
+    return fmt::format(
+        "a '{}' is built here from its fields, whose length and storage its own code keeps consistent: built from "
+        "outside the standard library, it is 'unsafe'.",
+        type_name
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::ContainerBuiltFromFields::notes() const
+{
+    return { IssueNote { NoteKind::t_help, "make it with the container's own operations, or build it inside an 'unsafe' block" } };
+}
+
+std::vector<AST::IssueNote> AST::Issue::InvariantFieldWrite::notes() const
+{
+    return { IssueNote {
+        NoteKind::t_help,
+        "call a method of the type that makes the change, or build a new value with one of its constructors"
+    } };
+}
+
+ISSUE_MESSAGE_FNC(LawGenericTypeOutside)
+{
+    return fmt::format(
+        "The law '{}' is about every type its parameters stand for, and '{}' conforms but is not one it speaks for: {}.",
+        law_name, type_name, reason
+    );
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawGenericTypeOutside::notes() const
+{
+    return { IssueNote {
+        NoteKind::t_help,
+        "a law about every type reads each as a value whose answers are functions of their arguments: a "
+        "class, a struct holding a handle, and an answer that writes shared state are none"
+    } };
 }
 
 ISSUE_MESSAGE_FNC(LawObligationUnchecked)
@@ -864,6 +1191,47 @@ std::vector<AST::IssueNote> AST::Issue::LawTargetNotReached::notes() const
     } };
 }
 
+ISSUE_MESSAGE_FNC(LawArgumentsOverlap)
+{
+    return fmt::format(
+        "The law '{}' reads the arguments of '{}' as storage of their own, and this program calls it where two of them may be one.",
+        law_name,
+        function
+    );
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawArgumentsOverlap::labels() const
+{
+    return label_outside_primary(code_ref, call, "called here");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawArgumentsOverlap::notes() const
+{
+    return { IssueNote { NoteKind::t_help, "hand one of them a copy at the call, or take the one the function only reads by value" } };
+}
+
+ISSUE_MESSAGE_FNC(LawBorrowKeptPastMove)
+{
+    return left_by_method
+        ? fmt::format("{}, and this program leaves {} able to write what one of its methods lent out.", rests, holder)
+        : fmt::format("{}, and this program still uses {} naming storage after that storage changed hands.", rests, holder);
+}
+
+std::vector<AST::IssueLabel> AST::Issue::LawBorrowKeptPastMove::labels() const
+{
+    return label_outside_primary(code_ref, moved, left_by_method ? "left by this method" : "moved or given back here");
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawBorrowKeptPastMove::notes() const
+{
+    return { IssueNote {
+        NoteKind::t_help,
+        left_by_method
+            ? "hand out a copy, or a 'const' view of it"
+            : "use the borrow before the move, take it again from the new owner, or hand over a copy"
+    } };
+}
+
 ISSUE_MESSAGE_FNC(LawCertificateRejected)
 {
     return stale
@@ -900,6 +1268,61 @@ std::vector<AST::IssueNote> AST::Issue::LawCheckerUnavailable::notes() const
         NoteKind::t_help,
         "echoc looks for 'echo-checker' beside itself, or where ECHO_CHECKER names it"
     } };
+}
+
+ISSUE_MESSAGE_FNC(LawCheckerStopped)
+{
+    return fmt::format("The law '{}' is not proven: the checker {} while searching for a proof of it.", law_name, how);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawCheckerStopped::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note, "the rest of the run was checked again without this search" },
+        IssueNote { NoteKind::t_help, "`echoc prove --emit-obligations <dir>` writes the statement the checker was given" },
+    };
+}
+
+ISSUE_MESSAGE_FNC(LawSearchSpent)
+{
+    return fmt::format("The law '{}' is not proven: its search spent every step a search may take.", law_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawSearchSpent::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note, "the bound is a count, so the answer is the same on every machine" },
+        IssueNote { NoteKind::t_help, "a proof body that splits the cases or applies another law leaves less to search for" },
+    };
+}
+
+ISSUE_MESSAGE_FNC(LawStoppedWith)
+{
+    return fmt::format("Where the search for '{}' stopped, it still had to show {}.", law_name, goal);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawStoppedWith::notes() const
+{
+    std::vector<IssueNote> out;
+
+    for (const std::string &fact : known) {
+        out.push_back(IssueNote { NoteKind::t_note, fmt::format("known there: {}", fact) });
+    }
+
+    return out;
+}
+
+ISSUE_MESSAGE_FNC(LawCheckerStoppedSearch)
+{
+    return fmt::format("The checker {} while searching for {}, which is left unproven.", how, what);
+}
+
+std::vector<AST::IssueNote> AST::Issue::LawCheckerStoppedSearch::notes() const
+{
+    return {
+        IssueNote { NoteKind::t_note, "a law that needs it is not proven, and the rest of the run was checked again without it" },
+        IssueNote { NoteKind::t_help, "`echoc prove --emit-obligations <dir>` writes the statement the checker was given" },
+    };
 }
 
 ISSUE_MESSAGE_FNC(LawPremisesUnsatisfiable)
@@ -974,7 +1397,8 @@ ISSUE_MESSAGE_FNC(ProofMatchesNoLaw)
 {
     return fmt::format(
         "'{}' declares no interface that states a law called '{}', so there is nothing for this proof to prove.",
-        type_name, law_name);
+        type_name, law_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(ProofParametersDiffer)
@@ -987,7 +1411,8 @@ ISSUE_MESSAGE_FNC(LawOutsideDeclarationScope)
     return fmt::format(
         "The law '{}' cannot be declared inside a body or a block - it states a fact about the program, "
         "so it belongs at file or namespace scope.",
-        law_name);
+        law_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(DuplicateTestName)
@@ -1007,7 +1432,8 @@ ISSUE_MESSAGE_FNC(TopLevelCodeOutsideEntry)
     return fmt::format(
         "'{}' declares targets, so '{}' is shared by all of them and the code at its top level would "
         "never run. Only a target's entry file becomes a program.",
-        module_name, file_name);
+        module_name, file_name
+    );
 }
 
 std::vector<AST::IssueNote> AST::Issue::TopLevelCodeOutsideEntry::notes() const
@@ -1022,7 +1448,8 @@ ISSUE_MESSAGE_FNC(PrivateMember)
     return fmt::format(
         "'${}' is private to '{}' and cannot be reached from here. Its type keeps an invariant that "
         "depends on nothing outside it writing that field - go through a method of '{}' instead.",
-        member_name, type_name, type_name);
+        member_name, type_name, type_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(PrivateMethod)
@@ -1030,7 +1457,8 @@ ISSUE_MESSAGE_FNC(PrivateMethod)
     return fmt::format(
         "'{}' is private to '{}' and cannot be called from here. Only that type's own bodies reach it - "
         "if it is part of what '{}' offers, drop the 'private'.",
-        member_name, type_name, type_name);
+        member_name, type_name, type_name
+    );
 }
 
 ISSUE_MESSAGE_FNC(InaccessibleDeclaration)
@@ -1092,10 +1520,19 @@ ISSUE_MESSAGE_FNC(AddressOfTemporary) { return _message; }
 ISSUE_MESSAGE_FNC(TemporaryMember) { return _message; }
 std::vector<AST::IssueNote> AST::Issue::TemporaryMember::notes() const { return help_if(remedy); }
 
+ISSUE_MESSAGE_FNC(ReadsItself)
+{
+    return fmt::format("'{}' is declared here, and its initializer reads it before it holds anything.", variable_name);
+}
+
+std::vector<AST::IssueNote> AST::Issue::ReadsItself::notes() const { return help_if(remedy); }
+
 ISSUE_MESSAGE_FNC(AssignToNonPlace) { return _message; }
 ISSUE_MESSAGE_FNC(UseAfterMove) { return _message; }
 ISSUE_MESSAGE_FNC(ConditionalMove) { return _message; }
 ISSUE_MESSAGE_FNC(PartialMove) { return _message; }
+std::vector<AST::IssueNote> AST::Issue::PartialMove::notes() const { return help_if(remedy); }
+ISSUE_MESSAGE_FNC(LostOperand) { return _message; }
 ISSUE_MESSAGE_FNC(MoveOfTemporary) { return _message; }
 ISSUE_MESSAGE_FNC(MoveRequired) { return _message; }
 
@@ -1141,11 +1578,17 @@ std::vector<AST::IssueNote> AST::Issue::UnknownAttribute::notes() const
 
     return { IssueNote { NoteKind::t_note, fmt::format(
         "'{}' belongs to the standard library, spelled 'echoc::{}'; a program cannot write it.",
-        written_name, written_name) } };
+        written_name, written_name
+    ) } };
 }
 
 ISSUE_MESSAGE_FNC(ManifestAttributeInSource) { return _message; }
 ISSUE_MESSAGE_FNC(MisplacedAttribute) { return _message; }
+
+ISSUE_MESSAGE_FNC(ViewOutlivesStorage)
+{
+    return fmt::format("A value may outlive the storage it names: {}.", what);
+}
 
 ISSUE_MESSAGE_FNC(DeprecatedUse)
 {
@@ -1158,6 +1601,8 @@ ISSUE_MESSAGE_FNC(DeprecatedUse)
 
 ISSUE_MESSAGE_FNC(UnknownManifestAttribute) { return _message; }
 ISSUE_MESSAGE_FNC(ReservedAttributeNamespace) { return _message; }
+ISSUE_MESSAGE_FNC(ReservedAxiom) { return _message; }
+ISSUE_MESSAGE_FNC(InvalidModelAxiom) { return _message; }
 ISSUE_MESSAGE_FNC(RepeatedManifestAttribute) { return _message; }
 ISSUE_MESSAGE_FNC(MissingModuleAttribute) { return _message; }
 ISSUE_MESSAGE_FNC(UnusableModuleName) { return _message; }

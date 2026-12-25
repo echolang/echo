@@ -1,0 +1,66 @@
+// a constant lent as a key has a slot, and the slot is owed its end on every way out of the statement
+struct T
+{
+    public string $s;
+    constructor(int32 $v) { $this->s = "a long text of its own {$v}"; }
+}
+
+enum E { case none; case some(int32 $n); }
+
+function mk(E $e) : T? { return match ($e) { .none => null, .some($n) => T($n), }; }
+function lent(const string& $k, T $t) : int32 { return $k->size() as int32 + 10; }
+function number(const string& $k, int32 $n) : int32 { return $n; }
+
+function written(E $e) : int32 { map<string, T> $d; $d["a"] = match ($e) { .none => { return 88; }, .some($n) => T($n), }; return $d->count() as int32; }
+function both(E $e) : int32
+{
+    $d = ["a" => match ($e) {
+        .none => {
+            return 88;
+        },
+        .some($n) => T($n),
+    }, "b" => match ($e) {
+        .none => {
+            return 88;
+        },
+        .some($n) => T($n),
+    }];
+
+    return $d->count() as int32;
+}
+function first(E $e) : int32 { $d = ["a" => match ($e) { .none => { return 88; }, .some($n) => T($n), }, "b" => T(1)]; return $d->count() as int32; }
+function second(E $e) : int32 { $d = ["a" => T(1), "b" => match ($e) { .none => { return 88; }, .some($n) => T($n), }]; return $d->count() as int32; }
+function coalesced(E $e) : int32
+{
+    $d = ["a" => mk($e) ?? T(6), "b" => match ($e) {
+        .none => {
+            return 88;
+        },
+        .some($n) => T($n),
+    }];
+
+    return $d->count() as int32;
+}
+function argument(E $e) : int32 { return lent('k', match ($e) { .none => { return 88; }, .some($n) => T($n), }); }
+
+function rounds(E $e) : int32
+{
+    int32 $done = 0;
+
+    for (int32 $i = 0; $i < 3; $i++) {
+        map<string, int32> $d;
+        $d['k'] = match ($e) { .none => { continue; }, .some($n) => $n, };
+        $done = $done + number('k', match ($e) { .none => { break; }, .some($n) => $n, });
+    }
+
+    return $done;
+}
+
+$left = written(.none); $through = written(.some(3)); echo "written {$left} {$through}";
+$left = both(.none); $through = both(.some(3)); echo "both {$left} {$through}";
+$left = first(.none); $through = first(.some(3)); echo "first {$left} {$through}";
+$left = second(.none); $through = second(.some(3)); echo "second {$left} {$through}";
+$left = coalesced(.none); $through = coalesced(.some(3)); echo "coalesced {$left} {$through}";
+$left = argument(.none); $through = argument(.some(3)); echo "argument {$left} {$through}";
+$left = rounds(.none); $through = rounds(.some(3)); echo "rounds {$left} {$through}";
+echo mem::live_allocations();

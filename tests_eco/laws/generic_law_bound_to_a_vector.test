@@ -1,0 +1,18 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_bound_to_a_vector.eco::add::absorbs
+0 laws proven, 1 not proven
+[error] LawGenericTypeOutside  generic_law_bound_to_a_vector.eco:14:5
+
+  The law 'add::absorbs' is about every type its parameters stand for, and 'simd<int32, 4>' conforms but is not one it speaks for: a law cannot read it as a value, it being the type 'simd<int32, 4>'.
+
+  13 | 
+  14 | law add::absorbs<T: addable<T>>(T $a, T $b) => add($a, $b) === $a
+     :     ^^^
+  15 | {
+
+  help: a law about every type reads each as a value whose answers are functions of their arguments: a class, a struct holding a handle, and an answer that writes shared state are none
+
+1 error, nothing was compiled.

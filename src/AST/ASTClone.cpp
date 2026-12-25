@@ -188,6 +188,7 @@ Node *FunctionRefExprNode::clone(CloneContext &cc) const
     FunctionRefExprNode *c = cc.shallow(this);
     c->decl = cc.rebind(c->decl);
     c->static_owner = cc.substitute(c->static_owner);
+    c->destination = cc.substitute(c->destination);
     return c;
 }
 
@@ -227,11 +228,6 @@ Node *NullCoalesceExprNode::clone(CloneContext &cc) const
     c->lhs = cc.child(c->lhs);
     c->rhs = cc.child(c->rhs);
 
-    // the copy the present arm is given, when there is one. an instance whose payload became
-    // owning gets its own from AST::OwnershipPass, but a template that already had one must not
-    // hand the instance the template's nodes
-    c->present_value = cc.child(c->present_value);
-
     return c;
 }
 
@@ -252,6 +248,9 @@ Node *OptionalChainExprNode::clone(CloneContext &cc) const
     // TemporaryBindExprNode's header spells out, and for the same reason
     c->chain_base = cc.child(c->chain_base);
     c->continuation = cc.child(c->continuation);
+
+    // empty as well, planted after the last clone
+    for (auto &drop : c->ended_if_absent) drop = cc.clone_ref(drop);
 
     // the stored result type, substituted like the marker's beside it. AST::OperatorRewriter refreshes it
     // every round anyway, but a clone that carried the template's `T?` into an instance would be read once
@@ -301,7 +300,10 @@ Node *ClosureExprNode::clone(CloneContext &cc) const
         }
 
         new_env = cc.registry.create_anonymous_type(
-            env_name, ComplexTypeKind::t_class, environment_type->ast_namespace);
+            env_name,
+            ComplexTypeKind::t_class,
+            environment_type->ast_namespace
+        );
 
         for (size_t i = 0; i < environment_type->property_count(); i++) {
             const ComplexType::Property &prop = environment_type->get_property(i);
@@ -505,6 +507,7 @@ Node *VarRefNode::clone(CloneContext &cc) const
 {
     VarRefNode *c = cc.make<VarRefNode>(this, cc.child(_target_node.get_ptr<VarNode>()));
     c->bytewise_copy = bytewise_copy;
+    c->hands_over = hands_over;
     return c;
 }
 
@@ -519,6 +522,8 @@ Node *AssignNode::clone(CloneContext &cc) const
     // `clone` has to be total - the monomorphizer relies on that - and because the shallow copy above
     // would otherwise leave two assignments pointing at one scope
     c->target_bind = cc.child(c->target_bind);
+    c->replaced = cc.child(c->replaced);
+    c->ends_what_was_written = cc.rebind(c->ends_what_was_written);
     c->teardown_old = cc.child(c->teardown_old);
 
     return c;
@@ -531,6 +536,8 @@ Node *VarDeclNode::clone(CloneContext &cc) const
     c->init_expr = cc.child(c->init_expr);
     c->points_to = cc.rebind(c->points_to);
     c->declaring_function = cc.rebind(c->declaring_function);
+    // a parameter default is cloned after its own body was walked, and each clone is walked again
+    c->made_flag = nullptr;
     return c;
 }
 
@@ -556,7 +563,10 @@ Node *GenericValueExprNode::clone(CloneContext &cc) const
         const ValueType *bound = cc.subst.lookup(param);
         if (bound != nullptr && bound->is_const_value()) {
             LiteralIntExprNode *literal = cc.make<LiteralIntExprNode>(
-                this, token_name, bound->const_value_primitive());
+                this,
+                token_name,
+                bound->const_value_primitive()
+            );
             if (ValueType(bound->const_value_primitive()).is_signed_integer()) {
                 literal->override_literal_value =
                     std::to_string(static_cast<int64_t>(bound->const_value_bits()));
@@ -652,11 +662,6 @@ Node *GuardNode::clone(CloneContext &cc) const
     GuardNode *c = cc.shallow(this);
     c->decl = cc.child(c->decl);
     c->subject = cc.child(c->subject);
-
-    // the copy the binding is given, when there is one. an instance whose payload became owning gets its
-    // own from AST::OwnershipPass, but a template that already had one must not hand the instance the
-    // template's nodes - the same rule every owned edge here follows
-    c->bound_value = cc.child(c->bound_value);
 
     // the `has_value()` call, on the same terms and for the same reason
     c->presence_test = cc.child(c->presence_test);
@@ -796,6 +801,7 @@ Node *FunctionDeclNode::clone(CloneContext &cc) const
     // live_calls_pending would hide the body's calls from bind
     c->region_state = RegionState::t_open;
     c->body_concrete = false;
+    c->element_answer = std::nullopt;
     c->body_dormant = false;
     c->live_calls_pending = true;
     c->operators_quiet = false;
@@ -915,7 +921,11 @@ void publish_cloned_closures(
 )
 {
     publish_cloned_closures(
-        root, file != nullptr ? file->root : nullptr, enclosing_template, instantiation_args);
+        root,
+        file != nullptr ? file->root : nullptr,
+        enclosing_template,
+        instantiation_args
+    );
 }
 
 ExprNode *clone_sharing_closures(ExprNode *recipe, CloneContext &cc)

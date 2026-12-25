@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+4
+4
+4
+4
+4
+0

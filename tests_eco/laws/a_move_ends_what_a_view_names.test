@@ -1,0 +1,22 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_move_ends_what_a_view_names.eco::moved::first
+proven  main/a_move_ends_what_a_view_names.eco::copied::first
+1 law proven, 1 not proven
+[error] LawReachesUnprovable  a_move_ends_what_a_view_names.eco:17:5
+
+  The law 'moved::first' cannot be checked: it reaches the end of '$s' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'moved'.
+
+  16 | 
+  17 | law moved::first() => moved() == 97;
+     :     ^^^^^
+  18 | 
+
+  10 |     string::view $v = $s->view();
+  11 |     string $t = mv $s;
+     :                    -- reached here
+  12 |     $t->clear();
+
+1 error, nothing was compiled.

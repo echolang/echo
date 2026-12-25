@@ -1,0 +1,233 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/every_way_to_lend_what_is_written.eco::cast::law
+unprovable  main/every_way_to_lend_what_is_written.eco::field::law
+unprovable  main/every_way_to_lend_what_is_written.eco::whole::law
+unprovable  main/every_way_to_lend_what_is_written.eco::part::law
+unprovable  main/every_way_to_lend_what_is_written.eco::answered::law
+unprovable  main/every_way_to_lend_what_is_written.eco::branch_part::law
+proven  main/every_way_to_lend_what_is_written.eco::branch_answered::law
+proven  main/every_way_to_lend_what_is_written.eco::nested::law
+unprovable  main/every_way_to_lend_what_is_written.eco::view::law
+unprovable  main/every_way_to_lend_what_is_written.eco::branch_view::law
+unprovable  main/every_way_to_lend_what_is_written.eco::text::law
+unprovable  main/every_way_to_lend_what_is_written.eco::behind::law
+unprovable  main/every_way_to_lend_what_is_written.eco::guarded::law
+unprovable  main/every_way_to_lend_what_is_written.eco::coalesced::law
+unprovable  main/every_way_to_lend_what_is_written.eco::coalesced_right::law
+unprovable  main/every_way_to_lend_what_is_written.eco::over::law
+unprovable  main/every_way_to_lend_what_is_written.eco::over_window::law
+2 laws proven, 15 not proven
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:13:5
+
+  The law 'cast::law' cannot be checked: it reaches a call to 'add', which writes through '$q' and is handed something else that names it in 'cast'.
+
+  12 | function cast(int32 $a) : int32 { int32 $q = $a; return add((&$q) as const int32&, $q); }
+  13 | law cast::law() => cast(2) == 2;
+     :     ^^^^
+  14 | 
+
+  11 | 
+  12 | function cast(int32 $a) : int32 { int32 $q = $a; return add((&$q) as const int32&, $q); }
+     :                                                         --- reached here
+  13 | law cast::law() => cast(2) == 2;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:16:5
+
+  The law 'field::law' cannot be checked: it reaches a call to 'add', which writes through '$q' and is handed something else that names it in 'field'.
+
+  15 | function field(int32 $a) : int32 { Cell $q = Cell($a); return add($q->x, $q->x); }
+  16 | law field::law() => field(2) == 2;
+     :     ^^^^^
+  17 | 
+
+  14 | 
+  15 | function field(int32 $a) : int32 { Cell $q = Cell($a); return add($q->x, $q->x); }
+     :                                                               --- reached here
+  16 | law field::law() => field(2) == 2;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:19:5
+
+  The law 'whole::law' cannot be checked: it reaches a call to 'both', which writes through '$q' and is handed something else that names it in 'whole'.
+
+  18 | function whole(int32 $a) : int32 { Row $q = Row([1], Cell($a)); return both($q->c, $q->c); }
+  19 | law whole::law() => whole(2) == 2;
+     :     ^^^^^
+  20 | 
+
+  17 | 
+  18 | function whole(int32 $a) : int32 { Row $q = Row([1], Cell($a)); return both($q->c, $q->c); }
+     :                                                                        ---- reached here
+  19 | law whole::law() => whole(2) == 2;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:23:5
+
+  The law 'part::law' cannot be checked: it reaches a call to 'add', which writes through '$q' and is handed something else that names it in 'part'.
+
+  22 | function function_part(Cell& $c) : void { $c->x = 1; }
+  23 | law part::law() => part(2) == 2;
+     :     ^^^^
+  24 | 
+
+  20 | 
+  21 | function part(int32 $a) : int32 { Cell $q = Cell($a); function_part($q); return add($q->x, $q->x) + both($q, $q); }
+     :                                                                                 --- reached here
+  22 | function function_part(Cell& $c) : void { $c->x = 1; }
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:26:5
+
+  The law 'answered::law' cannot be checked: it reaches a call to 'both', which writes through '$q' and is handed something else that names it in 'answered'.
+
+  25 | function answered(int32 $a) : int32 { Row $q = Row([1], Cell($a)); return both($q->me(), $q->c); }
+  26 | law answered::law() => answered(2) == 2;
+     :     ^^^^^^^^
+  27 | 
+
+  24 | 
+  25 | function answered(int32 $a) : int32 { Row $q = Row([1], Cell($a)); return both($q->me(), $q->c); }
+     :                                                                           ---- reached here
+  26 | law answered::law() => answered(2) == 2;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:38:5
+
+  The law 'branch_part::law' cannot be checked: it reaches a call to 'both', which writes through '$r' and is handed something else that names it in 'branch_part'.
+
+  37 | }
+  38 | law branch_part::law() => branch_part(2) == 2;
+     :     ^^^^^^^^^^^
+  39 | 
+
+  32 | 
+  33 |     return both((match (kind($a)) {
+     :            ---- reached here
+  34 |         .a => $q,
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:68:5
+
+  The law 'view::law' cannot be checked: it reaches a call to 'runs', which writes through '$q' and is handed something else that names it in 'view'.
+
+  67 | function view(int32 $a) : int32 { array<int32> $q = [$a]; return runs($q->sub(), $q); }
+  68 | law view::law() => view(2) == 2;
+     :     ^^^^
+  69 | 
+
+  66 | 
+  67 | function view(int32 $a) : int32 { array<int32> $q = [$a]; return runs($q->sub(), $q); }
+     :                                                                  ---- reached here
+  68 | law view::law() => view(2) == 2;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:80:5
+
+  The law 'branch_view::law' cannot be checked: it reaches a call to 'runs', which writes through '$q' and is handed something else that names it in 'branch_view'.
+
+  79 | }
+  80 | law branch_view::law() => branch_view(2) == 2;
+     :     ^^^^^^^^^^^
+  81 | 
+
+  74 | 
+  75 |     return runs(match (kind($a)) {
+     :            ---- reached here
+  76 |         .a => $p->sub(),
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:83:5
+
+  The law 'text::law' cannot be checked: it reaches a call to 'grow', which writes through '$q' and is handed something else that names it in 'text'.
+
+  82 | function text(int32 $a) : usize { string $q = 'a'; return grow($q, $q); }
+  83 | law text::law() => text(2) == 1;
+     :     ^^^^
+  84 | 
+
+  81 | 
+  82 | function text(int32 $a) : usize { string $q = 'a'; return grow($q, $q); }
+     :                                                           ---- reached here
+  83 | law text::law() => text(2) == 1;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:86:5
+
+  The law 'behind::law' cannot be checked: it reaches a write to '$q' while '$b', which names its storage, is read after it, which a law would read as what it named before in 'behind'.
+
+  85 | function behind(int32 $a) : int32 { Cell $q = Cell($a, 7); $q->m = $a; const Cell& $b = &$q; $q->x = 9; return $b->x; }
+  86 | law behind::law() => behind(2) == 2;
+     :     ^^^^^^
+  87 | 
+
+  84 | 
+  85 | function behind(int32 $a) : int32 { Cell $q = Cell($a, 7); $q->m = $a; const Cell& $b = &$q; $q->x = 9; return $b->x; }
+     :                                                                                                    - reached here
+  86 | law behind::law() => behind(2) == 2;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:90:5
+
+  The law 'guarded::law' cannot be checked: it reaches a write to '$q' while '$w', which names its storage, is read after it, which a law would read as what it named before in 'guarded'.
+
+  89 | function first(const array<int32>& $l) : slice<const int32>? { return $l->sub(); }
+  90 | law guarded::law() => guarded(2) == 2;
+     :     ^^^^^^^
+  91 | 
+
+  87 | 
+  88 | function guarded(int32 $a) : int32 { array<int32> $q = [$a]; slice<const int32> $w = guard first($q) else { return 0; }; $q[0] = 9; return $w[0]; }
+     :                                                                                                                                - reached here
+  89 | function first(const array<int32>& $l) : slice<const int32>? { return $l->sub(); }
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:93:5
+
+  The law 'coalesced::law' cannot be checked: it reaches a write to '$q' while '$w', which names its storage, is read after it, which a law would read as what it named before in 'coalesced'.
+
+  92 | function coalesced(int32 $a) : int32 { array<int32> $q = [$a]; array<int32> $p = [1]; $w = first($q) ?? one($p); $q[0] = 9; return $w[0]; }
+  93 | law coalesced::law() => coalesced(2) == 2;
+     :     ^^^^^^^^^
+  94 | 
+
+  91 | 
+  92 | function coalesced(int32 $a) : int32 { array<int32> $q = [$a]; array<int32> $p = [1]; $w = first($q) ?? one($p); $q[0] = 9; return $w[0]; }
+     :                                                                                                                        - reached here
+  93 | law coalesced::law() => coalesced(2) == 2;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:97:5
+
+  The law 'coalesced_right::law' cannot be checked: it reaches a write to '$q' while '$w', which names its storage, is read after it, which a law would read as what it named before in 'coalesced_right'.
+
+  96 | function none(const array<int32>& $l) : slice<const int32>? { return null; }
+  97 | law coalesced_right::law() => coalesced_right(2) == 2;
+     :     ^^^^^^^^^^^^^^^
+  98 | 
+
+  94 | 
+  95 | function coalesced_right(int32 $a) : int32 { array<int32> $q = [$a]; $w = none($q) ?? one($q); $q[0] = 9; return $w[0]; }
+     :                                                                                                      - reached here
+  96 | function none(const array<int32>& $l) : slice<const int32>? { return null; }
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:100:5
+
+  The law 'over::law' cannot be checked: it reaches a write to '$q' while a 'foreach' over it runs, which a law would read as what it held before in 'over'.
+
+   99 | function over(int32 $a) : int32 { Row $q = Row([1, 2, $a], Cell(1)); int32 $n = 0; foreach ($q->l as $x) { $q->l[2] = 96; $n = $n + $x; } return $n; }
+  100 | law over::law() => over(3) == 6;
+      :     ^^^^
+  101 | 
+
+   98 | 
+   99 | function over(int32 $a) : int32 { Row $q = Row([1, 2, $a], Cell(1)); int32 $n = 0; foreach ($q->l as $x) { $q->l[2] = 96; $n = $n + $x; } return $n; }
+      :                                                                                                                     - reached here
+  100 | law over::law() => over(3) == 6;
+
+[error] LawReachesUnprovable  every_way_to_lend_what_is_written.eco:117:5
+
+  The law 'over_window::law' cannot be checked: it reaches a write to '$q' while a 'foreach' over it runs, which a law would read as what it held before in 'over_window'.
+
+  116 | }
+  117 | law over_window::law() => over_window(3) == 6;
+      :     ^^^^^^^^^^^
+  118 | 
+
+  110 |     } as $x) {
+  111 |         $q[2] = 96;
+      :               - reached here
+  112 |         $n = $n + $x;
+
+15 errors, nothing was compiled.

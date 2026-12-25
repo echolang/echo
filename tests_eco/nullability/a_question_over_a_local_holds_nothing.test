@@ -1,0 +1,12 @@
+
+--- OUT --->
+b!
+0
+--- RAST --->
+CHECK: function lent
+CHECK-NOT: retain
+CHECK: function field
+CHECK: retain<Log?>
+CHECK: function quiet
+CHECK-NOT: retain
+CHECK: call lent

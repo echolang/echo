@@ -445,6 +445,28 @@ theorem drop_zero {f : Nat} {G : Function} {q r : Nat} {e : Ty} (hG : P.function
       (.cons (eval_init hs) (.cons (eval_var_of hkv) .nil)) (by simp [hqs]) (by simpa [hqs] using ih))
       (.cons (eval_last hs) .nil))))) (by simp)
 
+-- one element appended below the top, else the sequence as it was
+theorem grow_value {q r : Nat} {e : Ty} (hne : q ≠ r) (xs : List Value) (v : Value) :
+    Eval P I (Env.bind [q, r] [seqVal xs, v]) [] (growBody d w c e q r)
+      (seqVal (if xs.length % 2 ^ w < 2 ^ w - 1 then xs ++ [v] else xs)) := by
+  have hs : Env.bind [q, r] [seqVal xs, v] q = seqVal xs := bind_two_fst _ _
+  have hx : Env.bind [q, r] [seqVal xs, v] r = v := bind_two_snd hne _ _
+  have hpow := Nat.two_pow_pos w
+  have htop : (2 ^ w - 1) % 2 ^ w = 2 ^ w - 1 := Nat.mod_eq_of_lt (by omega)
+  have htest : Eval P I (Env.bind [q, r] [seqVal xs, v]) []
+      (.bin .lt .bool (lenTy w) (.app c (lenTy w) [.var q (.data d)]) (.int (lenTy w) (2 ^ w - 1)))
+      (.bool (decide (xs.length % 2 ^ w < 2 ^ w - 1))) := by
+    refine .bin (eval_count hF hps hb (eval_var_of hs)) eval_lenLit ?_
+    simp only [applyBin, lenTy, Ty.width, Ty.signed, htop,
+      bits_lt_eq (Nat.mod_lt _ hpow) (by omega : 2 ^ w - 1 < 2 ^ w)]
+  by_cases hlt : xs.length % 2 ^ w < 2 ^ w - 1
+  · rw [if_pos hlt, seqVal_snoc]
+    rw [show decide (xs.length % 2 ^ w < 2 ^ w - 1) = true by simp [hlt]] at htest
+    exact .iteTrue htest (.ctor (.cons (eval_var_of hs) (.cons (eval_var_of hx) .nil)))
+  · rw [if_neg hlt]
+    rw [show decide (xs.length % 2 ^ w < 2 ^ w - 1) = false by simp [hlt]] at htest
+    exact .iteFalse htest (eval_var_of hs)
+
 end
 
 -- two runs together, one of `b`'s pushes at a time
@@ -800,10 +822,15 @@ theorem shape_parts :
           | [a, b, i] => mismatchBody sh.d sh.w c g f sh.elem a b i
           | _ => .bool false
         | none => false
+      | none => false) = true ∧
+    optShaped sh.grow (fun g => match sh.count with
+      | some c => fnShaped P g [.data sh.d, sh.elem] (.data sh.d) fun
+        | [s, x] => growBody sh.d sh.w c sh.elem s x
+        | _ => .bool false
       | none => false) = true := by
   simp only [seqShapeOk, Bool.and_eq_true] at hsh
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hc⟩, hf⟩, hg⟩, hs⟩, ht⟩, hdr⟩, hca⟩, hle⟩, hmm⟩ := hsh
-  refine ⟨?_, hc, hf, hg, hs, ht, hdr, hca, hle, hmm⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hc⟩, hf⟩, hg⟩, hs⟩, ht⟩, hdr⟩, hca⟩, hle⟩, hmm⟩, hgr⟩ := hsh
+  refine ⟨?_, hc, hf, hg, hs, ht, hdr, hca, hle, hmm, hgr⟩
   cases hT : P.datatypes[sh.d]? with
   | none => simp [hT] at hd
   | some T => simp only [hT, beq_iff_eq] at hd; exact ⟨T, rfl, hd⟩
@@ -1016,7 +1043,7 @@ theorem shape_mismatch {f : Nat} (hf : sh.mismatch = some f) :
     ∃ c g H a b k, sh.count = some c ∧ sh.get = some g ∧ P.functions[f]? = some H ∧
       H.params = [(a, .data sh.d), (b, .data sh.d), (k, lenTy sh.w)] ∧ a ≠ b ∧ a ≠ k ∧ b ≠ k ∧
       H.body = some (mismatchBody sh.d sh.w c g f sh.elem a b k) := by
-  have h := (shape_parts hsh).2.2.2.2.2.2.2.2.2
+  have h := (shape_parts hsh).2.2.2.2.2.2.2.2.2.1
   rw [hf] at h
   simp only [optShaped] at h
   cases hc : sh.count with
@@ -1051,6 +1078,31 @@ theorem ev_set {c f : Nat} (hc : sh.count = some c) (hf : sh.set = some f) {t u 
   obtain ⟨G, q, r, s', hG, hqs, hqr, hqt, hrt, hgb⟩ := shape_set hsh hc hf
   exact eval_call hG hgb (.cons ht (.cons hu (.cons hz .nil))) (by simp [hqs])
     (by simpa [hqs] using set_value hF hps hb hG hqs hqr hqt hrt hgb xs hlen i y hlt)
+
+theorem shape_grow {g : Nat} (hg : sh.grow = some g) :
+    ∃ c G q r, sh.count = some c ∧ P.functions[g]? = some G ∧ G.params = [(q, .data sh.d), (r, sh.elem)] ∧ q ≠ r ∧
+      G.body = some (growBody sh.d sh.w c sh.elem q r) := by
+  have h := (shape_parts hsh).2.2.2.2.2.2.2.2.2.2
+  rw [hg] at h
+  simp only [optShaped] at h
+  cases hc : sh.count with
+  | none => simp [hc] at h
+  | some c =>
+    simp only [hc] at h
+    obtain ⟨G, bd, hG, hs, hnd, hb, hbe⟩ := fnShaped_spec h
+    obtain ⟨q, r, hq⟩ := params_two hs
+    rw [hq] at hbe hnd
+    simp only [List.map_cons, List.map_nil] at hbe
+    simp at hnd
+    exact ⟨c, G, q, r, rfl, hG, hq, hnd, by rw [hb, hbe]⟩
+
+theorem ev_grow {g : Nat} (hg : sh.grow = some g) {t u : Term} {xs : List Value} {v : Value}
+    (ht : Eval P I ρ stk t (seqVal xs)) (hu : Eval P I ρ stk u v) :
+    Eval P I ρ stk (.app g ty [t, u]) (seqVal (if xs.length % 2 ^ sh.w < 2 ^ sh.w - 1 then xs ++ [v] else xs)) := by
+  obtain ⟨c, G, q, r, hc, hG, hqs, hne, hgb⟩ := shape_grow hsh hg
+  obtain ⟨F, p, hF, hps, hb⟩ := shape_count hsh hc
+  exact eval_call hG hgb (.cons ht (.cons hu .nil)) (by simp [hqs])
+    (by simpa [hqs] using grow_value hF hps hb hne xs v)
 
 end shape
 
@@ -1410,28 +1462,36 @@ theorem fact15 {c fi ct : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi
 
 theorem fact16 {c fi ct tk : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (hct : sh.cat = some ct)
     (htk : sh.take = some tk) :
-    (law [(0, .data sh.d), (1, .data sh.d)] (sh.joinable c fi)
-      (sh.eqS (sh.takeOf tk (sh.catOf ct (sh.sv 0) (sh.sv 1)) (sh.countOf c (sh.sv 0))) (sh.sv 0))).Holds P I := by
+    (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      (sh.joinable c fi ++ [sh.eqN (sh.nv 2) (sh.countOf c (sh.sv 0))])
+      (sh.eqS (sh.takeOf tk (sh.catOf ct (sh.sv 0) (sh.sv 1)) (sh.nv 2)) (sh.sv 0))).Holds P I := by
   intro ρ hρ hp
   obtain ⟨xs, ha⟩ := seq_var hsh hρ mem0
   obtain ⟨ys, hb⟩ := seq_var hsh hρ mem1
-  obtain ⟨hfa, _, hsum⟩ := joinable_of hsh hc hfi hp ha hb
+  obtain ⟨k, hk, _⟩ := len_var hρ mem2
+  obtain ⟨hfa, _, hsum⟩ := joinable_of hsh hc hfi (fun p h => hp p (List.mem_append_left _ h)) ha hb
+  have he := prem_eq hk (count_small hsh hc ha hfa) (hp _ (List.mem_append_right _ mem0))
+  subst he
   have ht := ev_take (ty := .data sh.d) hsh hc htk (ev_cat (ty := .data sh.d) hsh hct ha hb)
-    (count_small hsh hc ha hfa) (by simpa using hsum) hfa
+    hk (by simpa using hsum) hfa
   rw [List.take_left'] at ht
   · exact claim_same ht ha
   · rfl
 
 theorem fact17 {c fi ct dr : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (hct : sh.cat = some ct)
     (hdr : sh.drop = some dr) :
-    (law [(0, .data sh.d), (1, .data sh.d)] (sh.joinable c fi)
-      (sh.eqS (sh.dropOf dr (sh.catOf ct (sh.sv 0) (sh.sv 1)) (sh.countOf c (sh.sv 0))) (sh.sv 1))).Holds P I := by
+    (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      (sh.joinable c fi ++ [sh.eqN (sh.nv 2) (sh.countOf c (sh.sv 0))])
+      (sh.eqS (sh.dropOf dr (sh.catOf ct (sh.sv 0) (sh.sv 1)) (sh.nv 2)) (sh.sv 1))).Holds P I := by
   intro ρ hρ hp
   obtain ⟨xs, ha⟩ := seq_var hsh hρ mem0
   obtain ⟨ys, hb⟩ := seq_var hsh hρ mem1
-  obtain ⟨hfa, _, hsum⟩ := joinable_of hsh hc hfi hp ha hb
+  obtain ⟨k, hk, _⟩ := len_var hρ mem2
+  obtain ⟨hfa, _, hsum⟩ := joinable_of hsh hc hfi (fun p h => hp p (List.mem_append_left _ h)) ha hb
+  have he := prem_eq hk (count_small hsh hc ha hfa) (hp _ (List.mem_append_right _ mem0))
+  subst he
   have hd := ev_drop (ty := .data sh.d) hsh hc hdr (ev_cat (ty := .data sh.d) hsh hct ha hb)
-    (count_small hsh hc ha hfa) (by simpa using hsum) hfa
+    hk (by simpa using hsum) hfa
   rw [List.drop_left'] at hd
   · exact claim_same hd hb
   · rfl
@@ -1776,6 +1836,264 @@ theorem fact34 {c fi ct tk dr : Nat} (hc : sh.count = some c) (hfi : sh.fits = s
   rw [List.take_append_drop] at h
   exact claim_same h hs
 
+theorem fact35 {c fi gr : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (hgr : sh.grow = some gr) :
+    (law [(0, .data sh.d), (1, sh.elem)] [fitsOf fi (sh.sv 0)]
+      (fitsOf fi (sh.growOf gr (sh.sv 0) (sh.ev 1)))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, hs⟩ := seq_var hsh hρ mem0
+  have hfit := fits_of hsh hc hfi hs (hp _ mem0)
+  refine fits_val hsh hc hfi (ev_grow (ty := .data sh.d) hsh hgr hs any_var) ?_
+  split
+  · rename_i h
+    rw [mod_small hfit] at h
+    simp only [List.length_append, List.length_singleton]
+    omega
+  · exact hfit
+
+theorem fact36 {c gr : Nat} (hc : sh.count = some c) (hgr : sh.grow = some gr) :
+    (law [(0, .data sh.d), (1, sh.elem)] [sh.lt (sh.countOf c (sh.sv 0)) sh.top]
+      (sh.eqS (sh.growOf gr (sh.sv 0) (sh.ev 1)) (.ctor sh.d 1 [sh.sv 0, sh.ev 1]))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, hs⟩ := seq_var hsh hρ mem0
+  have hpow := Nat.two_pow_pos sh.w
+  have hlt := prem_lt (ev_count hsh hc hs) ev_top (lt_pow _) (by omega) (hp _ mem0)
+  have h := ev_grow (ty := .data sh.d) hsh hgr hs (any_var (x := 1) (ty := sh.elem))
+  rw [if_pos hlt, seqVal_snoc] at h
+  exact claim_same h (.ctor (.cons hs (.cons any_var .nil)))
+
+theorem fact37 {c fi tk g : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (htk : sh.take = some tk)
+    (hg : sh.get = some g) :
+    (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      [fitsOf fi (sh.sv 0), fitsOf fi (sh.sv 1), sh.lt (sh.nv 2) (sh.countOf c (sh.sv 0)),
+        sh.lt (sh.nv 2) (sh.countOf c (sh.sv 1))]
+      (eqB (sh.eqS (sh.takeOf tk (sh.sv 0) (sh.add (sh.nv 2) (.int (lenTy sh.w) 1)))
+          (sh.takeOf tk (sh.sv 1) (sh.add (sh.nv 2) (.int (lenTy sh.w) 1))))
+        (andT (sh.eqS (sh.takeOf tk (sh.sv 0) (sh.nv 2)) (sh.takeOf tk (sh.sv 1) (sh.nv 2)))
+          (sh.eqE (sh.getOf g (sh.sv 0) (sh.nv 2)) (sh.getOf g (sh.sv 1) (sh.nv 2)))))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, ha⟩ := seq_var hsh hρ mem0
+  obtain ⟨ys, hb⟩ := seq_var hsh hρ mem1
+  obtain ⟨n, hn, hnw⟩ := len_var hρ mem2
+  have hfa := fits_of hsh hc hfi ha (hp _ mem0)
+  have hfb := fits_of hsh hc hfi hb (hp _ mem1)
+  have hla := prem_lt hn (count_small hsh hc ha hfa) hnw hfa (hp _ mem2)
+  have hlb := prem_lt hn (count_small hsh hc hb hfb) hnw hfb (hp _ (List.mem_cons_of_mem _ mem2))
+  have h1 : Eval P I ρ [] (.int (lenTy sh.w) 1) (.int 1) := by
+    have h := (eval_lenLit (P := P) (I := I) (ρ := ρ) (stk := []) (w := sh.w) (n := 1))
+    rwa [mod_small (show 1 < 2 ^ sh.w by omega)] at h
+  have hs := ev_add (w := sh.w) hn h1
+  rw [mod_small (show n + 1 < 2 ^ sh.w by omega)] at hs
+  have ta1 := ev_take (ty := .data sh.d) hsh hc htk ha hs hfa (by omega)
+  have tb1 := ev_take (ty := .data sh.d) hsh hc htk hb hs hfb (by omega)
+  have ta := ev_take (ty := .data sh.d) hsh hc htk ha hn hfa hnw
+  have tb := ev_take (ty := .data sh.d) hsh hc htk hb hn hfb hnw
+  have hva := List.getElem?_eq_getElem hla
+  have hvb := List.getElem?_eq_getElem hlb
+  rw [List.take_add_one, hva, Option.toList_some, seqVal_snoc] at ta1
+  rw [List.take_add_one, hvb, Option.toList_some, seqVal_snoc] at tb1
+  have ga := ev_get (ty := sh.elem) hsh hc hg ha hn hfa hva
+  have gb := ev_get (ty := sh.elem) hsh hc hg hb hn hfb hvb
+  have lhs := ev_eqv (ty := .data sh.d) ta1 tb1
+  have c1 := ev_eqv (ty := .data sh.d) ta tb
+  have c2 := ev_eqv (ty := sh.elem) ga gb
+  by_cases hab : seqVal (xs.take n) = seqVal (ys.take n)
+  · rw [show decide (seqVal (xs.take n) = seqVal (ys.take n)) = true by simp [hab]] at c1
+    rw [hab] at lhs
+    have e : decide (Value.data 1 [seqVal (ys.take n), xs[n]] = Value.data 1 [seqVal (ys.take n), ys[n]]) =
+        decide (xs[n] = ys[n]) := by simp
+    rw [e] at lhs
+    exact claim_same lhs (.iteTrue c1 c2)
+  · rw [show decide (seqVal (xs.take n) = seqVal (ys.take n)) = false by simp [hab]] at c1
+    have e : decide (Value.data 1 [seqVal (xs.take n), xs[n]] = Value.data 1 [seqVal (ys.take n), ys[n]]) = false := by
+      simp only [decide_eq_false_iff_not, Value.data.injEq, List.cons.injEq, true_and, and_true, not_and]
+      intro h; exact absurd h hab
+    rw [e] at lhs
+    exact claim_same lhs (.iteFalse c1 .bool)
+
+theorem fact38 {c fi tk : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (htk : sh.take = some tk) :
+    (law [(0, .data sh.d), (1, lenTy sh.w)] [fitsOf fi (sh.sv 0), sh.eqN (sh.nv 1) (.int (lenTy sh.w) 0)]
+      (sh.eqS (sh.takeOf tk (sh.sv 0) (sh.nv 1)) sh.empty)).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, hs⟩ := seq_var hsh hρ mem0
+  obtain ⟨n, hn, hnw⟩ := len_var hρ mem1
+  have hfit := fits_of hsh hc hfi hs (hp _ mem0)
+  have he := prem_eq hn ev_zero (hp _ mem1)
+  subst he
+  have ht := ev_take (ty := .data sh.d) hsh hc htk hs hn hfit hnw
+  rw [List.take_zero] at ht
+  exact claim_same ht (show Eval P I ρ [] sh.empty (seqVal []) from .ctor .nil)
+
+theorem fact39 {c fi tk g : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (htk : sh.take = some tk)
+    (hg : sh.get = some g) :
+    (law [(0, .data sh.d), (1, lenTy sh.w)] [fitsOf fi (sh.sv 0), sh.lt (sh.nv 1) (sh.countOf c (sh.sv 0))]
+      (sh.eqS (.ctor sh.d 1 [sh.takeOf tk (sh.sv 0) (sh.nv 1), sh.getOf g (sh.sv 0) (sh.nv 1)])
+        (sh.takeOf tk (sh.sv 0) (sh.add (sh.nv 1) (.int (lenTy sh.w) 1))))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, hs⟩ := seq_var hsh hρ mem0
+  obtain ⟨n, hn, hnw⟩ := len_var hρ mem1
+  have hfit := fits_of hsh hc hfi hs (hp _ mem0)
+  have hlt := prem_lt hn (count_small hsh hc hs hfit) hnw hfit (hp _ mem1)
+  have h1 : Eval P I ρ [] (.int (lenTy sh.w) 1) (.int 1) := by
+    have h := (eval_lenLit (P := P) (I := I) (ρ := ρ) (stk := []) (w := sh.w) (n := 1))
+    rwa [mod_small (show 1 < 2 ^ sh.w by omega)] at h
+  have hsum := ev_add (w := sh.w) hn h1
+  rw [mod_small (show n + 1 < 2 ^ sh.w by omega)] at hsum
+  have t1 := ev_take (ty := .data sh.d) hsh hc htk hs hsum hfit (by omega)
+  have hv := List.getElem?_eq_getElem hlt
+  rw [List.take_add_one, hv, Option.toList_some, seqVal_snoc] at t1
+  have t0 := ev_take (ty := .data sh.d) hsh hc htk hs hn hfit hnw
+  have ga := ev_get (ty := sh.elem) hsh hc hg hs hn hfit hv
+  exact claim_same (.ctor (.cons t0 (.cons ga .nil))) t1
+
+theorem fact40 {c fi tk g : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (htk : sh.take = some tk)
+    (hg : sh.get = some g) :
+    (law [(0, .data sh.d), (1, lenTy sh.w), (2, sh.elem)]
+      [fitsOf fi (sh.sv 0), sh.lt (sh.nv 1) (sh.countOf c (sh.sv 0)),
+        sh.eqN (sh.add (sh.nv 1) (.int (lenTy sh.w) 1)) (sh.countOf c (sh.sv 0))]
+      (eqB (sh.eqS (.ctor sh.d 1 [sh.takeOf tk (sh.sv 0) (sh.nv 1), sh.ev 2]) (sh.sv 0))
+        (sh.eqE (sh.ev 2) (sh.getOf g (sh.sv 0) (sh.nv 1))))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, hs⟩ := seq_var hsh hρ mem0
+  obtain ⟨n, hn, hnw⟩ := len_var hρ mem1
+  have hfit := fits_of hsh hc hfi hs (hp _ mem0)
+  have hlt := prem_lt hn (count_small hsh hc hs hfit) hnw hfit (hp _ mem1)
+  have h1 : Eval P I ρ [] (.int (lenTy sh.w) 1) (.int 1) := by
+    have h := (eval_lenLit (P := P) (I := I) (ρ := ρ) (stk := []) (w := sh.w) (n := 1))
+    rwa [mod_small (show 1 < 2 ^ sh.w by omega)] at h
+  have hsum := ev_add (w := sh.w) hn h1
+  rw [mod_small (show n + 1 < 2 ^ sh.w by omega)] at hsum
+  have hlen : n + 1 = xs.length := prem_eq hsum (count_small hsh hc hs hfit) (hp _ mem2)
+  have t0 := ev_take (ty := .data sh.d) hsh hc htk hs hn hfit hnw
+  have hv := List.getElem?_eq_getElem hlt
+  have ga := ev_get (ty := sh.elem) hsh hc hg hs hn hfit hv
+  have hxs : xs = xs.take n ++ [xs[n]] := by
+    have h := List.take_add_one (l := xs) (i := n)
+    rw [hv, Option.toList_some, List.take_of_length_le (by omega)] at h
+    exact h
+  have hc0 : Eval P I ρ [] (.ctor sh.d 1 [sh.takeOf tk (sh.sv 0) (sh.nv 1), sh.ev 2]) (.data 1 [seqVal (xs.take n), ρ 2]) :=
+    .ctor (.cons t0 (.cons any_var .nil))
+  have lhs := ev_eqv (ty := .data sh.d) hc0 hs
+  have rhs := ev_eqv (ty := sh.elem) (any_var (x := 2) (ty := sh.elem)) ga
+  have e : decide (Value.data 1 [seqVal (xs.take n), ρ 2] = seqVal xs) = decide (ρ 2 = xs[n]) := by
+    have hseq : seqVal xs = Value.data 1 [seqVal (xs.take n), xs[n]] := by
+      conv => lhs; rw [hxs]
+      exact seqVal_snoc _ _
+    rw [hseq]
+    simp
+  rw [e] at lhs
+  exact claim_same lhs rhs
+
+theorem fact41 {c fi tk gr : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (htk : sh.take = some tk)
+    (hgr : sh.grow = some gr) :
+    (law [(0, .data sh.d), (1, sh.elem), (2, lenTy sh.w)] [fitsOf fi (sh.sv 0), sh.le (sh.nv 2) (sh.countOf c (sh.sv 0))]
+      (sh.eqS (sh.takeOf tk (sh.growOf gr (sh.sv 0) (sh.ev 1)) (sh.nv 2)) (sh.takeOf tk (sh.sv 0) (sh.nv 2)))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, hs⟩ := seq_var hsh hρ mem0
+  obtain ⟨n, hn, hnw⟩ := len_var hρ mem2
+  have hfit := fits_of hsh hc hfi hs (hp _ mem0)
+  have hle := prem_le hn (count_small hsh hc hs hfit) hnw hfit (hp _ mem1)
+  have rhs := ev_take (ty := .data sh.d) hsh hc htk hs hn hfit hnw
+  have hgw := ev_grow (ty := .data sh.d) hsh hgr hs (any_var (x := 1) (ty := sh.elem))
+  rw [mod_small hfit] at hgw
+  by_cases h : xs.length < 2 ^ sh.w - 1
+  · rw [if_pos h] at hgw
+    have lhs := ev_take (ty := .data sh.d) hsh hc htk hgw hn (by simp; omega) hnw
+    rw [List.take_append_of_le_length hle] at lhs
+    exact claim_same lhs rhs
+  · rw [if_neg h] at hgw
+    exact claim_same (ev_take (ty := .data sh.d) hsh hc htk hgw hn hfit hnw) rhs
+
+theorem fact42 {c fi g gr : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (hg : sh.get = some g)
+    (hgr : sh.grow = some gr) :
+    (law [(0, .data sh.d), (1, sh.elem), (2, lenTy sh.w)] [fitsOf fi (sh.sv 0), sh.lt (sh.nv 2) (sh.countOf c (sh.sv 0))]
+      (sh.eqE (sh.getOf g (sh.growOf gr (sh.sv 0) (sh.ev 1)) (sh.nv 2)) (sh.getOf g (sh.sv 0) (sh.nv 2)))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, hs⟩ := seq_var hsh hρ mem0
+  obtain ⟨j, hj, hjw⟩ := len_var hρ mem2
+  have hfit := fits_of hsh hc hfi hs (hp _ mem0)
+  have hlt := prem_lt hj (count_small hsh hc hs hfit) hjw hfit (hp _ mem1)
+  have hv : xs[j]? = some (xs[j]'hlt) := List.getElem?_eq_getElem hlt
+  have rhs := ev_get (ty := sh.elem) hsh hc hg hs hj hfit hv
+  have hgw := ev_grow (ty := .data sh.d) hsh hgr hs (any_var (x := 1) (ty := sh.elem))
+  rw [mod_small hfit] at hgw
+  by_cases h : xs.length < 2 ^ sh.w - 1
+  · rw [if_pos h] at hgw
+    have hv' : (xs ++ [ρ 1])[j]? = some (xs[j]'hlt) := by rw [List.getElem?_append_left hlt]; exact hv
+    exact claim_same (ev_get hsh hc hg hgw hj (by simp; omega) hv') rhs
+  · rw [if_neg h] at hgw
+    exact claim_same (ev_get hsh hc hg hgw hj hfit hv) rhs
+
+theorem fact43 {c fi dr gr : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (hdr : sh.drop = some dr)
+    (hgr : sh.grow = some gr) :
+    (law [(0, .data sh.d), (1, sh.elem), (2, lenTy sh.w)]
+      [fitsOf fi (sh.sv 0), sh.lt (sh.countOf c (sh.sv 0)) sh.top, sh.le (sh.nv 2) (sh.countOf c (sh.sv 0))]
+      (sh.eqS (sh.dropOf dr (sh.growOf gr (sh.sv 0) (sh.ev 1)) (sh.nv 2))
+        (.ctor sh.d 1 [sh.dropOf dr (sh.sv 0) (sh.nv 2), sh.ev 1]))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, hs⟩ := seq_var hsh hρ mem0
+  obtain ⟨k, hk, hkw⟩ := len_var hρ mem2
+  have hpow := Nat.two_pow_pos sh.w
+  have hfit := fits_of hsh hc hfi hs (hp _ mem0)
+  have hcnt := count_small hsh hc hs hfit
+  have htop := prem_lt hcnt ev_top hfit (by omega) (hp _ mem1)
+  have hle := prem_le hk hcnt hkw hfit (hp _ mem2)
+  have hgw := ev_grow (ty := .data sh.d) hsh hgr hs (any_var (x := 1) (ty := sh.elem))
+  rw [mod_small hfit, if_pos htop] at hgw
+  have lhs := ev_drop (ty := .data sh.d) hsh hc hdr hgw hk (by simp; omega) hkw
+  rw [List.drop_append_of_le_length hle, seqVal_snoc] at lhs
+  exact claim_same lhs (.ctor (.cons (ev_drop (ty := .data sh.d) hsh hc hdr hs hk hfit hkw) (.cons any_var .nil)))
+
+theorem fact44 {c ct gr : Nat} (hc : sh.count = some c) (hct : sh.cat = some ct) (hgr : sh.grow = some gr) :
+    (law [(0, .data sh.d), (1, .data sh.d), (2, sh.elem)] [sh.lt (sh.countOf c (sh.sv 1)) sh.top]
+      (sh.eqS (sh.catOf ct (sh.sv 0) (sh.growOf gr (sh.sv 1) (sh.ev 2)))
+        (.ctor sh.d 1 [sh.catOf ct (sh.sv 0) (sh.sv 1), sh.ev 2]))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, ha⟩ := seq_var hsh hρ mem0
+  obtain ⟨ys, hb⟩ := seq_var hsh hρ mem1
+  have hpow := Nat.two_pow_pos sh.w
+  have htop := prem_lt (ev_count hsh hc hb) ev_top (lt_pow _) (by omega) (hp _ mem0)
+  have hgw := ev_grow (ty := .data sh.d) hsh hgr hb (any_var (x := 2) (ty := sh.elem))
+  rw [if_pos htop] at hgw
+  have lhs := ev_cat (ty := .data sh.d) hsh hct ha hgw
+  rw [← List.append_assoc, seqVal_snoc] at lhs
+  exact claim_same lhs (.ctor (.cons (ev_cat (ty := .data sh.d) hsh hct ha hb) (.cons any_var .nil)))
+
+theorem fact45 {c fi ct tk : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (hct : sh.cat = some ct)
+    (htk : sh.take = some tk) :
+    (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      (sh.joinable c fi ++ [sh.le (sh.nv 2) (sh.countOf c (sh.sv 0))])
+      (sh.eqS (sh.takeOf tk (sh.catOf ct (sh.sv 0) (sh.sv 1)) (sh.nv 2)) (sh.takeOf tk (sh.sv 0) (sh.nv 2)))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, ha⟩ := seq_var hsh hρ mem0
+  obtain ⟨ys, hb⟩ := seq_var hsh hρ mem1
+  obtain ⟨n, hn, hnw⟩ := len_var hρ mem2
+  obtain ⟨hfa, _, hsum⟩ := joinable_of hsh hc hfi (fun p h => hp p (List.mem_append_left _ h)) ha hb
+  have hle := prem_le hn (count_small hsh hc ha hfa) hnw hfa (hp _ (List.mem_append_right _ mem0))
+  have lhs := ev_take (ty := .data sh.d) hsh hc htk (ev_cat (ty := .data sh.d) hsh hct ha hb) hn
+    (by simpa using hsum) hnw
+  rw [List.take_append_of_le_length hle] at lhs
+  exact claim_same lhs (ev_take hsh hc htk ha hn hfa hnw)
+
+theorem fact46 {c fi ct tk : Nat} (hc : sh.count = some c) (hfi : sh.fits = some fi) (hct : sh.cat = some ct)
+    (htk : sh.take = some tk) :
+    (law [(0, .data sh.d), (1, .data sh.d), (2, lenTy sh.w)]
+      (sh.joinable c fi ++ [sh.le (sh.countOf c (sh.sv 0)) (sh.nv 2)])
+      (sh.eqS (sh.takeOf tk (sh.catOf ct (sh.sv 0) (sh.sv 1)) (sh.nv 2))
+        (sh.catOf ct (sh.sv 0) (sh.takeOf tk (sh.sv 1) (sh.sub (sh.nv 2) (sh.countOf c (sh.sv 0))))))).Holds P I := by
+  intro ρ hρ hp
+  obtain ⟨xs, ha⟩ := seq_var hsh hρ mem0
+  obtain ⟨ys, hb⟩ := seq_var hsh hρ mem1
+  obtain ⟨n, hn, hnw⟩ := len_var hρ mem2
+  obtain ⟨hfa, hfb, hsum⟩ := joinable_of hsh hc hfi (fun p h => hp p (List.mem_append_left _ h)) ha hb
+  have hca := count_small hsh hc ha hfa
+  have hle := prem_le hca hn hfa hnw (hp _ (List.mem_append_right _ mem0))
+  have lhs := ev_take (ty := .data sh.d) hsh hc htk (ev_cat (ty := .data sh.d) hsh hct ha hb) hn
+    (by simpa using hsum) hnw
+  rw [List.take_append, List.take_of_length_le hle] at lhs
+  have rhs := ev_cat (ty := .data sh.d) hsh hct ha
+    (ev_take (ty := .data sh.d) hsh hc htk hb (ev_sub hn hca hnw hle) hfb (by omega))
+  exact claim_same lhs rhs
+
 end theory
 
 -- every fact the theory states holds
@@ -1962,6 +2280,74 @@ theorem fact_holds {sh : SeqShape} (hsh : seqShapeOk P sh = true) :
       simp [h0, h1, h2, h3, h4] at hk
     subst hk
     exact fact34 hsh h0 h1 h2 h3 h4
-  | _ + 35 => simp [SeqShape.fact] at hk
+  | 35 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.grow <;> simp [h0, h1, h2] at hk
+    subst hk
+    exact fact35 hsh h0 h1 h2
+  | 36 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.grow <;> simp [h0, h1] at hk
+    subst hk
+    exact fact36 hsh h0 h1
+  | 37 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.take <;> cases h3 : sh.get <;>
+      simp [h0, h1, h2, h3] at hk
+    subst hk
+    exact fact37 hsh h0 h1 h2 h3
+  | 38 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.take <;> simp [h0, h1, h2] at hk
+    subst hk
+    exact fact38 hsh h0 h1 h2
+  | 39 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.take <;> cases h3 : sh.get <;>
+      simp [h0, h1, h2, h3] at hk
+    subst hk
+    exact fact39 hsh h0 h1 h2 h3
+  | 40 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.take <;> cases h3 : sh.get <;>
+      simp [h0, h1, h2, h3] at hk
+    subst hk
+    exact fact40 hsh h0 h1 h2 h3
+  | 41 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.take <;> cases h3 : sh.grow <;>
+      simp [h0, h1, h2, h3] at hk
+    subst hk
+    exact fact41 hsh h0 h1 h2 h3
+  | 42 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.get <;> cases h3 : sh.grow <;>
+      simp [h0, h1, h2, h3] at hk
+    subst hk
+    exact fact42 hsh h0 h1 h2 h3
+  | 43 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.drop <;> cases h3 : sh.grow <;>
+      simp [h0, h1, h2, h3] at hk
+    subst hk
+    exact fact43 hsh h0 h1 h2 h3
+  | 44 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.cat <;> cases h2 : sh.grow <;> simp [h0, h1, h2] at hk
+    subst hk
+    exact fact44 hsh h0 h1 h2
+  | 45 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.cat <;> cases h3 : sh.take <;>
+      simp [h0, h1, h2, h3] at hk
+    subst hk
+    exact fact45 hsh h0 h1 h2 h3
+  | 46 =>
+    simp only [SeqShape.fact] at hk
+    cases h0 : sh.count <;> cases h1 : sh.fits <;> cases h2 : sh.cat <;> cases h3 : sh.take <;>
+      simp [h0, h1, h2, h3] at hk
+    subst hk
+    exact fact46 hsh h0 h1 h2 h3
+  | _ + 47 => simp [SeqShape.fact] at hk
 
 end EchoKernel.SeqSound

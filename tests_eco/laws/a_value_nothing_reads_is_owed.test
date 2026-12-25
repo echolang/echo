@@ -1,0 +1,45 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_value_nothing_reads_is_owed.eco::written::returns
+unproven  main/a_value_nothing_reads_is_owed.eco::unread::five
+unproven  main/a_value_nothing_reads_is_owed.eco::looped::five
+0 laws proven, 3 not proven
+[error] LawNotProven  a_value_nothing_reads_is_owed.eco:46:5
+
+  The law 'written::returns' could not be proven.
+
+  45 | 
+  46 | law written::returns(int32 $n) => law::defined(written($n));
+     :     ^^^^^^^
+  47 | law unread::five(int32 $n) => unread($n) == 5;
+
+  note: stuck on: that (written($n) == written($n)) has a value
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+[error] LawSearchSpent  a_value_nothing_reads_is_owed.eco:47:5
+
+  The law 'unread::five' is not proven: its search spent every step a search may take.
+
+  46 | law written::returns(int32 $n) => law::defined(written($n));
+  47 | law unread::five(int32 $n) => unread($n) == 5;
+     :     ^^^^^^
+  48 | law looped::five(int32 $n) => looped($n) == 5;
+
+  note: the bound is a count, so the answer is the same on every machine
+  help: a proof body that splits the cases or applies another law leaves less to search for
+
+[error] LawNotProven  a_value_nothing_reads_is_owed.eco:48:5
+
+  The law 'looped::five' could not be proven.
+
+  47 | law unread::five(int32 $n) => unread($n) == 5;
+  48 | law looped::five(int32 $n) => looped($n) == 5;
+     :     ^^^^^^
+  49 | 
+
+  note: stuck on: that (looped($n) == 5) has a value
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+3 errors, nothing was compiled.

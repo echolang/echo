@@ -1,18 +1,14 @@
-// **the semantic boundary is the promotion, not the cast.**
+// **a promotion is the promise a borrow makes.**
 //
-// reinterpreting one pointer type as another only computes another raw address: reads and writes
-// through a `ptr<T>` carry no type tag, so the optimizer stays conservative around every one of them
-// and nothing has been promised. what licenses a promise is turning that address into a `T&` - from
-// there the type is the contract, and every access through the borrow is optimized as `T` in this
-// function and in everything the borrow is passed to.
+// reads and writes through a `ptr<T>` carry no type tag, so the optimizer stays conservative around
+// every one of them. what licenses a promise to it is turning that address into a `T&` - from there the
+// type is the contract, and every access through the borrow is optimized as `T` in this function and
+// in everything the borrow is passed to.
 
-$n = 0;
-ptr<int32> $ints = &$n;
+uint8[4] $n;
+ptr<uint8> $bytes = &$n[0];
 
-// no word needed: still a raw address
-ptr<uint8> $bytes = ptr<uint8>($ints:$);
-
-// and reading through it is untagged, so still no word
+// reading through it is untagged, so no word
 echo $bytes:$[0];
 
 // **this** is the promotion, in every form it can be written

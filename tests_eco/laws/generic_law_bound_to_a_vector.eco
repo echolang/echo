@@ -1,0 +1,21 @@
+// a vector conforms by its operators, and no law reads one: the law about every type is not proven
+interface addable<T>
+{
+    operator (const T& $a) + (const T& $b) : T;
+
+    law absorbs(const T& $a, const T& $b) => $a + $b === $a;
+}
+
+function add<T: addable<T>>(T $a, T $b) : T
+{
+    return $a + $b;
+}
+
+law add::absorbs<T: addable<T>>(T $a, T $b) => add($a, $b) === $a
+{
+    addable::absorbs($a, $b);
+}
+
+simd<int32, 4> $v = simd::splat<int32, 4>(1);
+simd<int32, 4> $w = add($v, $v);
+echo simd::all($w == $v);

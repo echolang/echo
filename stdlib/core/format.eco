@@ -61,7 +61,7 @@ private extern {
 public struct spec
 {
     // **the four fields stay reachable, and that is deliberate rather than an omission.** Everything that
-    // reads them - `align_to`, `base_of`, `float_to_string`, the `from` overloads - is a free function in
+    // reads them - `align_to`, `digits_of`, `float_to_string`, the `from` overloads - is a free function in
     // this file rather than a method here, so `private` would refuse all of them; and a `str::from` of your
     // own is written the same way and needs the same reading. The padding and digit helpers are the
     // ones that are `private`. The field-wise constructor is part of it too: `spec(0, 0, 0, -1)` is how every overload
@@ -216,32 +216,27 @@ private function with_spec(mv string $text, const spec& $s, uint8 $default_align
     return align_to($text, $s, $default_align);
 }
 
+// the first value of 16 decimal digits, one more than an inline string holds, and the most bytes a
+// 64-bit integer needs: past the first the one block is asked for up front rather than grown into
+internal const uint64 DECIMAL_PAST_INLINE = 1000000000000000;
+private const usize DECIMAL_DIGITS_MAX = 20;
+
 /**
- * The digits of `$value` in `$base`, with no sign and no padding.
- *
- * `$value` is a `uint64` and the sign is the caller's, which is what makes this correct for
- * `int64`'s minimum: that value has no positive counterpart, so a signed implementation would have
- * to negate it and wrap.
+ * `$value` written onto the end of `$out` with no sign and no padding, in a base that is a power of
+ * two, `$bits` to a digit.
  */
-private function digits_of(uint64 $value, uint64 $base, bool $upper) : string
+private function push_bits(string& $out, uint64 $value, uint64 $bits, bool $upper) : void
 {
-    if ($value == 0) {
-        return '0';
-    }
+    uint64 $mask = (1 << $bits) - 1;
+    usize $n = 1;
+    uint64 $rest = $value >> $bits;
 
-    // count, then write backwards into the spare. a scratch array was a
-    // heap block on every `"{$n}"`. the digit count of a uint64 in base
-    // 10 is at most 20, so the result stays inline when it fits
-    usize $n = 0;
-    uint64 $rest = $value;
-
-    while ($rest > 0) {
+    while ($rest != 0) {
         $n = $n + 1;
-        $rest = $rest / $base;
+        $rest = $rest >> $bits;
     }
 
-    string $out = empty_inline();
-    $out->reserve($n);
+    $out->reserve($out->size() + $n);
     ptr<uint8> $p = $out->spare();
 
     $rest = $value;
@@ -249,14 +244,11 @@ private function digits_of(uint64 $value, uint64 $base, bool $upper) : string
 
     while ($i > 0) {
         $i = $i - 1;
-        uint64 $digit = $rest % $base;
-        $rest = $rest / $base;
-        $p:$[$i] = digit_char($digit, $upper);
+        $p:$[$i] = digit_char($rest & $mask, $upper);
+        $rest = $rest >> $bits;
     }
 
     $out->commit($n);
-
-    return $out;
 }
 
 private function digit_char(uint64 $digit, bool $upper) : uint8
@@ -278,24 +270,50 @@ private function digit_char(uint64 $digit, bool $upper) : uint8
     return $letter;
 }
 
+// the bases a spec can ask for, and the digits past nine
+private const uint64 LAW_BASE_MAX = 16;
+private const uint64 LAW_DIGITS_DECIMAL = 10;
+
+// a digit below its base is written as one of `0`-`9`, then a letter of the case asked for
+law digit_char::decimal(uint64 $d, bool $upper) where $d < LAW_DIGITS_DECIMAL
+    => digit_char($d, $upper) >= CH_ZERO && digit_char($d, $upper) < CH_ZERO + 10;
+
+law digit_char::upper(uint64 $d) where $d >= LAW_DIGITS_DECIMAL, $d < LAW_BASE_MAX
+    => digit_char($d, true) >= CH_UPPER_A && digit_char($d, true) < CH_UPPER_A + 6;
+
+law digit_char::lower(uint64 $d) where $d >= LAW_DIGITS_DECIMAL, $d < LAW_BASE_MAX
+    => digit_char($d, false) >= CH_LOWER_A && digit_char($d, false) < CH_LOWER_A + 6;
+
+law digit_char::distinct(uint64 $a, uint64 $b, bool $upper) where $a < LAW_BASE_MAX, $b < LAW_BASE_MAX, $a != $b
+    => digit_char($a, $upper) != digit_char($b, $upper);
+
 /**
- * The base `$s` asks for, and whether its digits are upper case.
+ * `$value` in the base the spec names, with no sign and no padding.
  */
-private function base_of(const spec& $s) : uint64
+private function digits_of(uint64 $value, const spec& $s) : string
 {
     if ($s->kind == CH_X || $s->kind == CH_UPPER_X) {
-        return 16;
-    }
+        string $out = empty_inline();
+        push_bits($out, $value, 4, $s->kind == CH_UPPER_X);
 
-    if ($s->kind == CH_B) {
-        return 2;
+        return $out;
     }
 
     if ($s->kind == CH_O) {
-        return 8;
+        string $out = empty_inline();
+        push_bits($out, $value, 3, false);
+
+        return $out;
     }
 
-    return 10;
+    if ($s->kind == CH_B) {
+        string $out = empty_inline();
+        push_bits($out, $value, 1, false);
+
+        return $out;
+    }
+
+    return unsigned_decimal($value);
 }
 
 /**
@@ -305,24 +323,170 @@ private function base_of(const spec& $s) : uint64
 private function signed_to_string(int64 $value, const spec& $s) : string
 {
     if ($value >= 0) {
-        uint64 $positive = $value;
-        string $digits = digits_of($positive, base_of($s), $s->kind == CH_UPPER_X);
-
-        return with_spec(mv $digits, $s, CH_GT);
+        return with_spec(digits_of($value as uint64, $s), $s, CH_GT);
     }
 
     // negated in *unsigned* space, so `int64`'s minimum survives: negating it as an int64 wraps
-    // straight back to itself, where the two's complement bits subtracted from zero are the
-    // magnitude. `mem::bit_cast` rather than an assignment, so the reinterpretation is written down
-    uint64 $bits = mem::bit_cast<uint64, int64>($value);
-    uint64 $magnitude = 0 - $bits;
-    string $digits = digits_of($magnitude, base_of($s), $s->kind == CH_UPPER_X);
-
-    string $out = empty_inline();
-    $out->append('-');
-    $out->append($digits);
+    // straight back to itself, where the two's complement bits subtracted from zero are the magnitude
+    string $out = '-';
+    $out->append(digits_of(0 - ($value as uint64), $s));
 
     return with_spec(mv $out, $s, CH_GT);
+}
+
+/**
+ * The `N` digits of a value that has that many. One body for each length and no loop, so where every
+ * byte goes is known while compiling and the text is put together in two registers.
+ */
+internal function digits<const usize N>(uint64 $q0) : string
+{
+    uint64 $q1 = $q0 / 10;
+    uint64 $q2 = $q1 / 10;
+    uint64 $q3 = $q2 / 10;
+    uint64 $q4 = $q3 / 10;
+    uint64 $q5 = $q4 / 10;
+    uint64 $q6 = $q5 / 10;
+    uint64 $q7 = $q6 / 10;
+    uint64 $q8 = $q7 / 10;
+    uint64 $q9 = $q8 / 10;
+    string $out = '';
+
+    const if (N > 9) {
+        $out->push((CH_ZERO + $q9 % 10) as uint8);
+    }
+
+    const if (N > 8) {
+        $out->push((CH_ZERO + $q8 % 10) as uint8);
+    }
+
+    const if (N > 7) {
+        $out->push((CH_ZERO + $q7 % 10) as uint8);
+    }
+
+    const if (N > 6) {
+        $out->push((CH_ZERO + $q6 % 10) as uint8);
+    }
+
+    const if (N > 5) {
+        $out->push((CH_ZERO + $q5 % 10) as uint8);
+    }
+
+    const if (N > 4) {
+        $out->push((CH_ZERO + $q4 % 10) as uint8);
+    }
+
+    const if (N > 3) {
+        $out->push((CH_ZERO + $q3 % 10) as uint8);
+    }
+
+    const if (N > 2) {
+        $out->push((CH_ZERO + $q2 % 10) as uint8);
+    }
+
+    const if (N > 1) {
+        $out->push((CH_ZERO + $q1 % 10) as uint8);
+    }
+
+    $out->push((CH_ZERO + $q0 % 10) as uint8);
+
+    return $out;
+}
+
+/**
+ * An integer in base ten with no spec, which is what a plain `"{$n}"` asks for.
+ */
+internal function unsigned_decimal(uint64 $value) : string
+{
+    if ($value < 10) {
+        return digits<1>($value);
+    }
+
+    uint64 $q1 = $value / 10;
+
+    if ($q1 < 10) {
+        return digits<2>($value);
+    }
+
+    uint64 $q2 = $q1 / 10;
+
+    if ($q2 < 10) {
+        return digits<3>($value);
+    }
+
+    uint64 $q3 = $q2 / 10;
+
+    if ($q3 < 10) {
+        return digits<4>($value);
+    }
+
+    uint64 $q4 = $q3 / 10;
+
+    if ($q4 < 10) {
+        return digits<5>($value);
+    }
+
+    uint64 $q5 = $q4 / 10;
+
+    if ($q5 < 10) {
+        return digits<6>($value);
+    }
+
+    uint64 $q6 = $q5 / 10;
+
+    if ($q6 < 10) {
+        return digits<7>($value);
+    }
+
+    uint64 $q7 = $q6 / 10;
+
+    if ($q7 < 10) {
+        return digits<8>($value);
+    }
+
+    uint64 $q8 = $q7 / 10;
+
+    if ($q8 < 10) {
+        return digits<9>($value);
+    }
+
+    uint64 $q9 = $q8 / 10;
+
+    if ($q9 < 10) {
+        return digits<10>($value);
+    }
+
+    // two pieces, which few numbers are long enough for: a body for each of those lengths is as much again to
+    // compile. past what an inline string holds the one block is asked for up front rather than grown into
+    string $out = unsigned_decimal($q9 / 10);
+
+    if ($value >= DECIMAL_PAST_INLINE) {
+        $out->reserve(DECIMAL_DIGITS_MAX);
+    }
+
+    $out->append(digits<10>($value));
+
+    return $out;
+}
+
+internal function signed_decimal(int64 $value) : string
+{
+    if ($value >= 0) {
+        return unsigned_decimal($value);
+    }
+
+    // the magnitude as `signed_to_string` takes it
+    uint64 $magnitude = 0 - ($value as uint64);
+    string $out = '';
+
+    // the sign takes one of the bytes an inline string holds
+    if ($magnitude >= DECIMAL_PAST_INLINE / 10) {
+        $out->reserve(DECIMAL_DIGITS_MAX);
+    }
+
+    $out->push(CH_MINUS);
+    $out->append(unsigned_decimal($magnitude));
+
+    return $out;
 }
 
 /**
@@ -330,9 +494,7 @@ private function signed_to_string(int64 $value, const spec& $s) : string
  */
 private function unsigned_to_string(uint64 $value, const spec& $s) : string
 {
-    string $digits = digits_of($value, base_of($s), $s->kind == CH_UPPER_X);
-
-    return with_spec(mv $digits, $s, CH_GT);
+    return with_spec(digits_of($value, $s), $s, CH_GT);
 }
 
 /**
@@ -406,28 +568,59 @@ private function float_to_string(float64 $value, const spec& $s, int32 $default_
  */
 
 #[inline]
-public function from(int8 $v) : string { int64 $wide = $v; return signed_to_string($wide, spec(0, 0, 0, -1)); }
+public function from(int8 $v) : string { int64 $wide = $v; return signed_decimal($wide); }
 #[inline]
-public function from(int16 $v) : string { int64 $wide = $v; return signed_to_string($wide, spec(0, 0, 0, -1)); }
+public function from(int16 $v) : string { int64 $wide = $v; return signed_decimal($wide); }
 #[inline]
-public function from(int32 $v) : string { int64 $wide = $v; return signed_to_string($wide, spec(0, 0, 0, -1)); }
+public function from(int32 $v) : string { int64 $wide = $v; return signed_decimal($wide); }
 #[inline]
-public function from(int64 $v) : string { return signed_to_string($v, spec(0, 0, 0, -1)); }
+public function from(int64 $v) : string { return signed_decimal($v); }
 
 #[inline]
-public function from(uint8 $v) : string { uint64 $wide = $v; return unsigned_to_string($wide, spec(0, 0, 0, -1)); }
+public function from(uint8 $v) : string { uint64 $wide = $v; return unsigned_decimal($wide); }
 #[inline]
-public function from(uint16 $v) : string { uint64 $wide = $v; return unsigned_to_string($wide, spec(0, 0, 0, -1)); }
+public function from(uint16 $v) : string { uint64 $wide = $v; return unsigned_decimal($wide); }
 #[inline]
-public function from(uint32 $v) : string { uint64 $wide = $v; return unsigned_to_string($wide, spec(0, 0, 0, -1)); }
+public function from(uint32 $v) : string { uint64 $wide = $v; return unsigned_decimal($wide); }
 #[inline]
-public function from(uint64 $v) : string { return unsigned_to_string($v, spec(0, 0, 0, -1)); }
+public function from(uint64 $v) : string { return unsigned_decimal($v); }
 
 #[inline]
-public function from(isize $v) : string { int64 $wide = $v as int64; return signed_to_string($wide, spec(0, 0, 0, -1)); }
+public function from(isize $v) : string { int64 $wide = $v as int64; return signed_decimal($wide); }
 
 #[inline]
-public function from(usize $v) : string { uint64 $wide = $v as uint64; return unsigned_to_string($wide, spec(0, 0, 0, -1)); }
+public function from(usize $v) : string { uint64 $wide = $v as uint64; return unsigned_decimal($wide); }
+
+// every integer written as text reads back as itself, both limits of both types included
+public law uint::reads_back(uint64 $v) => uint(from($v)) === ($v as uint64?)
+{
+    unsigned_decimal::is_wrote($v);
+    wrote::length('', $v);
+    wrote::small('', $v);
+    wrote::tells('', $v);
+    uint::tells(from($v), $v);
+}
+
+public law int::reads_back(int64 $v) => int(from($v)) === ($v as int64?)
+{
+    if ($v < 0) {
+        magnitude::of_negative($v);
+        signed_decimal::of_negative($v);
+        wrote::length('-', magnitude($v));
+        wrote::small('-', magnitude($v));
+        wrote::tells('-', magnitude($v));
+        wrote::keeps_first('-', magnitude($v));
+        int::tells_negative(from($v), magnitude($v));
+    }
+    else {
+        signed_decimal::of_positive($v);
+        unsigned_decimal::is_wrote($v as uint64);
+        wrote::length('', $v as uint64);
+        wrote::small('', $v as uint64);
+        wrote::tells('', $v as uint64);
+        int::tells(from($v), $v as uint64);
+    }
+}
 
 #[inline]
 public function from(int8 $v, const string& $spec) : string { int64 $wide = $v; return signed_to_string($wide, spec_of($spec)); }

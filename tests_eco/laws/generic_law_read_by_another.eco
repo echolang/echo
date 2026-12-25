@@ -1,0 +1,56 @@
+// a law of every type is read by the next one of the same constraint: at the calls of what it is about, and
+// by name in a proof
+interface Meter<M>
+{
+    const function width() : usize;
+    const function scale(usize $n) : usize;
+
+    law scale_keeps(M $m, usize $n) => $m->scale($n) == $m->width();
+}
+
+struct Seven : Meter<Seven>
+{
+    constructor() {}
+    const function width() : usize { return 7; }
+    const function scale(usize $n) : usize { return 7; }
+}
+
+struct Spinner<M: Meter<M>>
+{
+    public M $m;
+
+    // recursive, so its body alone does not say what it answers
+    const function spun(usize $n) : usize
+    {
+        if ($n == 0) {
+            return $this->m->width();
+        }
+
+        return $this->spun($n - 1);
+    }
+
+    const function twice(usize $n) : usize
+    {
+        return $this->spun($n) ^ $this->spun($n / 2);
+    }
+}
+
+law Spinner::spun::width<M: Meter<M>>(Spinner<M> $s, usize $n) => $s->spun($n) == $s->m->width()
+{
+    law::decreases($n);
+
+    if ($n > 0) {
+        Spinner::spun::width($s, $n - 1);
+    }
+}
+
+// read at the calls of `spun`
+law Spinner::twice::zero<M: Meter<M>>(Spinner<M> $s, usize $n) => $s->twice($n) == 0;
+
+// applied by name
+law Spinner::spun::scales<M: Meter<M>>(Spinner<M> $s, usize $a, usize $b) => $s->spun($a) == $s->m->scale($b)
+{
+    Spinner::spun::width($s, $a);
+}
+
+echo Spinner<Seven>(Seven())->twice(3);

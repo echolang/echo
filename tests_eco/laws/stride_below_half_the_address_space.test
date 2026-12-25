@@ -1,0 +1,6 @@
+mode: prove
+timeout: 120000
+
+--- OUT --->
+proven  main/stride_below_half_the_address_space.eco::quads::size
+1 law proven

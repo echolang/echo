@@ -199,6 +199,7 @@ def main() -> int:
 
     # pinned exactly as tests/test_main.cpp pins it, so a case that prints a map's order matches the suite
     os.environ.setdefault("ECHO_HASH_SEED", "0")
+    os.environ.setdefault("ECO_STORAGE_AUDIT", "strict")
 
     if not ECHOC.exists():
         print(f"no compiler at {ECHOC} - build it first", file=sys.stderr)

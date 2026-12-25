@@ -1,0 +1,14 @@
+// a method that may change `$this` and does not leaves it as it came, and owes nothing for it
+struct Still
+{
+    public int32 $x = 1;
+
+    law kept() => $this->x <= 100;
+
+    constructor() { }
+
+    function read() : int32 { return $this->x; }
+}
+
+function of(const Still& $s) : int32 { return $s->x; }
+law of::bounded(const Still& $s) => of($s) <= 100;

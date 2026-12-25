@@ -1,0 +1,52 @@
+// empty before the loop and filled in it: the second round would find a value that nothing ends
+struct S { public string $s; public string $t; }
+
+function eat<T>(T $v) : int32 { return 1; }
+function more() : bool { return false; }
+
+function whole() : void
+{
+    S $x = S("a", "b");
+    echo eat(mv $x);
+
+    while (more()) {
+        $x = S("c", "d");
+    }
+}
+
+function a_part() : void
+{
+    S $x = S("a", "b");
+    echo eat(mv $x->s);
+
+    for (int32 $i = 0; $i < 3; $i++) {
+        if ($i == 1) {
+            $x->s = "c";
+            continue;
+        }
+
+        $x->s = "d";
+    }
+}
+
+function on_one_way_out() : void
+{
+    S $x = S("a", "b");
+    echo eat(mv $x);
+
+    while (more()) {
+        if (more()) {
+            $x = S("c", "d");
+            break;
+        }
+    }
+}
+
+function in_the_condition() : void
+{
+    S $x = S("a", "b");
+
+    while (eat(mv $x) == 1) {
+        echo 1;
+    }
+}

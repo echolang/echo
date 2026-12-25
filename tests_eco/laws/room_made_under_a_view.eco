@@ -1,0 +1,13 @@
+// making room may move what a view names, so a reserve while one is read later is a write to it
+function reserved() : uint8
+{
+    string $s;
+    $s->push(97);
+    string::view $v = $s->view();
+    $s->reserve(4096);
+    return $v->byte(0);
+}
+
+law reserved::first() => reserved() == 97;
+
+echo reserved();

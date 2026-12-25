@@ -1,0 +1,49 @@
+// a proof naming a generic law at a type of the program applies the generic law read at that type
+function pick<T: contract::comparable<T>>(T $a, T $b) : T
+{
+    if ($a < $b) {
+        return $b;
+    }
+
+    return $a;
+}
+
+law pick::not_below<T: contract::comparable<T>>(T $a, T $b) => !(pick($a, $b) < $a)
+{
+    if ($a < $b) {
+        if ($b < $a) {
+            contract::comparable::transitive($a, $b, $a);
+            contract::comparable::irreflexive($a);
+        }
+    }
+}
+
+struct Rope : contract::comparable<Rope>
+{
+    public int32 $n;
+}
+
+operator (const Rope& $a) < (const Rope& $b) : bool
+{
+    return $a->n < $b->n;
+}
+
+function longest(Rope $a, Rope $b) : Rope
+{
+    return pick($a, $b);
+}
+
+law longest::not_below(Rope $a, Rope $b) => !(longest($a, $b) < $a);
+
+function both(Rope $a, Rope $b) : bool
+{
+    return !(pick($a, $b) < $a) && !(pick($b, $a) < $b);
+}
+
+law both::hold(Rope $a, Rope $b) => both($a, $b)
+{
+    pick::not_below($a, $b);
+    pick::not_below($b, $a);
+}
+
+echo longest(Rope(2), Rope(5))->n;

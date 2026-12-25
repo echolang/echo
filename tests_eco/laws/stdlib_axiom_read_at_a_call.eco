@@ -1,0 +1,12 @@
+// an axiom of the standard library says what an intrinsic answers at some arguments, and the search
+// reads it at a call of that intrinsic the law reaches, as it reads a lemma: no proof has to name it
+
+law leading_zeros_of_zero() => bits::leading_zeros(0 as uint32) == 32;
+law leading_zeros_of_top(uint64 $x) where ($x >> 63) == 1 => bits::leading_zeros($x) == 0;
+law trailing_zeros_of_odd(uint32 $x) where ($x & 1) == 1 => bits::trailing_zeros($x) == 0;
+
+test scans
+{
+    assert(bits::leading_zeros(0 as uint32) == 32);
+    assert(bits::trailing_zeros(3 as uint32) == 0);
+}

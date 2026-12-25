@@ -3,14 +3,17 @@
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTConstFold.h"
 #include "AST/ASTEnumMap.h"
+#include "AST/ASTLaw.h"
 #include "AST/ASTMemberLookup.h"
 #include "AST/ASTOperatorSemantics.h"
+#include "AST/ASTPlaceExpr.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/LiteralValueNode.h"
 #include "AST/MatchExprNode.h"
 #include "AST/MemberAccessNode.h"
 #include "AST/OperatorNode.h"
+#include "AST/StaticPropertyExprNode.h"
 #include "AST/TemporaryBindExprNode.h"
 #include "AST/TypeCastNode.h"
 #include "AST/VarDeclNode.h"
@@ -20,6 +23,7 @@
 #include <fmt/core.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace
 {
@@ -32,8 +36,15 @@ Proof::term_id_t AST::LawTranslator::call(AST::FunctionCallExprNode &node, AST::
 {
     FunctionDeclNode *decl = node.decl;
 
+    // only the call `law::defined` asks of: what its arguments make stays read as ever
+    const bool answer_only = std::exchange(_answer_only, false);
+
     if (decl == nullptr) {
         refuse("a call that names no function", &node);
+    }
+
+    if (AST::builtin_kind_of(decl) == BuiltinKind::t_law_defined && node.arguments.size() == 1) {
+        return defined_of(node, env);
     }
 
     const ModelOperation operation = _models.operation_of(decl);
@@ -41,74 +52,71 @@ Proof::term_id_t AST::LawTranslator::call(AST::FunctionCallExprNode &node, AST::
     if (operation == ModelOperation::t_none) {
         refuse_unmodelled(*decl, &node);
     }
+    else {
+        refuse_unstable_operation(*decl, &node);
+    }
+
+    // over a law's carrier, a call reads the same for every type only where nothing else could be chosen
+    refuse_unstable_call(node, &node);
 
     // a container changed in place, where the expression is read whatever happens: a loop's condition
     if (model_operation_writes(operation)) {
-        if (_conditional > 0) {
-            refuse(fmt::format("'{}', which changes its container, where it may not run", decl->func_name()), &node);
-        }
-
         return effect(node, env);
     }
 
-    std::vector<term_id_t> args;
-
-    for (size_t i = 0; i < node.arguments.size(); i++) {
-        const term_id_t argument = value(node.arguments[i], env);
-        args.push_back(i < decl->args.size() && decl->args[i] != nullptr
-            ? arrive(argument, decl->args[i]->type(), &node)
-            : argument);
-    }
+    Arguments read_in = arguments_of(node, env);
+    std::vector<term_id_t> &args = read_in.values;
 
     if (operation != ModelOperation::t_none) {
-        return model_call(node, operation, args);
+        // an operation may answer without its container: a fixed array's count
+        const std::vector<term_id_t> evaluated = args;
+        return made_here(owing_all(evaluated, model_call(node, operation, args)), &node);
     }
 
     const ValueType returned = decl->get_return_type();
+
+    if (const std::optional<term_id_t> asked = carrier_query(*decl, &node)) {
+        return *asked;
+    }
+
+    if (AST::builtin_kind_of(decl) == BuiltinKind::t_law_fits && args.size() == 1) {
+        return fits_in_memory(args[0], &node);
+    }
 
     if (AST::builtin_kind_of(decl) == BuiltinKind::t_law_same
         && args.size() == 2 && _store->at(args[0]).sort == _store->at(args[1]).sort) {
         return _store->eq(args[0], args[1]);
     }
 
-    // a synthesized copy is the value it copies
-    if (decl->is_implicitly_generated && AST::is_copy_constructor(decl, returned) && args.size() == 1) {
+    const PassedOver passed = passed_over(*decl);
+
+    if (passed == PassedOver::t_copy && args.size() == 1) {
         return args[0];
     }
 
-    // the synthesized integer `value()` is the discriminant of each case. recognised
-    // rather than read: the body is `$this->__tag`, and a member of an enum is refused
-    if (decl->is_implicitly_generated && decl->has_receiver() && decl->func_name() == "value"
-        && args.size() == 1 && decl->args[0] != nullptr) {
-        ValueType owner_type = decl->args[0]->type();
+    // the integer `value()` is the discriminant of each case: its body is `$this->__tag`, and a member of
+    // an enum is refused
+    if (passed == PassedOver::t_discriminant && args.size() == 1) {
+        ComplexType *owner = AST::value_type_of(decl->args[0]->type()).get_complex_type();
 
-        if (owner_type.is_pointer()) {
-            owner_type = owner_type.pointee();
-        }
+        if (owner->enum_backing.has_value() && owner->enum_backing->is_integer_type()) {
+            const Proof::datatype_id_t datatype = datatype_of(owner, &node);
+            const Sort backing = sort_of(*owner->enum_backing, &node);
+            std::vector<term_id_t> arms;
 
-        if (owner_type.is_enum()) {
-            ComplexType *owner = owner_type.get_complex_type();
-
-            if (owner->enum_backing.has_value() && owner->enum_backing->is_integer_type()) {
-                const Proof::datatype_id_t datatype = datatype_of(owner, &node);
-                const Sort backing = sort_of(*owner->enum_backing, &node);
-                std::vector<term_id_t> arms;
-
-                for (const ComplexType::EnumCase &entry : owner->enum_cases()) {
-                    arms.push_back(_store->integer(static_cast<uint64_t>(entry.discriminant), backing));
-                }
-
-                if (arms.size() != _store->datatype(datatype).constructors.size()) {
-                    refuse(fmt::format("'{}', whose cases and constructors disagree", owner->name.value_or("<anonymous>")), &node);
-                }
-
-                return _store->match(args[0], std::move(arms), backing);
+            for (const ComplexType::EnumCase &entry : owner->enum_cases()) {
+                arms.push_back(_store->integer(static_cast<uint64_t>(entry.discriminant), backing));
             }
+
+            if (arms.size() != _store->datatype(datatype).constructors.size()) {
+                refuse(fmt::format("'{}', whose cases and constructors disagree", owner->name.value_or("<anonymous>")), &node);
+            }
+
+            return _store->match(args[0], std::move(arms), backing);
         }
     }
 
-    // a case constructor and the memberwise one build a value, recognised rather than read
-    if (decl->is_implicitly_generated && returned.is_enum() && decl->is_static_method()) {
+    if (passed == PassedOver::t_case) {
         const ComplexType *owner = returned.get_complex_type();
 
         if (const ComplexType::EnumCase *entry = owner->find_enum_case(decl->func_name())) {
@@ -123,7 +131,7 @@ Proof::term_id_t AST::LawTranslator::call(AST::FunctionCallExprNode &node, AST::
     }
 
     // a closed enum's `from` is the case whose discriminant it was given, or none. its body is a table
-    if (AST::enum_lut_of(decl).kind == EnumLutKind::t_closed_from && args.size() == 1 && returned.is_wrapped_optional()) {
+    if (passed == PassedOver::t_from && args.size() == 1 && returned.is_wrapped_optional()) {
         ComplexType *owner = returned.optional_payload().get_complex_type();
         const Proof::datatype_id_t optional = sort_of(returned, &node).datatype;
         const Proof::datatype_id_t datatype = datatype_of(owner, &node);
@@ -142,26 +150,11 @@ Proof::term_id_t AST::LawTranslator::call(AST::FunctionCallExprNode &node, AST::
             found = _store->ite(is_this, built, found);
         }
 
-        return found;
+        return owing_all(args, found);
     }
 
-    if (decl->is_implicitly_generated && decl->is_constructor() && returned.is_struct()) {
-        ComplexType *owner = returned.get_complex_type();
-        const Proof::datatype_id_t datatype = datatype_of(owner, &node);
-
-        std::vector<term_id_t> fields(owner->property_count(), Proof::k_no_term);
-
-        for (size_t i = 0; i < decl->args.size() && i < args.size(); i++) {
-            if (const auto *property = owner->find_property(decl->args[i]->name_full().substr(1))) {
-                fields[property->index] = args[i];
-            }
-        }
-
-        if (std::find(fields.begin(), fields.end(), Proof::k_no_term) != fields.end()) {
-            refuse(fmt::format("'{}', built with a field its constructor fills in", returned.get_type_desciption()), &node);
-        }
-
-        return _store->ctor(datatype, 0, std::move(fields));
+    if (passed == PassedOver::t_memberwise) {
+        return memberwise(*decl, args, &node);
     }
 
     const Proof::function_id_t id = function_of(decl, &node);
@@ -185,10 +178,42 @@ Proof::term_id_t AST::LawTranslator::call(AST::FunctionCallExprNode &node, AST::
         }
     }
 
-    const term_id_t applied = _store->app(id, std::move(args));
+    const term_id_t applied = made_here(_store->app(id, std::move(args)), &node);
 
     // what it writes through comes back beside its answer, into the places it was lent
-    return written_params(*decl).empty() ? applied : write_back(node, applied, env);
+    return _borrows.written_params(*decl).empty() || answer_only ? applied : write_back(node, applied, read_in.places, env);
+}
+
+Proof::term_id_t AST::LawTranslator::defined_of(AST::FunctionCallExprNode &node, AST::LawTranslator::Bindings &env)
+{
+    ExprNode *asked = node.arguments[0];
+    FunctionCallExprNode *inner = AST::law_defined_operand(node);
+
+    // asked of and never run: what it would write, it writes to a state of its own
+    Bindings asked_in = env;
+
+    // a carrier's answer its constraint says is answered only somewhere: the predicate for where
+    if (inner != nullptr && inner->decl != nullptr && inner->decl->answers_for_carrier) {
+        function_of(inner->decl, inner);
+
+        if (const auto domain = _domains.find(inner->decl); domain != _domains.end()) {
+            return _store->app(domain->second, arguments_of(*inner, asked_in).values);
+        }
+    }
+
+    // anywhere else it has a value exactly where it equals itself, a call read for what it makes
+    term_id_t made = Proof::k_no_term;
+
+    if (inner != nullptr) {
+        _answer_only = true;
+        made = call(*inner, asked_in);
+        _answer_only = false;
+    }
+    else {
+        made = value(asked, asked_in);
+    }
+
+    return _store->eq(made, made);
 }
 
 Proof::term_id_t AST::LawTranslator::match(AST::MatchExprNode &node, AST::LawTranslator::Bindings &env)
@@ -224,13 +249,22 @@ Proof::term_id_t AST::LawTranslator::match(AST::MatchExprNode &node, AST::LawTra
         std::vector<term_id_t> chosen(cases, _store->false_term());
         chosen[ordinal] = _store->true_term();
 
-        _path.push_back(_store->match(subject, std::move(chosen), Sort::boolean()));
-        _conditional++;
-        const term_id_t read = value(arm.value, inner);
-        _conditional--;
-        _path.pop_back();
+        const term_id_t is_case = _store->match(subject, std::move(chosen), Sort::boolean());
 
-        return read;
+        // an arm that stops the program is one the law has to show is never taken
+        ExprNode *written = AST::strip_implicit_casts(arm.value);
+        const std::optional<BuiltinKind> stops = written->get_node_type() == NodeType::n_expr_call
+            ? builtin_kind_of(static_cast<FunctionCallExprNode *>(written)->decl)
+            : std::nullopt;
+
+        if (stops.has_value() && builtin_never_returns(*stops)) {
+            _path.push_back(is_case);
+            const term_id_t stopped = stop(static_cast<FunctionCallExprNode &>(*written), inner, sort_of(node.result_type(), &node));
+            _path.pop_back();
+            return stopped;
+        }
+
+        return where_run(is_case, [&]() { return arrive(value(arm.value, inner), node.result_type(), &node); });
     };
 
     for (const MatchExprNode::Arm &arm : node.arms) {
@@ -359,6 +393,14 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
 
         case NodeType::n_type_cast: {
             auto &cast = static_cast<TypeCastNode &>(*expr);
+            const ValueType source = cast.expr->result_type();
+
+            // the same bytes under another type, which is no conversion of the value there
+            if (source.is_pointer() && cast.cast_to.is_pointer()
+                && ValueType::make_mutable(source.pointee()) != ValueType::make_mutable(cast.cast_to.pointee())) {
+                refuse(fmt::format("a '{}' read as a '{}'", source.get_type_desciption(), cast.cast_to.get_type_desciption()), expr);
+            }
+
             const term_id_t operand = value(cast.expr, env);
             const Sort from = _store->at(operand).sort;
             const Sort to = sort_of(cast.cast_to, expr);
@@ -408,35 +450,33 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
             // the right operand is read only where the left one did not already answer
             const bool skips = AST::binary_skips_rhs(kind);
 
-            if (skips) {
-                _path.push_back(kind == Token::Type::t_logical_and ? left : _store->negate(left));
-                _conditional++;
-            }
+            const auto rhs = [&]() { return value(binary.rhs, env); };
 
-            term_id_t right = value(binary.rhs, env);
-
-            if (skips) {
-                _conditional--;
-                _path.pop_back();
-            }
+            term_id_t right = skips
+                ? where_run(kind == Token::Type::t_logical_and ? left : _store->negate(left), rhs)
+                : rhs();
 
             const Sort sort = _store->at(left).sort;
             const std::string symbol = binary.op_node->token_literal.value();
             const Sort truth = Sort::boolean();
 
-            // a count is not a second value: codegen brings it to the shifted type, which keeps
-            // every count the condition below admits
+            // a count is not a second value: codegen brings it to the shifted type, and stops for a count
+            // out of range before it does
             const bool shifts = kind == Token::Type::t_op_shl || kind == Token::Type::t_op_shr;
 
             if (shifts && sort.is_int() && _store->at(right).sort.is_int()) {
                 const Op op = kind == Token::Type::t_op_shl ? Op::t_shl : Op::t_shr;
-                require_defined(op, left, right, expr);
+                const Sort count = _store->at(right).sort;
+                const term_id_t brought = count == sort ? right : _store->op(Op::t_cast, sort, { right });
+                const term_id_t shifted = _store->op(op, sort, { left, brought });
 
-                if (!(_store->at(right).sort == sort)) {
-                    right = _store->op(Op::t_cast, sort, { right });
+                // a wider one may lose the very bits that made it out of range
+                if (count.bits > sort.bits) {
+                    return guarded(shift_in_range(right, sort), shifted, expr, k_shift_too_far);
                 }
 
-                return _store->op(op, sort, { left, right });
+                require_defined(op, left, right, expr);
+                return made_here(shifted, expr);
             }
 
             if (!(sort == _store->at(right).sort)) {
@@ -471,7 +511,7 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
                 if (symbol == "/" || symbol == "%") {
                     const Op op = symbol == "/" ? Op::t_div : Op::t_rem;
                     require_defined(op, left, right, expr);
-                    return _store->op(op, sort, { left, right });
+                    return made_here(_store->op(op, sort, { left, right }), expr);
                 }
 
                 if (symbol == "<") { return _store->op(Op::t_lt, truth, { left, right }); }
@@ -500,30 +540,7 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
         case NodeType::n_expr_temp_bind: {
             auto &bind = static_cast<TemporaryBindExprNode &>(*expr);
 
-            Bindings inner = env;
-
-            for (VarDeclNode *temporary : bind.temporaries) {
-                if (temporary->init_expr == nullptr) {
-                    refuse("a temporary with no value", expr);
-                }
-
-                inner[temporary] = arrive(value(temporary->init_expr, inner), temporary->type(), expr);
-            }
-
-            // a collection built in place: the appends that fill a temporary
-            for (const NodeReference &statement : bind.statements) {
-                FunctionCallExprNode *changes = statement.is_expression_node()
-                    ? effect_call(static_cast<ExprNode *>(statement.node()))
-                    : nullptr;
-
-                if (changes == nullptr) {
-                    refuse("a collection built in place by something other than appending to it", expr);
-                }
-
-                effect(*changes, inner);
-            }
-
-            return value(bind.body, inner);
+            return with_temporaries(bind, env, [&]() { return value(bind.body, env); });
         }
 
         case NodeType::n_literal_float:
@@ -572,7 +589,7 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
             refuse("a function used as a value", expr);
 
         case NodeType::n_expr_static_property:
-            refuse("a static property, which is shared state", expr);
+            return constant_static(static_cast<StaticPropertyExprNode &>(*expr));
 
         case NodeType::n_null: {
             const Sort sort = sort_of(expr->result_type(), expr);
@@ -591,11 +608,8 @@ Proof::term_id_t AST::LawTranslator::value(AST::ExprNode *expr, AST::LawTranslat
             const ValueType result = coalesce.result_type();
             const term_id_t present = result.is_wrapped_optional() ? subject : _store->proj(subject, 1, 0);
 
-            _path.push_back(_store->match(subject, { _store->true_term(), _store->false_term() }, Sort::boolean()));
-            _conditional++;
-            const term_id_t absent = arrive(value(coalesce.rhs, env), result, expr);
-            _conditional--;
-            _path.pop_back();
+            const term_id_t is_absent = _store->match(subject, { _store->true_term(), _store->false_term() }, Sort::boolean());
+            const term_id_t absent = where_run(is_absent, [&]() { return arrive(value(coalesce.rhs, env), result, expr); });
 
             return _store->match(subject, { absent, arrive(present, result, expr) }, sort_of(result, expr));
         }

@@ -1,0 +1,35 @@
+// one step of `summed` over a prefix of odd length: the premise names `summed` of the prefix, whose
+// own unfolding splits on whether it is one byte long, and the goal's unfolding never does. the search
+// reads a call a premise names a value of through the facts of the theory, so the premise unfolds to
+// the very call the goal holds
+
+// what summing each pair of bytes writes for `$s`, read from the last pair back; a byte left over
+// writes nothing
+law function summed(string::view $s) : string
+{
+    if ($s->size < 2) {
+        return '';
+    }
+
+    if ($s->size % 2 == 1) {
+        return summed($s->sub(0, $s->size - 1));
+    }
+
+    $out = summed($s->sub(0, $s->size - 2));
+    $out->push($s->byte($s->size - 2) + $s->byte($s->size - 1));
+    return $out;
+}
+
+function pushed(string $s, uint8 $b) : string
+{
+    $s->push($b);
+    return $s;
+}
+
+law summed::odd_step(string $raw, usize $i, uint8 $held, string $out)
+    where $i < $raw->size(), $i % 2 == 1, $held == $raw->byte($i - 1), $out == summed($raw->sub(0, $i))
+    => pushed($out, $held + $raw->byte($i)) == summed($raw->sub(0, $i + 1));
+
+law summed::even_step(string $raw, usize $i, string $out)
+    where $i < $raw->size(), $i % 2 == 0, $out == summed($raw->sub(0, $i))
+    => $out == summed($raw->sub(0, $i + 1));

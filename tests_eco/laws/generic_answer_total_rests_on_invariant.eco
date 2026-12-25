@@ -1,0 +1,43 @@
+// the law owed that an answer has a value is read under the type's invariant, which a producer breaks:
+// the generic law resting on it is not proven
+interface Sized<S>
+{
+    const function width() : int32;
+}
+
+struct Bad : Sized<Bad>
+{
+    private int32 $z;
+
+    law positive() => $this->z > 0;
+
+    constructor()
+    {
+        $this->z = 1;
+    }
+
+    function spoil() : void
+    {
+        $this->z = 0;
+    }
+
+    public const function width() : int32
+    {
+        if ($this->z <= 0) {
+            die('no width');
+        }
+
+        return 1;
+    }
+}
+
+function w<T: Sized<T>>(const T& $x) : int32
+{
+    return $x->width();
+}
+
+law w::returns<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+
+Bad $b = Bad();
+$b->spoil();
+echo w<Bad>($b);

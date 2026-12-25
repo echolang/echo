@@ -1,0 +1,55 @@
+// a closed enum with no case at 0 has no value for zero-filled storage to hold, so a declaration with
+// no initializer is an unassigned slot and reading it is refused, wherever the slot sits
+
+enum Two : int32
+{
+    case one = 1;
+    case two = 2;
+}
+
+struct Holder
+{
+    public Two $t;
+    public int32 $n;
+}
+
+enum Message
+{
+    indirect case text(int32 $a, int32 $b);
+    case empty;
+}
+
+function code(const Two& $t) : int32
+{
+    return $t->value();
+}
+
+function zero<T>() : T
+{
+    T $x;
+    return $x;
+}
+
+function branch(bool $b) : int32
+{
+    Two $t;
+    if ($b) {
+        $t = .one;
+    }
+    return code($t);
+}
+
+Two $a;
+echo code($a);
+Two[4] $b;
+echo code($b[1]);
+fixed_array<Two, 4> $c;
+echo code($c[1]);
+Holder $d;
+echo code($d->t);
+Message $e;
+echo match ($e) {
+    .text($x, $y) => $x,
+    .empty => 0,
+};
+echo code(zero<Two>());

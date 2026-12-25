@@ -1,0 +1,37 @@
+// a function that counts down is unfolded where the linear rule decides its base case: `triangle($n +
+// 1)` is `triangle($n) + $n + 1` once `$n + 1` is not 0, so a sum's loop keeps `$s == triangle($i)`
+
+function triangle(uint32 $n) : uint32
+{
+    if ($n == 0) {
+        return 0;
+    }
+
+    return triangle($n - 1) + $n;
+}
+
+law triangle::step(uint32 $n) where $n < 0xffffffff => triangle($n + 1) == triangle($n) + $n + 1;
+
+function summed_to(uint32 $n) : uint32
+{
+    uint32 $i = 0;
+    uint32 $s = 0;
+
+    while ($i < $n) {
+        law::invariant($i <= $n);
+        law::invariant($s == triangle($i));
+        $i = $i + 1;
+        $s = $s + $i;
+    }
+
+    return $s;
+}
+
+law summed_to::is_the_triangle(uint32 $n) => summed_to($n) == triangle($n);
+
+test sums_at_run_time
+{
+    assert(summed_to(0) == 0);
+    assert(summed_to(4) == 10);
+    assert(triangle(5) == 15);
+}

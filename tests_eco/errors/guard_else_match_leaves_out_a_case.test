@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] guard_else_match_leaves_out_a_case.eco:17:9
+
+  this 'match' does not cover every case of 'Kind' - one is left out. Name plain, or add an 'else' arm.
+
+  16 |     int32 $v = guard pick($yes, 7) else {
+  17 |         match ($k) {
+     :         ^^^^^
+  18 |             .named($name) => { return $name->size() as int32; },
+
+1 error, nothing was compiled.

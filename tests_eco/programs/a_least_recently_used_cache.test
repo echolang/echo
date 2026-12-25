@@ -1,0 +1,7 @@
+flags: --track-allocations
+
+--- OUT --->
+hit a
+evict b
+a=1 c=3
+live 0

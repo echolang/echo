@@ -1,0 +1,14 @@
+// a discriminant and a number as wide as the unsigned word, beside payloads that own something
+enum Wide : uint64 { case low = 1; case high = 18446744073709551615; }
+struct Held { public Wide $w; public string $s; public uint64 $n; }
+
+function pick(Held $h) : string
+{
+    if ($h->n == 18446744073709551615) { return mv $h->s; }
+    return match ($h->w) { .low => "low", .high => $h->s };
+}
+
+echo pick(Held(.high, str::from(1), 18446744073709551615));
+echo pick(Held(.high, str::from(2), 9223372036854775808));
+echo pick(Held(.low, str::from(3), 0));
+echo mem::live_allocations();

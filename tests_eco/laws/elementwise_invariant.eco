@@ -1,0 +1,37 @@
+// a property of every byte, written as a function that reads its argument from the last byte back: a
+// loop that has read the first `$i` bytes has read `$s->sub(0, $i)`, and one round more is the function
+// unfolded once, since `sub(0, $i + 1)` is `sub(0, $i)` and the byte at `$i`
+
+// whether every byte of `$s` is a space
+law function spaces(string::view $s) : bool
+{
+    if ($s->size == 0) {
+        return true;
+    }
+
+    return $s->byte($s->size - 1) == 32 && spaces($s->sub(0, $s->size - 1));
+}
+
+// every byte read, whatever the first one that is not a space: the bits where a byte differs from a
+// space stay in `$seen`
+function blank(const string& $s) : bool
+{
+    uint8 $seen = 0;
+
+    for (usize $i = 0; $i < $s->size(); $i = $i + 1) {
+        law::invariant($i <= $s->size() && ($seen == 0) == spaces($s->sub(0, $i)));
+        $seen = $seen | ($s->byte($i) ^ 32);
+    }
+
+    return $seen == 0;
+}
+
+law blank::every_byte(string $s) => blank($s) == spaces($s->view());
+
+test reads_every_byte
+{
+    assert(blank('   '));
+    assert(blank(''));
+    assert(!blank('  x '));
+    assert(!blank('x  '));
+}

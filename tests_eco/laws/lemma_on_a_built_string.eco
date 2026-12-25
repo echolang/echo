@@ -1,0 +1,32 @@
+// a loop's lemma assumes what every sequence it is handed satisfies, `fits` and shorter than half the
+// address space. a string another loop built is one: that loop's lemma says it still fits where it ends,
+// since `push` keeps `fits`, so the lemma of the loop reading it applies at the call
+
+function filled(uint8 $fill, usize $n) : string
+{
+    string $out = '';
+
+    for (usize $i = 0; $i < $n; $i = $i + 1) {
+        law::invariant($i <= $n && $out->size() == $i);
+        $out->push($fill);
+    }
+
+    return $out;
+}
+
+function spaces(const string& $s) : usize
+{
+    usize $c = 0;
+
+    for (usize $i = 0; $i < $s->size(); $i = $i + 1) {
+        law::invariant($i <= $s->size() && $c <= $i);
+
+        if ($s->byte($i) == 32) {
+            $c = $c + 1;
+        }
+    }
+
+    return $c;
+}
+
+law spaces::within(uint8 $fill, usize $n) where $n < 0x4000000000000000 => spaces(filled($fill, $n)) <= $n;

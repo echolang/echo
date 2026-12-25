@@ -1,0 +1,30 @@
+// a value holding a view of its own string, lent to a method that writes the string: the view reads
+// what the method wrote, which a law would read as the bytes it named
+struct Self
+{
+    public string $s;
+    public string::view $v;
+
+    function poke() : uint8
+    {
+        $this->s->clear();
+        $this->s->push(120);
+        $this->s->push(121);
+        return $this->v->byte(0);
+    }
+}
+
+function go() : uint8
+{
+    string $e = 'z';
+    Self $x = Self($e, $e->view());
+    $x->s->clear();
+    $x->s->push(97);
+    $x->s->push(98);
+    $x->v = $x->s->view();
+    return $x->poke();
+}
+
+law go::first() => go() == 97;
+
+law Self::poke::first(Self $x) where $x->v->count() > 0 => $x->poke() == $x->v->byte(0);

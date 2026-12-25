@@ -1,0 +1,42 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_closure_ends_with_what_it_captured.eco::kept_first
+unproven  main/a_closure_ends_with_what_it_captured.eco::Kept::constructor::positive
+unproven  main/a_closure_ends_with_what_it_captured.eco::Kept::set::positive
+unproven  main/a_closure_ends_with_what_it_captured.eco::Kept::$zero::positive
+0 laws proven, 4 not proven
+[error] LawBorrowKeptPastMove  a_closure_ends_with_what_it_captured.eco:6:9
+
+  The invariant 'positive' of 'Kept' holds while only its own members write what it stores, and this program still uses '$e' naming storage after that storage changed hands.
+
+  5 | 
+  6 |     law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+    :         ^^^^^^^^^^^^
+  7 | 
+
+  44 | int32& $e = $f();
+  45 | $f = lender(4);
+     :    - moved or given back here
+  46 | 
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_closure_ends_with_what_it_captured.eco:32:5
+
+  The law 'kept_first' holds where its 'Kept' keeps the invariant 'positive', and this program still uses '$e' naming storage after that storage changed hands.
+
+  31 | 
+  32 | law kept_first(Kept $k) => $k->first() > 0;
+     :     ^^^^^^^^^^
+  33 | 
+
+  44 | int32& $e = $f();
+  45 | $f = lender(4);
+     :    - moved or given back here
+  46 | 
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+2 errors, nothing was compiled.

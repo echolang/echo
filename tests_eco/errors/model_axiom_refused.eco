@@ -1,0 +1,43 @@
+// what an axiom may say a law reads a type as
+#[echoc::core: law_cursor]
+interface cursor<T>
+{
+    function advance() : bool;
+}
+
+interface other
+{
+    function advance() : bool;
+}
+
+struct walk<T>
+{
+    int32 $at;
+
+    function advance() : bool
+    {
+        return false;
+    }
+}
+
+class shared
+{
+    function advance() : bool
+    {
+        return false;
+    }
+}
+
+struct holder
+{
+    axiom walk<T> : cursor<T>;
+}
+
+axiom missing : cursor<int32>;
+axiom shared : cursor<int32>;
+axiom walk : cursor<int32>;
+axiom walk<U> : cursor<U>;
+axiom walk<T> : other;
+unsafe axiom walk<T> : cursor<T>;
+public axiom walk<T> : cursor<T>;
+axiom walk<T> : cursor<T>;

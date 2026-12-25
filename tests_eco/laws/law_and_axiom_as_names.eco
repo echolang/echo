@@ -1,0 +1,19 @@
+// both words open a declaration at its head and are names everywhere else
+struct axiom
+{
+    int32 $law;
+}
+
+struct law
+{
+    int32 $axiom;
+}
+
+namespace axiom_names;
+
+function sum(axiom $a, law $l) : int32
+{
+    return $a->law + $l->axiom;
+}
+
+law sum::commutes(int32 $a, int32 $b) => sum(axiom($a), law($b)) == sum(axiom($b), law($a));

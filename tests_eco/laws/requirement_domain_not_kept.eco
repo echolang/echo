@@ -1,0 +1,42 @@
+// a type stopping inside the stated domain fails its domain law, and no law about every type is read at it
+interface Stepper<S>
+{
+    function step(usize $n) : void;
+    const function width() : usize;
+
+    law same_width(const S& $s, const S& $t) => $s->width() == $t->width();
+    law steps(S $s, usize $n) where $n > 0 => law::defined($s->step($n));
+}
+
+function stepped<C: Stepper<C>>(C $s) : usize
+{
+    $s->step(1);
+    return $s->width();
+}
+
+law stepped::width<C: Stepper<C>>(C $s) => stepped($s) == $s->width();
+
+// stops on a step of one, which the domain covers
+struct Lopsided : Stepper<Lopsided>
+{
+    public uint8 $x;
+
+    public function step(usize $n) : void
+    {
+        $this->x = $this->x + ((10 / ($n - 1)) as uint8);
+    }
+
+    public const function width() : usize
+    {
+        return 2;
+    }
+}
+
+function once(uint8 $x) : usize
+{
+    return stepped(Lopsided($x));
+}
+
+law once::width(uint8 $x) => once($x) == 2;
+
+echo once(5);

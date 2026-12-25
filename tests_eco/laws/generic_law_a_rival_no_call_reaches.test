@@ -1,0 +1,20 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/generic_law_a_rival_no_call_reaches.eco::Foo::irreflexive
+proven  main/generic_law_a_rival_no_call_reaches.eco::Foo::transitive
+unprovable  main/generic_law_a_rival_no_call_reaches.eco::less::irreflexive
+2 laws proven, 1 not proven
+[error] LawGenericTypeOutside  generic_law_a_rival_no_call_reaches.eco:17:5
+
+  The law 'less::irreflexive' is about every type its parameters stand for, and 'Foo' conforms but is not one it speaks for: another 'operator <' over it is declared beside the one answering its interface, which a call in generic code may choose instead.
+
+  16 | 
+  17 | law less::irreflexive<T: contract::comparable<T>>(T $a) => !less<T>($a, $a);
+     :     ^^^^
+  18 | 
+
+  help: a law about every type reads each as a value whose answers are functions of their arguments: a class, a struct holding a handle, and an answer that writes shared state are none
+
+1 error, nothing was compiled.

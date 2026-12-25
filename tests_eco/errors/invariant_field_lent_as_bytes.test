@@ -1,0 +1,49 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InvariantFieldWrite  invariant_field_lent_as_bytes.eco:23:14
+
+  'raw' answers a mutable 'ptr<uint8>' from 'Clock', whose invariant 'in_a_day' every value keeps: a caller could write a field through it. Answer a 'const' address, or a copy.
+
+  22 | 
+  23 |     function raw() : ptr<uint8>
+     :              ^^^
+  24 |     {
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  invariant_field_lent_as_bytes.eco:28:14
+
+  'held' answers a 'Bytes', which can hold a mutable way to a 'uint8' from 'Clock', whose invariant 'in_a_day' every value keeps: a caller could write a field through it. Answer one that only reads, or a copy.
+
+  27 | 
+  28 |     function held() : Bytes
+     :              ^^^^
+  29 |     {
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] UnsafePointerCast  invariant_field_lent_as_bytes.eco:47:21
+
+  cannot read a 'Clock&' as a 'ptr<uint8>' outside an 'unsafe' block. A 'Clock' says more than its bytes, and a write through it, or beside it, could make that false.
+
+  46 | Clock $c = Clock(5);
+  47 | ptr<uint8> $whole = ptr<uint8>(&$c);
+     :                     ^^^
+  48 | ptr<uint8> $field = ptr<uint8>(&$c->minutes);
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] InvariantFieldWrite  invariant_field_lent_as_bytes.eco:48:12
+
+  'minutes' is a field of 'Clock', whose invariant 'in_a_day' every value keeps: only its own constructors and methods write a field, through '$this'.
+
+  47 | ptr<uint8> $whole = ptr<uint8>(&$c);
+  48 | ptr<uint8> $field = ptr<uint8>(&$c->minutes);
+     :            ^^^^^^
+  49 | Bytes $held = $c->held();
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+4 errors, nothing was compiled.

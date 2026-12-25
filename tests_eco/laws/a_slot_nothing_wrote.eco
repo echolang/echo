@@ -1,0 +1,26 @@
+// a constructor is what makes a Percent positive, and a slot handed out before anything wrote it was made
+// by none
+struct Percent
+{
+    private int32 $n;
+
+    constructor(int32 $n)
+    {
+        $this->n = 1;
+
+        if ($n > 0) {
+            $this->n = $n;
+        }
+    }
+
+    law positive() => $this->n > 0;
+
+    const function get() : int32 { return $this->n; }
+}
+
+array<Percent> $all = arr::room<Percent>(4);
+echo $all->slot()->get();
+$all->commit(1);
+echo $all[0]->get();
+echo mem::bit_cast<Percent, int32>(0)->get();
+Percent& $more = &$all[];

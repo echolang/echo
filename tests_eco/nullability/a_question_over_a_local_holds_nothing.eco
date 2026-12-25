@@ -1,0 +1,7 @@
+// nobody in the brackets can write a parameter, so only what lies in an object is held, and only where something runs
+class Log { public int32 $n = 0; function put(const string& $s) : void { $this->n++; echo $s; } }
+class App { public string $name; public Log? $log = null; function title() : string { return "{$this->name}!"; } }
+function lent(Log? $log, App $a) : void { $log?->put($a->title()); }
+function field(App $a) : void { $a->log?->put($a->title()); }
+function quiet(App $a) : void { $a->log?->put($a->name); }
+lent(null, App('a')); field(App('a')); quiet(App('a')); $k = App('b', Log()); field($k); echo mem::live_allocations() - mem::live_allocations();

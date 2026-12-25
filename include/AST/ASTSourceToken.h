@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AST/ASTDeclarationOrigin.h"
 #include "Token.h"
 
 #include <cstdint>
@@ -19,6 +20,13 @@ namespace AST
     const TokenReference *source_token_of(const Node &node);
 
     const TokenReference &location_of_expression(ExprNode *expr);
+
+    // **did an author write this node, and where.** unknown for what the compiler minted. never asked of the body
+    // around it: a default, an initializer and a payload's default are written, and stand in bodies nobody wrote
+    DeclarationOrigin written_origin_of(const Node &node);
+
+    // the same of one token
+    DeclarationOrigin written_origin_of(const TokenReference &token);
 
     // **path relative to the module directory.** coverage, abort, and here() share this so they cannot drift
     std::string source_file_of(const File &file);

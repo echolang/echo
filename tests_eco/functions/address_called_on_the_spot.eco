@@ -1,0 +1,54 @@
+// `&f(...)` calls `f` right there, whatever it takes and answers: no C function pointer is meant or made
+struct H { public string $s; }
+struct Wide { public int64 $a; public int64 $b; public int64 $c; public int64 $d; }
+class C { public int32 $n; destructor() { echo 'end'; } }
+interface I { function v() : int32; }
+class K : I { public int32 $n; function v() : int32 { return $this->n; } }
+struct At { public int32 $v; static function of(At& $a) : int32& { return &$a->v; } }
+
+function first(array<int32>& $l) : int32& { return &$l[0]; }
+function h(string $s) : H { return H($s); }
+function wide(Wide $w) : Wide { return $w; }
+function same(C $c) : C { return $c; }
+function some(int32 $a) : int32? { return $a; }
+function behind(int32 $n) : I { return K($n); }
+function window(array<int32>& $l) : slice<int32> { return $l->sub(); }
+function length(const string& $s) : usize { return $s->count(); }
+function run(function<int32(int32)> $f) : int32 { return $f(3); }
+function next(int32 $a) : int32 { return $a + 1; }
+function taken(mv array<int32> $l) : usize { return $l->count(); }
+function inside<T>(T $z) : int32 { $l = [1, 2]; int32& $r = &first($l); $r = 5; return $l[0]; }
+
+$l = [1, 2];
+int32& $r = &first($l);
+$r = 5;
+echo $l[0];
+
+// without a borrow to seat, it is read like any borrow a call answers
+$copy = &first($l);
+$copy = 9;
+echo $l[0];
+echo &first($l) + 1;
+
+$a = At(1);
+int32& $v = &At::of($a);
+$v = 7;
+echo $a->v;
+
+echo &h('aa')->s;
+$made = &h('bb');
+echo $made->s;
+echo &wide(Wide(1, 2, 3, 4))->d;
+echo &some(3) ?? 9;
+echo &behind(6)->v();
+echo &window($l)[1];
+echo &length('four');
+echo &run(&next);
+echo &taken([1, 2, 3]);
+echo inside(1);
+
+$c = C(8);
+$d = &same($c);
+echo $d->n;
+echo &same(C(2))->n;
+echo 'last';

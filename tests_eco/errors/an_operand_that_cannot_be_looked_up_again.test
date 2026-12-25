@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] LostOperand  an_operand_that_cannot_be_looked_up_again.eco:30:8
+
+  what stands behind this runs code that may move or end what it names, and it cannot be looked up again. put what runs into a variable ahead of the statement
+
+  29 | Which $w = .picked;
+  30 | rename(match ($w) { .first => $t->rows[0], .picked => $t->rows[$t->at as usize], }, grow($t));
+     :        ^^^^^
+  31 | 
+
+1 error, nothing was compiled.

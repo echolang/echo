@@ -1,0 +1,6 @@
+mode: prove
+
+--- OUT --->
+waived  main/a_law_names_the_type_it_leaves_out.eco::Nat::either_way  (it needs an induction on both values)
+proven  main/a_law_names_the_type_it_leaves_out.eco::both::either_way  (not of Nat, which waives 'either_way'; no type here is shown to keep what it assumes)
+1 law proven, 1 waived

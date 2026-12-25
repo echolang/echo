@@ -24,14 +24,17 @@ namespace Compiler::LLVM
 unsigned ErasureCodegen::require_property(const char *name)
 {
     const AST::ComplexType::Property *prop = _ctx.core_types().property(
-        AST::CoreTypeKind::t_erased, name);
+        AST::CoreTypeKind::t_erased,
+        name
+    );
 
     if (prop == nullptr) {
         throw _ctx.error(fmt::format(
             "'{}' has no property '${}' {}",
             _ctx.core_types().spelling(AST::CoreTypeKind::t_erased),
             name,
-            _ctx.function_context()));
+            _ctx.function_context()
+        ));
     }
 
     return static_cast<unsigned>(prop->index);
@@ -49,11 +52,12 @@ unsigned ErasureCodegen::release_index()
 
 llvm::Value *ErasureCodegen::load_erased(AST::FunctionCallExprNode &node)
 {
-    node.arguments[0]->accept(*_ctx.visitor);
-    llvm::Value *addr = _ctx.pop_scalar();
+    llvm::Value *addr = _ctx.gen_scalar(*node.arguments[0]);
     const AST::ValueType argument_type = node.arguments[0]->result_type();
     llvm::Type *erased_type = _ctx.types->get_llvm_type(
-        AST::value_type_of(argument_type), *_ctx.current_cmp_unit);
+        AST::value_type_of(argument_type),
+        *_ctx.current_cmp_unit
+    );
 
     if (argument_type.is_pointer()) {
         return _ctx.builder->CreateLoad(erased_type, addr, "erased");
@@ -70,12 +74,12 @@ void ErasureCodegen::gen_from(AST::FunctionCallExprNode &node)
         throw _ctx.error(fmt::format(
             "'{}::from' expects a class handle {}",
             _ctx.core_types().spelling(AST::CoreTypeKind::t_erased),
-            _ctx.function_context()));
+            _ctx.function_context()
+        ));
     }
 
     const AST::ValueType class_type = AST::ValueType::make_mutable(decl->instantiation_args[0]);
-    node.arguments[0]->accept(*_ctx.visitor);
-    llvm::Value *handle = _ctx.pop_scalar();
+    llvm::Value *handle = _ctx.gen_scalar(*node.arguments[0]);
 
     const AST::ValueType argument_type = node.arguments[0]->result_type();
     if (argument_type.is_pointer()) {

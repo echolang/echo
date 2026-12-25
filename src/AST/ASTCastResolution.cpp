@@ -5,10 +5,12 @@
 #include "AST/ASTCollector.h"
 #include "AST/ASTRegion.h"
 #include "AST/ASTIssue.h"
+#include "AST/ASTLiteralTyping.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTSourceToken.h"
 #include "AST/FunctionDeclNode.h"
+#include "AST/LiteralValueNode.h"
 #include "AST/TypeCastNode.h"
 #include "AST/TypeNode.h"
 
@@ -49,7 +51,10 @@ namespace AST
         if (lookup.result == CastLookup::Result::t_pending) {
             // the operand is often an unresolved call, and that call already has a diagnostic of
             // its own. two reports of one failure is worse than one; keep the call's
-            if (_finalizing && !_collector.has_critical_issues()) {
+            if (_finalizing && _collector.has_critical_issues()) {
+                node.plan_decided = true;
+            }
+            else if (_finalizing) {
                 // a written `as Nope` is TypeChecker's Unknown type; this sentence would
                 // blame the conversion for a name that never resolved
                 if (node.written_to != nullptr
@@ -61,7 +66,8 @@ namespace AST
                 refuse(
                     node,
                     location_of_expression(&node),
-                    "this 'as' never got a type, so there is nothing to convert from");
+                    "this 'as' never got a type, so there is nothing to convert from"
+                );
             }
 
             return &node;
@@ -83,7 +89,12 @@ namespace AST
 
             _changed = true;
             return emit_declared_conversion(
-                _current_module->nodes, operand, lookup.plan.decl, destination, at);
+                _current_module->nodes,
+                operand,
+                lookup.plan.decl,
+                destination,
+                at
+            );
         }
 
         // identity of a place is the place. keeping the TypeCastNode loaded `$x as int32&`
@@ -93,6 +104,13 @@ namespace AST
             node.expr = nullptr;
             forget(node);
             _changed = true;
+
+            // `300 as int32` chose the type the literal has by default, so nothing around it chooses another
+            if (is_untyped_literal(operand)) {
+                auto &literal = static_cast<LiteralPrimitiveExprNode &>(*operand);
+                literal.expected_primitive_type = literal.default_primitive_type;
+            }
+
             return operand;
         }
 

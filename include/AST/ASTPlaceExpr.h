@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace AST
@@ -359,6 +360,14 @@ namespace AST
         return type.has_value() && type->has_property_layout();
     }
 
+    // **does a `T[N]` index's base need storage minted for it?** an element is a GEP, and a call's array has
+    // no address to step from
+    inline bool inline_array_base_needs_storage(const ExprNode &operand)
+    {
+        const std::optional<ValueType> type = storageless_operand_type(operand);
+        return type.has_value() && type->is_inline_array() && !is_undetermined_type(*type);
+    }
+
     // true when the expression can stand on the left of an assignment. every place can, plus one
     // shape that is not a place: `E:$` names the pointer slot itself, and writing to it re-seats
     // the pointer (`$p:$ = &$b`). an address (`$p:$:$`, which collapses to `&$p`) has nothing to
@@ -379,6 +388,12 @@ namespace AST
     // AST::place_outlives_statement is the "does this storage already live?" twin, and the two
     // share the spine walk. a new place kind that updates one and not the other fails silently
     VarDeclNode *place_root_of(ExprNode *expr);
+
+    // **the address held inside a value that this place goes through, or null.** `$w->s->a` where `s` is a
+    // `S&` is storage of whatever `$w` was made over and none of `$w`'s. the borrow nearest the storage;
+    // `written_through` says the place is itself an address being written through, as a lent argument is.
+    // a borrow local is no value's field and answers null
+    ExprNode *held_address_in(ExprNode *place, bool written_through = false);
 
     // the local a member chain addresses, plus the property names from the root outward.
     // `$this->a->b` answers `$this` and `["a", "b"]`. null when the place is not a plain
@@ -405,6 +420,9 @@ namespace AST
 
     std::string place_spelling(const VarDeclNode *root, const MemberPath &path);
 
+    // a method's borrowed `$this`, null in a destructor, a requirement and any other function
+    const VarDeclNode *method_this_of(const FunctionDeclNode *fn);
+
     // empty when this path may be moved. a whole variable (empty path) is not this
     // question. `method_this` is the enclosing method's `$this`, or null
     std::optional<std::string> field_move_refusal(
@@ -418,6 +436,17 @@ namespace AST
     // `$el?->trace()` cannot disagree about whose continuation they are
     ChainBaseNode *chain_base_of(ExprNode *expr);
 
+    // what each `?->` marker stands for, kept by a walk that looks behind one: the marker has no edge back
+    typedef std::unordered_map<const ChainBaseNode *, ExprNode *> ChainBases;
+
+    // **the storage a written place is a part of, or is reached through, one step out.** empty where it ends:
+    // a local, a static, a value nobody else names, or an address a call answers. nothing for a shape it
+    // does not know, which a caller refuses
+    std::optional<std::vector<ExprNode *>> place_opened_on(ExprNode &place, const ChainBases &chains);
+
+    // is any storage this place is opened on one of these. yes where nothing says what it is
+    bool place_names_one_of(ExprNode &place, const std::vector<VarDeclNode *> &locals);
+
     // **does this place's storage outlive the statement it sits in?** the same spine
     // place_root_of walks (varref / member / index / deref / peel / addrof / chain_base), yes for a
     // local *and* for `n_expr_static_property`. a rewritten container index walks the
@@ -427,6 +456,9 @@ namespace AST
     // `$__src` and statement-form `T?` hoists `$__guardN`. seat_receiver_local borrows vs
     // copies on this answer
     bool place_outlives_statement(ExprNode *expr);
+
+    // is this place inside a value its own expression computed (`mk()->field`)? sees through a T& call
+    bool place_is_in_a_temporary(ExprNode *expr);
 
     // **would this return hand the caller an address that dies with the call?**
     // AddrOf of callee-frame value storage is yes. a T& local walks init_expr so

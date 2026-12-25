@@ -1,0 +1,21 @@
+flags: --track-allocations
+
+--- OUT --->
+[k a]
+3
+2
+ 
+[v 4]
+[k ann]
+4
+other, on the heap as well 1
+6
+5
+ 
+7
+8
+4
+7
+6
+7
+0

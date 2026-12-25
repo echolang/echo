@@ -41,6 +41,9 @@ private function realloc_bytes(ptr<uint8> $p, usize $bytes) : ptr<uint8>;
 #[echoc::builtin: free_bytes]
 private function free_bytes(ptr<uint8> $p) : void;
 
+// no block is larger and no container counts further
+internal const usize HALF_ADDRESS_SPACE = std::math::MAX_USIZE >> 1;
+
 /**
  * `die` for a stdlib check that has to stay inlinable. Never returns. The message is a literal, and it
  * lowers to one cold stop per message: the happy path is a compare and a branch. No location, since the
@@ -62,6 +65,15 @@ internal function out_of_memory() : void
 }
 
 /**
+ * Stops the program: a cursor that names no element was read. Never returns.
+ */
+#[inline]
+internal function cursor_names_nothing() : void
+{
+    cold_die('a cursor was read before advance() found an element');
+}
+
+/**
  * The three byte-level operations that move memory around without ever asking for any.
  *
  * Still bound straight to C, because there is nothing about them the compiler needs to know: they
@@ -78,8 +90,8 @@ internal function out_of_memory() : void
  * `int32` stands in for C's `int`; it agrees on every target currently supported.
  */
 private extern {
-    function memcpy as copy_bytes(ptr<uint8> $dst, ptr<uint8> $src, usize $bytes) : ptr<uint8>;
-    function memmove as move_bytes(ptr<uint8> $dst, ptr<uint8> $src, usize $bytes) : ptr<uint8>;
+    function memcpy as copy_bytes(ptr<uint8> $dst, ptr<const uint8> $src, usize $bytes) : ptr<uint8>;
+    function memmove as move_bytes(ptr<uint8> $dst, ptr<const uint8> $src, usize $bytes) : ptr<uint8>;
     function memset as set_bytes(ptr<uint8> $p, int32 $value, usize $bytes) : ptr<uint8>;
     function memcmp as compare_bytes_raw(ptr<const uint8> $a, ptr<const uint8> $b, usize $bytes) : int32;
     function memchr as find_byte_raw(ptr<const uint8> $p, int32 $byte, usize $bytes) : ptr<uint8>;
@@ -210,10 +222,11 @@ public function init<T>(T& $place, T $value) : void;
  */
 public function alloc<T>(usize $count) : ptr<T>
 {
-    // **the raw seam.** the allocator hands back bytes and this is what says they are `T`s - but it
-    // needs no `unsafe`, and that is the boundary working as intended: this produces a `ptr<T>`, and
-    // a raw pointer promises nothing. the word is owed by whoever turns one of these into a `T&`
-    return ptr<T>(unless_overflowed<T>(alloc_bytes(bytes_for<T>($count)), $count));
+    // **the raw seam.** the allocator hands back bytes and this is what says they are `T`s: reading
+    // bytes as another type is `unsafe`'s, and fresh bytes hold no value whose promise it could break
+    unsafe {
+        return ptr<T>(unless_overflowed<T>(alloc_bytes(bytes_for<T>($count)), $count));
+    }
 }
 
 /**
@@ -222,6 +235,9 @@ public function alloc<T>(usize $count) : ptr<T>
  * **A count whose bytes do not fit is an allocation that cannot succeed.** Multiplied as written it wraps
  * to a small one the caller then writes `$count` elements into. Asking for the largest usize instead makes
  * `alloc` and `realloc` answer `null` through the check every caller already makes.
+ *
+ * **No block holds half the address space or more**, whatever the allocator would answer, so no
+ * container's count reaches it: a law takes that of every sequence it is handed.
  */
 #[inline]
 private function bytes_for<T>(usize $count) : usize
@@ -229,7 +245,7 @@ private function bytes_for<T>(usize $count) : usize
     usize $bytes = $count * size<T>();
 
     if (overflows<T>($count)) {
-        $bytes = ~(0 as usize);
+        $bytes = std::math::MAX_USIZE;
     }
 
     return $bytes;
@@ -241,9 +257,13 @@ private function overflows<T>(usize $count) : bool
     const if (size<T>() == 0) {
         return false;
     } else {
-        return $count > ~(0 as usize) / size<T>();
+        return $count > HALF_ADDRESS_SPACE / size<T>();
     }
 }
+
+// for every `T`: the bytes of a count that fits, the largest usize for one that does not
+law bytes_for::exact<T>(usize $count) where !overflows<T>($count) => bytes_for<T>($count) == $count * size<T>();
+law bytes_for::saturates<T>(usize $count) where overflows<T>($count) => bytes_for<T>($count) == std::math::MAX_USIZE;
 
 /**
  * `$block`, or `null` when `$count` overflowed: **whatever the allocator answered**.
@@ -281,7 +301,9 @@ public function realloc<T>(ptr<T> $p, usize $count) : ptr<T>
     }
 
     // see `bytes_for`. a failed realloc leaves the block where it was
-    return ptr<T>(unless_overflowed<T>(realloc_bytes(ptr<uint8>($p:$), bytes_for<T>($count)), $count));
+    unsafe {
+        return ptr<T>(unless_overflowed<T>(realloc_bytes(ptr<uint8>($p:$), bytes_for<T>($count)), $count));
+    }
 }
 
 /**
@@ -289,15 +311,20 @@ public function realloc<T>(ptr<T> $p, usize $count) : ptr<T>
  */
 public function free<T>(ptr<T> $p) : void
 {
-    free_bytes(ptr<uint8>($p:$));
+    unsafe {
+        free_bytes(ptr<uint8>($p:$));
+    }
 }
 
 /**
  * Copies `$count` elements from `$src` to `$dst`. The two regions must not overlap.
  */
-public function copy<T>(ptr<T> $dst, ptr<T> $src, usize $count) : void
+public function copy<T>(ptr<T> $dst, ptr<const T> $src, usize $count) : void
 {
-    copy_bytes(ptr<uint8>($dst:$), ptr<uint8>($src:$), $count * size<T>());
+    // whole `T`s into `T` storage: every promise a `T` makes is kept by the value copied
+    unsafe {
+        copy_bytes(ptr<uint8>($dst:$), ptr<const uint8>($src:$), $count * size<T>());
+    }
 }
 
 /**
@@ -310,15 +337,21 @@ public function copy<T>(ptr<T> $dst, ptr<T> $src, usize $count) : void
  */
 public function move<T>(ptr<T> $dst, ptr<T> $src, usize $count) : void
 {
-    move_bytes(ptr<uint8>($dst:$), ptr<uint8>($src:$), $count * size<T>());
+    unsafe {
+        move_bytes(ptr<uint8>($dst:$), ptr<const uint8>($src:$), $count * size<T>());
+    }
 }
 
 /**
- * Fills `$count` elements with zero bytes.
+ * Fills `$count` elements with zero bytes. Only for a `T` any bytes are; `fill_bytes` over a
+ * `ptr<uint8>` cast in `unsafe` is the spelling for any other.
  */
-public function zero<T>(ptr<T> $p, usize $count) : void
+public function zero<T : plain>(ptr<T> $p, usize $count) : void
 {
-    set_bytes(ptr<uint8>($p:$), 0, $count * size<T>());
+    // zero bits are the value a declaration with no initializer holds, which a type's invariant owes
+    unsafe {
+        set_bytes(ptr<uint8>($p:$), 0, $count * size<T>());
+    }
 }
 
 /**
@@ -381,15 +414,13 @@ public function find_byte(ptr<const uint8> $p, uint8 $byte, usize $bytes) : usiz
  * the one the caller has to name - it is the only thing the call does not otherwise say.
  *
  * The two types must be the same size, which is asserted rather than refused at the declaration
- * because a layout query is not something `const if` can answer (see array.eco's `reserve`). Both
- * should be trivially copyable: a `To` built out of arbitrary bytes has whatever validity those bytes
- * give it, and for a type that owns something that is a second owner with no rule attached.
+ * because a layout query is not something `const if` can answer (see array.eco's `reserve`).
  *
- * **It needs no `unsafe` and could not, honestly, be written to.** Every address it forms is `&place`
- * over one of its own locals, every pointer it makes is raw, and it hands back a value - so there is
- * no step at which it asserts anything about somebody else's storage.
+ * **`To` is `plain`**: any bytes of its size are one, as they are of a number or a struct of them, so
+ * there is nothing to promise. An enum, a `bool`, an address or a handle is not, and `assume_bits` is the
+ * same cast where the caller promises that these bytes are one.
  */
-public function bit_cast<To, From>(From $value) : To
+public function bit_cast<To : plain, From>(From $value) : To
 {
     assert(size<From>() == size<To>(), "bit_cast needs two types of the same size");
 
@@ -397,7 +428,28 @@ public function bit_cast<To, From>(From $value) : To
     // be a defined value rather than whatever the frame held
     To $out;
 
-    copy_bytes(ptr<uint8>(&$out), ptr<uint8>(&$value), size<To>());
+    unsafe {
+        copy_bytes(ptr<uint8>(&$out), ptr<const uint8>(&$value), size<To>());
+    }
+
+    return $out;
+}
+
+/**
+ * The bits of `$value`, read as a `To` that not every byte pattern is. `bit_cast` for an address or an enum.
+ *
+ * The caller promises that they are a value of `To`: a case the enum has, an address that names a live `T`,
+ * the invariant the type keeps. A handle read this way is a second owner of its object with no claim on it.
+ */
+public unsafe function assume_bits<To, From>(From $value) : To
+{
+    assert(size<From>() == size<To>(), "assume_bits needs two types of the same size");
+
+    To $out;
+
+    unsafe {
+        copy_bytes(ptr<uint8>(&$out), ptr<const uint8>(&$value), size<To>());
+    }
 
     return $out;
 }

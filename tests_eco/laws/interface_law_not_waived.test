@@ -2,6 +2,11 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unprovable  main/interface_law_not_waived.eco::Named::irreflexive
+unprovable  main/interface_law_not_waived.eco::Named::transitive
+unprovable  main/interface_law_not_waived.eco::Box::irreflexive
+unprovable  main/interface_law_not_waived.eco::Box::transitive
+0 laws proven, 4 not proven
 [error] LawObligationUnchecked  interface_law_not_waived.eco:10:8
 
   'Named' cannot be checked against the law 'irreflexive' it inherits: the type 'Named', whose field 'weight' is the type 'float64'.
@@ -26,7 +31,7 @@ expect: fail
 
 [error] LawObligationUnchecked  interface_law_not_waived.eco:21:8
 
-  'Box' cannot be checked against the law 'irreflexive' it inherits: a generic type is not checked yet.
+  'Box' cannot be checked against the law 'irreflexive' it inherits: the type 'Box<T>', whose field 'weight' is the type 'float64'.
 
   20 | 
   21 | struct Box<T> : ordered<Box<T>>
@@ -37,7 +42,7 @@ expect: fail
 
 [error] LawObligationUnchecked  interface_law_not_waived.eco:21:8
 
-  'Box' cannot be checked against the law 'transitive' it inherits: a generic type is not checked yet.
+  'Box' cannot be checked against the law 'transitive' it inherits: the type 'Box<T>', whose field 'weight' is the type 'float64'.
 
   20 | 
   21 | struct Box<T> : ordered<Box<T>>

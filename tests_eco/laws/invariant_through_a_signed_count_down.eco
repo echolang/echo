@@ -1,0 +1,36 @@
+// a signed count down unfolds where the linear rule decides its base case, as an unsigned one does:
+// `triangle($i + 1)` is `triangle($i) + $i + 1` once `$i + 1 <= 0` is false, which `$i >= 0` shows
+
+function summed_to(int32 $n) : int32
+{
+    int32 $i = 0;
+    int32 $s = 0;
+
+    while ($i < $n) {
+        law::invariant($i >= 0 && $i <= $n);
+        law::invariant($s == triangle($i));
+        $i = $i + 1;
+        $s = $s + $i;
+    }
+
+    return $s;
+}
+
+function triangle(int32 $n) : int32
+{
+    if ($n <= 0) {
+        return 0;
+    }
+
+    return triangle($n - 1) + $n;
+}
+
+law summed_to::is_the_triangle(int32 $n) => summed_to($n) == triangle($n);
+
+test sums_at_run_time
+{
+    assert(summed_to(0) == 0);
+    assert(summed_to(-3) == 0);
+    assert(summed_to(4) == 10);
+    assert(triangle(5) == 15);
+}

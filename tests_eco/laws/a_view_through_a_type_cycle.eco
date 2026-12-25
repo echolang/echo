@@ -1,0 +1,33 @@
+// a type reached again through its own field still names what its view names
+enum Tree
+{
+    indirect case node(Wrap $w);
+    case leaf(string::view $v);
+}
+
+struct Wrap
+{
+    public Tree $t;
+}
+
+function first_byte(const Wrap& $w) : uint8
+{
+    return match ($w->t) {
+        .leaf($v) => $v->byte(0),
+        .node($inner) => 0,
+    };
+}
+
+function stale() : uint8
+{
+    string $s;
+    $s->push(97);
+    $s->push(98);
+    Tree $t = Tree::leaf($s->view());
+    Wrap $w = Wrap($t);
+    $s->clear();
+    $s->push(120);
+    return first_byte($w);
+}
+
+law stale::first() => stale() == 97;

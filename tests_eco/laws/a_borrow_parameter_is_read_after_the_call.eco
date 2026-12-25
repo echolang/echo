@@ -1,0 +1,29 @@
+// what a callee leaves in a borrow parameter is read by its caller: a view of another parameter's
+// storage, written before the callee returns, is stale there
+struct Holder
+{
+    public string::view $v;
+}
+
+function stash(Holder& $h, string& $s) : void
+{
+    $h->v = $s->view();
+    $s->clear();
+    $s->push(120);
+}
+
+function go() : uint8
+{
+    string $s;
+
+    for (int32 $i = 0; $i < 40; $i = $i + 1) {
+        $s->push(97);
+    }
+
+    string $k = 'k';
+    Holder $h = Holder($k->view());
+    stash($h, $s);
+    return $h->v->byte(0);
+}
+
+law go::first() => go() == 97;

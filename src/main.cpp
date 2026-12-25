@@ -9,6 +9,7 @@
 #include "AST/ASTCollector.h"
 #include "AST/ASTFileRoot.h"
 #include "AST/ASTSourceToken.h"
+#include "AST/ASTDiagnostic.h"
 #include "AST/ASTDiagnosticRenderer.h"
 #include "AST/ASTValueType.h"
 #include "AST/ASTModuleEmbedder.h"
@@ -19,7 +20,9 @@
 #include "Parser/ManifestParser.h"
 #include "Parser/DroppedDeclaration.h"
 #include "Parser/ModuleParser.h"
+#include "Compiler/LawLock.h"
 #include "Compiler/LawProver.h"
+#include "Compiler/LawStore.h"
 #include "Compiler/BuildHooks.h"
 #include "Compiler/BuildLayout.h"
 #include "Compiler/CBuild.h"
@@ -45,6 +48,7 @@
 #include "Compiler/CoverageDriver.h"
 #include "Compiler/TestReportWriter.h"
 #include "Compiler/AllocRuntime.h"
+#include "Compiler/CertificateCache.h"
 #include "Compiler/SpawnRuntime.h"
 #include "Compiler/ProgramStamp.h"
 #include "Compiler/ProgressReporter.h"
@@ -55,6 +59,7 @@
 #include "Compiler/TestReporter.h"
 #include "Compiler/TestRunner.h"
 #include "Compiler/TestSelection.h"
+#include "Compiler/ViewLifetimes.h"
 #include "Compiler/LLVM/LLVMCompiler.h"
 #include "Compiler/LLVM/Codegen/TypeLayout.h"
 
@@ -96,7 +101,8 @@
 // matches, not a file somebody expected to exist
 std::vector<std::filesystem::path> get_file_list_from_args(
     const std::vector<std::string> &path_strings,
-    std::vector<std::string> &missing)
+    std::vector<std::string> &missing
+)
 {
     std::vector<std::filesystem::path> files;
 
@@ -145,12 +151,13 @@ static bool resolve_target_facts(
     std::string error;
 
     if (!Compiler::TargetFacts::resolve(
-            driver.target_os,
-            driver.target_arch,
-            driver.defines,
-            out,
-            error,
-            driver.ios_device)) {
+        driver.target_os,
+        driver.target_arch,
+        driver.defines,
+        out,
+        error,
+        driver.ios_device
+    )) {
         diagnostics.render_untyped("Invalid Target", error);
         return false;
     }
@@ -176,15 +183,16 @@ static bool resolve_manifests(
     Parser::ManifestScratch scratch(facts);
 
     if (!Compiler::resolve_front_end_manifests(
-            named_roots,
-            with_stdlib,
-            allow_project_discovery,
-            Compiler::discovery_directory(),
-            package_dir_override,
-            scratch,
-            out,
-            out_roots,
-            read)) {
+        named_roots,
+        with_stdlib,
+        allow_project_discovery,
+        Compiler::discovery_directory(),
+        package_dir_override,
+        scratch,
+        out,
+        out_roots,
+        read
+    )) {
         scratch.bundle.collector.print_issues(diagnostics);
         return false;
     }
@@ -222,6 +230,28 @@ struct Program
     // suffix; everything else is a command. the whole row, so run_front_end
     // copies it once rather than overwriting exec_model on the invocation's
     Compiler::CodegenTarget codegen;
+
+    // false for a program whose laws a `test --prove` reads as a build compiles it, its tests not in it
+    bool compiles_tests = true;
+};
+
+// the laws of a run, read once in every program of it that compiles other sources
+struct LawSession
+{
+    Compiler::LawLockLedger ledger;
+
+    // the files of the certificate store any program of the run read or wrote
+    std::set<std::filesystem::path> certificates;
+
+    // each law's result in the first program that has it, or in the first that breaks it
+    std::vector<Compiler::LawResult> laws;
+
+    // every error a program of the run already showed, see says_something_new
+    std::set<std::string> shown_errors;
+
+    // the programs read so far, and whether each one's laws were
+    size_t programs = 0;
+    bool complete = true;
 };
 
 // what an invocation settles once, before any program is compiled.
@@ -345,7 +375,9 @@ static int build_bundle(
         }
 
         AST::write_embedded_stdlib(
-            STDLIB_SOURCE_DIR, STDLIB_SOURCE_DIR "/build/stdlib_embedded.h");
+            STDLIB_SOURCE_DIR,
+            STDLIB_SOURCE_DIR "/build/stdlib_embedded.h"
+        );
     }
 
     if (driver.prints(Compiler::PrintKind::t_symbols)) {
@@ -409,8 +441,10 @@ static std::unordered_set<std::string> decls_user_modules(const Invocation &invo
 
     for (const std::string &name : invocation_root_modules(invocation)) {
         const auto manifest = std::find_if(
-            invocation.manifests.begin(), invocation.manifests.end(),
-            [&name](const Parser::ModuleManifest &m) { return m.name == name; });
+            invocation.manifests.begin(),
+            invocation.manifests.end(),
+            [&name](const Parser::ModuleManifest &m) { return m.name == name; }
+        );
 
         if (manifest == invocation.manifests.end() || !Compiler::is_compiler_supplied_module(*manifest)) {
             names.insert(name);
@@ -467,6 +501,120 @@ static std::filesystem::path certificate_cache_of(const Invocation &invocation)
     return {};
 }
 
+static bool law_failed(const Compiler::LawResult &law)
+{
+    return law.verdict != Compiler::LawVerdict::t_proven && law.verdict != Compiler::LawVerdict::t_waived
+        && law.verdict != Compiler::LawVerdict::t_assumed;
+}
+
+// how much less than proven a verdict that is no failure says
+static int law_reservation(Compiler::LawVerdict verdict)
+{
+    return verdict == Compiler::LawVerdict::t_waived ? 2 : verdict == Compiler::LawVerdict::t_assumed ? 1 : 0;
+}
+
+// what two programs say of one law, each field at its worst: a report never says more than every program showed
+static void merge_law(Compiler::LawResult &known, Compiler::LawResult &&law)
+{
+    const auto join = [](std::vector<std::string> &into, const std::vector<std::string> &more) {
+        for (const std::string &one : more) {
+            if (std::find(into.begin(), into.end(), one) == into.end()) {
+                into.push_back(one);
+            }
+        }
+    };
+
+    join(known.axioms, law.axioms);
+    join(known.assumes, law.assumes);
+    join(known.targets, law.targets);
+    join(known.waived_in_range, law.waived_in_range);
+
+    known.vacuity = std::max(known.vacuity, law.vacuity);
+
+    // one type that keeps what a law assumes is enough, whichever program has it
+    known.kept_by_no_type = known.kept_by_no_type && law.kept_by_no_type;
+
+    const bool worse = law_failed(law) ? !law_failed(known)
+        : !law_failed(known) && law_reservation(law.verdict) > law_reservation(known.verdict);
+
+    if (worse) {
+        known.verdict = law.verdict;
+        known.detail = std::move(law.detail);
+        known.counterexample = std::move(law.counterexample);
+        known.statement = std::move(law.statement);
+        known.specification = std::move(law.specification);
+        known.verification = std::move(law.verification);
+    }
+}
+
+// adds what one program says of its laws. false when it is not the first and breaks none the ones before kept
+static bool merge_laws(LawSession &session, const Program &program, std::vector<Compiler::LawResult> laws)
+{
+    session.programs++;
+
+    if (session.programs == 1) {
+        session.laws = std::move(laws);
+        return true;
+    }
+
+    bool broke = false;
+
+    // two laws of one name are told apart by their order
+    std::unordered_set<size_t> met;
+
+    for (Compiler::LawResult &law : laws) {
+        size_t known = 0;
+
+        while (known < session.laws.size()
+            && (met.contains(known) || session.laws[known].module != law.module || session.laws[known].file != law.file
+                || session.laws[known].name != law.name)) {
+            known++;
+        }
+
+        met.insert(known);
+        const bool is_new = known == session.laws.size();
+
+        if (law_failed(law) && (is_new || !law_failed(session.laws[known]))) {
+            broke = true;
+
+            if (law.detail.empty()) {
+                law.detail = program.name.empty() ? "with no target's scope open" : fmt::format("in the target '{}'", program.name);
+            }
+        }
+
+        if (is_new) {
+            session.laws.push_back(std::move(law));
+        }
+        else {
+            merge_law(session.laws[known], std::move(law));
+        }
+    }
+
+    return broke;
+}
+
+// notes what this program's errors say, and answers whether any of them is new to the run
+static bool says_something_new(LawSession &session, const AST::Bundle &bundle)
+{
+    bool is_new = false;
+
+    for (const auto &issue : bundle.collector.issues) {
+        if (!issue->is_critical()) {
+            continue;
+        }
+
+        const AST::Diagnostic said = AST::to_diagnostic(*issue);
+        const std::string file = said.primary.file != nullptr ? said.primary.file->get_path().string() : "";
+
+        is_new = session.shown_errors.insert(fmt::format(
+            "{}:{}:{} {} {}",
+            file, said.primary.start.line, said.primary.start.column, said.code.value_or(""), said.message
+        )).second || is_new;
+    }
+
+    return is_new;
+}
+
 // the analysis pipeline between parsing and codegen. shared for the same reason build_bundle is:
 // a pass added to one entry point and forgotten in the other is a silent behaviour difference.
 // Compiler::run_semantic_pipeline is the sequence; this is the driver's ProgressStep, dump, flush
@@ -477,11 +625,16 @@ static int run_semantic_passes(
     AST::Bundle &bundle,
     const Compiler::CompilerOptions &options,
     const Invocation &invocation,
-    std::vector<Compiler::LawResult> &laws
+    const Program &program,
+    LawSession &session
 )
 {
+    bool repeated = false;
+
     Compiler::ProgressStep step(
-        Compiler::ProgressReporter::instance(), Compiler::ProgressPhase::t_semantic_passes);
+        Compiler::ProgressReporter::instance(),
+        Compiler::ProgressPhase::t_semantic_passes
+    );
 
     // a generator's decls pass asks once per build, and the instances and the type checker cost it
     // the most for nothing it prints. a dump of the checked tree beside it still needs them, and so
@@ -507,9 +660,39 @@ static int run_semantic_passes(
         Compiler::LawRun run;
         run.approve_specifications = driver.approve_specifications;
         run.emit_obligations = driver.emit_obligations;
+        run.checker_memory = driver.checker_memory;
         run.certificate_cache = certificate_cache_of(invocation);
+        run.proof_store = Compiler::law_store_directory();
         run.witnesses = driver.audit || driver.format == Compiler::DiagnosticFormat::t_json;
-        laws = Compiler::prove_laws(bundle, run);
+        run.ledger = &session.ledger;
+        run.kept_certificates = &session.certificates;
+
+        // each program states its own, so the ones after the first go beside it
+        if (session.programs > 0 && !run.emit_obligations.empty()) {
+            run.emit_obligations /= program.name.empty() ? "without-targets" : program.name;
+        }
+
+        const bool broke = merge_laws(session, program, Compiler::prove_laws(bundle, run));
+        repeated = !says_something_new(session, bundle) && !broke;
+    }
+    else {
+        session.complete = false;
+    }
+
+    // a later program with nothing new to say about any law says nothing
+    if (repeated) {
+        const bool passed = !bundle.collector.has_critical_issues();
+        step.finish(passed);
+        AST::retire_laws(bundle, {});
+        return passed ? 0 : 1;
+    }
+
+    if (session.programs > 1 || (session.programs == 1 && !session.complete)) {
+        diagnostics.render_untyped("In Another Program", fmt::format(
+            "what follows is about {}, which compiles other sources than the program read before it.",
+            program.name.empty() ? std::string("this module as its consumers compile it, no target's scope open")
+                : fmt::format("the target '{}'", program.name)
+        ));
     }
 
     // **closed before anything is printed**, so the row is above the diagnostics that explain it rather
@@ -528,8 +711,16 @@ static int run_semantic_passes(
 
     bundle.collector.print_issues(diagnostics);
 
+    // the view lifetime experiment, off unless asked for: it renders and collects nothing
+    if (compiled) {
+        Compiler::check_view_lifetimes(bundle, diagnostics);
+    }
+
     diagnostics.render_summary(
-        bundle.collector.error_count(), bundle.collector.warning_count(), compiled);
+        bundle.collector.error_count(),
+        bundle.collector.warning_count(),
+        compiled
+    );
 
     // checked and reported, and no part of what codegen walks. an unchecked run retired them at parse
     if (compiled && driver.checks_laws) {
@@ -711,8 +902,17 @@ static bool compute_cache_keys(
 
     std::string error;
     if (!Compiler::compute_module_keys(
-            manifests, options, facts, test_modules, active_targets,
-            driver.optimize_is_whole_program(), layout, &interfaces, out_keys, error)) {
+        manifests,
+        options,
+        facts,
+        test_modules,
+        active_targets,
+        driver.optimize_is_whole_program(),
+        layout,
+        &interfaces,
+        out_keys,
+        error
+    )) {
         diagnostics.render_untyped("Module Cache Error", error);
         return false;
     }
@@ -915,7 +1115,8 @@ static void store_module_records(
                 manifest.name,
                 found->second.embed_identity
             ),
-            embedded->second);
+            embedded->second
+        );
     }
 }
 
@@ -1067,8 +1268,8 @@ struct FrontEnd
     // wrong one by writing the name it half-remembered
     std::vector<const Parser::ModuleManifest *> compiled;
 
-    // every law this front end checked, for the command that reports them
-    std::vector<Compiler::LawResult> laws;
+    // the laws of the run this front end is one program of, for the command that reports them
+    LawSession *session = nullptr;
 
     // set once codegen is done with the AST. declared after everything above so it is joined first
     std::unique_ptr<AstRelease> released_ast;
@@ -1076,7 +1277,10 @@ struct FrontEnd
     // spellings over the two above, so a reader says what it wants rather than which carrier holds it
     const std::vector<const Parser::ModuleManifest *> &manifests() const { return compiled; }
     const Compiler::TargetFacts &target_facts() const { return invocation->target_facts; }
-    const std::set<std::string> &test_modules() const { return invocation->test_modules; }
+    const std::set<std::string> &test_modules() const {
+        static const std::set<std::string> none;
+        return program->compiles_tests ? invocation->test_modules : none;
+    }
     const std::set<std::string> &checked_modules() const { return invocation->checked_modules; }
     const Compiler::BuildLayout &layout() const { return invocation->layout; }
     const std::string &entry_module() const { return program->entry_module; }
@@ -1195,13 +1399,15 @@ static bool select_targets(
             diagnostics.render_untyped("Nothing To Install", fmt::format(
                 "'{}' is a {} target, and 'install' installs programs. Build it with "
                 "'echoc build --target {}'.",
-                target.name, kind, target.name));
+                target.name, kind, target.name
+            ));
             return;
         }
 
         diagnostics.render_untyped("No Entry To Run", fmt::format(
             "'{}' is a {} target and has no entry to run. Build it with 'echoc build --target {}'.",
-            target.name, kind, target.name));
+            target.name, kind, target.name
+        ));
     };
 
     // `install: true` is a default, nothing more
@@ -1214,7 +1420,8 @@ static bool select_targets(
             candidates.begin(),
             candidates.end(),
             std::back_inserter(marked),
-            [](const Parser::ModuleTarget &target) { return target.install; });
+            [](const Parser::ModuleTarget &target) { return target.install; }
+        );
 
         if (!marked.empty()) {
             candidates = std::move(marked);
@@ -1244,12 +1451,14 @@ static bool select_targets(
         auto declared = std::find_if(
             entry.targets.begin(),
             entry.targets.end(),
-            [&named](const Parser::ModuleTarget &target) { return target.name == named; });
+            [&named](const Parser::ModuleTarget &target) { return target.name == named; }
+        );
 
         if (declared == entry.targets.end()) {
             diagnostics.render_untyped("No Such Target", fmt::format(
                 "'{}' declares no target called '{}'. It declares: {}.",
-                entry.name, named, target_name_list(candidates)));
+                entry.name, named, target_name_list(candidates)
+            ));
             return false;
         }
 
@@ -1263,7 +1472,8 @@ static bool select_targets(
 
             diagnostics.render_untyped("No Such Target", fmt::format(
                 "'{}' declares no target called '{}'. It declares: {}.",
-                entry.name, named, target_name_list(candidates)));
+                entry.name, named, target_name_list(candidates)
+            ));
             return false;
         }
 
@@ -1311,6 +1521,62 @@ static std::set<std::string> resolve_checked_modules(
     }
 
     return invocation_root_modules(invocation);
+}
+
+// what a program's laws are read off, spelled: each module it compiles, with its sources and what it reaches
+static std::string law_sources(const Invocation &invocation, const Program &program)
+{
+    std::string out = program.compiles_tests && !invocation.test_modules.empty() ? "tests\n" : "";
+
+    for (const Parser::ModuleManifest *manifest :
+        Compiler::program_manifests(invocation.manifests, program.active_targets, invocation.roots)) {
+        const Parser::ModuleContribution made = Parser::module_contribution_for(*manifest, program.active_targets);
+        out += manifest->name + "\n";
+
+        for (const std::filesystem::path &path : made.sources) {
+            out += "  " + path.string() + "\n";
+        }
+
+        for (const std::filesystem::path &path : made.depends) {
+            out += "  > " + path.string() + "\n";
+        }
+    }
+
+    return out;
+}
+
+// **a law outside a target's scope holds in every program that compiles it**, and a scope may declare what
+// a call in it resolves to. so beside the tests' program: the module as a consumer compiles it, no scope
+// open, and each program a checked module builds. only the ones whose sources differ from all before
+static void add_law_programs(Invocation &out, const std::set<std::string> &roots)
+{
+    std::vector<Program> candidates(1);
+
+    for (const Parser::ModuleManifest &manifest : out.manifests) {
+        if (!roots.contains(manifest.name)) {
+            continue;
+        }
+
+        for (const Parser::ModuleTarget &target : manifest.targets) {
+            if (target.kind != Parser::TargetKind::t_test) {
+                Program &program = candidates.emplace_back();
+                program.name = target.name;
+                program.active_targets[manifest.name].insert(target.name);
+            }
+        }
+    }
+
+    std::set<std::string> known = { law_sources(out, out.programs.front()) };
+
+    for (Program &program : candidates) {
+        program.entry_module = out.programs.front().entry_module;
+        program.codegen = out.codegen;
+        program.compiles_tests = false;
+
+        if (known.insert(law_sources(out, program)).second) {
+            out.programs.push_back(std::move(program));
+        }
+    }
 }
 
 // **which programs this invocation produces, and where each one goes.**
@@ -1393,8 +1659,10 @@ static bool resolve_programs(
     }
     else {
         const bool manifest_is_the_program = std::any_of(
-            out.manifests.begin(), out.manifests.end(),
-            [](const Parser::ModuleManifest &manifest) { return manifest.name == ECO_MAIN_MODULE_NAME; });
+            out.manifests.begin(),
+            out.manifests.end(),
+            [](const Parser::ModuleManifest &manifest) { return manifest.name == ECO_MAIN_MODULE_NAME; }
+        );
 
         if (manifest_is_the_program) {
             std::cerr << "A manifest already declares the '" << ECO_MAIN_MODULE_NAME
@@ -1412,7 +1680,8 @@ static bool resolve_programs(
         out.several_test_roots ? first_root : entry,
         out.roots,
         fallback_scratch_dir(),
-        out.several_test_roots);
+        out.several_test_roots
+    );
 
     // **the one refusal a build directory can earn, and it is asked before anything is built.** An
     // unwritable store is never fatal - it is an optimization - but a directory that is somebody else's
@@ -1489,6 +1758,10 @@ static bool resolve_programs(
 
         out.programs.push_back(std::move(test_program));
 
+        if (driver.checks_laws && !answered_by_the_front_end(driver)) {
+            add_law_programs(out, roots);
+        }
+
         return true;
     }
 
@@ -1509,7 +1782,8 @@ static bool resolve_programs(
                 : fmt::format(
                     "'{}' declares no programs, so there is no name to install one under. Add "
                     "'#[target: exe {{ name: ..., entry: ... }}]' to its manifest.",
-                    entry->name));
+                    entry->name
+                ));
             return false;
         }
 
@@ -1520,7 +1794,8 @@ static bool resolve_programs(
                 : fmt::format(
                     "'{}' declares no programs, so it produces the one its module is. Add "
                     "'#[target: exe {{ name: ..., entry: ... }}]' to its manifest to give it more.",
-                    entry->name));
+                    entry->name
+                ));
             return false;
         }
 
@@ -1531,7 +1806,8 @@ static bool resolve_programs(
                 "'build' needs '-o, --output <file>' - nothing here names the binary. {}",
                 entry == nullptr
                     ? "A program built from loose source files has no other name to take."
-                    : fmt::format("'{}' declares no programs, so its manifest does not name one either.", entry->name)));
+                    : fmt::format("'{}' declares no programs, so its manifest does not name one either.", entry->name)
+            ));
             return false;
         }
 
@@ -1558,7 +1834,8 @@ static bool resolve_programs(
     if (driver.subcommand == Compiler::Subcommand::t_run && selected.size() > 1) {
         diagnostics.render_untyped("Which Program", fmt::format(
             "'{}' declares {} programs and 'run' runs one. Name it with '--target': {}.",
-            entry->name, selected.size(), target_name_list(selected)));
+            entry->name, selected.size(), target_name_list(selected)
+        ));
         return false;
     }
 
@@ -1567,7 +1844,8 @@ static bool resolve_programs(
         diagnostics.render_untyped("Too Many Targets For One Output", fmt::format(
             "'-o' names one file and {} targets are being built. Name the one you meant with "
             "'--target', or drop '-o' and let each go to its own binary under '{}'.",
-            selected.size(), out.layout.module_dir(*entry).string()));
+            selected.size(), out.layout.module_dir(*entry).string()
+        ));
         return false;
     }
 
@@ -1575,7 +1853,8 @@ static bool resolve_programs(
         const Compiler::CodegenTarget row = out.codegen.for_program(
             target.kind == Parser::TargetKind::t_framework ? Compiler::ExecModel::t_framework
             : target.kind == Parser::TargetKind::t_library ? Compiler::ExecModel::t_library
-            : Compiler::ExecModel::t_command);
+            : Compiler::ExecModel::t_command
+        );
 
         if (row.is_framework()
             && !Compiler::refuse_unshared_image(driver, diagnostics, row, fmt::format("'{}' is a framework", target.name))) {
@@ -1591,7 +1870,8 @@ static bool resolve_programs(
             if (row.uses_musl()) {
                 diagnostics.render_untyped(
                     "Musl Is A Command",
-                    "a musl image is a static command, and a lib target is a loadable library");
+                    "a musl image is a static command, and a lib target is a loadable library"
+                );
                 return false;
             }
         }
@@ -1601,7 +1881,8 @@ static bool resolve_programs(
                 *entry,
                 row.is_framework() ? row.framework_file_name(target.name, target.abi)
                 : row.is_library() ? row.library_file_name(target.name)
-                : target.name)
+                : target.name
+            )
             : driver.output;
 
         Program program {
@@ -1636,7 +1917,8 @@ static bool refuse_unvendored_scopes(
             return std::any_of(manifest.targets.begin(), manifest.targets.end(), [](const Parser::ModuleTarget &target) {
                 return !target.unresolved.empty();
             });
-        });
+        }
+    );
 
     if (!any_unresolved) {
         return true;
@@ -1680,12 +1962,13 @@ static bool resolve_invocation(
         std::string error;
 
         if (!Compiler::resolve_codegen_target(
-                out.target_facts,
-                driver.ios_device,
-                out.codegen,
-                error,
-                driver.target_libc,
-                driver.sysroot)) {
+            out.target_facts,
+            driver.ios_device,
+            out.codegen,
+            error,
+            driver.target_libc,
+            driver.sysroot
+        )) {
             diagnostics.render_untyped("Invalid Target", error);
             return false;
         }
@@ -1701,11 +1984,12 @@ static bool resolve_invocation(
         std::string error;
 
         if (!Compiler::resolve_subtarget(
-                out.codegen.effective_triple(),
-                driver.options.target_cpu,
-                driver.options.target_features,
-                subtarget,
-                error)) {
+            out.codegen.effective_triple(),
+            driver.options.target_cpu,
+            driver.options.target_features,
+            subtarget,
+            error
+        )) {
             diagnostics.render_untyped("Invalid Target", error);
             return false;
         }
@@ -1716,17 +2000,27 @@ static bool resolve_invocation(
 
         // edges first: a hook may write the files `#[sources:]` has to match, so the glob waits
         if (!resolve_manifests(
-                driver.modules,
-                !driver.no_stdlib,
-                driver.sources.empty(),
-                diagnostics, out.target_facts, driver.package_dir, out.manifests, out.roots,
-                Parser::ManifestRead::t_dependencies)) {
+            driver.modules,
+            !driver.no_stdlib,
+            driver.sources.empty(),
+            diagnostics,
+            out.target_facts,
+            driver.package_dir,
+            out.manifests,
+            out.roots,
+            Parser::ManifestRead::t_dependencies
+        )) {
             return false;
         }
     }
 
     if (!Compiler::run_before_build_hooks(
-            driver, diagnostics, out.target_facts, out.manifests, out.roots)) {
+        driver,
+        diagnostics,
+        out.target_facts,
+        out.manifests,
+        out.roots
+    )) {
         return false;
     }
 
@@ -1758,7 +2052,8 @@ static bool resolve_invocation(
         for (const std::string &path_string : missing_files) {
             diagnostics.render_untyped(
                 "No Such File",
-                fmt::format("Cannot open '{}': no such file.", path_string));
+                fmt::format("Cannot open '{}': no such file.", path_string)
+            );
         }
 
         return false;
@@ -1798,7 +2093,8 @@ static bool resolve_invocation(
             if (program.codegen.is_library() && !program.codegen.is_framework()) {
                 diagnostics.render_untyped(
                     "Nothing To Track",
-                    "'--track-allocations' reports from main's epilogue, and a lib has none");
+                    "'--track-allocations' reports from main's epilogue, and a lib has none"
+                );
                 return false;
             }
         }
@@ -1809,7 +2105,8 @@ static bool resolve_invocation(
             if (program.codegen.is_wasm()) {
                 diagnostics.render_untyped(
                     "Allocation Cache Unavailable",
-                    "'--alloc-cache' needs a host clang the wasi row does not always have");
+                    "'--alloc-cache' needs a host clang the wasi row does not always have"
+                );
                 return false;
             }
         }
@@ -1891,7 +2188,10 @@ static bool run_front_end(
     out.invocation = &invocation;
     out.program = &program;
     out.compiled = Compiler::program_manifests(
-        invocation.manifests, program.active_targets, invocation.roots);
+        invocation.manifests,
+        program.active_targets,
+        invocation.roots
+    );
 
     // **settled before anything is parsed.** AST::TypeChecker reads it - it refuses
     // `mem::live_allocations()` when nothing is counting - so it has to exist by the semantic
@@ -1927,8 +2227,18 @@ static bool run_front_end(
         privacy.emplace(bundle);
 
         if (!compute_cache_keys(
-                driver, diagnostics, out.manifests(), out.options, out.target_facts(), out.test_modules(),
-                program.active_targets, out.layout(), bundle, *privacy, out.cache_keys)) {
+            driver,
+            diagnostics,
+            out.manifests(),
+            out.options,
+            out.target_facts(),
+            out.test_modules(),
+            program.active_targets,
+            out.layout(),
+            bundle,
+            *privacy,
+            out.cache_keys
+        )) {
             return false;
         }
     }
@@ -1937,7 +2247,13 @@ static bool run_front_end(
 
     if (links_objects && !driver.whole_program) {
         out.plan = plan_module_artifacts(
-            out.layout(), out.manifests(), out.cache_keys, out.entry_module(), out.options, bundle);
+            out.layout(),
+            out.manifests(),
+            out.cache_keys,
+            out.entry_module(),
+            out.options,
+            bundle
+        );
 
         if (driver.reuses_module_bodies()) {
             for (auto &module_ptr : bundle.modules) {
@@ -1955,7 +2271,17 @@ static bool run_front_end(
 
     {
         Compiler::ScopedPhase phase("semantic passes");
-        if (run_semantic_passes(driver, diagnostics, bundle, out.options, invocation, out.laws) != 0) {
+        LawSession own;
+
+        if (run_semantic_passes(
+            driver,
+            diagnostics,
+            bundle,
+            out.options,
+            invocation,
+            program,
+            out.session != nullptr ? *out.session : own
+        ) != 0) {
             return false;
         }
     }
@@ -1965,7 +2291,9 @@ static bool run_front_end(
         for (auto &module_ptr : bundle.modules) {
             if (out.plan.emit_to.count(module_ptr->name) > 0) {
                 out.warning_records.emplace(
-                    module_ptr->name, Compiler::module_warnings_record(bundle, *module_ptr, *privacy));
+                    module_ptr->name,
+                    Compiler::module_warnings_record(bundle, *module_ptr, *privacy)
+                );
             }
         }
     }
@@ -2086,7 +2414,8 @@ static void report_link_failure(
         // looking for it in a file that says `lib:glfw`
         blame += fmt::format(
             "\n  '{}' was asked for by {}",
-            Compiler::link_requirement_spelling(requirement), asker_of(requirement.declared_by));
+            Compiler::link_requirement_spelling(requirement), asker_of(requirement.declared_by)
+        );
     }
 
     diagnostics.render_untyped("Linking Failed", blame);
@@ -2133,19 +2462,33 @@ static bool build_c_modules(
         }
 
         Compiler::ProgressStep step(
-            Compiler::ProgressReporter::instance(), Compiler::ProgressPhase::t_cc, manifest.name);
+            Compiler::ProgressReporter::instance(),
+            Compiler::ProgressPhase::t_cc,
+            manifest.name
+        );
 
         const size_t sources = contribution.cc.sources.size();
         step.summary(fmt::format("{} source{}", sources, sources == 1 ? "" : "s"));
 
-        const std::filesystem::path cache_dir = front.layout().module_cc_dir(manifest);
+        // the module's directory is marked before its C store goes in it: made on the way past, it holds
+        // something and carries no marker, and a directory somebody asked for is then refused as theirs.
+        // one that cannot be marked builds into the scratch instead
+        const bool vouched = front.layout().prepare_module_dir(manifest) == Compiler::BuildDirState::t_ready;
+        const std::filesystem::path cache_dir = vouched ? front.layout().module_cc_dir(manifest) : std::filesystem::path();
 
         Compiler::CBuildResult result;
         std::string error;
 
         if (!Compiler::build_c_sources(
-                contribution.cc, front.options, cache_dir, front.layout().scratch_cc_dir(manifest),
-                front.invocation->c_headers, explain, result, error)) {
+            contribution.cc,
+            front.options,
+            cache_dir,
+            front.layout().scratch_cc_dir(manifest),
+            front.invocation->c_headers,
+            explain,
+            result,
+            error
+        )) {
             diagnostics.render_untyped("C Build Failed", error);
             return false;
         }
@@ -2173,8 +2516,14 @@ static bool build_c_modules(
         std::filesystem::path library;
 
         if (!Compiler::build_c_shared_library(
-                contribution.cc, result, link_words, cache_dir, front.layout().scratch_cc_dir(manifest),
-                library, error)) {
+            contribution.cc,
+            result,
+            link_words,
+            cache_dir,
+            front.layout().scratch_cc_dir(manifest),
+            library,
+            error
+        )) {
             diagnostics.render_untyped("C Build Failed", error);
             return false;
         }
@@ -2213,7 +2562,8 @@ static void report_unloadable_library(
         "'echoc run' resolves a program's external symbols inside this process, so a declared library "
         "has to be openable before the program starts. If it is installed somewhere the loader does not "
         "search, name the directory: 'echoc run --link search:<dir>'.",
-        asker_of(library.declared_by), library.asked_for, library.path.string(), reason));
+        asker_of(library.declared_by), library.asked_for, library.path.string(), reason
+    ));
 }
 
 // resolves every requirement to a file and opens it, before the JIT exists.
@@ -2307,7 +2657,9 @@ static void optimize_if_asked(const Compiler::DriverOptions &driver, LLVMCompile
 
     Compiler::ScopedPhase phase("optimize");
     Compiler::ProgressStep step(
-        Compiler::ProgressReporter::instance(), Compiler::ProgressPhase::t_optimize);
+        Compiler::ProgressReporter::instance(),
+        Compiler::ProgressPhase::t_optimize
+    );
 
     compiler.optimize();
     step.finish(true);
@@ -2335,7 +2687,13 @@ static std::optional<int> compile_and_link_program(
     const ModulePlan &plan = front.plan;
 
     report_cache_plan(
-        driver, front.manifests(), front.cache_keys, plan, entry_module, whole_program);
+        driver,
+        front.manifests(),
+        front.cache_keys,
+        plan,
+        entry_module,
+        whole_program
+    );
 
     // **a reused module gets a row and a rebuilt one does not.** Work that did not happen is the
     // surprising half; which input changed for the ones that did is `--explain-cache`'s question, and
@@ -2345,15 +2703,24 @@ static std::optional<int> compile_and_link_program(
 
         if (plan.cached.count(manifest.name) > 0) {
             Compiler::ProgressReporter::instance().row(
-                Compiler::ProgressPhase::t_cached, manifest.name, "reused",
-                Compiler::ProgressState::t_skipped);
+                Compiler::ProgressPhase::t_cached,
+                manifest.name,
+                "reused",
+                Compiler::ProgressState::t_skipped
+            );
         }
     }
 
     std::vector<Compiler::LinkRequirement> link;
 
     if (!collect_link_requirements(
-            driver, diagnostics, front.manifests(), front.program->active_targets, front.target_facts(), link)) {
+        driver,
+        diagnostics,
+        front.manifests(),
+        front.program->active_targets,
+        front.target_facts(),
+        link
+    )) {
         return 1;
     }
 
@@ -2367,7 +2734,11 @@ static std::optional<int> compile_and_link_program(
 
         std::string runtime_error;
         if (!Compiler::profile_link_runtime(
-                front.options, front.layout(), c_builds.objects, runtime_error)) {
+            front.options,
+            front.layout(),
+            c_builds.objects,
+            runtime_error
+        )) {
             diagnostics.render_untyped("Profile Runtime Failed", runtime_error);
             return 1;
         }
@@ -2383,7 +2754,9 @@ static std::optional<int> compile_and_link_program(
     try {
         Compiler::ScopedPhase phase("codegen");
         Compiler::ProgressStep step(
-            Compiler::ProgressReporter::instance(), Compiler::ProgressPhase::t_codegen);
+            Compiler::ProgressReporter::instance(),
+            Compiler::ProgressPhase::t_codegen
+        );
 
         compiler.compile_bundle(bundle, plan.cached);
 
@@ -2394,11 +2767,12 @@ static std::optional<int> compile_and_link_program(
         if (front.options.coverage()) {
             std::string map_error;
             if (!Compiler::write_coverage_map(
-                    front.layout(),
-                    compiler.coverage_sites(),
-                    plan.cached,
-                    plan.objects,
-                    map_error)) {
+                front.layout(),
+                compiler.coverage_sites(),
+                plan.cached,
+                plan.objects,
+                map_error
+            )) {
                 diagnostics.render_untyped("Coverage Map Failed", map_error);
                 return 1;
             }
@@ -2426,34 +2800,41 @@ static std::optional<int> compile_and_link_program(
     if (front.layout().prepare_scratch_dir() != Compiler::BuildDirState::t_ready) {
         diagnostics.render_untyped("Cannot Build Here", fmt::format(
             "'{}' could not be created, and the objects on the way to '{}' have nowhere to go.",
-            front.layout().scratch_dir().string(), output));
+            front.layout().scratch_dir().string(), output
+        ));
         return 1;
     }
 
     {
         std::string runtime_error;
         if (!Compiler::alloc_link_runtime(
-                front.options,
-                front.layout().scratch_dir() / "alloc",
-                front.layout().scratch_dir(),
-                link,
-                runtime_error)) {
+            front.options,
+            front.layout().scratch_dir() / "alloc",
+            front.layout().scratch_dir(),
+            link,
+            runtime_error
+        )) {
             diagnostics.render_untyped("Allocation Cache Failed", runtime_error);
             return 1;
         }
 
         if (!Compiler::spawn_link_runtime(
-                front.options,
-                front.layout().scratch_dir() / "spawn",
-                front.layout().scratch_dir(),
-                link,
-                runtime_error)) {
+            front.options,
+            front.layout().scratch_dir() / "spawn",
+            front.layout().scratch_dir(),
+            link,
+            runtime_error
+        )) {
             diagnostics.render_untyped("Spawn Helper Failed", runtime_error);
             return 1;
         }
 
         if (!Compiler::coverage_link_runtime(
-                front.options, front.layout(), link, runtime_error)) {
+            front.options,
+            front.layout(),
+            link,
+            runtime_error
+        )) {
             diagnostics.render_untyped("Coverage Runtime Failed", runtime_error);
             return 1;
         }
@@ -2468,17 +2849,27 @@ static std::optional<int> compile_and_link_program(
     // nothing from here on reads the AST: emission asks each unit's settled homes
     compiler.forget_ast();
     front.released_ast = std::make_unique<AstRelease>(
-        bundle.modules.take_modules(), abandons_ast_at_exit(driver));
+        bundle.modules.take_modules(),
+        abandons_ast_at_exit(driver)
+    );
 
     {
         Compiler::ScopedPhase phase("emit + link");
         Compiler::ProgressStep step(
             Compiler::ProgressReporter::instance(),
             Compiler::ProgressPhase::t_emit,
-            std::filesystem::path(output).filename().string());
+            std::filesystem::path(output).filename().string()
+        );
 
         const bool linked = emit_and_link_modules(
-            compiler, front.layout(), output, plan, link, front.cache_keys, reuse_record);
+            compiler,
+            front.layout(),
+            output,
+            plan,
+            link,
+            front.cache_keys,
+            reuse_record
+        );
         step.finish(linked);
 
         if (!linked) {
@@ -2500,7 +2891,13 @@ static std::optional<int> compile_and_link_program(
     // describe a build that may still have failed
     if (!whole_program) {
         store_module_records(
-            plan, front.warning_records, front.cache_keys, embedded_paths, front.layout(), front.manifests());
+            plan,
+            front.warning_records,
+            front.cache_keys,
+            embedded_paths,
+            front.layout(),
+            front.manifests()
+        );
     }
 
     return std::nullopt;
@@ -2527,7 +2924,8 @@ static std::optional<int> prepare_jit(
         front.cache_keys,
         ModulePlan{},
         front.entry_module(),
-        /*bypassed=*/true);
+        /*bypassed=*/true
+    );
 
     // **before codegen**, because a C source that does not compile is a build that is going to fail either
     // way, and finding out after the whole Echo program has been lowered wastes the wait. It also puts the
@@ -2536,7 +2934,13 @@ static std::optional<int> prepare_jit(
     CModuleBuilds c_builds;
 
     if (!collect_link_requirements(
-            driver, diagnostics, front.manifests(), front.program->active_targets, front.target_facts(), link)) {
+        driver,
+        diagnostics,
+        front.manifests(),
+        front.program->active_targets,
+        front.target_facts(),
+        link
+    )) {
         return 1;
     }
 
@@ -2557,7 +2961,9 @@ static std::optional<int> prepare_jit(
         // failed row is committed ahead of the diagnostic that explains it - which is the order every
         // other step reaches by calling finish() and this one gets for nothing
         Compiler::ProgressStep step(
-            Compiler::ProgressReporter::instance(), Compiler::ProgressPhase::t_codegen);
+            Compiler::ProgressReporter::instance(),
+            Compiler::ProgressPhase::t_codegen
+        );
 
         compiler.compile_bundle(bundle);
 
@@ -2597,7 +3003,8 @@ static void abandon_bundle_at_exit(std::unique_ptr<AST::Bundle> &bundle)
 int main_run(
     const Compiler::DriverOptions &driver,
     const AST::DiagnosticRenderer &diagnostics,
-    const char *const *environment)
+    const char *const *environment
+)
 {
     // the one number the checklist's closing line reports, and the only clock in this function.
     // Deliberately not Compiler::PhaseTimings, which measures nothing unless `-t` asked it to
@@ -2619,8 +3026,14 @@ int main_run(
 
     FrontEnd front;
     if (!run_front_end(
-            driver, diagnostics, invocation, program, bundle, front,
-            native_run && !answered_by_the_front_end(driver))) {
+        driver,
+        diagnostics,
+        invocation,
+        program,
+        bundle,
+        front,
+        native_run && !answered_by_the_front_end(driver)
+    )) {
         return 1;
     }
 
@@ -2645,14 +3058,21 @@ int main_run(
         compiler.set_entry(entry_module, front.entry_file());
 
         const std::filesystem::path runner = Compiler::CodegenTarget{}.output_path(
-            front.layout().scratch_dir() / "eco_run");
+            front.layout().scratch_dir() / "eco_run"
+        );
 
         std::filesystem::path link_record = runner;
         link_record += ".link";
 
         if (const std::optional<int> failed = compile_and_link_program(
-                driver, diagnostics, front, bundle, compiler, runner.string(),
-                front.layout().scratch_is_temporary() ? nullptr : &link_record)) {
+            driver,
+            diagnostics,
+            front,
+            bundle,
+            compiler,
+            runner.string(),
+            front.layout().scratch_is_temporary() ? nullptr : &link_record
+        )) {
             return failed.value();
         }
 
@@ -2660,7 +3080,9 @@ int main_run(
         argv.insert(argv.end(), driver.program_arguments.begin(), driver.program_arguments.end());
 
         Compiler::ProgressReporter::instance().close(
-            fmt::format("compiled '{}'", entry_module), Compiler::progress_elapsed_ms(started));
+            fmt::format("compiled '{}'", entry_module),
+            Compiler::progress_elapsed_ms(started)
+        );
 
         std::vector<std::pair<std::string, std::string>> extra_env;
         std::filesystem::path profile_path;
@@ -2669,7 +3091,8 @@ int main_run(
                 front.layout(),
                 std::filesystem::path(program_name(driver, program)).stem().string(),
                 profile_path,
-                extra_env);
+                extra_env
+            );
         }
 
         status = Compiler::run_wait(runner.string(), argv, extra_env);
@@ -2677,9 +3100,16 @@ int main_run(
 
         if (driver.options.profiling()) {
             const Compiler::TerminalCapabilities answering = Compiler::TerminalCapabilities::resolve(
-                driver.color, driver.format, Compiler::TerminalStream::t_stdout);
+                driver.color,
+                driver.format,
+                Compiler::TerminalStream::t_stdout
+            );
             if (const auto issue = Compiler::profile_report_run(
-                    profile_path, runner, std::cout, answering)) {
+                profile_path,
+                runner,
+                std::cout,
+                answering
+            )) {
                 diagnostics.render_untyped(issue->title, issue->message);
                 if (status == 0) {
                     status = 1;
@@ -2688,7 +3118,12 @@ int main_run(
         }
     } else {
         if (const std::optional<int> failed = prepare_jit(
-                driver, diagnostics, front, bundle, compiler)) {
+            driver,
+            diagnostics,
+            front,
+            bundle,
+            compiler
+        )) {
             return failed.value();
         }
 
@@ -2706,7 +3141,9 @@ int main_run(
         // the program's conversation, which is the thing "stdout under run belongs to the program" exists to
         // prevent. The cost is that a slow finalizeObject shows nothing, and it is the right trade
         Compiler::ProgressReporter::instance().close(
-            fmt::format("compiled '{}'", entry_module), Compiler::progress_elapsed_ms(started));
+            fmt::format("compiled '{}'", entry_module),
+            Compiler::progress_elapsed_ms(started)
+        );
 
         if (!compiler.prepare_execution()) {
             status = 1;
@@ -2830,17 +3267,36 @@ static const char *law_status(const Compiler::LawResult &law)
     return "unproven";
 }
 
+// what a proven law about every type leaves out: the types in range that waived a law it assumed, and that no
+// type is shown to keep them all. empty when there is nothing to say
+static std::string law_exceptions(const Compiler::LawResult &law)
+{
+    std::vector<std::string> said;
+
+    if (!law.waived_in_range.empty()) {
+        said.push_back(fmt::format("not of {}", fmt::join(law.waived_in_range, "; ")));
+    }
+
+    if (law.kept_by_no_type) {
+        said.push_back("no type here is shown to keep what it assumes");
+    }
+
+    return fmt::format("{}", fmt::join(said, "; "));
+}
+
 static std::string law_record(const Compiler::LawResult &law)
 {
     return fmt::format(
         "{{\"module\":{},\"file\":{},\"law\":{},\"status\":{},\"detail\":{},\"statement\":{},"
         "\"counterexample\":{},\"vacuity\":{},\"specification\":{},\"verification\":{},\"axioms\":{},"
-        "\"verifies\":{}}}",
+        "\"verifies\":{},\"assumes\":{}}}",
         Parser::json_quoted(law.module), Parser::json_quoted(law.file), Parser::json_quoted(law.name),
-        Parser::json_quoted(law_status(law)), Parser::json_quoted(law.detail), Parser::json_quoted(law.statement),
-        Parser::json_quoted(law.counterexample), Parser::json_quoted(law.vacuity),
+        Parser::json_quoted(law_status(law)), Parser::json_quoted(law.detail.empty() ? law_exceptions(law) : law.detail), Parser::json_quoted(law.statement),
+        Parser::json_quoted(law.counterexample), Parser::json_quoted(Compiler::law_vacuity_text(law.vacuity)),
         Parser::json_quoted(law.specification), Parser::json_quoted(law.verification),
-        Parser::json_quoted_list(law.axioms), Parser::json_quoted_list(law.targets));
+        Parser::json_quoted_list(law.axioms), Parser::json_quoted_list(law.targets),
+        Parser::json_quoted_list(law.assumes)
+    );
 }
 
 // `module/file::law`, how a report names one
@@ -2849,10 +3305,78 @@ static std::string law_label(const Compiler::LawResult &law)
     return fmt::format("{}/{}::{}", law.module, law.file, law.name);
 }
 
+// each law and what became of it, then the counts. a run where one failed lists the others too, so what
+// did prove is not hidden behind the one that did not
+static void print_law_listing(const std::vector<Compiler::LawResult> &laws)
+{
+    size_t proven = 0;
+    size_t assumed = 0;
+    size_t waived = 0;
+
+    for (const Compiler::LawResult &law : laws) {
+        switch (law.verdict) {
+            case Compiler::LawVerdict::t_proven:
+                proven++;
+                std::cout << "proven  " << law_label(law);
+
+                if (const std::string exceptions = law_exceptions(law); !exceptions.empty()) {
+                    std::cout << "  (" << exceptions << ")";
+                }
+
+                break;
+            case Compiler::LawVerdict::t_assumed:
+                assumed++;
+                std::cout << "assumed  " << law_label(law);
+                break;
+            case Compiler::LawVerdict::t_waived:
+                waived++;
+                std::cout << "waived  " << law_label(law) << "  (" << law.detail << ")";
+                break;
+            default:
+                std::cout << law_status(law) << "  " << law_label(law);
+                break;
+        }
+
+        std::cout << "\n";
+    }
+
+    if (laws.empty()) {
+        std::cout << "no laws to prove\n";
+        return;
+    }
+
+    std::cout << proven << (proven == 1 ? " law proven" : " laws proven");
+
+    if (assumed != 0) {
+        std::cout << ", " << assumed << " assumed";
+    }
+
+    if (waived != 0) {
+        std::cout << ", " << waived << " waived";
+    }
+
+    const size_t failed = laws.size() - proven - assumed - waived;
+
+    if (failed != 0) {
+        std::cout << ", " << failed << " not proven";
+    }
+
+    std::cout << "\n";
+}
+
 // what the proven laws rest on: the axioms, which laws hold only under them, and what was waived
-static void print_law_audit(const std::vector<Compiler::LawResult> &laws)
+static void print_law_audit(const std::vector<Compiler::LawResult> &laws, const AST::Bundle &bundle)
 {
     std::cout << "\naxioms\n";
+
+    for (const auto &module : bundle.modules) {
+        for (const AST::TypeDeclNode *type : module->nodes.of_type<AST::TypeDeclNode>()) {
+            if (type->law_model.has_value()) {
+                std::cout << "  " << type->namespaced_type_name() << AST::type_parameter_names(type->type_parameters()) << " is read as "
+                          << type->law_model->interface.get_type_desciption() << "\n";
+            }
+        }
+    }
 
     for (const Compiler::LawResult &law : laws) {
         if (law.verdict == Compiler::LawVerdict::t_assumed) {
@@ -2868,10 +3392,20 @@ static void print_law_audit(const std::vector<Compiler::LawResult> &laws)
         }
     }
 
+    // what a law about every type takes for granted, and whether a type here is shown to keep it
+    std::cout << "proven of every type that keeps\n";
+
+    for (const Compiler::LawResult &law : laws) {
+        if (law.verdict == Compiler::LawVerdict::t_proven && !law.assumes.empty()) {
+            std::cout << "  " << law_label(law) << "  (" << fmt::format("{}", fmt::join(law.assumes, ", ")) << ")"
+                      << (law.kept_by_no_type ? "  no type here is shown to" : "") << "\n";
+        }
+    }
+
     std::cout << "vacuous\n";
 
     for (const Compiler::LawResult &law : laws) {
-        if (law.vacuity == "vacuous") {
+        if (law.vacuity == Compiler::LawVacuity::t_vacuous) {
             std::cout << "  " << law_label(law) << "\n";
         }
     }
@@ -2880,7 +3414,7 @@ static void print_law_audit(const std::vector<Compiler::LawResult> &laws)
     std::cout << "premises not shown satisfiable\n";
 
     for (const Compiler::LawResult &law : laws) {
-        if (law.vacuity == "unknown") {
+        if (law.vacuity == Compiler::LawVacuity::t_unknown) {
             std::cout << "  " << law_label(law) << "\n";
         }
     }
@@ -2908,8 +3442,49 @@ static void print_law_audit(const std::vector<Compiler::LawResult> &laws)
     }
 }
 
-// **compiles the module and runs its tests, each in a process of its own.**
-//
+// the laws of a run's programs after the first, then the locks. false when any of it failed
+static bool check_other_programs(
+    const Compiler::DriverOptions &driver,
+    const AST::DiagnosticRenderer &diagnostics,
+    const Invocation &invocation,
+    LawSession &session
+)
+{
+    bool checked = true;
+
+    // the first program did not get as far as its laws
+    session.complete = session.complete && session.programs == 1;
+
+    for (size_t i = 1; i < invocation.programs.size(); i++) {
+        AST::Bundle bundle;
+        FrontEnd front;
+        front.session = &session;
+
+        if (!run_front_end(driver, diagnostics, invocation, invocation.programs[i], bundle, front, /*links_objects=*/false)) {
+            session.complete = session.complete && session.programs == i + 1;
+            checked = false;
+        }
+    }
+
+    Compiler::trim_law_store(Compiler::law_store_directory());
+
+    // a lock answers for every program of the run, so only a run that read them all has a word on it
+    if (!session.complete) {
+        return checked;
+    }
+
+    if (!session.certificates.empty()) {
+        Compiler::prune_certificates(certificate_cache_of(invocation), session.certificates);
+    }
+
+    for (const std::string &problem : Compiler::settle_law_locks(session.ledger, driver.approve_specifications)) {
+        diagnostics.render_untyped("Law Lock", problem);
+        checked = false;
+    }
+
+    return checked;
+}
+
 // the front end and nothing after it: the laws were checked with the semantic passes, and a failure is
 // a diagnostic like any other. what is left is to say what was proven
 int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRenderer &diagnostics)
@@ -2924,9 +3499,23 @@ int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
 
     const Program &program = invocation.programs.front();
 
+    LawSession session;
     FrontEnd front;
-    const bool checked = run_front_end(
-        driver, diagnostics, invocation, program, bundle, front, /*links_objects=*/false);
+    front.session = &session;
+    bool checked = run_front_end(
+        driver,
+        diagnostics,
+        invocation,
+        program,
+        bundle,
+        front,
+        /*links_objects=*/false
+    );
+
+    // first, so a dump alone does not read as a run whose laws were settled
+    if (!answered_by_the_front_end(driver)) {
+        checked = check_other_programs(driver, diagnostics, invocation, session) && checked;
+    }
 
     invocation.layout.discard_temporary_scratch();
 
@@ -2936,8 +3525,8 @@ int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
 
     // one record per law for a tool, a failed one included: what it states, what became of it and what
     // checking it read, by hash
-    if (driver.format == Compiler::DiagnosticFormat::t_json && (checked || !front.laws.empty())) {
-        for (const Compiler::LawResult &law : front.laws) {
+    if (driver.format == Compiler::DiagnosticFormat::t_json && (checked || !session.laws.empty())) {
+        for (const Compiler::LawResult &law : session.laws) {
             std::cout << law_record(law) << "\n";
         }
 
@@ -2945,57 +3534,23 @@ int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
         return checked ? 0 : 1;
     }
 
+    // a run that failed before any law was checked has nothing to list
     if (!checked) {
-        if (driver.audit && !front.laws.empty()) {
-            print_law_audit(front.laws);
+        if (!session.laws.empty()) {
+            print_law_listing(session.laws);
+
+            if (driver.audit) {
+                print_law_audit(session.laws, bundle);
+            }
         }
 
         return 1;
     }
 
-    size_t proven = 0;
-    size_t assumed = 0;
-
-    // a failed law stopped the front end, so what is left is proven, assumed or waived
-    for (const Compiler::LawResult &law : front.laws) {
-        const bool unchecked = law.verdict == Compiler::LawVerdict::t_waived;
-        const bool axiom = law.verdict == Compiler::LawVerdict::t_assumed;
-
-        std::cout << (unchecked ? "waived  " : axiom ? "assumed  " : "proven  ")
-                  << law_label(law);
-
-        if (unchecked) {
-            std::cout << "  (" << law.detail << ")";
-        }
-        else if (axiom) {
-            assumed++;
-        }
-        else {
-            proven++;
-        }
-
-        std::cout << "\n";
-    }
-
-    if (front.laws.empty()) {
-        std::cout << "no laws to prove\n";
-    }
-    else {
-        std::cout << proven << (proven == 1 ? " law proven" : " laws proven");
-
-        if (assumed != 0) {
-            std::cout << ", " << assumed << " assumed";
-        }
-
-        if (proven + assumed != front.laws.size()) {
-            std::cout << ", " << front.laws.size() - proven - assumed << " waived";
-        }
-
-        std::cout << "\n";
-    }
+    print_law_listing(session.laws);
 
     if (driver.audit) {
-        print_law_audit(front.laws);
+        print_law_audit(session.laws, bundle);
     }
 
     abandon_bundle_at_exit(owned_bundle);
@@ -3003,6 +3558,8 @@ int main_prove(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
     return 0;
 }
 
+// **compiles the module and runs its tests, each in a process of its own.**
+//
 // links a runner through compile_and_link_program - the same function `build` uses, including the
 // per-module object cache - and spawns it once per test. Isolation is one process per test; the
 // runner's `main` dispatches on ECO_INTERNAL_RUN_TEST. a runtime that cannot survive
@@ -3011,7 +3568,8 @@ int main_test(
     const Compiler::DriverOptions &driver,
     const AST::DiagnosticRenderer &diagnostics,
     const Compiler::TerminalCapabilities &capabilities,
-    const char *const *environment)
+    const char *const *environment
+)
 {
     const auto started = std::chrono::steady_clock::now();
 
@@ -3027,15 +3585,28 @@ int main_test(
     // pointed at, the targets it selected being a selection rather than a program each
     const Program &program = invocation.programs.front();
 
+    LawSession session;
     FrontEnd front;
+    front.session = &session;
     if (!run_front_end(
-            driver, diagnostics, invocation, program, bundle, front, !answered_by_the_front_end(driver))) {
+        driver,
+        diagnostics,
+        invocation,
+        program,
+        bundle,
+        front,
+        !answered_by_the_front_end(driver)
+    )) {
         return 1;
     }
 
     if (answered_by_the_front_end(driver)) {
         front.layout().discard_temporary_scratch();
         return 0;
+    }
+
+    if (driver.checks_laws && !check_other_programs(driver, diagnostics, invocation, session)) {
+        return 1;
     }
 
     Compiler::TestSelection selection;
@@ -3056,7 +3627,8 @@ int main_test(
                 invocation.several_test_roots
                     ? std::string("none of these modules declares a test")
                     : fmt::format("'{}' declares no tests", front.entry_module()),
-                Compiler::progress_elapsed_ms(started));
+                Compiler::progress_elapsed_ms(started)
+            );
 
             std::cout << Compiler::PhaseTimings::instance().report();
             front.layout().discard_temporary_scratch();
@@ -3067,7 +3639,8 @@ int main_test(
 
         diagnostics.render_untyped("No Tests Selected", fmt::format(
             "nothing this run compiled matches those filters. It declares {} test{}: {}.",
-            declared.size(), declared.size() == 1 ? "" : "s", test_name_list(declared)));
+            declared.size(), declared.size() == 1 ? "" : "s", test_name_list(declared)
+        ));
         return 1;
     }
 
@@ -3095,7 +3668,13 @@ int main_test(
         Compiler::CodegenTarget{}.output_path(front.layout().scratch_dir() / "eco_tests");
 
     if (const std::optional<int> failed = compile_and_link_program(
-            driver, diagnostics, front, bundle, compiler, runner.string())) {
+        driver,
+        diagnostics,
+        front,
+        bundle,
+        compiler,
+        runner.string()
+    )) {
         return failed.value();
     }
 
@@ -3105,7 +3684,9 @@ int main_test(
         report_file.open(driver.report);
         if (!report_file) {
             diagnostics.render_untyped("Cannot Write Report", fmt::format(
-                "could not open '{}'", driver.report.string()));
+                "could not open '{}'",
+                driver.report.string()
+            ));
             return 1;
         }
         json_report.emplace(report_file);
@@ -3118,7 +3699,8 @@ int main_test(
         std::cout,
         Compiler::ProgressReporter::instance(),
         capabilities,
-        driver.verbose ? Compiler::TestDetail::t_listing : Compiler::TestDetail::t_counter);
+        driver.verbose ? Compiler::TestDetail::t_listing : Compiler::TestDetail::t_counter
+    );
 
     reporter.begin(selected.size());
     if (json_report.has_value()) {
@@ -3132,7 +3714,11 @@ int main_test(
         }
 
         const Compiler::TestResult result = Compiler::run_test_isolated(
-            test, { runner.string() }, driver.timeout_ms, extra_env);
+            test,
+            { runner.string() },
+            driver.timeout_ms,
+            extra_env
+        );
         reporter.result(result);
         if (json_report.has_value()) {
             json_report->result(result);
@@ -3173,7 +3759,14 @@ static int build_one_program(
 
     FrontEnd front;
     if (!run_front_end(
-            driver, diagnostics, invocation, program, bundle, front, !answered_by_the_front_end(driver))) {
+        driver,
+        diagnostics,
+        invocation,
+        program,
+        bundle,
+        front,
+        !answered_by_the_front_end(driver)
+    )) {
         return 1;
     }
 
@@ -3191,7 +3784,13 @@ static int build_one_program(
     compiler.set_entry(entry_module, front.entry_file());
 
     if (const std::optional<int> failed = compile_and_link_program(
-            driver, diagnostics, front, bundle, compiler, output)) {
+        driver,
+        diagnostics,
+        front,
+        bundle,
+        compiler,
+        output
+    )) {
         return failed.value();
     }
 
@@ -3228,7 +3827,10 @@ static bool build_programs(
         std::string stamp_error;
 
         if (!Compiler::plan_program_stamp(
-                program_stamp_request(driver, invocation, program), stamp, stamp_error)) {
+            program_stamp_request(driver, invocation, program),
+            stamp,
+            stamp_error
+        )) {
             diagnostics.render_untyped("Invalid Link Requirement", stamp_error);
             return false;
         }
@@ -3240,7 +3842,11 @@ static bool build_programs(
             const std::string &shown = program.name.empty() ? program.entry_module : program.name;
 
             Compiler::ProgressReporter::instance().row(
-                Compiler::ProgressPhase::t_cached, shown, "up to date", Compiler::ProgressState::t_skipped);
+                Compiler::ProgressPhase::t_cached,
+                shown,
+                "up to date",
+                Compiler::ProgressState::t_skipped
+            );
 
             if (driver.explains(Compiler::ExplainKind::t_cache)) {
                 std::cout << "[cache]" << std::endl
@@ -3251,7 +3857,11 @@ static bool build_programs(
         }
 
         if (build_one_program(
-                driver, diagnostics, invocation, program) != 0) {
+            driver,
+            diagnostics,
+            invocation,
+            program
+        ) != 0) {
             // **the first failure stops the build.** run_semantic_passes renders one summary per program
             // and `--diagnostics json` promises diagnostics then *one* of them - and an error in code the
             // targets share would otherwise be reported once per target, which is the same mistake said
@@ -3287,7 +3897,8 @@ int main_build(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
         several
             ? fmt::format("built {} targets", invocation.programs.size())
             : fmt::format("built '{}'", std::filesystem::path(invocation.programs.front().output).filename().string()),
-        Compiler::progress_elapsed_ms(started));
+        Compiler::progress_elapsed_ms(started)
+    );
 
     // once for the invocation rather than once per program: the tree is cumulative, so what it reports is
     // where the whole compile went - which is the question somebody timing a multi-target build has
@@ -3349,7 +3960,8 @@ int main_install(const Compiler::DriverOptions &driver, const AST::DiagnosticRen
         installed.size() > 1
             ? fmt::format("installed {} programs", installed.size())
             : fmt::format("installed '{}'", installed.front().filename().string()),
-        Compiler::progress_elapsed_ms(started));
+        Compiler::progress_elapsed_ms(started)
+    );
 
     // always, and on stdout
     // the checklist is a terminal's, and somebody who just changed what a name on their PATH
@@ -3364,11 +3976,13 @@ int main_install(const Compiler::DriverOptions &driver, const AST::DiagnosticRen
 #if defined(_WIN32)
         const std::string hint = fmt::format(
             "'{}' is not on your PATH. Add it to run {} by name.",
-            directory.string(), these);
+            directory.string(), these
+        );
 #else
         const std::string hint = fmt::format(
             "'{}' is not on your PATH. Add it to run {} by name:\n  export PATH=\"{}:$PATH\"",
-            directory.string(), these, directory.string());
+            directory.string(), these, directory.string()
+        );
 #endif
         diagnostics.render_untyped("Not On PATH", hint, AST::IssueSeverity::Warning);
     }
@@ -3395,7 +4009,8 @@ static void note_legacy_directory(const Parser::ModuleManifest &manifest, std::v
 
     out.push_back(fmt::format(
         "  note: '{}' is from an older echoc and is no longer read - delete it by hand.",
-        legacy.string()));
+        legacy.string()
+    ));
 }
 
 // removes what a build produced, so the next one starts from nothing.
@@ -3418,20 +4033,25 @@ int main_clean(const Compiler::DriverOptions &driver, const AST::DiagnosticRende
     // to name it, and leaving it out would make the line saying it was kept impossible to write
     // the edges, never the files: a `#[sources:]` pattern that matches nothing yet still cleans
     if (!resolve_manifests(
-            driver.modules,
-            /*with_stdlib=*/true,
-            /*allow_project_discovery=*/true,
-            diagnostics,
-            facts,
-            driver.package_dir,
-            manifests,
-            roots,
-            Parser::ManifestRead::t_dependencies)) {
+        driver.modules,
+        /*with_stdlib=*/true,
+        /*allow_project_discovery=*/true,
+        diagnostics,
+        facts,
+        driver.package_dir,
+        manifests,
+        roots,
+        Parser::ManifestRead::t_dependencies
+    )) {
         return 1;
     }
 
     const Compiler::BuildLayout layout = Compiler::BuildLayout::resolve(
-        driver.build_dir, nullptr, roots, {});
+        driver.build_dir,
+        nullptr,
+        roots,
+        {}
+    );
 
     const bool including_stdlib = driver.with_stdlib;
     const bool dry_run = driver.dry_run;
@@ -3545,7 +4165,8 @@ static int main_print_tools(
             "No Manifest",
             roots.empty()
                 ? "'--print tools' needs a '-m' or a module.eco in the working directory."
-                : "'--print tools' answers for one module - name one '-m'.");
+                : "'--print tools' answers for one module - name one '-m'."
+        );
         return 1;
     }
 
@@ -3595,7 +4216,8 @@ static int main_print_manifest(
     if (named.empty()) {
         diagnostics.render_untyped(
             "No Manifest",
-            "'--print manifest' needs a '-m' or a module.eco in the working directory.");
+            "'--print manifest' needs a '-m' or a module.eco in the working directory."
+        );
         return 1;
     }
 
@@ -3608,7 +4230,9 @@ static int main_print_manifest(
             diagnostics.render_untyped(
                 "No Such Manifest",
                 fmt::format("{}: no such manifest - expected a manifest file or a directory holding "
-                    "a 'module.eco'.", missing->string()));
+                    "a 'module.eco'.",
+                    missing->string())
+            );
         }
         else {
             scratch.bundle.collector.print_issues(diagnostics);
@@ -3643,7 +4267,8 @@ static bool settle_workspace_roots(
             "No Workspace",
             roots.empty()
                 ? "'--workspace' needs a '-m' or a module.eco in the working directory."
-                : "'--workspace' starts from the one module that declares it - name one '-m'.");
+                : "'--workspace' starts from the one module that declares it - name one '-m'."
+        );
         return false;
     }
 
@@ -3655,7 +4280,9 @@ static bool settle_workspace_roots(
             diagnostics.render_untyped(
                 "No Such Manifest",
                 fmt::format("{}: no such manifest - expected a manifest file or a directory holding "
-                    "a 'module.eco'.", roots.front().string()));
+                    "a 'module.eco'.",
+                    roots.front().string())
+            );
         }
 
         scratch.bundle.collector.print_issues(diagnostics);
@@ -3667,7 +4294,10 @@ static bool settle_workspace_roots(
             "No Workspace",
             fmt::format(
                 "'{}' declares no workspace - list its members with '#[workspace: [\"<directory>\", ...]]' "
-                "in {}.", root.name, root.path.string()));
+                "in {}.",
+                root.name, root.path.string()
+            )
+        );
         return false;
     }
 
@@ -3678,7 +4308,9 @@ static bool settle_workspace_roots(
             "No Such Member",
             fmt::format(
                 "the workspace pattern '{}' of '{}' matches no directory holding a 'module.eco'.",
-                members.unmatched.front(), root.name));
+                members.unmatched.front(), root.name
+            )
+        );
         return false;
     }
 
@@ -3717,7 +4349,10 @@ static int main_profile(
 {
     std::optional<Compiler::ProfileIssue> issue;
     const Compiler::TerminalCapabilities answering = Compiler::TerminalCapabilities::resolve(
-        driver.color, driver.format, Compiler::TerminalStream::t_stdout);
+        driver.color,
+        driver.format,
+        Compiler::TerminalStream::t_stdout
+    );
     const int status = Compiler::run_profile_command(driver, std::cout, answering, issue);
     if (issue.has_value()) {
         diagnostics.render_untyped(issue->title, issue->message);
@@ -3760,7 +4395,10 @@ int main(int argc, char *argv[], char *envp[])
     // this compiler those legitimately differ: a help page is an answer to a question and belongs on the
     // stream the asker redirected, where everything that reports belongs on the other
     const Compiler::TerminalCapabilities answering = Compiler::TerminalCapabilities::resolve(
-        cli.color_choice(), cli.diagnostic_format(), Compiler::TerminalStream::t_stdout);
+        cli.color_choice(),
+        cli.diagnostic_format(),
+        Compiler::TerminalStream::t_stdout
+    );
 
     const Compiler::CommandLineHelp help(std::cout, answering);
 
@@ -3782,7 +4420,10 @@ int main(int argc, char *argv[], char *envp[])
 
     if (!parsed) {
         const Compiler::TerminalCapabilities reporting = Compiler::TerminalCapabilities::resolve(
-            cli.color_choice(), cli.diagnostic_format(), Compiler::TerminalStream::t_stderr);
+            cli.color_choice(),
+            cli.diagnostic_format(),
+            Compiler::TerminalStream::t_stderr
+        );
 
         Compiler::CommandLineHelp(std::cerr, reporting).render_error(cli_error, cli.subcommand);
 

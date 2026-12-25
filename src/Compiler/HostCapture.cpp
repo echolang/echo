@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,37 +17,144 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <psapi.h>
 #else
 #include <cerrno>
+#include <fcntl.h>
+#include <fstream>
 #include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
 
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/resource.h>
+#include <sys/sysctl.h>
+#endif
+
 namespace
 {
+    // how often a child under a memory limit has its memory read
+    constexpr long long k_memory_poll_ms = 100;
 
 #if !defined(_WIN32)
+    // what a child holds, in bytes: its footprint on macOS, which counts what was compressed or swapped
+    // out as a resident count does not, and its resident pages elsewhere. 0 when it cannot be read
+    std::uint64_t memory_held(pid_t pid)
+    {
+#if defined(__APPLE__)
+        rusage_info_v4 info{};
+
+        if (proc_pid_rusage(pid, RUSAGE_INFO_V4, reinterpret_cast<rusage_info_t *>(&info)) != 0) {
+            return 0;
+        }
+
+        return info.ri_phys_footprint;
+#elif defined(__linux__)
+        std::ifstream statm("/proc/" + std::to_string(pid) + "/statm");
+        std::uint64_t size = 0;
+        std::uint64_t resident = 0;
+
+        if (!(statm >> size >> resident)) {
+            return 0;
+        }
+
+        return resident * static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
+#else
+        (void)pid;
+        return 0;
+#endif
+    }
+
+    // the memory watch over one child: read at most every k_memory_poll_ms, the peak kept
+    struct MemoryWatch
+    {
+        pid_t pid = -1;
+        std::uint64_t limit = 0;
+        std::uint64_t peak = 0;
+        bool exceeded = false;
+        std::chrono::steady_clock::time_point last {};
+
+        // false once the child is seen past its limit
+        bool keep_going()
+        {
+            if (limit == 0) {
+                return true;
+            }
+
+            const auto now = std::chrono::steady_clock::now();
+
+            if (now - last < std::chrono::milliseconds(k_memory_poll_ms)) {
+                return true;
+            }
+
+            last = now;
+            const std::uint64_t held = memory_held(pid);
+            peak = std::max(peak, held);
+            exceeded = held > limit;
+            return !exceeded;
+        }
+    };
+#endif
+
+#if !defined(_WIN32)
+    // held from a pipe's creation until it is marked, and across a fork: macOS has no call that does both,
+    // and a child another thread forks in between would hold this pipe open for as long as it lives
+    std::mutex &pipe_guard()
+    {
+        static std::mutex guard;
+        return guard;
+    }
+
+    // a pipe no other child inherits
+    bool open_private_pipe(int fds[2])
+    {
+        const std::lock_guard<std::mutex> lock(pipe_guard());
+
+        if (pipe(fds) != 0) {
+            return false;
+        }
+
+        fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+        fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+        return true;
+    }
+
+    pid_t fork_outside_a_pipe()
+    {
+        const std::lock_guard<std::mutex> lock(pipe_guard());
+        return fork();
+    }
+
     // both fds at once: draining one then the other deadlocks when the unread side fills
     void drain_two_fds(
         int out_fd,
         int err_fd,
         unsigned timeout_ms,
+        Compiler::CaptureDeadline deadline,
+        MemoryWatch &memory,
         bool &timed_out,
         std::string &out_text,
-        std::string &err_text)
+        std::string &err_text
+    )
     {
         timed_out = false;
         char buffer[4096];
-        const auto started = std::chrono::steady_clock::now();
+        auto started = std::chrono::steady_clock::now();
 
         while (out_fd >= 0 || err_fd >= 0) {
             int wait_ms = -1;
 
+            if (!memory.keep_going()) {
+                return;
+            }
+
             if (timeout_ms > 0) {
                 const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - started).count();
+                    std::chrono::steady_clock::now() - started
+                ).count();
 
                 if (elapsed >= static_cast<long long>(timeout_ms)) {
                     timed_out = true;
@@ -53,6 +162,10 @@ namespace
                 }
 
                 wait_ms = static_cast<int>(static_cast<long long>(timeout_ms) - elapsed);
+            }
+
+            if (memory.limit > 0 && (wait_ms < 0 || wait_ms > k_memory_poll_ms)) {
+                wait_ms = static_cast<int>(k_memory_poll_ms);
             }
 
             pollfd pfds[2]{};
@@ -84,9 +197,9 @@ namespace
                 return;
             }
 
+            // the deadline or the memory watch is read at the top
             if (ready == 0) {
-                timed_out = true;
-                return;
+                continue;
             }
 
             auto take = [&](int idx, int &fd, std::string &into) {
@@ -102,6 +215,11 @@ namespace
 
                 if (read_bytes > 0) {
                     into.append(buffer, static_cast<size_t>(read_bytes));
+
+                    if (deadline == Compiler::CaptureDeadline::t_idle) {
+                        started = std::chrono::steady_clock::now();
+                    }
+
                     return;
                 }
 
@@ -232,8 +350,17 @@ Compiler::CapturedProcess run_child(
     const std::filesystem::path &working_directory,
     const std::vector<std::pair<std::string, std::string>> &extra_env,
     const std::string &stdin_content,
-    ChildStdio stdio)
+    ChildStdio stdio,
+    Compiler::CaptureDeadline deadline = Compiler::CaptureDeadline::t_total,
+    std::uint64_t memory_limit = 0,
+    Compiler::ChildGroup group = Compiler::ChildGroup::t_own
+)
 {
+#if defined(_WIN32)
+    // a job object dies with the handle its parent holds
+    (void)group;
+#endif
+
     Compiler::CapturedProcess result;
 
     Compiler::ProgressReporter::instance().suspend();
@@ -322,7 +449,11 @@ Compiler::CapturedProcess run_child(
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 
             if (!SetInformationJobObject(
-                    job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
+                job,
+                JobObjectExtendedLimitInformation,
+                &limits,
+                sizeof(limits)
+            )) {
                 CloseHandle(job);
                 job = nullptr;
             }
@@ -346,7 +477,8 @@ Compiler::CapturedProcess run_child(
         environment.empty() ? nullptr : environment.data(),
         directory.empty() ? nullptr : directory.c_str(),
         &startup,
-        &process);
+        &process
+    );
 
     close_handle(stdout_write);
     close_handle(stderr_write);
@@ -382,12 +514,13 @@ Compiler::CapturedProcess run_child(
             stdin_content.data(),
             static_cast<DWORD>(stdin_content.size()),
             &written,
-            nullptr);
+            nullptr
+        );
         close_handle(stdin_write);
     }
 
     if (capture) {
-        const auto started = std::chrono::steady_clock::now();
+        auto started = std::chrono::steady_clock::now();
         char buffer[4096];
 
         auto read_available = [&](HANDLE pipe, std::string &into) {
@@ -405,8 +538,15 @@ Compiler::CapturedProcess run_child(
             }
 
             into.append(buffer, static_cast<size_t>(got));
+
+            if (deadline == Compiler::CaptureDeadline::t_idle) {
+                started = std::chrono::steady_clock::now();
+            }
+
             return true;
         };
+
+        auto memory_read = std::chrono::steady_clock::now();
 
         while (true) {
             while (read_available(stdout_read, result.stdout_text)
@@ -414,6 +554,35 @@ Compiler::CapturedProcess run_child(
             }
 
             const DWORD wait = WaitForSingleObject(process.hProcess, 15);
+
+            if (memory_limit > 0 && wait != WAIT_OBJECT_0
+                && std::chrono::steady_clock::now() - memory_read >= std::chrono::milliseconds(k_memory_poll_ms)) {
+                memory_read = std::chrono::steady_clock::now();
+                PROCESS_MEMORY_COUNTERS_EX counters{};
+                counters.cb = sizeof(counters);
+
+                if (GetProcessMemoryInfo(
+                    process.hProcess,
+                    reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+                    sizeof(counters)
+                )) {
+                    result.peak_memory = std::max<std::uint64_t>(result.peak_memory, counters.PrivateUsage);
+
+                    if (counters.PrivateUsage > memory_limit) {
+                        result.out_of_memory = true;
+
+                        if (job != nullptr) {
+                            TerminateJobObject(job, 1);
+                        }
+                        else {
+                            TerminateProcess(process.hProcess, 1);
+                        }
+
+                        WaitForSingleObject(process.hProcess, INFINITE);
+                        break;
+                    }
+                }
+            }
 
             if (wait == WAIT_OBJECT_0) {
                 while (read_available(stdout_read, result.stdout_text)
@@ -425,7 +594,8 @@ Compiler::CapturedProcess run_child(
 
             if (timeout_ms > 0) {
                 const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - started).count();
+                    std::chrono::steady_clock::now() - started
+                ).count();
 
                 if (elapsed >= static_cast<long long>(timeout_ms)) {
                     result.timed_out = true;
@@ -461,7 +631,7 @@ Compiler::CapturedProcess run_child(
     CloseHandle(process.hProcess);
     CloseHandle(process.hThread);
 
-    result.exit_code = result.timed_out ? 1 : static_cast<int>(code);
+    result.exit_code = result.timed_out || result.out_of_memory ? 1 : static_cast<int>(code);
     return result;
 #else
     int stdout_pipe[2] = { -1, -1 };
@@ -481,7 +651,7 @@ Compiler::CapturedProcess run_child(
     };
 
     if (capture) {
-        if (pipe(stdout_pipe) != 0 || pipe(stderr_pipe) != 0) {
+        if (!open_private_pipe(stdout_pipe) || !open_private_pipe(stderr_pipe)) {
             close_pipe(stdout_pipe);
             close_pipe(stderr_pipe);
             result.exit_code = 127;
@@ -489,7 +659,7 @@ Compiler::CapturedProcess run_child(
             return result;
         }
 
-        if (!stdin_content.empty() && pipe(stdin_pipe) != 0) {
+        if (!stdin_content.empty() && !open_private_pipe(stdin_pipe)) {
             close_pipe(stdout_pipe);
             close_pipe(stderr_pipe);
             result.exit_code = 127;
@@ -501,7 +671,7 @@ Compiler::CapturedProcess run_child(
     const Compiler::ChildImage image(resolved, extra_env);
 
     std::fflush(nullptr);
-    const pid_t child = fork();
+    const pid_t child = fork_outside_a_pipe();
 
     if (child < 0) {
         close_pipe(stdout_pipe);
@@ -514,7 +684,10 @@ Compiler::CapturedProcess run_child(
 
     if (child == 0) {
         if (capture) {
-            setpgid(0, 0);
+            if (group == Compiler::ChildGroup::t_own) {
+                setpgid(0, 0);
+            }
+
             close(stdout_pipe[0]);
             close(stderr_pipe[0]);
             dup2(stdout_pipe[1], STDOUT_FILENO);
@@ -543,7 +716,10 @@ Compiler::CapturedProcess run_child(
     }
 
     if (capture) {
-        setpgid(child, child);
+        if (group == Compiler::ChildGroup::t_own) {
+            setpgid(child, child);
+        }
+
         close(stdout_pipe[1]);
         close(stderr_pipe[1]);
 
@@ -555,23 +731,31 @@ Compiler::CapturedProcess run_child(
         }
 
         bool timed_out = false;
+        MemoryWatch memory;
+        memory.pid = child;
+        memory.limit = memory_limit;
         drain_two_fds(
             stdout_pipe[0],
             stderr_pipe[0],
             timeout_ms,
+            deadline,
+            memory,
             timed_out,
             result.stdout_text,
-            result.stderr_text);
+            result.stderr_text
+        );
         close(stdout_pipe[0]);
         close(stderr_pipe[0]);
         finish_captured(result);
+        result.peak_memory = memory.peak;
 
-        if (timed_out) {
-            if (kill(-child, SIGKILL) != 0) {
+        if (timed_out || memory.exceeded) {
+            if (group == Compiler::ChildGroup::t_callers || kill(-child, SIGKILL) != 0) {
                 kill(child, SIGKILL);
             }
 
-            result.timed_out = true;
+            result.timed_out = timed_out;
+            result.out_of_memory = memory.exceeded;
         }
     }
 
@@ -584,7 +768,7 @@ Compiler::CapturedProcess run_child(
         }
     }
 
-    if (result.timed_out) {
+    if (result.timed_out || result.out_of_memory) {
         result.exit_code = 128 + SIGKILL;
         result.signal = SIGKILL;
         return result;
@@ -608,7 +792,10 @@ Compiler::CapturedProcess Compiler::run_captured(
     unsigned timeout_ms,
     const std::filesystem::path &working_directory,
     const std::vector<std::pair<std::string, std::string>> &extra_env,
-    const std::string &stdin_content
+    const std::string &stdin_content,
+    CaptureDeadline deadline,
+    std::uint64_t memory_limit,
+    ChildGroup group
 )
 {
     if (argv.empty()) {
@@ -619,7 +806,33 @@ Compiler::CapturedProcess Compiler::run_captured(
     }
 
     return run_child(
-        argv, timeout_ms, working_directory, extra_env, stdin_content, ChildStdio::t_capture);
+        argv,
+        timeout_ms,
+        working_directory,
+        extra_env,
+        stdin_content,
+        ChildStdio::t_capture,
+        deadline,
+        memory_limit,
+        group
+    );
+}
+
+std::uint64_t Compiler::physical_memory()
+{
+#if defined(_WIN32)
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    return GlobalMemoryStatusEx(&status) ? status.ullTotalPhys : 0;
+#elif defined(__APPLE__)
+    std::uint64_t bytes = 0;
+    size_t size = sizeof(bytes);
+    return sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0 ? bytes : 0;
+#else
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long page = sysconf(_SC_PAGESIZE);
+    return pages > 0 && page > 0 ? static_cast<std::uint64_t>(pages) * static_cast<std::uint64_t>(page) : 0;
+#endif
 }
 
 int Compiler::run_streamed(
@@ -633,7 +846,13 @@ int Compiler::run_streamed(
     }
 
     return run_child(
-        argv, 0, working_directory, extra_env, {}, ChildStdio::t_stream_to_stderr).exit_code;
+        argv,
+        0,
+        working_directory,
+        extra_env,
+        {},
+        ChildStdio::t_stream_to_stderr
+    ).exit_code;
 }
 
 Compiler::CapturedProcess Compiler::run_shell(const std::string &command, unsigned timeout_ms)

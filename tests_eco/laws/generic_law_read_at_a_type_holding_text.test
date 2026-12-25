@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_law_read_at_a_type_holding_text.eco::lowest::not_above
+proven  main/generic_law_read_at_a_type_holding_text.eco::Name::lower_not_above
+proven  main/generic_law_read_at_a_type_holding_text.eco::floor::not_above
+3 laws proven

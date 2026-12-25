@@ -1,5 +1,6 @@
 #include "AST/ASTConstness.h"
 
+#include "AST/ASTTypeInvariant.h"
 #include "AST/FunctionDeclNode.h"
 
 #include <fmt/core.h>
@@ -50,7 +51,8 @@ std::string AST::const_receiver_refusal(const AST::FunctionDeclNode &callee, con
     return fmt::format(
         "cannot call '{}' on a const '{}' - the method is not declared const, so it may write. "
         "Mark it `const function {}(...)` if it only reads.",
-        callee.signature_description(), owner, callee.func_name());
+        callee.signature_description(), owner, callee.func_name()
+    );
 }
 
 
@@ -73,6 +75,10 @@ AST::ComplexType *AST::enclosing_type_of(const AST::FunctionDeclNode &decl)
         }
         else if (fn->owner_type != nullptr && fn->extension_of == nullptr) {
             return fn->owner_type;
+        }
+        // an invariant is the struct's statement about `$this`, a field of which it may read
+        else if (AST::law_is_invariant(*fn)) {
+            return fn->law_owner;
         }
 
         fn = fn->is_closure ? fn->enclosing_function : nullptr;

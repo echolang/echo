@@ -1,0 +1,15 @@
+expect: fail
+
+--- OUT --->
+[error] ConflictingAccess  conflicting_access_by_address.eco:5:6
+
+  This names the same storage as another argument of the same call. '$a' takes 'inout' access, which is exclusive, so nothing else may reach that storage while the call runs - and '$b' takes 'inout' access to it too
+
+  4 | int32 $n = 5;
+  5 | echo &both($n, $n);
+    :      ^
+  6 | 
+
+  help: a value cannot be both written and read by one call - read the source into a separate value first
+
+1 error, nothing was compiled.

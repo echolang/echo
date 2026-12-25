@@ -1,0 +1,24 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/law_invariant_stage_not_shown.eco::summed_to::is_the_triangle
+0 laws proven, 1 not proven
+[error] LawInvariantStageNotShown  law_invariant_stage_not_shown.eco:29:5
+
+  The law 'summed_to::is_the_triangle' reaches a loop in 'summed_to' with a loop invariant no round is shown to keep.
+
+  28 | 
+  29 | law summed_to::is_the_triangle(int32 $n) => summed_to($n) == triangle(0, $n);
+     :     ^^^^^^^^^
+  30 | 
+
+  11 |         law::invariant($i >= 0 && $i <= $n);
+  12 |         law::invariant($s == triangle(0, $i));
+     :                        --------------------- not shown to hold where the next round starts
+  13 |         $i = $i + 1;
+
+  note: the invariants above it were shown first, and a round knows them where it starts and where it ends
+  help: an invariant this one needs goes above it: a round knows the ones above where it starts and where it ends, and none below
+
+1 error, nothing was compiled.

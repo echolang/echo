@@ -1,0 +1,38 @@
+// a constraint's laws are what a generic law is proven under: true of every type that keeps them
+function pick<T: contract::comparable<T>>(T $a, T $b) : T
+{
+    if ($a < $b) {
+        return $b;
+    }
+
+    return $a;
+}
+
+// a law of the constraint is applied by the interface's name
+law pick::not_below<T: contract::comparable<T>>(T $a, T $b) => !(pick($a, $b) < $a)
+{
+    if ($a < $b) {
+        if ($b < $a) {
+            contract::comparable::transitive($a, $b, $a);
+            contract::comparable::irreflexive($a);
+        }
+    }
+}
+
+// a generic conformer owes its interface's laws at its parameter's carrier, under the parameter's
+struct Box<T: contract::comparable<T>> : contract::comparable<Box<T>>
+{
+    public T $v;
+
+    law transitive
+    {
+        contract::comparable::transitive($a->v, $b->v, $c->v);
+    }
+}
+
+operator<T: contract::comparable<T>> (const Box<T>& $a) < (const Box<T>& $b) : bool
+{
+    return $a->v < $b->v;
+}
+
+echo pick(3, 5);

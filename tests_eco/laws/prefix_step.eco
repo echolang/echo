@@ -1,0 +1,31 @@
+// two prefixes one longer are one exactly where the shorter ones are and the elements after them agree,
+// which is the step a loop comparing two strings byte by byte takes. a compare that never stops early
+// is then `==`, and the accumulator is zero exactly when the prefix read so far agrees
+
+function same(const string& $a, const string& $b) : bool
+{
+    if ($a->size() != $b->size()) {
+        return false;
+    }
+
+    uint8 $diff = 0;
+
+    for (usize $i = 0; $i < $a->size(); $i = $i + 1) {
+        law::invariant($i <= $a->size() && ($diff == 0) == ($a->sub(0, $i) == $b->sub(0, $i)));
+        $diff = $diff | ($a->byte($i) ^ $b->byte($i));
+    }
+
+    return $diff == 0;
+}
+
+law same::is_equality(string $a, string $b) => same($a, $b) == ($a == $b);
+
+law nothing_is_nothing(string $a, string $b) => $a->sub(0, 0) == $b->sub(0, 0);
+
+test agrees_with_equality
+{
+    assert(same('abc', 'abc'));
+    assert(!same('abc', 'abd'));
+    assert(!same('abc', 'ab'));
+    assert(same('', ''));
+}

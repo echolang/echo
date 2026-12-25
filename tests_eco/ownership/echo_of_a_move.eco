@@ -1,0 +1,15 @@
+// `echo` is the last owner of what it prints, a value that was handed to it too
+struct In { public string $a; public string $b; }
+
+function one() : void
+{
+    string $t = str::from(1234567890123456789);
+    echo mv $t;
+
+    $in = In(str::from(1234567890123456780), str::from(1234567890123456781));
+    echo mv $in->a;
+    echo $in->b;
+}
+
+one();
+echo mem::live_allocations();

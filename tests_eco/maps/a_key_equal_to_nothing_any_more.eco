@@ -1,0 +1,33 @@
+// a key whose `==` changed its answer is found by the table and equal to none of the order, which stops the program
+struct Key
+{
+    public uint64 $n;
+    public static bool $strange = false;
+    public static int32 $asked = 0;
+}
+
+extension Key
+{
+    function hash::of(const Key& $k) : uint64
+    {
+        return hash::of($k->n);
+    }
+}
+
+operator (const Key& $a) == (const Key& $b) : bool
+{
+    if (Key::$strange) {
+        Key::$asked = Key::$asked + 1;
+        return Key::$asked == 1;
+    }
+
+    return $a->n == $b->n;
+}
+
+ordered_map<Key, int32> $m = [];
+$m[Key(1)] = 1;
+$m[Key(2)] = 2;
+echo $m->count();
+Key::$strange = true;
+$m->remove(Key(2));
+echo "not reached";

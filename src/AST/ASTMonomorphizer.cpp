@@ -6,6 +6,7 @@
 #include "AST/ASTRegion.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/ExprNode.h"
+#include "AST/MatchExprNode.h"
 #include "AST/TypeNode.h"
 #include "AST/TypeCastNode.h"
 #include "AST/TypeDeclNode.h"
@@ -13,11 +14,15 @@
 #include "AST/VarDeclNode.h"
 #include "AST/VarRefNode.h"
 #include "AST/VarNode.h"
+#include "AST/ASTBuiltin.h"
 #include "AST/ASTCallResolution.h"
 #include "AST/ASTCallableProperty.h"
+#include "AST/ASTCollectionLiteral.h"
 #include "AST/ASTConformance.h"
+#include "AST/ASTControlFlow.h"
 #include "AST/ASTIssue.h"
 #include "AST/ASTLiteralTyping.h"
+#include "AST/ASTNullability.h"
 #include "AST/ASTTypeParam.h"
 #include "AST/ASTOwnership.h"
 #include "AST/ASTPlaceExpr.h"
@@ -40,6 +45,40 @@ namespace AST
         constexpr size_t MAX_INSTANCES = 1'000'000;
         constexpr size_t MAX_ROUNDS = 256;
 
+        // what `$x = match { ... => $list, else => [0] }` declares: a literal waits for a destination, and
+        // the arm that has a type is it. unknown where no arm waits, or none has one yet
+        ValueType met_by_literal_arms(const ExprNode &init, Collector &collector)
+        {
+            if (init.get_node_type() != NodeType::n_expr_match) {
+                return ValueType::make_unknown();
+            }
+
+            ValueType met = ValueType::make_unknown();
+            CollectionLiteralExprNode *waiting = nullptr;
+            bool typed = false;
+
+            for (const MatchExprNode::Arm &arm : static_cast<const MatchExprNode &>(init).arms) {
+                if (arm.value == nullptr || is_written_null(arm.value) || expression_never_returns(*arm.value)) {
+                    continue;
+                }
+
+                CollectionLiteralExprNode *written = collection_literal_of(arm.value);
+
+                if (written != nullptr && !written->bound_type.has_value()) {
+                    waiting = waiting != nullptr ? waiting : written;
+                }
+                else if (!typed) {
+                    typed = true;
+                    met = ValueType::make_mutable(value_type_of(arm.value->result_type()));
+                }
+            }
+
+            if (waiting == nullptr) {
+                return ValueType::make_unknown();
+            }
+
+            return typed ? met : collection_literal_type_for(*waiting, collector.core_types, collector.type_registry).type;
+        }
     }
 
     Monomorphizer::Monomorphizer(Bundle &bundle)
@@ -67,14 +106,12 @@ namespace AST
 
         switch (inst.blame) {
         case InstantiationBlame::t_type_argument_count:
-            _collector.collect_issue<Issue::GenericError>(code_ref_for(mod, call->token_function_name),
-                "Wrong number of type arguments for generic function '" + tmpl->func_name() + "'");
+            _collector.collect_issue<Issue::GenericError>(code_ref_for(mod, call->token_function_name), "Wrong number of type arguments for generic function '" + tmpl->func_name() + "'");
             is_error = true;
             return std::nullopt;
 
         case InstantiationBlame::t_argument_count:
-            _collector.collect_issue<Issue::GenericError>(code_ref_for(mod, call->token_function_name),
-                fmt::format("Argument count mismatch for generic function '{}': it takes {}, {} given", tmpl->func_name(), tmpl->args.size() - tmpl->implicit_arg_count(), call->arguments.size() - tmpl->implicit_arg_count()));
+            _collector.collect_issue<Issue::GenericError>(code_ref_for(mod, call->token_function_name), fmt::format("Argument count mismatch for generic function '{}': it takes {}, {} given", tmpl->func_name(), tmpl->args.size() - tmpl->implicit_arg_count(), call->arguments.size() - tmpl->implicit_arg_count()));
             is_error = true;
             return std::nullopt;
 
@@ -85,7 +122,8 @@ namespace AST
                 code_ref_for(mod, call->token_function_name),
                 "Cannot infer type parameter '" + inst.param->name + "' of generic '"
                     + tmpl->func_name() + "' from the call arguments; specify it explicitly, e.g. "
-                    + tmpl->func_name() + "<...>(...)");
+                    + tmpl->func_name() + "<...>(...)"
+            );
             is_error = true;
             return std::nullopt;
 
@@ -95,7 +133,8 @@ namespace AST
                 if (!const_generic_token_fits(inst.param->value_type, written)) {
                     _collector.collect_issue<Issue::IntegerOverflow>(
                         code_ref_for(mod, call->token_function_name),
-                        const_generic_token_refusal(inst.param->value_type, written));
+                        const_generic_token_refusal(inst.param->value_type, written)
+                    );
                     is_error = true;
                     return std::nullopt;
                 }
@@ -108,7 +147,10 @@ namespace AST
                         inst.param->name,
                         tmpl->func_name(),
                         inst.constraint_label(),
-                        inst.bound));
+                        inst.constraint_atoms(),
+                        inst.bound
+                    )
+                );
             }
             is_error = true;
             return std::nullopt;
@@ -136,7 +178,9 @@ namespace AST
                     tmpl->func_name(),
                     inst.bound.get_type_desciption(),
                     tmpl->user_arg_number(inst.argument),
-                    got));
+                    got
+                )
+            );
             is_error = true;
             return std::nullopt;
         }
@@ -163,14 +207,18 @@ namespace AST
             }
         }
 
+        // `law::defined` is asked of a call that may answer nothing, and is never run
+        const bool asks_defined = builtin_kind_of(tmpl) == BuiltinKind::t_law_defined;
+
         for (const ValueType &arg : inst.type_arguments) {
-            if (auto refusal = void_as_value_refusal(arg)) {
+            if (auto refusal = void_as_value_refusal(arg); refusal.has_value() && !asks_defined) {
                 // a void *call* is rewrite_value_edge's "'f()' produces no value". do not
                 // instantiate T = void on top of that, and do not add a second sentence
                 if (!argument_produces_no_value) {
                     _collector.collect_issue<Issue::GenericError>(
                         code_ref_for(mod, call->token_function_name),
-                        std::move(refusal.value()));
+                        std::move(refusal.value())
+                    );
                 }
                 is_error = true;
                 return std::nullopt;
@@ -179,7 +227,8 @@ namespace AST
             if (auto refusal = bare_generic_type_refusal(arg)) {
                 _collector.collect_issue<Issue::GenericError>(
                     code_ref_for(mod, call->token_function_name),
-                    std::move(refusal.value()));
+                    std::move(refusal.value())
+                );
                 is_error = true;
                 return std::nullopt;
             }
@@ -234,7 +283,8 @@ namespace AST
                         *at,
                         "generic '" + tmpl->func_name() + "' instantiated at type depth "
                             + std::to_string(depth)
-                            + ", which is likely a recursively growing type");
+                            + ", which is likely a recursively growing type"
+                    );
                     _depth_cap_reported = true;
                 }
             }
@@ -249,7 +299,8 @@ namespace AST
                         *at,
                         "generic instantiation safety limit (" + std::to_string(MAX_INSTANCES)
                             + ") exceeded while resolving '" + tmpl->func_name()
-                            + "' - this cap is an OOM guard, not a sign instantiation is looping");
+                            + "' - this cap is an OOM guard, not a sign instantiation is looping"
+                    );
                     _instance_cap_reported = true;
                 }
             }
@@ -405,13 +456,11 @@ namespace AST
                 // is_undetermined_type rather than contains_type_param: an unresolved call answers
                 // void, so a variable initialized from one is stale in exactly the same way as one
                 // that captured a `T`, and reads as undetermined for exactly the same reason
-                if (!is_undetermined_type(decl->type())) {
-                    continue;
-                }
-
+                //
                 // a written type_token is information: a `T` waits for substitution, a miss is
-                // unresolved_type_name_refusal. only a minted undetermined type is stale
-                if (decl->type_node()->type_token.has_value()) {
+                // unresolved_type_name_refusal. only a minted undetermined type is stale. asked first,
+                // since it is one load and the other reads the whole type
+                if (decl->type_node()->type_token.has_value() || !is_undetermined_type(decl->type())) {
                     continue;
                 }
 
@@ -419,8 +468,20 @@ namespace AST
                 // `binds_unwrapped` *means* "this declaration's type is not its initializer's type", so
                 // deriving it from the initializer is guaranteed to be one level wrong. a deferred one
                 // carries an unknown placeholder that would look like an invitation - AST::GuardLowering
-                // is what types it, from the payload the plan gave
+                // is what types it, from the payload the plan gave.
+                //
+                // one over a `T?` was typed by the parser, and is read off what its subject has become
                 if (decl->binds_unwrapped) {
+                    const ValueType subject = decl->init_expr->result_type();
+
+                    if (!contains_type_param(decl->type()) || !subject.is_nullable() || is_undetermined_type(subject)) {
+                        continue;
+                    }
+
+                    decl->set_type_node(&mod.nodes.emplace_back<TypeNode>(
+                        infer_declaration_type(unwrapped_type_of(subject), decl->type().is_const())
+                    ));
+                    progressed = true;
                     continue;
                 }
 
@@ -428,8 +489,12 @@ namespace AST
                 // it: the value the initializer reads as, and the `const` the declaration was
                 // written with - which is still on the stale type, since make_const survives the
                 // initializer's type being undetermined
-                const ValueType derived =
+                ValueType derived =
                     infer_declaration_type(*decl->init_expr, decl->type().is_const());
+
+                if (is_undetermined_type(derived)) {
+                    derived = infer_declaration_type(met_by_literal_arms(*decl->init_expr, _collector), decl->type().is_const());
+                }
 
                 if (is_undetermined_type(derived)) {
                     continue;  // initializer is not concrete yet either; revisit next round
@@ -523,7 +588,12 @@ namespace AST
 
             const bool had_decl = call->decl != nullptr;
             const auto result = resolver.settle(
-                *call, mod->nodes, code_ref_for(*mod, call->token_function_name), false, live_call.reach());
+                *call,
+                mod->nodes,
+                code_ref_for(*mod, call->token_function_name),
+                false,
+                live_call.reach()
+            );
 
             // a generic callee returns t_pending after choose_declaration has set `decl`. counting
             // only t_settled dropped that: the next round instantiates from `decl`, and without
@@ -563,14 +633,19 @@ namespace AST
             // here, so this is a real answer rather than a round that ran out
             if (call.static_owner.has_complex_type()) {
                 _collector.collect_issue<Issue::UnknownStaticFunction>(
-                    at, call.token_function_name.value(), call.static_owner.get_type_desciption());
+                    at,
+                    call.token_function_name.value(),
+                    call.static_owner.get_type_desciption()
+                );
                 return;
             }
 
             // nothing ever named an owner. reported at the `.`, which is where the missing information
             // belongs - the name is not the mistake
             _collector.collect_issue<Issue::UnboundShorthandCall>(
-                at_token(at, call.token_shorthand_dot), call.token_function_name.value());
+                at_token(at, call.token_shorthand_dot),
+                call.token_function_name.value()
+            );
             return;
         }
 
@@ -582,7 +657,9 @@ namespace AST
             }
 
             _collector.collect_issue<Issue::CannotConstructType>(
-                at, call.constructed_type.get_type_desciption());
+                at,
+                call.constructed_type.get_type_desciption()
+            );
             return;
         }
 
@@ -595,7 +672,10 @@ namespace AST
             }
 
             _collector.collect_issue<Issue::UnknownStaticFunction>(
-                at, call.token_function_name.value(), call.static_owner.get_type_desciption());
+                at,
+                call.token_function_name.value(),
+                call.static_owner.get_type_desciption()
+            );
             return;
         }
 
@@ -624,7 +704,8 @@ namespace AST
                 at,
                 call.token_function_name.value(),
                 receiver.get_type_desciption(),
-                place_root_of(call.arguments[0]));
+                place_root_of(call.arguments[0])
+            );
             return;
         }
 
@@ -672,7 +753,11 @@ namespace AST
             // written template owner unbound, so Queue::into at file scope is t_unbound_parameter
             if (call->decl != nullptr && call->decl->is_generic()) {
                 const Instantiation inst = can_instantiate(
-                    call->decl, *call, _collector, /*finalizing=*/true);
+                    call->decl,
+                    *call,
+                    _collector,
+                    /*finalizing=*/true
+                );
                 if (inst.blame == InstantiationBlame::t_unbound_parameter && inst.param != nullptr
                     && !call_mentions_a_type_param(*call)) {
                     _collector.collect_issue<Issue::UnresolvedTypeParameter>(
@@ -680,7 +765,8 @@ namespace AST
                         "Cannot infer type parameter '" + inst.param->name + "' of generic '"
                             + call->decl->func_name()
                             + "' from the call arguments; specify it explicitly, e.g. "
-                            + call->decl->func_name() + "<...>(...)");
+                            + call->decl->func_name() + "<...>(...)"
+                    );
                     call->settlement = CallSettlement::t_failed;
                 }
                 continue;
@@ -741,6 +827,8 @@ namespace AST
         bool progressed = instantiate_generic_calls(round);
         progressed |= instantiate_interface_methods();
         progressed |= instantiate_law_obligations();
+        progressed |= instantiate_generic_laws();
+        progressed |= instantiate_invariants();
         return progressed;
     }
 
@@ -895,7 +983,8 @@ namespace AST
                         _collector.collect_issue<Issue::GenericError>(
                             code_ref_for(*mod, call->token_function_name),
                             "monomorphization did not converge after " + std::to_string(MAX_ROUNDS)
-                                + " rounds: generic '" + call->decl->func_name() + "' could not be resolved");
+                                + " rounds: generic '" + call->decl->func_name() + "' could not be resolved"
+                        );
                         break;
                     }
                 }
@@ -907,6 +996,12 @@ namespace AST
             progressed |= desugar();
             progressed |= retype();
             progressed |= settle();
+
+            // the pipeline says so, and nothing can be made of such a type
+            if (_collector.type_registry.has_growing_type()) {
+                return;
+            }
+
             progressed |= own();
         }
 
@@ -1003,7 +1098,8 @@ namespace AST
         std::string result = "Monomorphization instances\n{\n";
         result += DD::tabbify(
             section("Instances created (" + std::to_string(instance_lines.size()) + "):", instance_lines),
-            2);
+            2
+        );
         result += DD::tabbify(section("Rewired call sites:", call_lines), 2);
         result += DD::tabbify(section("Struct instantiations:", struct_lines), 2);
         result += "}\n";

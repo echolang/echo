@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+home
+user 7
+user 7 posts 12
+404 /nope
+404 /user
+live 0

@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/elementwise_invariant.eco::reads_every_byte
+1 test passed

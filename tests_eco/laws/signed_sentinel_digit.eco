@@ -1,0 +1,40 @@
+// a parser step that answers -1 for a byte that is no digit: the sentinel is a signed comparison, and
+// the accumulated value a signed sum the linear rule reads once its sides are shown inside int32
+
+function nibble(uint8 $b) : int32
+{
+    int32 $wide = $b;
+
+    if ($wide >= 48 && $wide <= 57) {
+        return $wide - 48;
+    }
+
+    if ($wide >= 97 && $wide <= 102) {
+        return $wide - 87;
+    }
+
+    return -1;
+}
+
+function pushed(int32 $acc, uint8 $b) : int32
+{
+    int32 $d = nibble($b);
+
+    if ($d < 0) {
+        return -1;
+    }
+
+    return $acc * 16 + $d;
+}
+
+law nibble::in_range(uint8 $b) => nibble($b) >= -1 && nibble($b) <= 15;
+law pushed::rejects(int32 $acc, uint8 $b) where nibble($b) < 0 => pushed($acc, $b) == -1;
+// below the top by more than one step: at `$acc == 134217727` the bound `$acc * 16 + 16` would wrap
+law pushed::grows(int32 $acc, uint8 $b) where $acc >= 0, $acc < 134217727, nibble($b) >= 0
+    => pushed($acc, $b) >= $acc * 16 && pushed($acc, $b) < $acc * 16 + 16;
+
+test steps_through_a_number
+{
+    assert(pushed(pushed(0, 102), 49) == 241);
+    assert(pushed(7, 122) == -1);
+}

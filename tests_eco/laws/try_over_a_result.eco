@@ -1,0 +1,72 @@
+// `try` over a result is read as the program runs it: `has_value()` the test, `unwrap()` the value
+// where it holds, and the failure handed on where it does not. an arm that stops the program, the
+// other half of `unwrap()`, is one the law shows is never taken
+
+enum Why
+{
+    case short(usize $at);
+    case wrong(usize $at);
+}
+
+function first(const string& $s, usize $at) : result<uint8, Why>
+{
+    if ($at >= $s->size()) {
+        return .error(.short($at));
+    }
+    return .ok($s->byte($at));
+}
+
+function second(const string& $s, usize $at) : result<uint8, Why>
+{
+    uint8 $a = try first($s, $at);
+    uint8 $b = try first($s, $at + 1);
+    if ($a > $b) {
+        return .error(.wrong($at));
+    }
+    return .ok($b - $a);
+}
+
+function checked(const string& $s) : status<Why>
+{
+    try second($s, 0);
+    return .ok;
+}
+
+function gap(const string& $s, usize $at) : int32
+{
+    return match (second($s, $at)) {
+        .ok($v) => $v as int32,
+        .error($e) => match ($e) {
+            .short($p) => -1,
+            .wrong($p) => -2,
+        },
+    };
+}
+
+function passes(const string& $s) : bool
+{
+    return match (checked($s)) {
+        .ok => true,
+        .error($e) => false,
+    };
+}
+
+law second::short(string $s) => gap($s, $s->size()) == -1;
+
+law second::one_past(string $s) where $s->size() > 0 => gap($s, $s->size() - 1) == -1;
+
+law second::apart(string $s) where $s->size() == 2, $s->byte(0) == 3, $s->byte(1) == 5 => gap($s, 0) == 2;
+
+law second::backwards(string $s) where $s->size() == 2, $s->byte(0) == 5, $s->byte(1) == 3 => gap($s, 0) == -2;
+
+law checked::needs_two(string $s) where $s->size() < 2 => !passes($s);
+
+test values_agree_at_run_time
+{
+    assert(gap('', 0) == -1);
+    assert(gap('a', 0) == -1);
+    assert(gap('ac', 0) == 2);
+    assert(gap('ca', 0) == -2);
+    assert(!passes('a'));
+    assert(passes('ab'));
+}

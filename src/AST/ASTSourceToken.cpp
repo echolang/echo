@@ -349,6 +349,36 @@ std::string source_file_of(const File &file)
     return generic;
 }
 
+DeclarationOrigin written_origin_of(const TokenReference &token)
+{
+    // a minted token keeps the file it was minted beside
+    return token.is_valid() && !token.is_minted() ? origin_of(token) : DeclarationOrigin {};
+}
+
+DeclarationOrigin written_origin_of(const Node &node)
+{
+    if (const TokenReference *token = source_token_of(node)) {
+        if (const DeclarationOrigin origin = written_origin_of(*token); origin.is_known()) {
+            return origin;
+        }
+    }
+
+    // `$a + $b` and `$a[0]` become calls whose name is minted. the operands say who wrote them
+    if (node.get_node_type() == NodeType::n_expr_call) {
+        for (const ExprNode *argument : static_cast<const FunctionCallExprNode &>(node).arguments) {
+            if (argument == nullptr) {
+                continue;
+            }
+
+            if (const DeclarationOrigin origin = written_origin_of(*argument); origin.is_known()) {
+                return origin;
+            }
+        }
+    }
+
+    return DeclarationOrigin {};
+}
+
 SourceSite source_site_of(const Node &node)
 {
     SourceSite site;

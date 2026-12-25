@@ -1,0 +1,80 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/generic_invariant_not_kept.eco::run::size
+proven  main/generic_invariant_not_kept.eco::Tenths::sized
+proven  main/generic_invariant_not_kept.eco::Tenths::same_width
+proven  main/generic_invariant_not_kept.eco::Tenths::steps
+unproven  main/generic_invariant_not_kept.eco::Acc::finish::size
+proven  main/generic_invariant_not_kept.eco::Acc<C>::constructor::below
+unproven  main/generic_invariant_not_kept.eco::Acc<C>::go::below
+proven  main/generic_invariant_not_kept.eco::Acc<C>::finish::below
+proven  main/generic_invariant_not_kept.eco::Acc<C>::$zero::below
+proven  main/generic_invariant_not_kept.eco::Acc<Tenths>::constructor::below
+refuted  main/generic_invariant_not_kept.eco::Acc<Tenths>::go::below
+proven  main/generic_invariant_not_kept.eco::Acc<Tenths>::finish::below
+proven  main/generic_invariant_not_kept.eco::Acc<Tenths>::$zero::below
+9 laws proven, 4 not proven
+[error] InvariantNotEstablished  generic_invariant_not_kept.eco:28:21
+
+  The method 'Acc::go(usize)' is not shown to keep the invariant 'below' of 'Acc<C>'.
+
+  27 | 
+  28 |     public function go(usize $n) : void
+     :                     ^^
+  29 |     {
+
+  note: stuck on: ($n < 64)
+  help: every law handed a 'Acc<C>' assumes 'below' of it, so each constructor, and each method that changes one, has to leave it holding
+
+[info] LawStoppedWith  generic_invariant_not_kept.eco:28:21
+
+  Where the search for 'Acc<C>::go::below' stopped, it still had to show (go$out(Acc<C>(x2, step(x3, (($n % 8) + 1))->$this, $n))->$this->pending < 64).
+
+  27 | 
+  28 |     public function go(usize $n) : void
+     :                     ^^
+  29 |     {
+
+  note: known there: (x4 < 64)
+
+[error] InvariantBroken  generic_invariant_not_kept.eco:28:21
+
+  The method 'Acc::go(usize)' breaks the invariant 'below' of 'Acc<Tenths>'.
+
+  27 | 
+  28 |     public function go(usize $n) : void
+     :                     ^^
+  29 |     {
+
+  note: it does for $this = Acc<Tenths>(Tenths(0), Tenths(0), 0), $n = 18446744073709551615
+
+[error] LawOperationNotShownDefined  generic_invariant_not_kept.eco:80:5
+
+  The law 'run::size' reaches a division by zero in 'step', and nothing shows that it cannot happen.
+
+  79 | 
+  80 | law run::size(uint8 $x, usize $n) => run($x, $n)->size() == 2;
+     :     ^^^
+  81 | 
+
+  55 |     {
+  56 |         $this->x = $this->x + ((10 / $n) as uint8);
+     :                                    - reached here
+  57 |     }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] LawRestsOnInvariant  generic_invariant_not_kept.eco:48:5
+
+  The law 'Acc::finish::size' holds where its 'Acc<C>' keeps the invariant 'below', which the method 'Acc::go(usize)' is not shown to keep.
+
+  47 | 
+  48 | law Acc::finish::size<C: Stepper<C>>(Acc<C> $a) => $a->finish()->size() == $a->width();
+     :     ^^^
+  49 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+4 errors, nothing was compiled.

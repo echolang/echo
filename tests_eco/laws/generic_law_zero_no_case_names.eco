@@ -1,0 +1,27 @@
+// a law reading a value no one wrote reads every type's zero, and an enum no case of which is 0 has none
+interface Coded<S>
+{
+    const function code() : int32;
+
+    law positive(const S& $s) => $s->code() > 0;
+}
+
+enum Two : int32, Coded<Two>
+{
+    case one = 1;
+    case two = 2;
+
+    public const function code() : int32
+    {
+        return $this->value();
+    }
+}
+
+function fresh<T: Coded<T>>() : int32
+{
+    T $x;
+    return $x->code();
+}
+
+law fresh::positive<T: Coded<T>>() => fresh<T>() > 0;
+

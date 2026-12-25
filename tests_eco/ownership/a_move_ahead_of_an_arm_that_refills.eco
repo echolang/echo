@@ -1,0 +1,30 @@
+// a field goes first, and the arm behind it that leaves gives the variable a new value and takes it apart again
+
+enum way { case leave; case stay; }
+
+struct pair { public string $a; public string $b; }
+
+function fresh(string $a) : pair { return pair($a, 'b'); }
+function eat(mv string $s) : usize { return $s->size(); }
+function both(string $a, usize $n) : usize { return $a->size() * 100 + $n; }
+
+function run(pair $p, way $w, bool $again) : usize
+{
+    $n = both(mv $p->a, match ($w) {
+        .leave => {
+            if ($again) {
+                $p = fresh('longer');
+                eat(mv $p->a);
+            }
+
+            return eat(mv $p->b);
+        },
+        .stay => 7
+    });
+    return $n + $p->b->size();
+}
+
+echo run(fresh('x'), .leave, true);
+echo run(fresh('x'), .leave, false);
+echo run(fresh('x'), .stay, true);
+echo mem::live_allocations();

@@ -97,7 +97,7 @@ endif()
 # Echo 
 file(GLOB_RECURSE SOURCES "src/*.cpp")
 if(NOT MSVC)
-    set_source_files_properties(${SOURCES} PROPERTIES COMPILE_FLAGS "-Wall -Wextra -pedantic -Wno-unused-parameter")
+    set_source_files_properties(${SOURCES} PROPERTIES COMPILE_FLAGS "-Wall -Wextra -pedantic -Wno-unused-parameter -Werror=unused-result")
 endif()
 
 # the library is what the tests link. `main.cpp` is the driver, and two `main`s in one
@@ -244,6 +244,8 @@ if(ECO_LAW_CHECKER)
     add_custom_command(
         OUTPUT "${ECO_CHECKER_BIN}"
         COMMAND "${ECO_LAKE}" build echo-checker
+        # no theorem of the kernel may rest on an axiom beyond the three standard ones, nor on sorry
+        COMMAND "${CMAKE_COMMAND}" -DLAKE=${ECO_LAKE} -P "${ECO_KERNEL_DIR}/audit.cmake"
         # removed first: macOS kills a signed binary that was overwritten in place
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${ECO_CHECKER_BIN}"
         COMMAND "${CMAKE_COMMAND}" -E copy
@@ -254,6 +256,7 @@ if(ECO_LAW_CHECKER)
         COMMAND "${CMAKE_COMMAND}" -E copy "${ECO_KERNEL_DIR}/licenses/cadical.LICENSE" "${ECO_KERNEL_LICENSES}/cadical.LICENSE"
         WORKING_DIRECTORY "${ECO_KERNEL_DIR}"
         DEPENDS ${ECO_KERNEL_SOURCES} "${ECO_KERNEL_DIR}/lean-toolchain" "${ECO_KERNEL_DIR}/licenses/cadical.LICENSE"
+            "${ECO_KERNEL_DIR}/audit.cmake"
         COMMENT "Checking the law kernel's proofs and building echo-checker")
     add_custom_target(echo_checker ALL DEPENDS "${ECO_CHECKER_BIN}")
     add_dependencies(${APPNAME} echo_checker)

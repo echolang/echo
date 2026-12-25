@@ -1,0 +1,34 @@
+// a guard's binding is the unwrap() the lowering planted, which the program calls whether or not the
+// binding is read: a stop in it reaches the law
+struct Odd : contract::unwrappable<int32>
+{
+    public int32 $v;
+
+    public const function has_value() : bool
+    {
+        return true;
+    }
+
+    public function unwrap() : int32&
+    {
+        if ($this->v == 0) {
+            die('nothing to unwrap');
+        }
+
+        return $this->v;
+    }
+}
+
+function f(int32 $n) : int32
+{
+    Odd $o = Odd($n);
+    int32 $x = guard $o else {
+        return 7;
+    }
+
+    return 5;
+}
+
+law f::five(int32 $n) => f($n) == 5;
+
+echo f(0);

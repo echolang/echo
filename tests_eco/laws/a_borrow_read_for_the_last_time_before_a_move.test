@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_borrow_read_for_the_last_time_before_a_move.eco::bump::keeps
+proven  main/a_borrow_read_for_the_last_time_before_a_move.eco::tally_first
+proven  main/a_borrow_read_for_the_last_time_before_a_move.eco::Tally::constructor::positive
+proven  main/a_borrow_read_for_the_last_time_before_a_move.eco::Tally::$zero::positive
+4 laws proven

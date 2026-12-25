@@ -1,0 +1,6 @@
+mode: prove
+expect: ok
+
+--- OUT --->
+proven  main/a_view_of_one_field_beside_a_write_to_another.eco::go::first
+1 law proven

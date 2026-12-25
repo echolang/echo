@@ -16,6 +16,20 @@ function is_scalar(uint32 $cp) : bool
 law encode_width(uint32 $cp) => str::utf8_encode($cp)->len == str::utf8_encoded_width($cp);
 law ascii_round_trip(uint32 $cp) where $cp < 128 => str::decode_at(encoded_text($cp), 0) === str::utf8_step($cp, 1, false);
 law two_byte_round_trip(uint32 $cp) where $cp >= 128, $cp < 2048 => str::decode_at(encoded_text($cp), 0) === str::utf8_step($cp, 2, false);
+law three_byte_round_trip(uint32 $cp) where $cp >= 2048, $cp < 65536, $cp < 55296 || $cp > 57343
+    => str::decode_at(encoded_text($cp), 0) === str::utf8_step($cp, 3, false);
+
+// what no scalar is spelled as: a surrogate half, an overlong form, or past U+10FFFF
+law decode_rejects_surrogates(string::view $s, usize $i) where $i < $s->size, $s->size - $i > 2,
+    $s->byte($i) == 237, $s->byte($i + 1) >= 160 => str::decode_at($s, $i)->raw;
+law decode_rejects_overlong_pairs(string::view $s, usize $i) where $i < $s->size, $s->byte($i) == 192 || $s->byte($i) == 193
+    => str::decode_at($s, $i)->raw;
+law decode_rejects_overlong_triples(string::view $s, usize $i) where $i < $s->size, $s->size - $i > 2,
+    $s->byte($i) == 224, $s->byte($i + 1) < 160 => str::decode_at($s, $i)->raw;
+law decode_rejects_past_the_top(string::view $s, usize $i) where $i < $s->size, $s->byte($i) >= 245
+    => str::decode_at($s, $i)->raw;
+law decode_rejects_past_the_top_of_f4(string::view $s, usize $i) where $i < $s->size, $s->size - $i > 3,
+    $s->byte($i) == 244, $s->byte($i + 1) >= 144 => str::decode_at($s, $i)->raw;
 
 // the bytes `write_cp` writes for `$cp`, as a string
 function encoded_text(uint32 $cp) : string

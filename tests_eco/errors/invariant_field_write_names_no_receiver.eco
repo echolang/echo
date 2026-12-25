@@ -1,0 +1,27 @@
+// a static is no member a receiver arrives at: a parameter or local it calls `$this` writes a field
+// of a type with an invariant from outside, as any other function's would
+struct Pos
+{
+    public int32 $x;
+
+    law nonneg() => $this->x >= 0;
+
+    constructor()
+    {
+        $this->x = 1;
+    }
+
+    static function bad() : Pos
+    {
+        Pos $this = Pos();
+        $this->x = -5;
+        return $this;
+    }
+
+    static function spoil(Pos& $this) : void
+    {
+        $this->x = -5;
+    }
+}
+
+echo Pos::bad()->x;

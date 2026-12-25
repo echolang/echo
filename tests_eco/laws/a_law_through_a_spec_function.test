@@ -1,0 +1,67 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_law_through_a_spec_function.eco::Tank::pour::answers
+unproven  main/a_law_through_a_spec_function.eco::twice
+proven  main/a_law_through_a_spec_function.eco::Tank::drain::answers
+unproven  main/a_law_through_a_spec_function.eco::of::bounded
+proven  main/a_law_through_a_spec_function.eco::Gauge::constructor::kept
+unprovable  main/a_law_through_a_spec_function.eco::Gauge::put::kept
+proven  main/a_law_through_a_spec_function.eco::Gauge::$zero::kept
+3 laws proven, 4 not proven
+[error] InvariantObligationUnchecked  a_law_through_a_spec_function.eco:38:14
+
+  The method 'Gauge::put()' cannot be checked against the invariant 'kept' of 'Gauge': '$this' is lent to 'of', which a law speaks of before 'kept' holds of it again, so a value the invariant does not hold of is seen.
+
+  37 |     // broken while `of` reads it
+  38 |     function put() : void { $this->n = 500; $this->seen = of($this); $this->n = 1; }
+     :              ^^^
+  39 | }
+
+  note: no law handed a 'Gauge' is proven while one of its producers is not checked
+
+[error] LawRestsOnInvariant  a_law_through_a_spec_function.eco:44:5
+
+  The law 'of::bounded' holds where its 'Gauge' keeps the invariant 'kept', which the method 'Gauge::put()' is not shown to keep.
+
+  43 | 
+  44 | law of::bounded(Gauge $g) => says($g) <= 100;
+     :     ^^
+  45 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+[error] LawArgumentsOverlap  a_law_through_a_spec_function.eco:15:5
+
+  The law 'Tank::pour::answers' reads the arguments of 'pour' as storage of their own, and this program calls it where two of them may be one.
+
+  14 | 
+  15 | law Tank::pour::answers(Tank $t, int32 $by) => poured($t, $by) == $by;
+     :     ^^^^
+  16 | law twice(Tank $t, int32 $by) => poured_again($t, $by) == $by;
+
+  22 | // one storage lent twice, and beside it two of them
+  23 | echo $t->pour($level);
+     :          ---- called here
+  24 | echo $t->drain(4);
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+[error] LawArgumentsOverlap  a_law_through_a_spec_function.eco:16:5
+
+  The law 'twice' reads the arguments of 'pour' as storage of their own, and this program calls it where two of them may be one.
+
+  15 | law Tank::pour::answers(Tank $t, int32 $by) => poured($t, $by) == $by;
+  16 | law twice(Tank $t, int32 $by) => poured_again($t, $by) == $by;
+     :     ^^^^^
+  17 | law Tank::drain::answers(Tank $t, int32 $by) => drained($t, $by) == $by;
+
+  22 | // one storage lent twice, and beside it two of them
+  23 | echo $t->pour($level);
+     :          ---- called here
+  24 | echo $t->drain(4);
+
+  help: hand one of them a copy at the call, or take the one the function only reads by value
+
+4 errors, nothing was compiled.

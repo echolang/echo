@@ -1,0 +1,23 @@
+// a loop stepping by 3 over a string's size, as base64 does: every sequence a law or a loop is handed is
+// shorter than half the address space, so `$i + 3` cannot wrap and the invariant needs no bound of its
+// own. what it builds grows by four a round past that, and below the top of `usize` a push is a push
+
+function quads(const string& $raw) : string
+{
+    usize $n = $raw->size();
+    usize $i = 0;
+    string $out = '';
+
+    while ($i + 3 <= $n) {
+        law::invariant($i <= $n && $i % 3 == 0 && $out->size() == $i / 3 * 4);
+        $out->push($raw->byte($i));
+        $out->push($raw->byte($i + 1));
+        $out->push($raw->byte($i + 2));
+        $out->push(61);
+        $i = $i + 3;
+    }
+
+    return $out;
+}
+
+law quads::size(string $raw) => quads($raw)->size() == $raw->size() / 3 * 4;

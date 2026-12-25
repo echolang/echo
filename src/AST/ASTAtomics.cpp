@@ -72,8 +72,11 @@ namespace AST
             case BuiltinKind::t_embed_bytes:
             case BuiltinKind::t_attr_of:
             case BuiltinKind::t_law_same:
+            case BuiltinKind::t_law_defined:
+            case BuiltinKind::t_law_fits:
             case BuiltinKind::t_law_decreases:
             case BuiltinKind::t_law_invariant:
+            case BuiltinKind::t_law_shows:
             case BuiltinKind::t_source_here:
             case BuiltinKind::t_source_caller:
             case BuiltinKind::t_framework_available:
@@ -101,7 +104,8 @@ namespace AST
             if (rmw) {
                 return std::string(
                     "cannot atomically add or subtract a bool - there is no integer RMW on a flag. "
-                    "Write load, store, exchange or compare_exchange.");
+                    "Write load, store, exchange or compare_exchange."
+                );
             }
 
             return std::nullopt;
@@ -111,7 +115,8 @@ namespace AST
             if (rmw) {
                 return std::string(
                     "cannot atomically add to a pointer - that would move the address by bytes, "
-                    "not by elements. Write load, store, exchange or compare_exchange.");
+                    "not by elements. Write load, store, exchange or compare_exchange."
+                );
             }
 
             return std::nullopt;
@@ -121,7 +126,8 @@ namespace AST
             return fmt::format(
                 "cannot atomically operate on '{}' - a floating add would not mean what integer "
                 "add means.",
-                type.get_type_desciption());
+                type.get_type_desciption()
+            );
         }
 
         if (type.is_class() || type.is_weak() || type.is_interface()) {
@@ -129,20 +135,23 @@ namespace AST
                 "cannot atomically operate on '{}' - an exchange would move the bits without "
                 "moving the count. Put it in a mutex, or mark the class '#[atomic]' and copy the "
                 "handle.",
-                type.get_type_desciption());
+                type.get_type_desciption()
+            );
         }
 
         if (type_completeness(type) == TypeCompleteness::t_incomplete) {
             return fmt::format(
                 "cannot atomically operate on incomplete type '{}' - it has no size.",
-                type.get_type_desciption());
+                type.get_type_desciption()
+            );
         }
 
         if (type.is_struct() || type.is_enum() || type.is_callable()) {
             return fmt::format(
                 "cannot atomically operate on '{}' - it is wider than a word, and an exchange "
                 "would not retain. Put it in a mutex.",
-                type.get_type_desciption());
+                type.get_type_desciption()
+            );
         }
 
         return fmt::format("cannot atomically operate on '{}'.", type.get_type_desciption());

@@ -486,6 +486,7 @@ Proof::term_id_t Proof::Context::reduce(Proof::term_id_t term)
 
 Proof::Context::Step Proof::Context::advance(const std::optional<Proof::Context::Reading> &arrived)
 {
+    _steps++;
     Frame &frame = _frames.back();
     const Term &node = frame.node;
     const term_id_t term = _entries.back().term;

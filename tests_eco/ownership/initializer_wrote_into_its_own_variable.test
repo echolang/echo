@@ -1,0 +1,11 @@
+flags: --track-allocations
+
+--- OUT --->
+1
+1
+1
+gone 9
+made
+2
+gone 10
+0

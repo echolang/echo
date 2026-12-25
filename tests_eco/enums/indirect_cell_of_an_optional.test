@@ -1,0 +1,10 @@
+flags: --optimize whole --track-allocations
+mode: build
+
+--- OUT --->
+15
+1
+1
+1
+1
+0

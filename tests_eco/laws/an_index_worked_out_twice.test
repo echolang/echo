@@ -1,0 +1,66 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+refuted  main/an_index_worked_out_twice.eco::lent::twice
+refuted  main/an_index_worked_out_twice.eco::changed_by_the_call::elsewhere
+refuted  main/an_index_worked_out_twice.eco::changed_by_an_argument::elsewhere
+refuted  main/an_index_worked_out_twice.eco::receiver::elsewhere
+refuted  main/an_index_worked_out_twice.eco::field::elsewhere
+refuted  main/an_index_worked_out_twice.eco::assigned::before_the_value
+0 laws proven, 6 not proven
+[error] LawRefuted  an_index_worked_out_twice.eco:82:5
+
+  The law 'lent::twice' is false.
+
+  81 | 
+  82 | law lent::twice() => lent() == 2;
+     :     ^^^^
+  83 | law changed_by_the_call::elsewhere() => changed_by_the_call() == 193;
+
+[error] LawRefuted  an_index_worked_out_twice.eco:83:5
+
+  The law 'changed_by_the_call::elsewhere' is false.
+
+  82 | law lent::twice() => lent() == 2;
+  83 | law changed_by_the_call::elsewhere() => changed_by_the_call() == 193;
+     :     ^^^^^^^^^^^^^^^^^^^
+  84 | law changed_by_an_argument::elsewhere() => changed_by_an_argument() == 113;
+
+[error] LawRefuted  an_index_worked_out_twice.eco:84:5
+
+  The law 'changed_by_an_argument::elsewhere' is false.
+
+  83 | law changed_by_the_call::elsewhere() => changed_by_the_call() == 193;
+  84 | law changed_by_an_argument::elsewhere() => changed_by_an_argument() == 113;
+     :     ^^^^^^^^^^^^^^^^^^^^^^
+  85 | law receiver::elsewhere() => receiver() == 12;
+
+[error] LawRefuted  an_index_worked_out_twice.eco:85:5
+
+  The law 'receiver::elsewhere' is false.
+
+  84 | law changed_by_an_argument::elsewhere() => changed_by_an_argument() == 113;
+  85 | law receiver::elsewhere() => receiver() == 12;
+     :     ^^^^^^^^
+  86 | law field::elsewhere() => field() == 193;
+
+[error] LawRefuted  an_index_worked_out_twice.eco:86:5
+
+  The law 'field::elsewhere' is false.
+
+  85 | law receiver::elsewhere() => receiver() == 12;
+  86 | law field::elsewhere() => field() == 193;
+     :     ^^^^^
+  87 | law assigned::before_the_value() => assigned() == 723;
+
+[error] LawRefuted  an_index_worked_out_twice.eco:87:5
+
+  The law 'assigned::before_the_value' is false.
+
+  86 | law field::elsewhere() => field() == 193;
+  87 | law assigned::before_the_value() => assigned() == 723;
+     :     ^^^^^^^^
+  88 | 
+
+6 errors, nothing was compiled.

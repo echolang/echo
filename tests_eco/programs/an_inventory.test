@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+bolt 12 of 5
+nut 40 of 1
+total 100
+cheapest nut
+moved 2, left 1
+live 0

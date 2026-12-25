@@ -1,0 +1,17 @@
+// two statements of one arm are not two arms
+enum E { case a; case b; }
+struct T { public string $s; }
+
+function f(int32 $n, E $e) : int32
+{
+    T $s = T("text {$n}");
+
+    return match ($e) {
+        .a => { $x = [$s]; echo $s->s; return 1; },
+        .b => 0,
+    };
+}
+
+echo f(7, .a);
+echo f(1, .b);
+echo mem::live_allocations();

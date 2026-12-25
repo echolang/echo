@@ -2,6 +2,7 @@
 
 #include "AST/ASTConformance.h"
 #include "AST/ASTLiteralTyping.h"
+#include "AST/ASTZeroValue.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/TypeAliasDeclNode.h"
 
@@ -63,6 +64,10 @@ bool AST::constraint_admits(const std::vector<ValueType> &constraint, const Valu
             if (ct != nullptr && ct->is_extern_interface_kind()) {
                 return true;
             }
+        }
+
+        if (allowed.is_plain_kind_constraint() && !plain_refusal(bare).has_value()) {
+            return true;
         }
     }
     return false;
@@ -133,7 +138,8 @@ std::string AST::const_generic_token_refusal(const ValueType &dest, const Intege
         return fmt::format(
             "The literal '{}' is negative, so it cannot be a '{}'. The minimum value is '0'.",
             written,
-            get_primitive_name(dest.get_primitive_type()));
+            get_primitive_name(dest.get_primitive_type())
+        );
     }
 
     if (value.negative) {
@@ -141,7 +147,8 @@ std::string AST::const_generic_token_refusal(const ValueType &dest, const Intege
             "The literal '{}' is too small for the integer type '{}'. The minimum value is '{}'.",
             written,
             get_primitive_name(dest.get_primitive_type()),
-            size.get_max_negative_value());
+            size.get_max_negative_value()
+        );
     }
 
     return const_generic_overflow_sentence(dest, value.magnitude);
@@ -157,7 +164,9 @@ AST::ValueType AST::retype_const_generic(const TypeParamDecl &param, ValueType a
         }
 
         return ValueType::make_const_value(
-            param.value_type.get_primitive_type(), integer_token_stored_bits(written));
+            param.value_type.get_primitive_type(),
+            integer_token_stored_bits(written)
+        );
     }
 
     return arg;
@@ -170,18 +179,30 @@ std::string AST::const_generic_overflow_sentence(const ValueType &dest, uint64_t
         "The literal '{}' is too large for the integer type '{}'. The maximum value is '{}'.",
         bits,
         get_primitive_name(dest.get_primitive_type()),
-        size.get_max_positive_value());
+        size.get_max_positive_value()
+    );
 }
 
 std::string AST::unsatisfied_constraint_sentence(
     const std::string &param,
     const std::string &display,
     const std::string &constraint,
-    const ValueType &given)
+    const std::vector<ValueType> &atoms,
+    const ValueType &given
+)
 {
-    return "Type parameter '" + param + "' of '" + display +
+    std::string sentence = "Type parameter '" + param + "' of '" + display +
         "' is constrained to '" + constraint +
         "' but was given '" + given.get_type_desciption() + "'";
+
+    // the one atom whose name does not say what is wrong with the type
+    if (atoms.size() == 1 && atoms.front().is_plain_kind_constraint()) {
+        if (const std::optional<std::string> reason = plain_refusal(given)) {
+            sentence += ": " + *reason + ", so not every byte pattern is one";
+        }
+    }
+
+    return sentence;
 }
 
 bool AST::TypeParamDecl::allows(const ValueType &type) const
@@ -263,6 +284,17 @@ std::string AST::TypeParamDecl::owner_name() const
         return _owner_alias->name();
     }
     return "";
+}
+
+std::string AST::type_parameter_names(std::span<TypeParamDecl *const> params)
+{
+    std::string names;
+
+    for (const TypeParamDecl *param : params) {
+        names += (names.empty() ? "<" : ", ") + param->name;
+    }
+
+    return names.empty() ? names : names + ">";
 }
 
 std::string AST::TypeParamDecl::describe() const

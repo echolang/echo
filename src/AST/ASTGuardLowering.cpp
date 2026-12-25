@@ -63,7 +63,11 @@ FunctionCallExprNode &GuardLowering::subject_call(
     // wants already - addressing it again yields `ptr<ptr<T>>`, unifies against nothing, and the call is
     // then *silently never instantiated*
     return make_resolved_member_call(
-        *_current_module, callee, at, &local_place(*_current_module, subject));
+        *_current_module,
+        callee,
+        at,
+        &local_place(*_current_module, subject)
+    );
 }
 
 VarDeclNode &GuardLowering::hoist_subject(
@@ -75,8 +79,12 @@ VarDeclNode &GuardLowering::hoist_subject(
 {
     auto &subject_decl = _current_module->nodes.emplace_back<VarDeclNode>(
         _current_module->make_virtual_token(
-            fmt::format("$__guard{}", next_hoist_index()), Token::Type::t_varname, guard.token),
-        nullptr);
+            fmt::format("$__guard{}", next_hoist_index()),
+            Token::Type::t_varname,
+            guard.token
+        ),
+        nullptr
+    );
 
     seat_receiver_local(*_current_module, subject_decl, expr);
 
@@ -87,7 +95,9 @@ VarDeclNode &GuardLowering::hoist_subject(
     guard.subject = nullptr;
 
     scope.children.insert(
-        scope.children.begin() + static_cast<long>(index), make_ref(subject_decl));
+        scope.children.begin() + static_cast<long>(index),
+        make_ref(subject_decl)
+    );
     scope.declare_variable(subject_decl);
     guard.hoisted_subject = &subject_decl;
 
@@ -112,7 +122,8 @@ bool GuardLowering::bind_payload_type(
         const bool wants_const = guard.decl->has_type() && guard.decl->type().is_const();
 
         guard.decl->set_type_node(&_current_module->nodes.emplace_back<TypeNode>(
-            infer_declaration_type(payload, wants_const)));
+            infer_declaration_type(payload, wants_const)
+        ));
 
         return true;
     }
@@ -152,7 +163,8 @@ void GuardLowering::refuse(GuardNode &guard, const TokenReference &at, std::stri
 
     if (guard.failure != nullptr && !guard.failure->has_type()) {
         guard.failure->set_type_node(
-            &_current_module->nodes.emplace_back<TypeNode>(ValueType::make_unknown()));
+            &_current_module->nodes.emplace_back<TypeNode>(ValueType::make_unknown())
+        );
     }
 
     _changed = true;
@@ -191,7 +203,8 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
             else {
                 refuse(*guard, guard->token, fmt::format(
                     "'{}' never got a type, so there is nothing to unwrap.",
-                    subject_type.get_type_desciption()));
+                    subject_type.get_type_desciption()
+                ));
             }
         }
 
@@ -219,7 +232,8 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
             if (guard->is_try) {
                 refuse(*guard, guard->token, fmt::format(
                     "'try' passes a failure up, and '{}' carries none - guard it, or use ?? or ?->",
-                    subject_type.get_type_desciption()));
+                    subject_type.get_type_desciption()
+                ));
                 if (guard->try_error_call != nullptr) {
                     guard->try_error_call->settlement = CallSettlement::t_failed;
                 }
@@ -228,14 +242,16 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
                 refuse(*guard, guard->failure->token_varname, fmt::format(
                     "a '{}' records only that the value is absent, so there is no reason to bind to '{}'. "
                     "'else ({})' needs a subject declaring '{}<E>' - drop the '({})' to guard a 'T?'.",
-                    subject_type.get_type_desciption(), name, name, failable_name, name));
+                    subject_type.get_type_desciption(), name, name, failable_name, name
+                ));
             }
         }
         else {
             refuse(*guard, guard->failure->token_varname, fmt::format(
                 "'{}' unwraps, but it declares no '{}' - so there is no '{}' to bind. declare one on "
                 "it, or drop the '({})'.",
-                subject_type.get_type_desciption(), failable_name, name, name));
+                subject_type.get_type_desciption(), failable_name, name, name
+            ));
         }
 
         return;
@@ -254,11 +270,9 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
             return;
         }
 
-        // statement form hoists any rvalue. initializer form hoists only a *place* that dies
-        // with the statement (`mk()->head`). hoisting a call returning `ptr<T>?` turns it into
-        // a pointer local that value_result_type peels, and TypeChecker then sees a present `T`
-        if (!place_outlives_statement(subject)
-            && (guard->decl == nullptr || is_place_expression(*subject))) {
+        // the statement form hoists an rvalue, so the frame ends it. a borrow is only looked through
+        if (guard->decl == nullptr && !place_outlives_statement(subject)
+            && !parameter_auto_borrows(subject_type)) {
             VarDeclNode &subject_decl = hoist_subject(scope, index, *guard, subject);
             guard->set_tested(&local_place(*_current_module, subject_decl));
         }
@@ -275,7 +289,8 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
         refuse(*guard, guard->decl->token_varname, fmt::format(
             "this succeeded or it didn't, so there is nothing to bind to '{}' - write "
             "'guard <value> else {{ ... }}' for a subject that has no payload.",
-            guard->decl->token_varname.value()));
+            guard->decl->token_varname.value()
+        ));
         return;
     }
 
@@ -293,7 +308,8 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
                 "that may be written, and '{}::unwrap()' is not declared const. guard a value nobody "
                 "promised to leave alone.",
                 subject_type.get_type_desciption(),
-                _collector.core_types.spelling(CoreTypeKind::t_unwrappable)));
+                _collector.core_types.spelling(CoreTypeKind::t_unwrappable)
+            ));
             return;
         }
 
@@ -304,7 +320,8 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
             refuse(*guard, guard->failure->token_varname, fmt::format(
                 "'else ({})' cannot take a failure out of a 'const' - '{}::failure()' is not declared "
                 "const. drop the '({})', or guard a value nobody promised to leave alone.",
-                name, _collector.core_types.spelling(CoreTypeKind::t_failable), name));
+                name, _collector.core_types.spelling(CoreTypeKind::t_failable), name
+            ));
             return;
         }
     }
@@ -330,16 +347,13 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
         // that pairs with it, and every rule that edge grows later. AST::ForeachLowering lowers `$el` into
         // exactly this shape and its own comment says exactly this.
         //
-        // writing it onto `bound_value` instead is what made a protocol guard byte-copy the payload out of
-        // storage somebody else still owned: two producers of that edge with two different rules, and the
-        // owner of "what does an arriving value owe" knowing about one of them.
-        //
         // **the deref is written here rather than hoped for.** `unwrap()` hands back `V&`, and this is the
         // round in which the ownership pass decides the binding's copy - so the edge it reads has to be the
         // one that will actually be read. AST::ForeachLowering writes the same deref over `current()` for
         // the same reason
         guard->decl->init_expr = &_current_module->nodes.emplace_back<DerefExprNode>(
-            &subject_call(subject_decl, plan.unwrap, guard->decl->token_varname));
+            &subject_call(subject_decl, plan.unwrap, guard->decl->token_varname)
+        );
 
         if (!bind_payload_type(*guard, plan.payload_type, subject_type)) {
             return;
@@ -348,10 +362,12 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
 
     if (guard->failure != nullptr) {
         guard->failure->init_expr = &_current_module->nodes.emplace_back<DerefExprNode>(
-            &subject_call(subject_decl, plan.failure, guard->failure->token_varname));
+            &subject_call(subject_decl, plan.failure, guard->failure->token_varname)
+        );
 
         guard->failure->set_type_node(
-            &_current_module->nodes.emplace_back<TypeNode>(plan.failure_type.value()));
+            &_current_module->nodes.emplace_back<TypeNode>(plan.failure_type.value())
+        );
     }
 
     // missing conversion is reported at the `try`, not on the planted `.error`.
@@ -367,7 +383,8 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
                 refuse(*guard, guard->token, fmt::format(
                     "'try' returns the failure from '{}', and '{}' cannot carry one - handle it here with guard",
                     _current_function->func_name(),
-                    ret.get_type_desciption()));
+                    ret.get_type_desciption()
+                ));
                 guard->try_error_call->settlement = CallSettlement::t_failed;
                 return;
             }
@@ -386,14 +403,17 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
                     if (ct->is_instantiated() && tmpl != nullptr
                         && tmpl->type_parameters.size() == ct->instantiation_args.size()) {
                         subst = TypeSubstitution::positional(
-                            tmpl->type_parameters, ct->instantiation_args);
+                            tmpl->type_parameters,
+                            ct->instantiation_args
+                        );
                     }
                 }
 
                 const ValueType wanted = substitute_type(
                     error->parameter_type(error->implicit_arg_count()),
                     subst,
-                    _collector.type_registry);
+                    _collector.type_registry
+                );
                 const ValueType failure = plan.failure_type.value();
 
                 if (!is_undetermined_type(wanted) && !is_undetermined_type(failure)
@@ -406,7 +426,8 @@ void GuardLowering::lower(ScopeNode &scope, size_t index)
                         "or in an 'extension {}' block",
                         failure.get_type_desciption(), wanted.get_type_desciption(),
                         failure.get_type_desciption(), wanted.get_type_desciption(),
-                        wanted.get_type_desciption()));
+                        wanted.get_type_desciption()
+                    ));
                     guard->try_error_call->settlement = CallSettlement::t_failed;
                     return;
                 }

@@ -1,0 +1,47 @@
+// a declaration may still come first and its value later, and a literal fills every slot
+
+enum Two : int32
+{
+    case one = 1;
+    case two = 2;
+}
+
+struct Holder
+{
+    public Two $t;
+    public Two[2] $pair;
+
+    constructor(Two $t)
+    {
+        $this->t = $t;
+        $this->pair = [.two, $t];
+    }
+}
+
+function pick(bool $b) : int32
+{
+    Two $t;
+    if ($b) {
+        $t = .one;
+    } else {
+        $t = .two;
+    }
+    return $t->value();
+}
+
+$x = pick(true);
+$y = pick(false);
+echo "{$x} {$y}";
+Two[3] $a = [.one, .two, .one];
+echo "{$a[0]->value()} {$a[1]->value()} {$a[2]->value()}";
+Two[2] $b;
+$b = [.two, .one];
+echo "{$b[0]->value()} {$b[1]->value()}";
+fixed_array<Two, 2> $c = [.two, .two];
+echo "{$c[1]->value()}";
+$h = Holder(.one);
+echo "{$h->t->value()} {$h->pair[0]->value()} {$h->pair[1]->value()}";
+Two? $none;
+if ($none == null) {
+    echo "absent";
+}

@@ -9,7 +9,7 @@ enum R
 
 function take(const R& $r) : int32
 {
-    match ($r) {
+    return match ($r) {
         R::some($n) => {
             int32 $v = guard $n else {
                 return 0;
@@ -17,7 +17,7 @@ function take(const R& $r) : int32
             return $v;
         },
         R::none => 0,
-    }
+    };
 }
 
 echo take(R::some(7));

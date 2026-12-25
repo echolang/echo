@@ -1,0 +1,37 @@
+enum M { case a; case b(int32 $v); }
+
+function total(array<uint8> $x) : int32
+{
+    int32 $sum = 0;
+
+    foreach ($x as $v) {
+        $sum = $sum + $v;
+    }
+
+    return $sum;
+}
+
+function wide(array<int64> $x) : usize { return $x->count(); }
+function small(int8 $x) : int8 { return $x; }
+
+function of(M $p) : int32
+{
+    return total(match ($p) {
+        .a => [(5 as uint8), 6],
+        .b($v) => [($v as uint8)],
+    });
+}
+
+function counted(M $p) : usize
+{
+    return wide(match ($p) { .a => [5, 6], .b($v) => array<int64>(), });
+}
+
+echo of(M::a());
+echo of(M::b(9));
+echo counted(M::a());
+echo counted(M::b(1));
+echo small(match (M::a()) { .a => 5, .b($v) => 6, });
+
+array<int64>? $none = null;
+echo wide($none ?? [1, 2, 3]);

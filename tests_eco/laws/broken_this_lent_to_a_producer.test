@@ -1,0 +1,74 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/broken_this_lent_to_a_producer.eco::of::bounded
+proven  main/broken_this_lent_to_a_producer.eco::Small::constructor::small
+proven  main/broken_this_lent_to_a_producer.eco::Small::$zero::small
+proven  main/broken_this_lent_to_a_producer.eco::Same::constructor::kept
+proven  main/broken_this_lent_to_a_producer.eco::Same::from::kept
+unprovable  main/broken_this_lent_to_a_producer.eco::Same::to_its_own::kept
+unprovable  main/broken_this_lent_to_a_producer.eco::Same::to_another::kept
+unprovable  main/broken_this_lent_to_a_producer.eco::Same::through_one::kept
+unprovable  main/broken_this_lent_to_a_producer.eco::Same::through_a_generic::kept
+proven  main/broken_this_lent_to_a_producer.eco::Same::while_whole::kept
+proven  main/broken_this_lent_to_a_producer.eco::Same::as_receiver::kept
+proven  main/broken_this_lent_to_a_producer.eco::Same::reset::kept
+proven  main/broken_this_lent_to_a_producer.eco::Same::$zero::kept
+8 laws proven, 5 not proven
+[error] InvariantObligationUnchecked  broken_this_lent_to_a_producer.eco:26:14
+
+  The method 'Same::to_its_own()' cannot be checked against the invariant 'kept' of 'Same': '$this' is lent to 'from', which makes or changes a value with an invariant before 'kept' holds of it again, so a value the invariant does not hold of is seen.
+
+  25 | 
+  26 |     function to_its_own() : Same { $this->n = 500; $q = Same(); $q->from($this); $this->n = 1; return $q; }
+     :              ^^^^^^^^^^
+  27 |     function to_another() : Small { $this->n = 500; $q = Small($this); $this->n = 1; return $q; }
+
+  note: no law handed a 'Same' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  broken_this_lent_to_a_producer.eco:27:14
+
+  The method 'Same::to_another()' cannot be checked against the invariant 'kept' of 'Same': '$this' is lent to 'Small', which makes or changes a value with an invariant before 'kept' holds of it again, so a value the invariant does not hold of is seen.
+
+  26 |     function to_its_own() : Same { $this->n = 500; $q = Same(); $q->from($this); $this->n = 1; return $q; }
+  27 |     function to_another() : Small { $this->n = 500; $q = Small($this); $this->n = 1; return $q; }
+     :              ^^^^^^^^^^
+  28 |     function through_one() : Small { $this->n = 500; $q = small_of($this); $this->n = 1; return $q; }
+
+  note: no law handed a 'Same' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  broken_this_lent_to_a_producer.eco:28:14
+
+  The method 'Same::through_one()' cannot be checked against the invariant 'kept' of 'Same': '$this' is lent to 'small_of', where '$g' is lent to 'Small', which makes or changes a value with an invariant before 'kept' holds of it again, so a value the invariant does not hold of is seen.
+
+  27 |     function to_another() : Small { $this->n = 500; $q = Small($this); $this->n = 1; return $q; }
+  28 |     function through_one() : Small { $this->n = 500; $q = small_of($this); $this->n = 1; return $q; }
+     :              ^^^^^^^^^^^
+  29 |     function through_a_generic() : Small { $this->n = 500; $q = made<int32>($this, 1); $this->n = 1; return $q; }
+
+  note: no law handed a 'Same' is proven while one of its producers is not checked
+
+[error] InvariantObligationUnchecked  broken_this_lent_to_a_producer.eco:29:14
+
+  The method 'Same::through_a_generic()' cannot be checked against the invariant 'kept' of 'Same': '$this' is lent to 'made', where '$g' is lent to 'Small', which makes or changes a value with an invariant before 'kept' holds of it again, so a value the invariant does not hold of is seen.
+
+  28 |     function through_one() : Small { $this->n = 500; $q = small_of($this); $this->n = 1; return $q; }
+  29 |     function through_a_generic() : Small { $this->n = 500; $q = made<int32>($this, 1); $this->n = 1; return $q; }
+     :              ^^^^^^^^^^^^^^^^^
+  30 | 
+
+  note: no law handed a 'Same' is proven while one of its producers is not checked
+
+[error] LawRestsOnInvariant  broken_this_lent_to_a_producer.eco:40:5
+
+  The law 'of::bounded' holds where its 'Same' keeps the invariant 'kept', which the method 'Same::to_its_own()' is not shown to keep.
+
+  39 | function of(const Same& $g) : int32 { return $g->get(); }
+  40 | law of::bounded(const Same& $g) => of($g) <= 100;
+     :     ^^
+  41 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+5 errors, nothing was compiled.

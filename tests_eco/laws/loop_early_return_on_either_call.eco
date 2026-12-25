@@ -1,0 +1,49 @@
+// a round that returns early on either of two callee answers, written as one test: the lemma's return
+// reads the second side only where the first is false, so its branches are read where a fact is an
+// `if` on the same test
+
+function nibble(uint8 $c) : int32
+{
+    if ($c >= 48 && $c <= 57) {
+        return ($c as int32) - 48;
+    }
+
+    if ($c >= 97 && $c <= 102) {
+        return ($c as int32) - 87;
+    }
+
+    if ($c >= 65 && $c <= 70) {
+        return ($c as int32) - 55;
+    }
+
+    return -1;
+}
+
+function unhex(const string& $text) : string?
+{
+    if ($text->size() % 2 != 0) {
+        return null;
+    }
+
+    $out = '';
+    usize $i = 0;
+
+    $out->reserve($text->size() / 2);
+
+    while ($i < $text->size()) {
+        law::invariant($i <= $text->size() && $i % 2 == 0 && $out->size() == $i / 2);
+        int32 $hi = nibble($text->byte($i));
+        int32 $lo = nibble($text->byte($i + 1));
+
+        if ($hi < 0 || $lo < 0) {
+            return null;
+        }
+
+        $out->push((($hi << 4) | $lo) as uint8);
+        $i = $i + 2;
+    }
+
+    return $out;
+}
+
+law unhex::half(string $t) where $t->size() < 0x1000000000000000 => unhex($t) == null || (unhex($t) ?? '')->size() == $t->size() / 2;

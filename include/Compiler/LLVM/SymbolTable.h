@@ -113,6 +113,11 @@ namespace Compiler::LLVM
             return 0;
         }
 
+        // the bodies being filled, and the enums whose indirect cells wait for the last of them: a cell may
+        // hold any of those by value, and the DataLayout keeps the size of whatever it is asked to measure
+        size_t filling = 0;
+        std::vector<std::pair<structure_id_t, const AST::ComplexType *>> waiting_cells;
+
     private:
         // a deque so push_structure keeps Structure references valid. callers that intern
         // during a layout still take an id and re-fetch (fill_structure_body, build_class_box)

@@ -1,0 +1,35 @@
+// a value made out of what goes owns itself: a view of it, and a borrow found under a key, name nothing that went
+struct Job
+{
+    public string $name;
+    public int32 $size;
+    const function label() : string { return "<{$this->name}>"; }
+}
+
+function write(string::view $line, Job $job) : string { $s = str::from($line); return "{$s} {$job->size}"; }
+function run(int32& $runs, Job $job) : void { $runs = $runs + 1; echo "{$job->name} {$runs}"; }
+function add(Job $job) : int32 { return $job->size; }
+
+function go() : void
+{
+    $a = Job("build", 1);
+    echo write("{$a->name}: done", mv $a);
+    $b = Job("test", 2);
+    echo write($b->label(), mv $b);
+    $c = Job("  trim ", 3);
+    echo write(str::trim($c->name), mv $c);
+
+    map<string, int32> $runs = ["build" => 0, "test" => 4];
+    $d = Job("build", 4);
+    run($runs["build"], mv $d);
+    $e = Job("test", 5);
+    run($runs[$e->name], mv $e);
+
+    $list = [1, 2, 3];
+    $f = Job("list", 1);
+    $list[$f->size] = $list[$f->size] + add(mv $f);
+    echo $list[1];
+}
+
+go();
+echo mem::live_allocations();

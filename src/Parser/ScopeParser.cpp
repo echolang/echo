@@ -73,7 +73,10 @@ void Parser::finish_place_statement(Parser::Payload &payload, AST::ScopeNode &sc
 
     const TokenReference assign_token = cursor.current();
 
-    if (!cursor.is_type(Token::Type::t_assign)) {
+    const bool steps = AST::place_outlives_statement(target)
+        && (cursor.is_type(Token::Type::t_op_inc) || cursor.is_type(Token::Type::t_op_dec));
+
+    if (!steps && !cursor.is_type(Token::Type::t_assign)) {
         payload.collect_unexpected_token(Token::Type::t_assign);
         cursor.try_skip_to_next_statement();
         return;
@@ -82,11 +85,13 @@ void Parser::finish_place_statement(Parser::Payload &payload, AST::ScopeNode &sc
     // **the same tail Parser::parse_varexpr runs** over a `$var`-rooted target: can this be written to,
     // and at what type. the only difference between the two statements is what the chain is rooted in -
     // a call rather than a name - which is not a difference either question acts on
-    if (target->get_node_type() == AST::NodeType::n_expr_index) {
+    if (!steps && target->get_node_type() == AST::NodeType::n_expr_index) {
         static_cast<AST::IndexExprNode *>(target)->bind_slot(/*assignment=*/true);
     }
 
-    AST::ExprNode *value = parse_assigned_value(payload, target, assign_token);
+    AST::ExprNode *value = steps
+        ? parse_incdec_of_place(payload, target)
+        : parse_assigned_value(payload, target, assign_token);
 
     if (value == nullptr) {
         return;
@@ -96,7 +101,8 @@ void Parser::finish_place_statement(Parser::Payload &payload, AST::ScopeNode &sc
     // a call-rooted target is never its field, and `f()[]` never reaches here because an append needs
     // storage the index arm of the postfix chain already refused a call
     scope.children.push_back(AST::make_ref(
-        payload.context.emplace_node<AST::AssignNode>(target, value, assign_token)));
+        payload.context.emplace_node<AST::AssignNode>(target, value, assign_token)
+    ));
 
     if (!cursor.is_type(Token::Type::t_semicolon)) {
         payload.collect_unexpected_token(Token::Type::t_semicolon);
@@ -258,7 +264,8 @@ AST::ScopeNode & Parser::parse_scope(
                     payload.context.code_ref(cursor.current()),
                     "'guard' at the head of a statement unwraps without binding - write "
                     "'guard <value> else { ... }'. a name goes on the left of the '=': "
-                    "'T $x = guard <value> else { ... }'");
+                    "'T $x = guard <value> else { ... }'"
+                );
                 cursor.try_skip_to_next_statement();
             } else if (auto *guard = parse_guard(payload, nullptr, false)) {
                 scope_node.children.push_back(AST::make_ref(*guard));
@@ -379,7 +386,9 @@ AST::ScopeNode & Parser::parse_scope(
             // modifier's token and its name, where the token run ahead of them only had to be scanned
             if (var != nullptr && var->is_static()) {
                 payload.collector.collect_issue<AST::Issue::StaticOutsideType>(
-                    payload.context.code_ref(var->static_token.value()), var->name_full());
+                    payload.context.code_ref(var->static_token.value()),
+                    var->name_full()
+                );
             }
         }
 
@@ -415,7 +424,9 @@ AST::ScopeNode & Parser::parse_scope(
         // because the root and everything after it is what parse_expr already reads - and then the
         // same tail the call-rooted branch below uses, which is what makes `stdout->write($t);` and
         // `first(&$o)->bump(1);` one statement form with two roots
-        else if (starts_constant_chain_statement(payload)) {
+        // or in a `strong(...)`, whose object is there for the statement
+        else if (starts_constant_chain_statement(payload)
+            || cursor.is_type_sequence(0, { Token::Type::t_strong, Token::Type::t_open_paren })) {
             if (auto *root = parse_expr(payload, nullptr)) {
                 finish_place_statement(payload, scope_node, root);
             }

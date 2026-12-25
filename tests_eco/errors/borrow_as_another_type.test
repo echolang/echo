@@ -1,0 +1,26 @@
+expect: fail
+
+--- OUT --->
+[error] UnsafePointerCast  borrow_as_another_type.eco:4:29
+
+  cannot read a 'float32&' as a 'const uint32&' outside an 'unsafe' block. A borrow is trusted to name a value of its own type, and this storage is of another.
+
+  3 | {
+  4 |     const uint32& $u = $f:$ as const uint32&;
+    :                             ^^
+  5 |     return $u;
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+[error] UnsafePointerCast  borrow_as_another_type.eco:10:23
+
+  cannot read a 'float32&' as a 'uint32&' outside an 'unsafe' block. A borrow is trusted to name a value of its own type, and this storage is of another.
+
+   9 | {
+  10 |     uint32& $u = $f:$ as uint32&;
+     :                       ^^
+  11 |     $u = 0;
+
+  help: inside 'unsafe { }' you assert that what is written through the address keeps every promise its storage makes: a const value stays as it is, and a type with an invariant keeps it. The compiler does not check either
+
+2 errors, nothing was compiled.

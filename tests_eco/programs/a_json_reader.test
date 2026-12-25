@@ -1,0 +1,10 @@
+flags: --track-allocations
+
+--- OUT --->
+{"a":[1,-2,{"b":null}],"name":"x \"y\"","ok":true,"e":[]}
+4 keys
+x "y"
+-2
+expected ',' or ']' at 3
+unexpected end
+live 0

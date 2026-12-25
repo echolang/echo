@@ -72,7 +72,7 @@ fs::path object_named(const fs::path &directory, const std::string &stem)
 
 // a library holding every shape whose body another unit reads or copies, beside the ordinary ones
 // a reused build leaves dormant: a generic, an `#[inline]`, a parameter default and a closure in
-// one, a T& method,
+// one, a T& method, a T& operator,
 // `init { }` and the memberwise constructor it shapes, a static, an enum's accessor, an interface
 // default and a method that moves out of its receiver
 void write_coverage_library(const fs::path &root)
@@ -116,6 +116,13 @@ void write_coverage_library(const fs::path &root)
         "\n"
         "    function slot() : int32& { return $this->v; }\n"
         "}\n"
+        "\n"
+        "public struct Shelf\n"
+        "{\n"
+        "    public array<int32> $cells;\n"
+        "}\n"
+        "\n"
+        "operator (Shelf& $s)[usize $i] : int32& { return &$s->cells[$i]; }\n"
         "\n"
         "public struct Area\n"
         "{\n"
@@ -186,6 +193,9 @@ void write_coverage_library(const fs::path &root)
         "echo deps::mapped(7);\n"
         "deps::Cell $c = deps::Cell(5);\n"
         "echo $c->slot();\n"
+        "deps::Shelf $s = deps::Shelf([4, 6]);\n"
+        "$s[1] = 9;\n"
+        "echo $s[1];\n"
         "echo deps::Area(2, 3)->size();\n"
         "echo deps::counter::$start;\n"
         "echo deps::Color::green->value();\n"
@@ -635,7 +645,9 @@ TEST_CASE("editing a private body leaves a dependent's object as a cold build wr
         REQUIRE(line_starting_with(edited.output, "mid").find("hit") != std::string::npos);
 
         const ProcessResult cold = project.echoc(
-            "run --explain cache --build-dir " + quoted(cold_store) + flags, app_dir);
+            "run --explain cache --build-dir " + quoted(cold_store) + flags,
+            app_dir
+        );
         INFO(cold.output);
         REQUIRE(cold.exit_code == 0);
         REQUIRE(cache_key(line_starting_with(cold.output, "mid")) == cache_key(line_starting_with(edited.output, "mid")));
@@ -708,7 +720,9 @@ TEST_CASE("cache keys come before the semantic passes", "[live_modules]")
     write_split_library(project.root());
 
     const ProcessResult timed = project.echoc(
-        "run --explain time --build-dir " + quoted(project.build_dir()), project.root() / "app");
+        "run --explain time --build-dir " + quoted(project.build_dir()),
+        project.root() / "app"
+    );
     INFO(timed.output);
     REQUIRE(timed.exit_code == 0);
 

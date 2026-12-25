@@ -1,0 +1,26 @@
+// an axiom about a type ends at its `;`. one lost would take the axiom below it along
+#[echoc::core: law_cursor]
+interface cursor<T>
+{
+    function advance() : bool;
+}
+
+struct one
+{
+    function advance() : bool
+    {
+        return false;
+    }
+}
+
+struct two
+{
+    function advance() : bool
+    {
+        return false;
+    }
+}
+
+axiom one : cursor<int32> nonsense here;
+axiom one : cursor<int32>
+axiom two : cursor<int32>;

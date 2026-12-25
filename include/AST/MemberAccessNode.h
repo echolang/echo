@@ -40,6 +40,11 @@ namespace AST
             return const_cast<NodeReference&>(_base_node);
         }
 
+        // the base as an expression, null where it has none
+        ExprNode *base_expr() const {
+            return _base_node.has() && _base_node.is_expression_node() ? static_cast<ExprNode *>(_base_node.node()) : nullptr;
+        }
+
         inline TokenReference &get_member_name() const {
             return const_cast<TokenReference&>(_member_name);
         }

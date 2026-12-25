@@ -26,7 +26,6 @@
 
 #include <cassert>
 #include <optional>
-#include <unordered_map>
 
 namespace
 {
@@ -114,7 +113,9 @@ namespace
         }
 
         auto &planted = nodes.emplace_back<AST::FunctionCallExprNode>(
-            call.token_function_name, std::vector<AST::ExprNode *>{});
+            call.token_function_name,
+            std::vector<AST::ExprNode *>{}
+        );
         planted.decl = here;
         planted.settlement = AST::CallSettlement::t_settled;
         planted.is_implcit = true;
@@ -178,21 +179,18 @@ AST::ArgumentBinding AST::bind_arguments(
         }
     }
 
-    std::unordered_map<std::string, size_t> by_parameter;
-    std::unordered_map<std::string, size_t> by_label;
+    // the last parameter of this name or label, or `arity`. few calls write one
+    const auto slot_named = [&](const std::string &key, bool is_label) {
+        for (size_t i = arity; i-- > implicit;) {
+            const AST::VarDeclNode *param = decl.args[i];
 
-    for (size_t i = implicit; i < arity; i++) {
-        AST::VarDeclNode *param = decl.args[i];
-        if (param == nullptr) {
-            continue;
+            if (param != nullptr && (is_label ? param->has_label() && param->label() == key : param->name() == key)) {
+                return i;
+            }
         }
 
-        by_parameter[param->name()] = i;
-
-        if (param->has_label()) {
-            by_label[param->label()] = i;
-        }
-    }
+        return arity;
+    };
 
     std::vector<bool> used(arity, false);
     for (size_t i = 0; i < implicit; i++) {
@@ -253,8 +251,8 @@ AST::ArgumentBinding AST::bind_arguments(
         const std::string key = written_name(name);
 
         if (name.kind == ArgumentNameKind::t_label) {
-            const auto found = by_label.find(key);
-            if (found == by_label.end()) {
+            const size_t slot = slot_named(key, true);
+            if (slot == arity) {
                 result.kind = ArgumentBindKind::t_unknown_name;
                 result.blame_name = key;
                 if (name.token.has_value()) {
@@ -263,7 +261,6 @@ AST::ArgumentBinding AST::bind_arguments(
                 return result;
             }
 
-            const size_t slot = found->second;
             if (used[slot]) {
                 result.kind = ArgumentBindKind::t_duplicate_slot;
                 result.blame_name = key;
@@ -278,8 +275,8 @@ AST::ArgumentBinding AST::bind_arguments(
             continue;
         }
 
-        const auto found = by_parameter.find(key);
-        if (found == by_parameter.end()) {
+        const size_t slot = slot_named(key, false);
+        if (slot == arity) {
             result.kind = ArgumentBindKind::t_unknown_name;
             result.blame_name = "$" + key;
             if (name.token.has_value()) {
@@ -288,7 +285,6 @@ AST::ArgumentBinding AST::bind_arguments(
             return result;
         }
 
-        const size_t slot = found->second;
         AST::VarDeclNode *param = decl.args[slot];
 
         if (param != nullptr && param->has_label()) {
@@ -401,7 +397,9 @@ bool AST::apply_argument_binding(
                 "'{}' is called here without '${}', and the default of '${}' calls back into it - "
                 "filling it in would never stop. Pass '${}' here, or give '${}' a default that does not.",
                 call.token_function_name.value(), param->name(), param->name(),
-                param->name(), param->name()));
+                param->name(), param->name()
+            )
+        );
         return false;
     }
 
@@ -422,7 +420,9 @@ bool AST::apply_argument_binding(
                 AST::VarDeclNode *param = enclosing->args[enclosing->caller_arg_index()];
                 if (param != nullptr) {
                     auto &var = nodes.emplace_back<AST::VarNode>(
-                        param, call.token_function_name);
+                        param,
+                        call.token_function_name
+                    );
                     auto &ref = nodes.emplace_back<AST::VarRefNode>(&var);
                     ref.is_implcit = true;
                     filled.push_back(&ref);
@@ -440,7 +440,13 @@ bool AST::apply_argument_binding(
         }
 
         if (AST::ExprNode *here = retarget_defaulted_here(
-                call, i, slot.value, slot.from_default, nodes, collector)) {
+            call,
+            i,
+            slot.value,
+            slot.from_default,
+            nodes,
+            collector
+        )) {
             filled.push_back(here);
             continue;
         }
@@ -506,7 +512,13 @@ void AST::retarget_here_defaults(
 
     for (size_t i = 0; i < call.arguments.size(); i++) {
         if (ExprNode *here = retarget_defaulted_here(
-                call, i, call.arguments[i], false, nodes, collector)) {
+            call,
+            i,
+            call.arguments[i],
+            false,
+            nodes,
+            collector
+        )) {
             call.arguments[i] = here;
         }
     }
@@ -572,7 +584,10 @@ AST::BoundSlots AST::bound_slots(
                         // scalar: a typed sibling still decides `T`, and the literal is filled at
                         // whatever the instance's parameter says
                         const CollectionLiteralLookup own = collection_literal_type_for(
-                            *literal, collector.core_types, collector.type_registry);
+                            *literal,
+                            collector.core_types,
+                            collector.type_registry
+                        );
 
                         // a deferred unify failure is silent in can_instantiate, so a shape that
                         // does not match is `rejected` here: an `array<int32>` is never a `map<K, V>`
@@ -652,22 +667,26 @@ void AST::report_argument_bind_failure(
         case ArgumentBindKind::t_unknown_name:
             collector.collect_issue<Issue::UnknownArgumentName>(where, fmt::format(
                 "The argument '{}' does not match any parameter of '{}'.",
-                sample.blame_name, name));
+                sample.blame_name, name
+            ));
             return;
         case ArgumentBindKind::t_duplicate_slot:
             collector.collect_issue<Issue::DuplicateArgumentName>(where, fmt::format(
                 "The argument '{}' is specified more than once.",
-                sample.blame_name));
+                sample.blame_name
+            ));
             return;
         case ArgumentBindKind::t_missing_label:
             collector.collect_issue<Issue::MissingArgumentLabel>(where, fmt::format(
                 "The parameter '{}' of '{}' must be passed as '{}:'.",
-                sample.blame_name, name, sample.blame_name));
+                sample.blame_name, name, sample.blame_name
+            ));
             return;
         case ArgumentBindKind::t_missing_required:
             collector.collect_issue<Issue::MissingArgument>(where, fmt::format(
                 "The parameter '{}' of '{}' has no argument, and no default.",
-                sample.blame_name, name));
+                sample.blame_name, name
+            ));
             return;
         case ArgumentBindKind::t_too_many_positional:
             break;
@@ -678,5 +697,6 @@ void AST::report_argument_bind_failure(
 
     collector.collect_issue<Issue::NoMatchingOverload>(at, fmt::format(
         "No overload of '{}' accepts these arguments. Candidates are:{}",
-        name, describe_candidates(candidates)));
+        name, describe_candidates(candidates)
+    ));
 }

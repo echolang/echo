@@ -53,6 +53,15 @@ namespace AST
             return implicit_conversion_for(argument, nullptr, expected) != nullptr;
         }
 
+        // `&$object` for a parameter already bound to a `weak` of its class
+        bool lends_what_is_bound_weak(const ValueType &param, const ValueType &argument, const TypeSubstitution &bindings)
+        {
+            const ValueType *bound = param.is_type_param() ? bindings.lookup(param.get_type_param()) : nullptr;
+
+            return bound != nullptr && bound->is_weak() && argument.is_pointer() && !argument.is_nullable()
+                && ValueType::make_mutable(argument.pointee()) == ValueType::make_mutable(bound->weak_target());
+        }
+
         bool substitutions_agree(const TypeSubstitution &a, const TypeSubstitution &b)
         {
             if (a.size() != b.size()) {
@@ -181,7 +190,7 @@ namespace AST
     }
 
     // true when this argument is a concrete miss or a pending atom, and a miss should stop
-    // the walk. `where_spelling` is the clause's spelling; null is the parameter's own constraint
+    // the walk. `where_clause` null is the parameter's own constraint
     static bool judge_constraint(
         ConstraintJudgement &result,
         size_t index,
@@ -190,7 +199,7 @@ namespace AST
         const std::vector<ValueType> &atoms,
         const TypeSubstitution &subst,
         TypeRegistry &registry,
-        const std::string *where_spelling
+        const FunctionDeclNode::WhereClause *where_clause
     )
     {
         // a bare type parameter is the one argument whose answer genuinely is not knowable yet:
@@ -208,8 +217,8 @@ namespace AST
         auto violate = [&]() {
             result.violation = index;
 
-            if (where_spelling != nullptr) {
-                result.spelling = *where_spelling;
+            if (where_clause != nullptr) {
+                result.where_clause = where_clause;
             }
 
             return true;
@@ -222,7 +231,7 @@ namespace AST
                 return violate();
             }
 
-            if (where_spelling == nullptr) {
+            if (where_clause == nullptr) {
                 return false;
             }
         } else if (arg.is_const_value()) {
@@ -239,9 +248,7 @@ namespace AST
             if (!result.pending.has_value()) {
                 result.pending = index;
 
-                if (where_spelling != nullptr) {
-                    result.spelling = *where_spelling;
-                }
+                result.where_clause = where_clause;
             }
 
             return false;
@@ -278,7 +285,8 @@ namespace AST
         const std::vector<TypeParamDecl *> &params,
         const std::vector<ValueType> &args,
         TypeRegistry &registry,
-        const std::vector<FunctionDeclNode::WhereClause> &where_clauses)
+        const std::vector<FunctionDeclNode::WhereClause> &where_clauses
+    )
     {
         ConstraintJudgement result;
         const size_t count = std::min(params.size(), args.size());
@@ -286,7 +294,15 @@ namespace AST
 
         for (size_t i = 0; i < count; i++) {
             if (judge_constraint(
-                    result, i, params[i], args[i], params[i]->constraint, subst, registry, nullptr)) {
+                result,
+                i,
+                params[i],
+                args[i],
+                params[i]->constraint,
+                subst,
+                registry,
+                nullptr
+            )) {
                 return result;
             }
         }
@@ -302,14 +318,15 @@ namespace AST
             }
 
             if (judge_constraint(
-                    result,
-                    clause.index,
-                    clause.param,
-                    args[clause.index],
-                    clause.atoms,
-                    subst,
-                    registry,
-                    &clause.spelling)) {
+                result,
+                clause.index,
+                clause.param,
+                args[clause.index],
+                clause.atoms,
+                subst,
+                registry,
+                &clause
+            )) {
                 return result;
             }
         }
@@ -396,7 +413,8 @@ namespace AST
         const std::vector<ValueType> &explicit_type_args,
         const ValueType &static_owner,
         const std::vector<bool> &argument_defers,
-        bool finalizing)
+        bool finalizing
+    )
     {
         Instantiation result;
 
@@ -438,7 +456,8 @@ namespace AST
             for (size_t i = 0; i < explicit_type_args.size() && i < tmpl->type_parameters.size(); i++) {
                 result.bindings.bind(
                     tmpl->type_parameters[i],
-                    retype_const_generic(*tmpl->type_parameters[i], explicit_type_args[i]));
+                    retype_const_generic(*tmpl->type_parameters[i], explicit_type_args[i])
+                );
             }
 
             if (tmpl->args.size() != argument_types.size()) {
@@ -474,7 +493,10 @@ namespace AST
                 result.bindings.bind(
                     tmpl->type_parameters[inherited + i],
                     retype_const_generic(
-                        *tmpl->type_parameters[inherited + i], explicit_type_args[i]));
+                        *tmpl->type_parameters[inherited + i],
+                        explicit_type_args[i]
+                    )
+                );
             }
 
             if (explicit_type_args.size() < own) {
@@ -585,6 +607,10 @@ namespace AST
                     return;
                 }
 
+                if (lends_what_is_bound_weak(tmpl->args[i]->type(), argument_type, result.bindings)) {
+                    return;
+                }
+
                 // what the receiver has already decided, kept across this argument's unification.
                 // taken as a copy rather than asked of `covers` afterwards, because a nested
                 // application binds several parameters in one descent
@@ -592,7 +618,10 @@ namespace AST
                     i >= authoritative ? result.bindings : TypeSubstitution();
 
                 const bool mismatched = !unify_type(
-                    tmpl->args[i]->type(), argument_type, result.bindings);
+                    tmpl->args[i]->type(),
+                    argument_type,
+                    result.bindings
+                );
 
                 for (const auto &binding : decided.bindings) {
                     result.bindings.bind(binding.first, binding.second);
@@ -603,7 +632,11 @@ namespace AST
                 }
 
                 if (fits_existing_binding(
-                        tmpl->args[i]->type(), argument_type, result.bindings, registry)) {
+                    tmpl->args[i]->type(),
+                    argument_type,
+                    result.bindings,
+                    registry
+                )) {
                     return;
                 }
 
@@ -612,7 +645,10 @@ namespace AST
                 // arguments must still bind it
                 if (authoritative > 0) {
                     const ValueType expected = substitute_type(
-                        tmpl->args[i]->type(), result.bindings, registry);
+                        tmpl->args[i]->type(),
+                        result.bindings,
+                        registry
+                    );
                     if (!contains_type_param(expected)) {
                         return;
                     }
@@ -627,11 +663,12 @@ namespace AST
                 }
 
                 if (binding_conflict(
-                        tmpl->args[i]->type(),
-                        argument_type,
-                        result.bindings,
-                        conflicting_param,
-                        conflicting_bound)) {
+                    tmpl->args[i]->type(),
+                    argument_type,
+                    result.bindings,
+                    conflicting_param,
+                    conflicting_bound
+                )) {
                     conflicting_argument = i;
                 }
             };
@@ -671,7 +708,9 @@ namespace AST
                     }
 
                     const std::vector<ValueType> matches = conformances_matching_template(
-                        bound->get_complex_type(), atom_ct);
+                        bound->get_complex_type(),
+                        atom_ct
+                    );
                     if (matches.empty()) {
                         continue;
                     }
@@ -764,11 +803,24 @@ namespace AST
             }
         }
 
+        // a receiver nobody has typed yet says what its owner's parameters are, and not an argument
+        const bool waits_for_receiver = !finalizing && tmpl->has_receiver() && tmpl->inherited_type_param_count > 0
+            && !argument_types.empty() && is_undetermined_type(argument_types[0]);
+
+        if (waits_for_receiver) {
+            undecided = undecided != nullptr ? undecided : tmpl->type_parameters[0];
+            unresolved_index = 0;
+        }
+
         // parameter constraints and `where` clauses, one walk. a pending atom is not a
         // hold: while a binding is still open the instantiation stays undecided, and once
         // every argument is concrete the same atom is a violation
         const ConstraintJudgement judged = first_constraint_violation(
-            tmpl->type_parameters, bound_types, registry, tmpl->where_clauses);
+            tmpl->type_parameters,
+            bound_types,
+            registry,
+            tmpl->where_clauses
+        );
         const std::optional<size_t> violation = judged.violation;
         const bool held_back = judged.pending.has_value() && !violation.has_value();
 
@@ -805,7 +857,7 @@ namespace AST
             result.blame = InstantiationBlame::t_constraint;
             result.param = tmpl->type_parameters[*violation];
             result.bound = bound_types[*violation];
-            result.constraint_spelling = judged.spelling;
+            result.where_clause = judged.where_clause;
         } else if (conflicting_argument.has_value()) {
             result.blame = InstantiationBlame::t_conflicting_binding;
             result.argument = *conflicting_argument;
@@ -876,7 +928,10 @@ namespace AST
         // the instance exists. bind here so a named list and a hole that has a default infer T
         // against the parameter order, not the written order
         const ArgumentBinding binding = bind_arguments(
-            *tmpl, call.arguments, call.argument_names);
+            *tmpl,
+            call.arguments,
+            call.argument_names
+        );
         if (binding.kind != ArgumentBindKind::t_ok) {
             return rejected(InstantiationBlame::t_argument_count);
         }
@@ -890,7 +945,8 @@ namespace AST
             explicit_type_args_of(call),
             owner,
             slots.defers,
-            finalizing);
+            finalizing
+        );
     }
 
     bool arguments_mention_a_type_param(const std::vector<ExprNode *> &arguments)

@@ -15,7 +15,6 @@ namespace AST
 
 namespace llvm
 {
-    class DataLayout;
     class LLVMContext;
     class StructType;
     class Type;
@@ -24,6 +23,7 @@ namespace llvm
 namespace Compiler::LLVM
 {
     struct CodegenContext;
+    class SizedLayout;
 
     // sequential properties, or a packed enum overlay. false when a field could not be
     // lowered. a non-opaque struct is already filled. TypeLayout's size query and
@@ -32,7 +32,7 @@ namespace Compiler::LLVM
         llvm::StructType *st,
         const AST::ComplexType &type,
         llvm::LLVMContext &context,
-        const llvm::DataLayout &layout,
+        const SizedLayout &layout,
         const std::function<llvm::Type *(const AST::ValueType &)> &lower
     );
 
@@ -44,7 +44,7 @@ namespace Compiler::LLVM
     llvm::Type *llvm_type_of(
         const AST::ValueType &type,
         llvm::LLVMContext &context,
-        const llvm::DataLayout &layout,
+        const SizedLayout &layout,
         const std::function<llvm::Type *(const AST::ComplexType *)> &aggregate
     );
 
@@ -59,7 +59,7 @@ namespace Compiler::LLVM
         const AST::ComplexType &type,
         StructureTable &table,
         llvm::LLVMContext &context,
-        const llvm::DataLayout &layout,
+        const SizedLayout &layout,
         CodegenContext &ctx,
         const std::function<llvm::Type *(const AST::ValueType &)> &lower
     );

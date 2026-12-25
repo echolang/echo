@@ -1,0 +1,31 @@
+expect: fail
+
+--- OUT --->
+[error] UnknownMember  a_slot_that_is_called.eco:5:12
+
+  The type 'Act' has no member named '__c0_f'
+
+  4 | $act = Act::say(7);
+  5 | echo $act->__c0_f(1);
+    :            ^^^^^^
+  6 | 
+
+[error] UnknownMember  a_slot_that_is_called.eco:8:12
+
+  The type 'function<int32()>?' has no member named '__value'
+
+  7 | function<int32()>? $may = null;
+  8 | echo $may->__value();
+    :            ^^^^^^^
+  9 | 
+
+[error] UnknownMember  a_slot_that_is_called.eco:11:15
+
+  The type 'Act' has no member named '__c0_f'
+
+  10 | $all = [$act];
+  11 | echo $all[0]->__c0_f(1);
+     :               ^^^^^^
+  12 | 
+
+3 errors, nothing was compiled.

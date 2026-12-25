@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -161,7 +162,16 @@ namespace AST
 
         // t_element
         uint64_t index = 0;
+
+        bool operator==(const Projection &) const = default;
+
+        static Projection of_field(std::string name) {
+            return { ProjectionKind::t_field, std::move(name), 0 };
+        }
     };
+
+    // the step a container's one index is, `t_dynamic` for none or where nothing folded
+    Projection element_step(ExprNode *index);
 
     // **the storage an expression names, said as a declaration plus a path to walk from it.**
     //
@@ -199,6 +209,16 @@ namespace AST
     // it shares that walk rather than repeating it because the two must agree on which expressions
     // name storage at all: a root the projection walk would refuse is a root no rule may act on
     VarDeclNode *access_root_of(ExprNode *expr);
+
+    // may two different fields of a value of this type be the same bytes: the payloads of two cases of
+    // an enum are. a type nothing here knows may be an enum
+    bool fields_share_bytes(const ValueType &type, const std::string &a, const std::string &b);
+
+    // the type one step into a value of `type`, an element's where it is an index. unknown where not followed
+    ValueType type_after(const ValueType &type, const Projection &step);
+
+    // is the place inside the bytes of the variable it starts at, which stay where they are when it is moved
+    bool stays_in_the_frame(const AccessPath &place);
 
     // **do these two paths reach storage that overlaps?**
     //
@@ -249,6 +269,16 @@ namespace AST
     // a raw word becomes a trusted typed callable, and the reverse extracts that word. both
     // directions: a loader stores a resolved address as ptr<uint8> and reads it back typed
     bool function_pointer_promotes_raw_storage(const ValueType &from, const ValueType &to);
+
+    // ptr<A> as a ptr<B>, or a borrow as one of another type: the promise some storage makes that it sets
+    // aside, or none. `const` dropped, a write reaching a type that says more than its bytes
+    // (`storage_is_plain`), an address read out of bytes that are none, and a `T&` over another type's
+    // storage, whose accesses the optimizer keeps apart. two plain pointees promise nothing, and a borrow
+    // and a pointer of one pointee are one address
+    std::optional<std::string> pointer_cast_refusal(const ValueType &from, const ValueType &to);
+
+    // the sentence for a pointee's `const` set aside, which a generic body does at a `const` argument too
+    std::string const_pointee_dropped();
 };
 
 #endif

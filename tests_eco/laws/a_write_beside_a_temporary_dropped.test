@@ -1,0 +1,50 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+refuted  main/a_write_beside_a_temporary_dropped.eco::bumped::is_old
+refuted  main/a_write_beside_a_temporary_dropped.eco::twice::same
+refuted  main/a_write_beside_a_temporary_dropped.eco::left::kept
+refuted  main/a_write_beside_a_temporary_dropped.eco::chosen::is_old
+0 laws proven, 4 not proven
+[error] LawRefuted  a_write_beside_a_temporary_dropped.eco:37:5
+
+  The law 'bumped::is_old' is false.
+
+  36 | 
+  37 | law bumped::is_old(int32 $x) => bumped($x) == $x;
+     :     ^^^^^^
+  38 | law twice::same(string $s) => twice($s) == $s->size() + $s->size();
+
+  note: it fails for $x = 0
+
+[error] LawRefuted  a_write_beside_a_temporary_dropped.eco:38:5
+
+  The law 'twice::same' is false.
+
+  37 | law bumped::is_old(int32 $x) => bumped($x) == $x;
+  38 | law twice::same(string $s) => twice($s) == $s->size() + $s->size();
+     :     ^^^^^
+  39 | law left::kept() => left() == 32;
+
+  note: it fails for $s = sequence<uint8>::push(sequence<uint8>::empty, 0)
+
+[error] LawRefuted  a_write_beside_a_temporary_dropped.eco:39:5
+
+  The law 'left::kept' is false.
+
+  38 | law twice::same(string $s) => twice($s) == $s->size() + $s->size();
+  39 | law left::kept() => left() == 32;
+     :     ^^^^
+  40 | law chosen::is_old() => chosen(3) == 0 - 3;
+
+[error] LawRefuted  a_write_beside_a_temporary_dropped.eco:40:5
+
+  The law 'chosen::is_old' is false.
+
+  39 | law left::kept() => left() == 32;
+  40 | law chosen::is_old() => chosen(3) == 0 - 3;
+     :     ^^^^^^
+  41 | 
+
+4 errors, nothing was compiled.

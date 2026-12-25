@@ -2,9 +2,14 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unprovable  main/law_reaches_unprovable.eco::count_is_kept
+unprovable  main/law_reaches_unprovable.eco::squares
+unprovable  main/law_reaches_unprovable.eco::real
+unprovable  main/law_reaches_unprovable.eco::table
+0 laws proven, 4 not proven
 [error] LawReachesUnprovable  law_reaches_unprovable.eco:16:5
 
-  The law 'count_is_kept' cannot be checked: it reaches a static property, which is shared state in 'count'.
+  The law 'count_is_kept' cannot be checked: it reaches the static property '$count', which is not 'const': it is shared state any function may write in 'count'.
 
   15 | 
   16 | law count_is_kept() => count() == count();

@@ -1,0 +1,49 @@
+expect: fail
+
+--- OUT --->
+[error] ConstViolation  optional_chain_keeps_const.eco:17:51
+
+  Const violation: cannot call 'array::push(int32)' on a const 'array<int32>' - the method is not declared const, so it may write. Mark it `const function push(...)` if it only reads.
+
+  16 | 
+  17 |     const function peek() : void { $this->sizes?->push(2); }
+     :                                                   ^^^^
+  18 | }
+
+[error] ConstViolation  optional_chain_keeps_const.eco:22:17
+
+  Const violation: cannot call 'array::push(int32)' on a const 'array<int32>' - the method is not declared const, so it may write. Mark it `const function push(...)` if it only reads.
+
+  21 | {
+  22 |     $s->sizes?->push(3);
+     :                 ^^^^
+  23 |     $s->items[0]?->set(4);
+
+[error] ConstViolation  optional_chain_keeps_const.eco:23:20
+
+  Const violation: cannot call 'Item::set(int32)' on a const 'Item' - the method is not declared const, so it may write. Mark it `const function set(...)` if it only reads.
+
+  22 |     $s->sizes?->push(3);
+  23 |     $s->items[0]?->set(4);
+     :                    ^^^
+  24 | }
+
+[error] ConstViolation  optional_chain_keeps_const.eco:29:17
+
+  Const violation: cannot call 'Item::set(int32)' on a const 'Item' - the method is not declared const, so it may write. Mark it `const function set(...)` if it only reads.
+
+  28 |     foreach ($s->items as const &$item) {
+  29 |         $item?->set(5);
+     :                 ^^^
+  30 |     }
+
+[error] ConstViolation  optional_chain_keeps_const.eco:33:15
+
+  Const violation: cannot call 'array::push(int32)' on a const 'array<int32>' - the method is not declared const, so it may write. Mark it `const function push(...)` if it only reads.
+
+  32 | 
+  33 | Shelf::$all?->push(6);
+     :               ^^^^
+  34 | 
+
+5 errors, nothing was compiled.

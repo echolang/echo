@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -116,7 +117,8 @@ std::vector<std::string> AST::FunctionDeclNode::written_parameter_spellings() co
         if (effect == AST::AccessEffect::t_read && shown.is_pointer() && shown.pointee().is_const()) {
             shown = AST::ValueType::make_pointer(
                 AST::ValueType::make_mutable(shown.pointee()),
-                shown.is_nullable());
+                shown.is_nullable()
+            );
         }
         spelling += shown.get_type_desciption();
 
@@ -143,6 +145,10 @@ const std::string AST::FunctionDeclNode::signature_description() const
     // dumps, so a leaked `$this` would be visible in every one of them
     std::string buffer;
 
+    if (is_unsafe) {
+        buffer += "unsafe ";
+    }
+
     // **not cosmetic.** a method may be overloaded on its receiver's const-ness - `at()` beside
     // `const at()` - and those two differ in nothing else this string renders, since the receiver
     // itself is deliberately absent from it. without the prefix, NoMatchingOverload and
@@ -161,19 +167,13 @@ const std::string AST::FunctionDeclNode::signature_description() const
 
     // a method's `<...>` is its own parameters (`$b->map<U>()`). a constructor's is the *type's*:
     // `Box<int32>(5)` names Box, so the inherited prefix is what belongs on the name
-    if (is_constructor() && inherited_type_param_count > 0) {
-        buffer += "<";
-        for (size_t i = 0; i < inherited_type_param_count; i++) {
-            buffer += (i > 0 ? ", " : "") + type_parameters[i]->name;
-        }
-        buffer += ">";
-    } else if (own_type_param_count() > 0) {
-        buffer += "<";
-        for (size_t i = inherited_type_param_count; i < type_parameters.size(); i++) {
-            buffer += (i > inherited_type_param_count ? ", " : "") + type_parameters[i]->name;
-        }
-        buffer += ">";
-    }
+    const std::span<TypeParamDecl *const> parameters(type_parameters);
+
+    buffer += type_parameter_names(
+        is_constructor() && inherited_type_param_count > 0
+            ? parameters.first(inherited_type_param_count)
+            : parameters.subspan(inherited_type_param_count)
+    );
 
     buffer += "(";
     const std::vector<std::string> params = written_parameter_spellings();

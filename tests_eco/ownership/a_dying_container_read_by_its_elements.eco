@@ -1,0 +1,266 @@
+// a container is dying and an element's destructor reads and writes it: whole or empty, never freed storage
+namespace d0;
+
+struct Live
+{
+    static int32 $n = 0;
+}
+
+struct E
+{
+    public int32 $n;
+    public string $s;
+    public ptr<array<E>> $home;
+
+    constructor(int32 $n, ptr<array<E>> $home)
+    {
+        $this->n = $n;
+        $this->s = "item {$n} with a tail that is long";
+        $this->home:$ = $home:$;
+        Live::$n = Live::$n + 1;
+    }
+
+    constructor(const E& $o)
+    {
+        $this->n = $o->n;
+        $this->s = $o->s;
+        $this->home:$ = null;
+        Live::$n = Live::$n + 1;
+    }
+
+    destructor()
+    {
+        unsafe {
+            Live::$n = Live::$n - 1;
+
+            if ($this->home:$ != null) {
+                array<E>& $h = $this->home:$ as array<E>&;
+                int32 $sum = 0;
+                usize $c = $h->count();
+
+                foreach ($h as const &$x) {
+                    $sum = $sum + $x->n + $x->s->size() as int32;
+                }
+
+                echo "{$this->n} finds {$c}:{$sum}";
+                int32 $i = 0;
+
+                while ($i < 20) {
+                    $h[] = E(100 + $i, null);
+                    $i = $i + 1;
+                }
+            }
+        }
+    }
+}
+
+function run() : void
+{
+    array<E> $c = array<E>();
+    ptr<array<E>> $p = &$c;
+    $c[] = E(1, $p:$);
+    $c[] = E(2, null);
+    $c[] = E(3, $p:$);
+}
+
+namespace d1;
+
+struct Live
+{
+    static int32 $n = 0;
+}
+
+struct E
+{
+    public int32 $n;
+    public string $s;
+    public ptr<map<int32, E>> $home;
+
+    constructor(int32 $n, ptr<map<int32, E>> $home)
+    {
+        $this->n = $n;
+        $this->s = "item {$n} with a tail that is long";
+        $this->home:$ = $home:$;
+        Live::$n = Live::$n + 1;
+    }
+
+    constructor(const E& $o)
+    {
+        $this->n = $o->n;
+        $this->s = $o->s;
+        $this->home:$ = null;
+        Live::$n = Live::$n + 1;
+    }
+
+    destructor()
+    {
+        unsafe {
+            Live::$n = Live::$n - 1;
+
+            if ($this->home:$ != null) {
+                map<int32, E>& $h = $this->home:$ as map<int32, E>&;
+                int32 $sum = 0;
+                usize $c = $h->count();
+
+                foreach ($h as const &$x) {
+                    $sum = $sum + $x->n + $x->s->size() as int32;
+                }
+
+                echo "{$this->n} finds {$c}:{$sum}";
+                int32 $i = 0;
+
+                while ($i < 20) {
+                    $h[100 + $i] = E(100 + $i, null);
+                    $i = $i + 1;
+                }
+            }
+        }
+    }
+}
+
+function run() : void
+{
+    map<int32, E> $c = map<int32, E>();
+    ptr<map<int32, E>> $p = &$c;
+    $c[1] = E(1, $p:$);
+    $c[2] = E(2, null);
+    $c[3] = E(3, $p:$);
+}
+
+namespace d2;
+
+struct Live
+{
+    static int32 $n = 0;
+}
+
+struct E
+{
+    public int32 $n;
+    public string $s;
+    public ptr<ordered_map<int32, E>> $home;
+
+    constructor(int32 $n, ptr<ordered_map<int32, E>> $home)
+    {
+        $this->n = $n;
+        $this->s = "item {$n} with a tail that is long";
+        $this->home:$ = $home:$;
+        Live::$n = Live::$n + 1;
+    }
+
+    constructor(const E& $o)
+    {
+        $this->n = $o->n;
+        $this->s = $o->s;
+        $this->home:$ = null;
+        Live::$n = Live::$n + 1;
+    }
+
+    destructor()
+    {
+        unsafe {
+            Live::$n = Live::$n - 1;
+
+            if ($this->home:$ != null) {
+                ordered_map<int32, E>& $h = $this->home:$ as ordered_map<int32, E>&;
+                int32 $sum = 0;
+                usize $c = $h->count();
+
+                foreach ($h as const &$x) {
+                    $sum = $sum + $x->n + $x->s->size() as int32;
+                }
+
+                echo "{$this->n} finds {$c}:{$sum}";
+                int32 $i = 0;
+
+                while ($i < 20) {
+                    $h[100 + $i] = E(100 + $i, null);
+                    $i = $i + 1;
+                }
+            }
+        }
+    }
+}
+
+function run() : void
+{
+    ordered_map<int32, E> $c = ordered_map<int32, E>();
+    ptr<ordered_map<int32, E>> $p = &$c;
+    $c[1] = E(1, $p:$);
+    $c[2] = E(2, null);
+    $c[3] = E(3, $p:$);
+}
+
+namespace d3;
+
+struct Live
+{
+    static int32 $n = 0;
+}
+
+struct E
+{
+    public int32 $n;
+    public string $s;
+    public ptr<stable_array<E>> $home;
+
+    constructor(int32 $n, ptr<stable_array<E>> $home)
+    {
+        $this->n = $n;
+        $this->s = "item {$n} with a tail that is long";
+        $this->home:$ = $home:$;
+        Live::$n = Live::$n + 1;
+    }
+
+    constructor(const E& $o)
+    {
+        $this->n = $o->n;
+        $this->s = $o->s;
+        $this->home:$ = null;
+        Live::$n = Live::$n + 1;
+    }
+
+    destructor()
+    {
+        unsafe {
+            Live::$n = Live::$n - 1;
+
+            if ($this->home:$ != null) {
+                stable_array<E>& $h = $this->home:$ as stable_array<E>&;
+                int32 $sum = 0;
+                usize $c = $h->count();
+
+                foreach ($h as const &$x) {
+                    $sum = $sum + $x->n + $x->s->size() as int32;
+                }
+
+                echo "{$this->n} finds {$c}:{$sum}";
+                int32 $i = 0;
+
+                while ($i < 20) {
+                    $h[] = E(100 + $i, null);
+                    $i = $i + 1;
+                }
+            }
+        }
+    }
+}
+
+function run() : void
+{
+    stable_array<E> $c = stable_array<E>();
+    ptr<stable_array<E>> $p = &$c;
+    $c[] = E(1, $p:$);
+    $c[] = E(2, null);
+    $c[] = E(3, $p:$);
+}
+
+namespace;
+d0::run();
+echo d0::Live::$n;
+d1::run();
+echo d1::Live::$n;
+d2::run();
+echo d2::Live::$n;
+d3::run();
+echo d3::Live::$n;

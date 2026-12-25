@@ -1,0 +1,40 @@
+// a loop's round reads a callee's proven law at the call, as a law does: the lemma of `total`'s loop
+// is proven after `steps::zero`, so every round adds nothing. read through `steps`'s body, a round
+// would need an induction on `$w` that is not the loop's
+
+function steps(uint32 $n) : uint32
+{
+    if ($n == 0) {
+        return 0;
+    }
+
+    return steps($n - 1);
+}
+
+law steps::zero(uint32 $n) => steps($n) == 0
+{
+    law::decreases($n);
+
+    if ($n != 0) {
+        steps::zero($n - 1);
+    }
+}
+
+function total(uint32 $k, uint32 $w) : uint32
+{
+    uint32 $t = 0;
+
+    for (uint32 $i = 0; $i < $k; $i++) {
+        law::invariant($t == 0);
+        $t = $t + steps($w);
+    }
+
+    return $t;
+}
+
+law total::zero(uint32 $k, uint32 $w) => total($k, $w) == 0;
+
+test totals
+{
+    assert(total(3, 4) == 0);
+}

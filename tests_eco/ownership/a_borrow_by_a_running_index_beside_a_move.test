@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  a_borrow_by_a_running_index_beside_a_move.eco:7:17
+
+  'mv' cannot hand '$words' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  6 |     string& $word = $words[last($words->count())];
+  7 |     both($word, mv $words);
+    :                 ^^
+  8 | }
+
+1 error, nothing was compiled.

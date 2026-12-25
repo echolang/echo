@@ -2,6 +2,8 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_invariant_names_which_one.eco::walked::all
+0 laws proven, 1 not proven
 [error] LawInvariantNotShownAtStart  law_invariant_names_which_one.eco:15:5
 
   The law 'walked::all' needs a loop invariant in 'walked' to hold where the loop starts, and nothing shows that it does.

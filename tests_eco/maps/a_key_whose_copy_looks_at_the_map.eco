@@ -1,0 +1,37 @@
+struct Key
+{
+    static map<Key, int32> $by = [];
+    static bool $on = false;
+    public string $s;
+
+    constructor(string $s) { $this->s = $s; }
+
+    constructor(const Key& $o)
+    {
+        $this->s = $o->s;
+
+        if (Key::$on) {
+            Key::$on = false;
+
+            foreach (Key::$by as $k => $v) {
+                echo "{$k->s->size()} {$v}";
+            }
+
+            echo Key::$by->count();
+        }
+    }
+}
+
+operator (const Key& $a) == (const Key& $b) : bool { return $a->s == $b->s; }
+
+extension Key
+{
+    function hash::of(const Key& $k) : uint64 { return hash::of($k->s); }
+}
+
+Key::$by[Key("a first key, long enough")] = 1;
+Key $second = Key("the second key, long enough as well");
+Key::$on = true;
+Key::$by[$second] = 2;
+Key::$on = false;
+echo Key::$by->count();

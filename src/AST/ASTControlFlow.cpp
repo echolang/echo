@@ -1,9 +1,11 @@
 #include "AST/ASTControlFlow.h"
 
 #include "AST/ASTBuiltin.h"
+#include "AST/ASTPlaceExpr.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/IfStatementNode.h"
+#include "AST/LiteralValueNode.h"
 #include "AST/ConstIfNode.h"
 #include "AST/ConstExprNode.h"
 #include "AST/LoopControlNode.h"
@@ -29,6 +31,40 @@ namespace
         }
 
         return std::min(AST::scope_exit_kind(*if_scope), AST::scope_exit_kind(*else_scope));
+    }
+
+    // leaves iff every arm does. a value arm rejoins unless the value never returns
+    AST::ExitKind match_exit_kind(const AST::MatchExprNode &match)
+    {
+        // one that leaves a case out is refused by AST::MatchResolution, so its arms are every way on
+        if (match.arms.empty()) {
+            return AST::ExitKind::t_none;
+        }
+
+        AST::ExitKind kind = AST::ExitKind::t_function;
+
+        for (const AST::MatchExprNode::Arm &arm : match.arms) {
+            if (arm.value != nullptr) {
+                const AST::ExprNode *value = AST::strip_implicit_casts(arm.value);
+
+                if (value->get_node_type() == AST::NodeType::n_expr_match) {
+                    kind = std::min(kind, match_exit_kind(static_cast<const AST::MatchExprNode &>(*value)));
+                }
+                else if (!AST::expression_never_returns(*value)) {
+                    return AST::ExitKind::t_none;
+                }
+
+                continue;
+            }
+
+            if (arm.scope == nullptr) {
+                return AST::ExitKind::t_none;
+            }
+
+            kind = std::min(kind, AST::scope_exit_kind(*arm.scope));
+        }
+
+        return kind;
     }
 };
 
@@ -66,38 +102,8 @@ AST::ExitKind AST::statement_exit_kind(const AST::NodeReference &statement)
         return branch_exit_kind(branch->if_scope, branch->else_scope);
     }
 
-    // leaves iff every arm does. undecided matches only count with an else.
-    // a value arm rejoins unless the value never returns
     if (statement.has_type<AST::MatchExprNode>()) {
-        auto *node = statement.get_ptr<AST::MatchExprNode>();
-
-        const bool has_else = std::any_of(
-            node->arms.begin(), node->arms.end(),
-            [](const AST::MatchExprNode::Arm &arm) { return arm.is_else(); });
-
-        if (node->arms.empty() || !(node->patterns_decided || has_else)) {
-            return AST::ExitKind::t_none;
-        }
-
-        AST::ExitKind kind = AST::ExitKind::t_function;
-
-        for (const AST::MatchExprNode::Arm &arm : node->arms) {
-            if (arm.value != nullptr) {
-                if (!AST::expression_never_returns(*arm.value)) {
-                    return AST::ExitKind::t_none;
-                }
-
-                continue;
-            }
-
-            if (arm.scope == nullptr) {
-                return AST::ExitKind::t_none;
-            }
-
-            kind = std::min(kind, AST::scope_exit_kind(*arm.scope));
-        }
-
-        return kind;
+        return match_exit_kind(*statement.get_ptr<AST::MatchExprNode>());
     }
 
     if (statement.has_type<AST::ScopeNode>()) {
@@ -123,6 +129,25 @@ bool AST::expression_never_returns(const AST::ExprNode &expr)
     }
 
     return builtin_never_returns(builtin_kind_for(call.decl->builtin.value()));
+}
+
+bool AST::condition_is_always_true(const AST::ExprNode *condition)
+{
+    const ExprNode *asked = condition != nullptr ? strip_implicit_casts(condition) : nullptr;
+
+    return asked != nullptr && asked->get_node_type() == NodeType::n_literal_bool
+        && static_cast<const LiteralBoolExprNode *>(asked)->get_bool_value();
+}
+
+bool AST::match_never_answers(const AST::ExprNode &expr)
+{
+    const ExprNode *value = strip_implicit_casts(&expr);
+
+    if (value == nullptr || value->get_node_type() != NodeType::n_expr_match) {
+        return false;
+    }
+
+    return match_exit_kind(static_cast<const MatchExprNode &>(*value)) != ExitKind::t_none;
 }
 
 AST::ExitKind AST::scope_exit_kind(const AST::ScopeNode &scope)

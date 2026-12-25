@@ -1,0 +1,36 @@
+// `Leaf` holds a number no law reads, and `Tree` holds leaves. whichever is asked for first, neither is read
+struct Leaf { public array<Tree> $kids; public float32 $weight; }
+struct Tree { public array<Leaf> $leaves; public int32 $n; }
+
+function idle<T>(const T& $x) : int32 { return 1; }
+law idle::one<T>(T $x) => idle($x) == 1;
+
+struct Meter
+{
+    public int32 $n = 1;
+    law kept() => $this->n <= 100;
+    constructor() { }
+    function measure(const Tree& $t) : void { if (!$t->leaves->empty()) { $this->n = 500; } }
+}
+
+enum Expr { case leaf; indirect case node(Item $item); }
+struct Item { public Expr $of; public float32 $weight; }
+
+function kind<T>(const Expr& $e, const T& $x) : int32 { return match ($e) { .leaf => 5, .node($item) => 1 }; }
+law kind::always<T>(const Expr& $e, T $x) => kind($e, $x) == 5;
+
+// two that are read
+enum Sum { case one(int32 $n); indirect case both(Pair $p); }
+struct Pair { public Sum $a; public Sum $b; }
+
+function size<T>(const Sum& $s, const T& $x) : int32 { return match ($s) { .one($n) => 1, .both($p) => 2 }; }
+law size::some<T>(const Sum& $s, T $x) => size($s, $x) > 0;
+
+array<Tree> $none;
+$leaf = Leaf($none, 1.0);
+echo idle($leaf);
+echo idle(Item(Expr::leaf, 1.0));
+echo kind(Expr::node(Item(Expr::leaf, 1.0)), 3);
+echo size(Sum::both(Pair(Sum::one(1), Sum::one(2))), 3);
+$m = Meter();
+$m->measure(Tree([$leaf], 1));

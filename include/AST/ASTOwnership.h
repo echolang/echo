@@ -3,9 +3,13 @@
 
 #pragma once
 
+#include "AST/ASTAccess.h"
+#include "AST/ASTBesideMove.h"
+#include "AST/ASTBorrowFlow.h"
 #include "AST/ASTCodeRef.h"
 #include "AST/ASTControlFlow.h"
 #include "AST/ASTReturnedPlace.h"
+#include "AST/ASTStorageState.h"
 #include "AST/ASTValueType.h"
 
 #include <functional>
@@ -31,7 +35,10 @@ namespace AST
     class MemberAccessNode;
     class StaticPropertyExprNode;
     class AssignNode;
+    class BinaryExprNode;
     class NodeReference;
+    class OperandSeats;
+    class TemporaryBindExprNode;
 
     // **the operand edge a pending temporary request means.** the owner holds its operand in one of two
     // shapes - a plain field for an `&` or a `?->`, a NodeReference for a member access's base so the
@@ -62,6 +69,29 @@ namespace AST
         t_initialization,
         t_argument,
         t_return,
+
+        // the left of `??`: the payload is taken out of what arrives, and the holder ends further out
+        t_coalesced,
+
+        // the subject of a `guard` that binds: the payload is taken, and the holder ends here
+        t_guarded,
+
+        // the source of a written cast that hands over a value of its own
+        t_cast,
+    };
+
+    // one operand in a local of its own, filled in the order it was written in
+    struct Seat
+    {
+        VarDeclNode *decl = nullptr;
+
+        // what is made on the way ends with it, and otherwise lives for as long as the seat does
+        bool is_edge = false;
+
+        // only looked at from here on, so nothing is copied into it
+        bool is_walked = false;
+
+        ValueDestination destination = ValueDestination::t_declaration;
     };
 
     // one owner per value, destroyed at scope end, `mv` to hand it elsewhere.
@@ -148,71 +178,6 @@ namespace AST
 
         std::vector<Frame> _frames;
 
-        // **the facts this body has accumulated so far**, snapshotted and restored as one value at
-        // every exclusive arm, and recorded whole on a loop exit. three sets that travelled
-        // separately is how an `if` arm's initialization was visible to the other arm, and how an
-        // init that left by `break` vanished after the loop. a fourth fact is a field here, or it
-        // does not exist
-        struct FlowFacts
-        {
-            typedef std::vector<std::string> MemberPath;
-
-            // declarations whose value has been moved out. a moved local is neither readable nor
-            // dropped - "its destructor travelled with the value"
-            std::unordered_set<const VarDeclNode *> moved;
-
-            // locals moved inside a branch that did not certainly run. read a second time, so the
-            // diagnostic can say "may have been moved" rather than claiming it definitely was
-            std::unordered_set<const VarDeclNode *> maybe_moved;
-
-            // field paths moved out of a still-live local. `$h` in `moved` implies every path of
-            // `$h`. a path here means that path and every extension of it
-            std::unordered_map<const VarDeclNode *, std::set<MemberPath>> moved_paths;
-            std::unordered_map<const VarDeclNode *, std::set<MemberPath>> maybe_moved_paths;
-
-            // the storage this body has already *initialized* - a declaration and the member names
-            // below it, as one key. an initialization owes the old value no teardown because there
-            // is no old value, and this is what keeps that claim honest: a second write to the same
-            // owning field would leak what the first one built, with nothing further down able to
-            // notice
-            std::unordered_set<std::string> initialized;
-
-            void merge(const FlowFacts &other)
-            {
-                moved.insert(other.moved.begin(), other.moved.end());
-                maybe_moved.insert(other.maybe_moved.begin(), other.maybe_moved.end());
-                initialized.insert(other.initialized.begin(), other.initialized.end());
-
-                for (const auto &[decl, paths] : other.moved_paths) {
-                    moved_paths[decl].insert(paths.begin(), paths.end());
-                }
-
-                for (const auto &[decl, paths] : other.maybe_moved_paths) {
-                    maybe_moved_paths[decl].insert(paths.begin(), paths.end());
-                }
-            }
-
-            void erase_decl(const VarDeclNode *decl)
-            {
-                moved.erase(decl);
-                maybe_moved.erase(decl);
-                moved_paths.erase(decl);
-                maybe_moved_paths.erase(decl);
-            }
-
-            bool path_moved(const VarDeclNode *root, const MemberPath &path) const;
-            bool path_maybe_moved(const VarDeclNode *root, const MemberPath &path) const;
-            void mark_moved(const VarDeclNode *root, const MemberPath &path);
-            void fill(const VarDeclNode *root, const MemberPath &path);
-
-            // *this is `before`. joining.size() >= 2. fills `conditional` with paths moved
-            // on only some arms (empty path is the whole local)
-            void merge_exclusive(
-                const std::vector<FlowFacts> &joining,
-                std::vector<std::pair<const VarDeclNode *, MemberPath>> &conditional
-            );
-        };
-
         // one enclosing loop body, and what its two exits carry out of it.
         //
         // `frame_floor` is the index into _frames of the body's own frame. this is the *bound* on a
@@ -220,19 +185,40 @@ namespace AST
         // innermost frame down to **and including** frame_floor and no further, because the frames
         // outside the loop are still live on the other side of the branch.
         //
-        // the two FlowFacts are what each exit *reaches its destination with*. a branch that leaves
+        // the states are what each exit *reaches its destination with*. a branch that leaves
         // does not reach the join after the statement it sits in - an `if` arm ending in `break`
         // continues after the loop, not after the `if` - so its facts are recorded here and merged by
-        // whoever owns that destination. without them an exit-aware `if` merge would drop them: a
-        // move is a use-after-move with no diagnostic, an initialization is a second write after the
-        // loop that leaks what the break built
+        // whoever owns that destination
         struct LoopFrame
         {
             size_t frame_floor = 0;
 
-            FlowFacts break_facts;
-            FlowFacts continue_facts;
+            std::vector<StorageState> breaks;
+            std::vector<StorageState> continues;
         };
+
+        // how many operands that may not run stand between the innermost frame and the walk
+        size_t _unsure = 0;
+
+        // declarations the statement being walked needs ahead of it
+        std::vector<NodeReference> _planted_before;
+
+        // the match that is a statement of its own, and the subject of one that is not
+        const Node *_statement_match = nullptr;
+        const VarDeclNode *_subject_inside = nullptr;
+
+        // walks a `bool` operand in a frame of its own, so what it makes ends with it: an operand that is
+        // skipped, dropped from the build or run once a turn leaves nothing for a scope to end
+        template<typename Walk>
+        ExprNode *walk_ended_operand(ExprNode *operand, Walk &&walk);
+
+        // the continuation of a `?->` whose base is looked for a second time, once its arguments ran
+        template<typename Walk>
+        ExprNode *walk_found_again(OptionalChainExprNode &chain, Walk &&walk);
+
+        // **a value the frame may never have made is ended only where it was.** the frame owns it, since
+        // what the operand answers may name it, and a `bool` beside it says whether there is anything
+        void plant_made_flag(VarDeclNode &made);
 
         // the enclosing loop bodies, innermost last. a vector and not a single frame, so a labelled
         // `break N` is _loop_frames[size() - N] the day it is spelled, with the unwind loop unchanged.
@@ -241,7 +227,91 @@ namespace AST
         // answer is never revisited
         std::vector<LoopFrame> _loop_frames;
 
-        FlowFacts _flow;
+        // what is in every place here, the one answer about it
+        StorageState _state;
+
+        // --- what a method moves out of `$this` ------------------------------------------------
+
+        // a method whose body spells `mv $this->item`, and where it was written
+        struct ReceiverMover
+        {
+            FunctionDeclNode *decl = nullptr;
+            Module *module = nullptr;
+            File *file = nullptr;
+            bool visited = false;
+        };
+
+        // a call walked before the method it names was: the two reach each other
+        struct UnsettledConsume
+        {
+            FunctionCallExprNode *call = nullptr;
+            Module *module = nullptr;
+        };
+
+        std::vector<ReceiverMover> _receiver_movers;
+        std::unordered_map<const FunctionDeclNode *, size_t> _receiver_mover_index;
+        std::vector<UnsettledConsume> _unsettled_consumes;
+
+        // the state at each `return` of the body being walked, and at its end
+        std::vector<StorageState> _exits;
+
+        // the `mv` that emptied each path of `$this`, which is where a refusal about it points
+        std::map<StorageState::Path, TokenReference> _receiver_move_sites;
+        std::set<StorageState::Path> _refused_receiver_paths;
+
+        // a loop is judged once for each place, whichever of its ways out says so first
+        std::set<StorageState::Place> _refused_in_loop;
+
+        bool is_judged_in_loop(
+            const VarDeclNode *decl,
+            const StorageState::Path &path,
+            const std::unordered_set<const VarDeclNode *> &outer
+        );
+
+        // a place that was there when the loop was entered and is gone on this way
+        void refuse_moves_in_loop(
+            const StorageState &entered,
+            const StorageState &left,
+            const std::unordered_set<const VarDeclNode *> &outer
+        );
+
+        // a place that was gone when the loop was entered and holds a value in the next round
+        void refuse_fills_in_loop(
+            const StorageState &entered,
+            const StorageState &left,
+            const std::unordered_set<const VarDeclNode *> &outer
+        );
+
+        enum class Hole
+        {
+            t_certain,
+            t_maybe,
+        };
+
+        // what a read of a place would miss, by where the walk stands
+        std::optional<Hole> hole_read(const VarDeclNode *root, const StorageState::Path &path) const;
+
+        void find_receiver_movers();
+
+        ReceiverMover *receiver_mover_of(const FunctionDeclNode *decl);
+
+        // walks `mover` after every mover its body calls, so a caller always reads a settled list
+        void resolve_receiver_mover(ReceiverMover &mover);
+
+        // the borrowed `$this` of the method being walked, null in a body that has none
+        VarDeclNode *borrowed_receiver() const;
+
+        // **a path is consumed only where every exit left it empty.** an owner moved on some of
+        // them is refused: the caller could neither end the value nor leave it alone
+        void record_receiver_consumption(FunctionDeclNode &decl);
+
+        // marks what the call moved out of its receiver, or refuses a receiver no path names
+        void consume_receiver_paths(FunctionCallExprNode &call);
+
+        void refuse_unsettled_consumes();
+
+        // where a refusal about a moved place points: the `mv` for `$this`, else the declaration
+        const TokenReference &move_site(const VarDeclNode *decl, const StorageState::Path &path) const;
 
         // walk_expression of a member-access base must not treat `$h` as a whole read: `$h->name`
         // after `mv $h->item` is a sibling, and the path check sits on the access itself
@@ -250,7 +320,7 @@ namespace AST
         // assignment target `$h->item =` fills that exact path. a prefix (`$h->item` of
         // `$h->item->n =`) is still a use-after-move. null when not walking a fill
         const VarDeclNode *_fill_root = nullptr;
-        FlowFacts::MemberPath _fill_path;
+        StorageState::Path _fill_path;
 
         // **the reads at which this body hands an owner over**, from AST::handover_reads_in - answered
         // once per body, before the walk, and looked up by arrive_value at every by-value argument.
@@ -278,6 +348,10 @@ namespace AST
 
         void resolve_function(FunctionDeclNode &decl);
         void resolve_root(ScopeNode &root);
+
+        // what was known of the body before this one, and what is asked of this one before it is walked
+        void forget_body();
+        void read_body(ScopeNode &body, const std::vector<VarDeclNode *> &params);
 
         // parameter defaults are evaluated at the call site as arguments, so
         // `const string& $s = ''` is a borrow argument. this scope binds the slot
@@ -323,11 +397,11 @@ namespace AST
         // a path that reaches the code after the statement; a leaving arm has already recorded what
         // it carries onto a return's unwind or the enclosing loop's frame
         //
-        // 0 joining: the tail is unreachable, `_flow` stays `before`. 1 joining: that arm *is* the
+        // 0 joining: the tail is unreachable, `_state` stays `before`. 1 joining: that arm *is* the
         // join. several: `initialized` and `maybe_moved` union, `moved` only where every arm moved it
         void join_exclusive(
-            const FlowFacts &before,
-            std::vector<FlowFacts> joining,
+            const StorageState &before,
+            std::vector<StorageState> joining,
             const std::string &remedy = "Move it on every branch, or after the 'if'."
         );
 
@@ -347,7 +421,12 @@ namespace AST
         //
         // `prefix` is the spelling between `$__` and the per-body counter, so a RAST golden can name
         // `$__elemN` without a second counter. the default is what every other mint already prints
-        VarDeclNode &make_temporary(ExprNode *init, const TokenReference &site, const char *prefix = "temp");
+        VarDeclNode &make_temporary(
+            ExprNode *init,
+            const TokenReference &site,
+            const char *prefix = "temp",
+            const ValueType *type = nullptr
+        );
 
         // binds the target's address to a local when the place reaches through a container element,
         // a `T[N]` index, or a T&-returning call, so the teardown below and the store in gen_assign
@@ -376,6 +455,90 @@ namespace AST
             ExprNode *expr,
             MaterializationScope::BoundValue kept = MaterializationScope::BoundValue::t_kept
         );
+
+        // reads an owner and keeps nothing (`==`, `!`, `?->`, `strong`): what AST::value_is_unowned gets a slot
+        void read_operand(ExprNode *&operand);
+
+        // reads an optional to keep its payload (`??`, a `guard` that binds): the whole optional arrives
+        ExprNode *take_optional(ExprNode *operand, ValueDestination destination);
+
+        // a place that is written, or read in, after `taken` was handed over has to outlive that
+        void refuse_place_beside(ExprNode &place, const std::vector<Handover> &taken, const Node &around);
+
+        // every variable the walk met so far
+        std::unordered_set<const VarDeclNode *> _named;
+
+        // **the elements of each `T[N]` something was written into, or could have been**, none for any of them.
+        // the entry of a literal that goes there replaces what it finds
+        std::unordered_map<const VarDeclNode *, std::set<std::optional<uint64_t>>> _written_elements;
+
+        void note_written(ExprNode *address);
+
+        // what a call was lent to write to
+        void note_lent(ExprNode &call);
+
+        // `S $x = mk($x);`: a call in the initializer may have left something in the variable
+        bool may_hold_early(const VarDeclNode &decl, ExprNode *init) const;
+
+        // and that ends before the answer is stored
+        ExprNode *end_what_was_put(VarDeclNode &decl, ExprNode *init);
+
+        bool fills_a_written_element(const AssignNode &fill) const;
+
+        // **what AST::OperandSeats put ahead of an expression is walked first, and owned by the frame while the
+        // rest of it is.** `plants` where the rest answers an address that is kept: they are statements then
+        template<typename Walk>
+        ExprNode *walk_seated(ExprNode *expr, bool plants, Walk &&walk);
+
+        OperandSeats operand_seats();
+        std::vector<VarDeclNode *> walk_seats(const std::vector<Seat> &seats);
+
+        // the end of a bind's own locals, each unless it was handed on
+        void end_temporaries(TemporaryBindExprNode &bind);
+
+        // the assignment in a scope of its own, behind what was put ahead of it
+        ScopeNode &walk_seated_assignment(AssignNode &assign, const std::vector<Seat> &seats);
+        void walk_assignment(AssignNode &assign);
+
+        // where an assignment moves the old value to, and how many steps of its path that local stands for
+        struct MovedPlace
+        {
+            VarDeclNode *decl = nullptr;
+            size_t depth = 0;
+        };
+
+        // no local where the end of the type runs no code the program wrote
+        MovedPlace move_old_value(AssignNode &assign, const ValueType &type, size_t depth);
+
+        // the locals an expression around the walk has seated
+        std::vector<VarDeclNode *> _seated;
+        bool _may_leave = false;
+
+        // what a question that is asked again waits for, made with the first one
+        std::unordered_map<const ExprNode *, std::vector<Seat>> _waiting_seats;
+
+        // every one of this body, which its scopes hold only once they were walked
+        std::vector<VarDeclNode *> _hoisted_seats;
+
+        const BorrowFlow &borrow_flow();
+        std::optional<BorrowFlow> _borrow_flow;
+        ScopeNode *_current_body = nullptr;
+
+        void refuse_move_beside_borrow(const Handover &taken);
+
+        // walks one of the statements a written one was expanded into, beside what the earlier ones gave away
+        NodeReference walk_piece(const NodeReference &piece);
+
+        // and the one they were in front of
+        NodeReference walk_last_piece(const NodeReference &statement);
+        void refuse_gone(Node &piece);
+        StatementPieces _pieces;
+
+        // read_operand for an operator's side. `last` binds around itself, so nothing moves ahead of the first
+        void read_comparand(ExprNode *&operand, bool last);
+
+        // is a value an arm names handed over by the match
+        bool hands_one_over(const MatchExprNode &match) const;
 
         // a borrowed place hanging on a t_materializable form: `?->` continuation, `??`
         // rhs, mixed match arm. hang the copy on the producing place; a computed value
@@ -463,7 +626,8 @@ namespace AST
         void report_conditional_move(
             const VarDeclNode *decl,
             const std::string &remedy,
-            const FlowFacts::MemberPath &path = {});
+            const StorageState::Path &path = {}
+        );
 
         // --- copy or move ---------------------------------------------------------------------
 
@@ -478,6 +642,14 @@ namespace AST
         // arrive_value sees a place and wraps it in a RetainExprNode through the ordinary copy rule,
         // and only then does the temporary that owns the storage close over it
         ExprNode *resolve_value_arrival(
+            ExprNode *expr,
+            const ValueType &wanted,
+            const VarDeclNode *param,
+            ValueDestination destination
+        );
+
+        // the same behind what was seated ahead of it
+        ExprNode *arrive_at_edge(
             ExprNode *expr,
             const ValueType &wanted,
             const VarDeclNode *param,
@@ -526,7 +698,8 @@ namespace AST
             VarDeclNode *root,
             std::vector<std::string> &path,
             const ValueType &type,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // **the same taxonomy, over storage that is already a place.** the spelling above builds
         // `$root->a->b` and hands it here; a static property's global has no root declaration to build
@@ -540,7 +713,8 @@ namespace AST
             ExprNode *place,
             const ValueType &type,
             const TokenReference &at,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // `$i = 0; while ($i < n) { body; $i = $i + 1 }` or the reverse counted form drops use.
         // `fill` writes the per-element work into the loop body; the counter step is this
@@ -550,7 +724,8 @@ namespace AST
             bool reverse,
             const TokenReference &at,
             ScopeNode &into,
-            const std::function<void(VarDeclNode &index, ScopeNode &body)> &fill);
+            const std::function<void(VarDeclNode &index, ScopeNode &body)> &fill
+        );
 
         // copy or drop each element of a `T[N]` place. N is bound; the loop is ordinary Echo
         // statements so the per-element copy and drop reuse the rest of this pass
@@ -559,21 +734,19 @@ namespace AST
             ExprNode *src,
             const ValueType &array_type,
             const TokenReference &at,
-            ScopeNode &into);
+            ScopeNode &into
+        );
 
         void emit_inline_array_drops(
             ExprNode *place,
             const ValueType &array_type,
             const TokenReference &at,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // `<base>-><name>` - one step of a path, and the one place this pass mints a member access. both
         // spellings below go through it, so anything a synthesized access later has to carry is set once
         ExprNode *member_place(ExprNode *base, const std::string &name, const TokenReference &at);
-
-        // `<place>->__value` - the payload of a tagged optional, as a place. one member access, because the
-        // pair is a layout and `__value` is one of its two properties
-        ExprNode *optional_payload_place(ExprNode *optional_place, const TokenReference &at);
 
         // a fresh `$root->a->b` place for one drop. rebuilt per drop rather than shared, so no node
         // sits in the tree twice
@@ -623,14 +796,16 @@ namespace AST
             FunctionDeclNode *callee,
             ExprNode *place,
             const TokenReference &at,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // the destructor call for one value, when its type declares one
         void emit_destructor_call(
             VarDeclNode *root,
             const std::vector<std::string> &path,
             const ComplexType *ct,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
         // `if ($tag_root->__has) { <body> }` - the one thing a tagged optional's teardown and its copy do
         // that a struct's do not, and the *only* thing.
@@ -683,7 +858,8 @@ namespace AST
             VarDeclNode *root,
             const ComplexType *ct,
             std::vector<NodeReference> &out,
-            const TokenReference &at);
+            const TokenReference &at
+        );
 
         // each property of `ct` that needs destroying, in reverse declaration order.
         //
@@ -694,16 +870,17 @@ namespace AST
             VarDeclNode *root,
             std::vector<std::string> &path,
             const ComplexType *ct,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out
+        );
 
-        // remaining owning fields of a partly-moved local, skipping `moved` prefixes. each live
-        // field is emit_drop of that field, the same teardown assignment already plants
+        // **what is left of a place, by its state**: all of it, the parts that were not handed over, or nothing
         void emit_remaining_drops(
             VarDeclNode *root,
             std::vector<std::string> &path,
             const ValueType &type,
-            const std::set<FlowFacts::MemberPath> &moved,
-            std::vector<NodeReference> &out);
+            std::vector<NodeReference> &out,
+            const MovedPlace *moved = nullptr
+        );
 
         // --- synthesized declarations ------------------------------------------------------------
 
@@ -873,7 +1050,8 @@ namespace AST
             const ValueType &wanted,
             const VarDeclNode *source,
             const std::vector<std::string> &path,
-            ValueDestination destination);
+            ValueDestination destination
+        );
 
         // a declaration synthesized this round, and the file root it belongs to. two fields because the
         // second is not the walk's own file: a deinit is built into the file that declares its type, which

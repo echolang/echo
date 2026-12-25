@@ -25,7 +25,11 @@ namespace Compiler::LLVM
     {
         llvm::Value *poison = llvm::PoisonValue::get(vec_ty);
         llvm::Value *insert = _ctx.builder->CreateInsertElement(
-            poison, scalar, _ctx.builder->getInt64(0), "simd.splat.lane");
+            poison,
+            scalar,
+            _ctx.builder->getInt64(0),
+            "simd.splat.lane"
+        );
 
         const unsigned n = vec_ty->getNumElements();
         llvm::SmallVector<int, 16> zeroes(n, 0);
@@ -36,7 +40,9 @@ namespace Compiler::LLVM
     llvm::Align SimdCodegen::packed_alignment(const AST::ValueType &vec)
     {
         llvm::Type *element = _ctx.types->get_llvm_type(
-            vec.simd_element(), *_ctx.current_cmp_unit);
+            vec.simd_element(),
+            *_ctx.current_cmp_unit
+        );
 
         return _ctx.layout().getABITypeAlign(element);
     }
@@ -48,7 +54,8 @@ namespace Compiler::LLVM
                 "compiler bug: operator '{}' has no lowering for operands '{}' and '{}', but "
                 "AST::binary_has_builtin_meaning accepted them {}",
                 node.op_node->token_literal.value(), lhs.get_type_desciption(),
-                rhs.get_type_desciption(), _ctx.function_context()));
+                rhs.get_type_desciption(), _ctx.function_context()
+            ));
         };
 
         // the pair was accepted by AST::binary_operand_refusal, which asks
@@ -56,7 +63,8 @@ namespace Compiler::LLVM
         // not a second copy of which operators a lane allows
         const AST::Operator *op = node.op_node->op;
         const AST::ValueType lane = AST::ValueType::make_mutable(
-            lhs.is_simd() ? lhs.simd_element() : rhs.simd_element());
+            lhs.is_simd() ? lhs.simd_element() : rhs.simd_element()
+        );
         const bool lowers = AST::simd_lane_op_lowers(op->type, lane);
 
         if (op->is_shift()) {
@@ -78,9 +86,14 @@ namespace Compiler::LLVM
                 _ctx,
                 right,
                 AST::get_integer_size(lane.get_primitive_type()).bit_width(),
-                node.op_node->token_literal);
+                node.op_node->token_literal
+            );
             llvm::Value *count = _ctx.types->coerce_value(
-                CodegenValue::scalar(right), AST::value_type_of(rhs), lane, *_ctx.current_cmp_unit).scalar();
+                CodegenValue::scalar(right),
+                AST::value_type_of(rhs),
+                lane,
+                *_ctx.current_cmp_unit
+            ).scalar();
             auto *vec_ty = llvm::cast<llvm::FixedVectorType>(left->getType());
 
             return splat(count, vec_ty);
@@ -176,7 +189,8 @@ namespace Compiler::LLVM
                 "compiler bug: unary '{}' has no lowering for '{}', but "
                 "AST::unary_has_builtin_meaning accepted it {}",
                 node.token_operator.value(), type.get_type_desciption(),
-                _ctx.function_context()));
+                _ctx.function_context()
+            ));
         }
 
         switch (node.token_operator.type()) {
@@ -198,7 +212,8 @@ namespace Compiler::LLVM
                 throw _ctx.error(fmt::format(
                     "compiler bug: unary '{}' has no lowering for '{}' {}",
                     node.token_operator.value(), type.get_type_desciption(),
-                    _ctx.function_context()));
+                    _ctx.function_context()
+                ));
         }
     }
 
@@ -207,12 +222,11 @@ namespace Compiler::LLVM
         if (index >= node.arguments.size() || node.arguments[index] == nullptr) {
             throw _ctx.error(fmt::format(
                 "'{}' is missing argument {} {}",
-                node.decl->builtin.value(), index, _ctx.function_context()));
+                node.decl->builtin.value(), index, _ctx.function_context()
+            ));
         }
 
-        node.arguments[index]->accept(*_ctx.visitor);
-
-        return _ctx.pop_scalar();
+        return _ctx.gen_scalar(*node.arguments[index]);
     }
 
     unsigned SimdCodegen::bound_n(AST::FunctionCallExprNode &node, size_t arg_index)
@@ -220,7 +234,8 @@ namespace Compiler::LLVM
         if (arg_index >= node.decl->instantiation_args.size()) {
             throw _ctx.error(fmt::format(
                 "Builtin '{}' is missing a lane count {}",
-                node.decl->builtin.value(), _ctx.function_context()));
+                node.decl->builtin.value(), _ctx.function_context()
+            ));
         }
 
         const AST::ValueType &length = node.decl->instantiation_args[arg_index];
@@ -228,7 +243,8 @@ namespace Compiler::LLVM
         if (!length.is_const_value()) {
             throw _ctx.error(fmt::format(
                 "Builtin '{}' has an unbound lane count {}",
-                node.decl->builtin.value(), _ctx.function_context()));
+                node.decl->builtin.value(), _ctx.function_context()
+            ));
         }
 
         return static_cast<unsigned>(length.const_value_bits());
@@ -240,7 +256,9 @@ namespace Compiler::LLVM
     )
     {
         llvm::Type *result_ty = _ctx.types->get_llvm_type(
-            node.decl->get_return_type(), *_ctx.current_cmp_unit);
+            node.decl->get_return_type(),
+            *_ctx.current_cmp_unit
+        );
 
         switch (kind) {
             case AST::BuiltinKind::t_simd_splat: {
@@ -252,7 +270,8 @@ namespace Compiler::LLVM
                         CodegenValue::scalar(scalar),
                         node.arguments[0]->result_type(),
                         node.decl->instantiation_args[0],
-                        *_ctx.current_cmp_unit).scalar();
+                        *_ctx.current_cmp_unit
+                    ).scalar();
                 }
 
                 _ctx.push_scalar(splat(scalar, vec_ty));
@@ -263,7 +282,11 @@ namespace Compiler::LLVM
                 auto *vec_ty = llvm::cast<llvm::FixedVectorType>(result_ty);
                 llvm::Value *ptr = eval_arg(node, 0);
                 llvm::LoadInst *load = _ctx.builder->CreateAlignedLoad(
-                    vec_ty, ptr, packed_alignment(node.decl->get_return_type()), "simd.load");
+                    vec_ty,
+                    ptr,
+                    packed_alignment(node.decl->get_return_type()),
+                    "simd.load"
+                );
 
                 _ctx.push_scalar(load);
                 return;
@@ -273,7 +296,10 @@ namespace Compiler::LLVM
                 llvm::Value *ptr = eval_arg(node, 0);
                 llvm::Value *value = eval_arg(node, 1);
                 _ctx.builder->CreateAlignedStore(
-                    value, ptr, packed_alignment(node.arguments[1]->result_type()));
+                    value,
+                    ptr,
+                    packed_alignment(node.arguments[1]->result_type())
+                );
 
                 return;
             }
@@ -304,7 +330,10 @@ namespace Compiler::LLVM
                 if (n <= 8) {
                     llvm::Type *packed = llvm::Type::getIntNTy(ll, n);
                     llvm::Value *bits = _ctx.builder->CreateBitCast(
-                        mask, packed, "simd.bitmask.bits");
+                        mask,
+                        packed,
+                        "simd.bitmask.bits"
+                    );
 
                     _ctx.push_scalar(_ctx.builder->CreateZExt(bits, i64, "simd.bitmask"));
                     return;
@@ -313,7 +342,8 @@ namespace Compiler::LLVM
                 if (n != AST::k_simd_max_bytes) {
                     throw _ctx.error(fmt::format(
                         "compiler bug: simd::bitmask has no lowering for {} lanes {}",
-                        n, _ctx.function_context()));
+                        n, _ctx.function_context()
+                    ));
                 }
 
                 static_assert(AST::k_simd_max_bytes == 16, "simd::bitmask's wide path splits 16 lanes; a wider cap needs a new lowering");
@@ -322,7 +352,10 @@ namespace Compiler::LLVM
                 auto *bytes_ty = llvm::FixedVectorType::get(i8, n);
                 // sext, not zext: AND with 0x80 must keep the high power (1 & 0x80 is 0)
                 llvm::Value *bytes = _ctx.builder->CreateSExt(
-                    mask, bytes_ty, "simd.mask.sext");
+                    mask,
+                    bytes_ty,
+                    "simd.mask.sext"
+                );
 
                 llvm::SmallVector<llvm::Constant *, 16> powers;
 
@@ -331,37 +364,69 @@ namespace Compiler::LLVM
                 }
 
                 llvm::Value *weighted = _ctx.builder->CreateAnd(
-                    bytes, llvm::ConstantVector::get(powers), "simd.mask.bits");
+                    bytes,
+                    llvm::ConstantVector::get(powers),
+                    "simd.mask.bits"
+                );
 
                 auto *half_ty = llvm::FixedVectorType::get(i8, 8);
                 llvm::Value *poison = llvm::PoisonValue::get(bytes_ty);
                 llvm::SmallVector<int, 8> lo_idx = { 0, 1, 2, 3, 4, 5, 6, 7 };
                 llvm::SmallVector<int, 8> hi_idx = { 8, 9, 10, 11, 12, 13, 14, 15 };
                 llvm::Value *lo = _ctx.builder->CreateShuffleVector(
-                    weighted, poison, lo_idx, "simd.mask.lo");
+                    weighted,
+                    poison,
+                    lo_idx,
+                    "simd.mask.lo"
+                );
                 llvm::Value *hi = _ctx.builder->CreateShuffleVector(
-                    weighted, poison, hi_idx, "simd.mask.hi");
+                    weighted,
+                    poison,
+                    hi_idx,
+                    "simd.mask.hi"
+                );
 
                 llvm::FunctionType *reduce_ty = llvm::FunctionType::get(i8, { half_ty }, false);
                 std::string failure;
                 llvm::Function *reduce = declare_intrinsic(
-                    _ctx.current_module(), "llvm.vector.reduce.add", reduce_ty, failure);
+                    _ctx.current_module(),
+                    "llvm.vector.reduce.add",
+                    reduce_ty,
+                    failure
+                );
 
                 if (reduce == nullptr) {
                     throw _ctx.error(fmt::format(
-                        "cannot lower simd::bitmask: {}", failure));
+                        "cannot lower simd::bitmask: {}",
+                        failure
+                    ));
                 }
 
                 llvm::Value *sum_lo = _ctx.builder->CreateCall(
-                    reduce, { lo }, "simd.bitmask.lo");
+                    reduce,
+                    { lo },
+                    "simd.bitmask.lo"
+                );
                 llvm::Value *sum_hi = _ctx.builder->CreateCall(
-                    reduce, { hi }, "simd.bitmask.hi");
+                    reduce,
+                    { hi },
+                    "simd.bitmask.hi"
+                );
                 llvm::Value *w_lo = _ctx.builder->CreateZExt(
-                    sum_lo, i64, "simd.bitmask.lo64");
+                    sum_lo,
+                    i64,
+                    "simd.bitmask.lo64"
+                );
                 llvm::Value *w_hi = _ctx.builder->CreateZExt(
-                    sum_hi, i64, "simd.bitmask.hi64");
+                    sum_hi,
+                    i64,
+                    "simd.bitmask.hi64"
+                );
                 llvm::Value *shifted = _ctx.builder->CreateShl(
-                    w_hi, llvm::ConstantInt::get(i64, 8), "simd.bitmask.shift");
+                    w_hi,
+                    llvm::ConstantInt::get(i64, 8),
+                    "simd.bitmask.shift"
+                );
 
                 _ctx.push_scalar(_ctx.builder->CreateOr(w_lo, shifted, "simd.bitmask"));
                 return;
@@ -400,7 +465,8 @@ namespace Compiler::LLVM
             default:
                 throw _ctx.error(fmt::format(
                     "Builtin '{}' is not a simd verb {}",
-                    node.decl->builtin.value(), _ctx.function_context()));
+                    node.decl->builtin.value(), _ctx.function_context()
+                ));
         }
     }
 };

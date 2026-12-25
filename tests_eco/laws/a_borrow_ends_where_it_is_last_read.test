@@ -1,0 +1,9 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_borrow_ends_where_it_is_last_read.eco::total::empty
+proven  main/a_borrow_ends_where_it_is_last_read.eco::sum_then_push::grows
+proven  main/a_borrow_ends_where_it_is_last_read.eco::size_then_push::before
+proven  main/a_borrow_ends_where_it_is_last_read.eco::scoped::one
+proven  main/a_borrow_ends_where_it_is_last_read.eco::one_branch::pushed
+5 laws proven

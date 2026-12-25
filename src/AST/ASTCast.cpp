@@ -32,10 +32,12 @@ namespace AST
         if (expression_produces_no_value(from_expr)) {
             return CastLookup::refused(fmt::format(
                 "{}, so there is nothing to read as a '{}'",
-                no_value_reason(from_expr), to.get_type_desciption()));
+                no_value_reason(from_expr), to.get_type_desciption()
+            ));
         }
 
-        if (is_undetermined_type(from) || is_undetermined_type(to)) {
+        // a match or foreach binding is `unknown&` until its subject has a type
+        if (!type_is_determined_for_fit(from) || is_undetermined_type(to)) {
             return CastLookup::pending();
         }
 
@@ -46,7 +48,8 @@ namespace AST
 
             return CastLookup::refused(fmt::format(
                 "'{}' cannot be read as a '{}'",
-                from.get_type_desciption(), to.get_type_desciption()));
+                from.get_type_desciption(), to.get_type_desciption()
+            ));
         }
 
         if (ValueType::make_mutable(from) == ValueType::make_mutable(to)) {
@@ -97,7 +100,8 @@ namespace AST
             // so `bind<T : A>` can write `$x as B` and instantiate for a T that is not B
             if (from_value.is_class() && conforms_to(from_value, recast_dest)) {
                 return CastLookup::ok(
-                    to.is_wrapped_optional() ? CastKind::t_optional_wrap : CastKind::t_interface);
+                    to.is_wrapped_optional() ? CastKind::t_optional_wrap : CastKind::t_interface
+                );
             }
 
             return CastLookup::ok(CastKind::t_interface_recast);
@@ -132,18 +136,21 @@ namespace AST
         if (!from.is_pointer() && from.is_nullable() && !to.is_nullable()) {
             return CastLookup::refused(fmt::format(
                 "'{}' does not narrow through 'as' - unwrap it with guard, ?? or ?->",
-                from.get_type_desciption()));
+                from.get_type_desciption()
+            ));
         }
 
         if (from.is_weak() && !to.is_weak()) {
             return CastLookup::refused(fmt::format(
                 "'{}' does not become a '{}' through 'as' - write 'strong(...)'",
-                from.get_type_desciption(), to.get_type_desciption()));
+                from.get_type_desciption(), to.get_type_desciption()
+            ));
         }
 
         return CastLookup::refused(fmt::format(
             "'{}' cannot be read as a '{}'",
-            from.get_type_desciption(), to.get_type_desciption()));
+            from.get_type_desciption(), to.get_type_desciption()
+        ));
     }
 
     ExprNode *emit_declared_conversion(
@@ -163,7 +170,9 @@ namespace AST
         // no conversion, so one found for a tagged `T?` is the payload's; the caller wraps it
         if (!conversion->has_receiver()) {
             auto &conversion_call = nodes.emplace_back<FunctionCallExprNode>(
-                at, std::vector<ExprNode *>{ arg });
+                at,
+                std::vector<ExprNode *>{ arg }
+            );
 
             const ValueType owner = destination.is_wrapped_optional()
                 ? destination.optional_payload()
@@ -172,6 +181,7 @@ namespace AST
             conversion_call.decl = conversion;
             conversion_call.static_owner = implicit_conversion_target(owner);
             conversion_call.settlement = CallSettlement::t_settled;
+            conversion_call.is_conversion = true;
 
             return &conversion_call;
         }
@@ -180,10 +190,13 @@ namespace AST
         // **unless the argument already is one**. AST::receiver_for_member_call owns that
         // rule for every synthesized member call
         auto &conversion_call = nodes.emplace_back<FunctionCallExprNode>(
-            at, std::vector<ExprNode *>{ receiver_for_member_call(nodes, arg) });
+            at,
+            std::vector<ExprNode *>{ receiver_for_member_call(nodes, arg) }
+        );
 
         conversion_call.decl = conversion;
         conversion_call.settlement = CallSettlement::t_settled;
+        conversion_call.is_conversion = true;
 
         return &conversion_call;
     }

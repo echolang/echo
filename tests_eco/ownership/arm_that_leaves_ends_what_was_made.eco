@@ -1,0 +1,136 @@
+// a way out inside a later operand ends what the ones ahead of it made
+enum Extra
+{
+    case none;
+    case some(int32 $n);
+}
+
+class Crate
+{
+    public int32 $n;
+
+    constructor(int32 $n)
+    {
+        $this->n = $n;
+    }
+
+    destructor()
+    {
+        echo "end {$this->n}";
+    }
+
+    function at(int32 $by) : Crate&
+    {
+        $this->n = $this->n + $by;
+        return $this;
+    }
+}
+
+struct Pack
+{
+    public Crate $crate;
+    public string $name;
+
+    const function sum(int32 $by) : int32
+    {
+        return $this->crate->n + $by;
+    }
+}
+
+function pack(int32 $n) : Pack
+{
+    return Pack(Crate($n), "p{$n}");
+}
+
+function asked(int32 $n) : result<Pack, string>
+{
+    if ($n > 5) {
+        return .error("no {$n}");
+    }
+
+    return .ok(pack($n));
+}
+
+function say(int32 $n) : int32
+{
+    echo "say {$n}";
+    return $n;
+}
+
+function sum(int32 $a, Pack $pack, const Crate& $lent, int32 $b) : int32
+{
+    return $a + $pack->crate->n + $lent->n + $b;
+}
+
+function both(Pack $a, Pack $b) : int32
+{
+    return $a->crate->n * 10 + $b->crate->n;
+}
+
+function in_order(Extra $extra) : int32
+{
+    return sum(say(1), pack(2), Crate(3), match ($extra) { .none => { return 0; }, .some($n) => $n });
+}
+
+function handed_over(Extra $extra) : int32
+{
+    $pack = pack(4);
+    return both(mv $pack, match ($extra) { .none => { return 0; }, .some($n) => pack($n) });
+}
+
+function taken_out(Extra $extra) : int32
+{
+    return both(asked(5)->unwrap(), match ($extra) { .none => { return 0; }, .some($n) => pack($n) });
+}
+
+function on_a_temporary(Extra $extra) : int32
+{
+    $crate = Crate(6)->at(match ($extra) { .none => { return 0; }, .some($n) => $n });
+    return $crate->n + pack(7)->sum(match ($extra) { .none => { return 0; }, .some($n) => $n });
+}
+
+function in_a_loop(Extra $extra) : int32
+{
+    foreach (0 .. 3 as $i) {
+        echo both(pack(20 + $i), match ($extra) {
+            .none => {
+                if ($i == 1) {
+                    break;
+                }
+
+                continue;
+            },
+            .some($n) => pack($n),
+        });
+    }
+
+    return 1;
+}
+
+function nested(Extra $extra) : int32
+{
+    return both(pack(8), match ($extra) {
+        .none => {
+            return pack(9)->sum(match ($extra) { .none => { return 2; }, .some($n) => $n });
+        },
+        .some($n) => pack($n),
+    });
+}
+
+function closure(Extra $extra) : int32
+{
+    $add = (Pack $pack, int32 $by) : int32 => $pack->sum($by);
+    return $add(pack(10), match ($extra) { .none => { return 0; }, .some($n) => $n });
+}
+
+foreach ([Extra::none, Extra::some(2)] as $extra) {
+    echo in_order($extra);
+    echo handed_over($extra);
+    echo taken_out($extra);
+    echo on_a_temporary($extra);
+    echo in_a_loop($extra);
+    echo nested($extra);
+    echo closure($extra);
+}
+
+echo mem::live_allocations();

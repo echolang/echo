@@ -1,0 +1,25 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/law_defined.eco::per::defined
+proven  main/law_defined.eco::bump::defined
+unproven  main/law_defined.eco::per::anywhere
+2 laws proven, 1 not proven
+[error] LawOperationNotShownDefined  law_defined.eco:16:5
+
+  The law 'per::anywhere' reaches a division by zero in 'per', and nothing shows that it cannot happen.
+
+  15 | 
+  16 | law per::anywhere(int32 $a, int32 $b) => law::defined(per($a, $b));
+     :     ^^^
+  17 | 
+
+  3 | {
+  4 |     return $a / $b;
+    :               - reached here
+  5 | }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+1 error, nothing was compiled.

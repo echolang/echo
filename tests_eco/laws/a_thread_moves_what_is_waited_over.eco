@@ -1,0 +1,65 @@
+// no two threads race here: the channel and the join order everything. the borrow is taken before the wait,
+// and the other thread hands on what it names while this one waits
+use std::thread;
+
+struct Kept
+{
+    private array<int32> $a;
+
+    law positive() => $this->a->count() > 0 ==> $this->a[0] > 0;
+
+    constructor()
+    {
+        $this->a = [1, 1];
+    }
+
+    function set(mv array<int32> $x) : void
+    {
+        if ($x->count() > 0) {
+            $x[0] = 1;
+        }
+
+        $this->a = mv $x;
+    }
+
+    const function first() : int32
+    {
+        if ($this->a->count() > 0) {
+            return $this->a[0];
+        }
+
+        return 1;
+    }
+}
+
+law kept_first(Kept $k) => $k->first() > 0;
+
+struct World
+{
+    public static array<array<int32>> $all = [[5, 6]];
+    public static Kept $kept = Kept();
+
+    static function hand_over() : void
+    {
+        if (World::$all->count() > 0) {
+            World::$kept->set(World::$all->pop());
+        }
+    }
+}
+
+$channel = thread::channel<int32>(1);
+$tx = $channel->tx();
+$rx = $channel->rx();
+
+thread::handle $t = guard thread::spawn(function() : void {
+    $go = $rx->recv();
+    World::hand_over();
+}) else ($why) {
+    die($why->message());
+}
+
+int32& $e = World::$all[0][0];
+$tx->send(1);
+$t->join();
+$e = -7;
+echo World::$kept->first();

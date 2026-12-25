@@ -1,0 +1,57 @@
+// an arm that is a variable names it, and the law may not read it as what it held before
+enum K { case a; case b; }
+function kind(int32 $k) : K { if ($k == 0) { return K::a; } return K::b; }
+function add(const int32& $x, int32& $y) : int32 { $y = $y + 100; return $x; }
+
+function pick(int32 $a) : int32
+{
+    int32 $r = 1;
+    int32 $q = 2;
+    return add(match (kind($a)) { .a => $r, .b => $q, }, $q);
+}
+law pick::is_two() => pick(1) == 2;
+law pick::never(int32 $a) where $a != 0 => pick($a) == 2;
+
+function held(int32 $a) : int32
+{
+    int32 $r = 1;
+    int32 $q = 2;
+    const int32& $b = match (kind($a)) { .a => $r, .b => $q, };
+    $q = 9;
+    return $b;
+}
+law held::nine_is_lost() => held(1) == 2;
+
+function loop(int32 $a) : int32
+{
+    array<int32> $v = [1, 2, 3];
+    array<int32> $u = [1, 2, 3];
+    int32 $n = 0;
+    foreach (match (kind($a)) { .a => $v, .b => $u, } as $x) { $u[2] = 96; $n = $n + $x; }
+    return $n;
+}
+law loop::six() => loop(1) == 6;
+
+struct R
+{
+    public int32 $x;
+    function put(const R& $o) : int32 { $this->x = 50; return $o->x; }
+}
+function put(int32 $a) : int32
+{
+    R $r = R(1);
+    R $q = R(2);
+    return $q->put(match (kind($a)) { .a => $r, .b => $q, });
+}
+law put::two() => put(1) == 2;
+
+function element(int32 $a) : int32
+{
+    array<int32> $v = [1, 2];
+    K $k = kind($a);
+    int32 $n = add(match ($k) { .a => $v[0], .b => $v[1], }, $v[1]);
+    return $n * 10 + $v[0] + $v[1];
+}
+law element::is() => element(1) == 123;
+
+echo pick(1); echo ' '; echo held(1); echo ' '; echo loop(1); echo ' '; echo put(1); echo ' '; echo element(1);

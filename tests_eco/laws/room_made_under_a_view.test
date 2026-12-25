@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/room_made_under_a_view.eco::reserved::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  room_made_under_a_view.eco:11:5
+
+  The law 'reserved::first' cannot be checked: it reaches a write to '$s' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'reserved'.
+
+  10 | 
+  11 | law reserved::first() => reserved() == 97;
+     :     ^^^^^^^^
+  12 | 
+
+  6 |     string::view $v = $s->view();
+  7 |     $s->reserve(4096);
+    :         ------- reached here
+  8 |     return $v->byte(0);
+
+1 error, nothing was compiled.

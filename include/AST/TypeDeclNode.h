@@ -38,6 +38,15 @@ namespace AST
 
         std::vector<LawWaiver> law_waivers;
 
+        // `axiom <type> : law::<model>;`: what a law reads this type as. read through AST::ContainerModels
+        struct LawModel
+        {
+            TokenReference token;
+            ValueType interface;
+        };
+
+        std::optional<LawModel> law_model;
+
         // who may name this type lives on the **layout**, not here - see ComplexType::visibility. an
         // instantiation has a layout and no declaration node, and a constructor call names a type without
         // spelling it in type position, so both of those questions have to be answerable without this node

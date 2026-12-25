@@ -1,0 +1,44 @@
+// an answer that hands back a string longer than any it was handed: the type's laws are about handed
+// values only, so the generic law is read at nothing here and the law about the type is searched alone
+interface ranked<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    const function lower(const T& $b) : T;
+
+    law lower_not_above(const T& $a, const T& $b) => !($a < $a->lower($b));
+}
+
+function floor<T: ranked<T>>(T $a, T $b) : T
+{
+    return $a->lower($b);
+}
+
+law floor::not_above<T: ranked<T>>(T $a, T $b) => !($a < floor($a, $b))
+{
+    ranked::lower_not_above($a, $b);
+}
+
+struct Twice : ranked<Twice>
+{
+    public string $text;
+
+    const function lower(const Twice& $b) : Twice
+    {
+        return Twice($this->text->concat($b->text));
+    }
+}
+
+operator (const Twice& $a) < (const Twice& $b) : bool
+{
+    return $a->text->size() > $b->text->size();
+}
+
+function lowest(Twice $a, Twice $b) : Twice
+{
+    return floor($a, $b);
+}
+
+law lowest::not_above(Twice $a, Twice $b) => !($a < lowest($a, $b));
+
+echo lowest(Twice('b'), Twice('a'))->text;

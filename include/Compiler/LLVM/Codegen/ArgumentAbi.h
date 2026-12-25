@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include <llvm/IR/DataLayout.h>
+#include "Compiler/LLVM/Codegen/SizedLayout.h"
+
 #include <llvm/IR/Type.h>
 
 namespace Compiler::LLVM
@@ -35,9 +36,9 @@ namespace Compiler::LLVM
     // `k_memory_aggregate_bytes`
     constexpr uint64_t k_integer_argument_bytes = 16;
 
-    inline ArgumentAbi argument_abi_for(llvm::Type *natural, const llvm::DataLayout &layout)
+    inline ArgumentAbi argument_abi_for(llvm::Type *natural, const SizedLayout &layout)
     {
-        if (natural == nullptr || !natural->isAggregateType() || !natural->isSized()) {
+        if (natural == nullptr || !natural->isAggregateType()) {
             return ArgumentAbi{};
         }
 

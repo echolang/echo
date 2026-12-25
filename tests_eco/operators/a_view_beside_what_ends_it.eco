@@ -1,0 +1,21 @@
+// a view an operand is lent as is taken after its sibling has run
+
+class Hub
+{
+    public string $name = "";
+}
+
+function rename(Hub $h, string $to) : int32
+{
+    $h->name = $to;
+    return 1;
+}
+
+function tell(string::view $v, int32 $n) : string
+{
+    return "{$v} {$n}";
+}
+
+$h = Hub("a first name, long enough for the heap");
+echo tell($h->name, rename($h, "a second name, long enough for the heap"));
+echo mem::live_allocations();

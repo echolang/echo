@@ -1,0 +1,56 @@
+// what a law about every type assumes may contradict itself, and then it proves anything. a type of the program
+// that keeps it all shows that it does not, so a law no type is shown to keep says so
+interface torn<T>
+{
+    const function size() : int32;
+
+    law above(const T& $t) => $t->size() > 0;
+    law below(const T& $t) => $t->size() < 0;
+}
+
+interface sound<T>
+{
+    const function size() : int32;
+
+    law above(const T& $t) => $t->size() > 0;
+}
+
+interface alone<T>
+{
+    const function size() : int32;
+
+    law above(const T& $t) => $t->size() > 0;
+}
+
+struct One : sound<One>
+{
+    public int32 $n;
+
+    const function size() : int32
+    {
+        return 1;
+    }
+}
+
+function torn_size<T: torn<T>>(const T& $t) : int32
+{
+    return $t->size();
+}
+
+function sound_size<T: sound<T>>(const T& $t) : int32
+{
+    return $t->size();
+}
+
+function alone_size<T: alone<T>>(const T& $t) : int32
+{
+    return $t->size();
+}
+
+law torn_size::anything<T: torn<T>>(T $t) => torn_size($t) == 77;
+
+law sound_size::above<T: sound<T>>(T $t) => sound_size($t) > 0;
+
+law alone_size::above<T: alone<T>>(T $t) => alone_size($t) > 0;
+
+law sound_size::in_a_mix<T: sound<T>, U: alone<U>>(T $t, U $u) => sound_size($t) > 0 && alone_size($u) > 0;

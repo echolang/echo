@@ -1,0 +1,36 @@
+// the initializer's answer replaces what the static was given while it ran, and ends it
+
+struct Shared
+{
+    static bool $first = true;
+    static array<string> $lines = fill();
+    static string $text = tell();
+}
+
+function fill() : array<string>
+{
+    if (Shared::$first) {
+        Shared::$first = false;
+        Shared::$lines[] = "written ahead, and long enough for the heap";
+    }
+
+    return ["the answer, and long enough for the heap"];
+}
+
+function tell() : string
+{
+    if (Shared::$text->size() == 0) {
+        Shared::$text = "early, and long enough for the heap";
+    }
+
+    return "late, and long enough for the heap";
+}
+
+function run() : void
+{
+    echo Shared::$lines[0];
+    echo Shared::$lines->count();
+    echo Shared::$text;
+}
+
+run();

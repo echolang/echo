@@ -1,0 +1,14 @@
+// zero divided by anything it is defined at is zero, signed or not, and so is its remainder
+
+function share(int64 $total, int64 $people) : int64
+{
+    if ($people == 0) {
+        return 0;
+    }
+
+    return $total / $people;
+}
+
+law share::of_nothing(int64 $people) => share(0, $people) == 0;
+law zero_over(uint32 $n) where $n != 0 => 0 / $n == 0 && 0 % $n == 0;
+law zero_over_signed(int16 $n) where $n != 0 => 0 / $n == 0 && 0 % $n == 0;

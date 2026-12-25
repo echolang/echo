@@ -29,6 +29,9 @@ namespace Parser
     // reports and recovers when that pair is at the cursor
     bool refuse_compound_assignment(Payload &payload);
 
+    // the `++` or `--` behind a place rooted in a static. `target` becomes the address it was bound to
+    AST::ExprNode *parse_incdec_of_place(Payload &payload, AST::ExprNode *&target);
+
     // **the value an assignment writes into `target`.** called with the `=` seen but not consumed, and
     // answers null when either question below refuses - having already left the cursor at the next
     // statement, so a caller only has to stop

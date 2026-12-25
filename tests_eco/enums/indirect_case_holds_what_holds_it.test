@@ -1,0 +1,11 @@
+mode: build
+expect: ok
+
+--- OUT --->
+2.500000
+1.500000
+3
+a name that is longer than the inline part
+77
+5
+a name that is longer than the inline part

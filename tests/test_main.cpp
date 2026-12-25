@@ -28,6 +28,20 @@ int main(int argc, char *argv[])
     setenv("ECHO_HASH_SEED", "0", 0);
 #endif
 
+    // the storage audit asks its estimate as well
+#if defined(_WIN32)
+    _putenv_s("ECO_STORAGE_AUDIT", "strict");
+#else
+    setenv("ECO_STORAGE_AUDIT", "strict", 1);
+#endif
+
+    // no proof a run before kept is read, or the suite would say nothing of the search for it
+#if defined(_WIN32)
+    _putenv_s("ECO_LAW_STORE", "off");
+#else
+    setenv("ECO_LAW_STORE", "off", 1);
+#endif
+
     bool dev = false;
     std::string filter;
     std::string shard;

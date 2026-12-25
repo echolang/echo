@@ -1,0 +1,73 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_container_calls_code_that_writes_it.eco::doubled::counts_twice
+unprovable  main/a_container_calls_code_that_writes_it.eco::seated::finds_it
+unprovable  main/a_container_calls_code_that_writes_it.eco::found::is_held
+unprovable  main/a_container_calls_code_that_writes_it.eco::sorted::keeps_the_count
+unproven  main/a_container_calls_code_that_writes_it.eco::a_copy_is_as_long
+0 laws proven, 5 not proven
+[error] LawReachesUnprovable  a_container_calls_code_that_writes_it.eco:47:5
+
+  The law 'doubled::counts_twice' cannot be checked: it reaches the type 'Loud', whose copy constructor runs code a value does not show.
+
+  46 | 
+  47 | law doubled::counts_twice(array<Loud> $list) => doubled($list) == $list->count() * 2;
+     :     ^^^^^^^
+  48 | 
+
+[error] LawReachesUnprovable  a_container_calls_code_that_writes_it.eco:56:5
+
+  The law 'seated::finds_it' cannot be checked: it reaches the type 'map<Key,int32>', whose destructor runs code a value does not show.
+
+  55 | 
+  56 | law seated::finds_it(map<Key, int32> $by, Key $key) => seated($by, $key);
+     :     ^^^^^^
+  57 | 
+
+[error] LawReachesUnprovable  a_container_calls_code_that_writes_it.eco:69:5
+
+  The law 'found::is_held' cannot be checked: it reaches the static property '$by', which is not 'const': it is shared state any function may write in 'operator =='.
+
+  68 | 
+  69 | law found::is_held(array<Key> $list, Key $key) => found($list, $key);
+     :     ^^^^^
+  70 | 
+
+  23 | {
+  24 |     Key::$by->clear();
+     :          --- reached here
+  25 |     return $a->n == $b->n;
+
+[error] LawReachesUnprovable  a_container_calls_code_that_writes_it.eco:78:5
+
+  The law 'sorted::keeps_the_count' cannot be checked: it reaches 'sort' of 'array<int32>', which a law does not read in 'sorted'.
+
+  77 | 
+  78 | law sorted::keeps_the_count(array<int32> $list) => sorted($list) == $list->count();
+     :     ^^^^^^
+  79 | 
+
+  73 | {
+  74 |     $list->sort(by: function(const int32& $a, const int32& $b) : ordering { Numbers::$all->clear(); return $a <=> $b; });
+     :            ---- reached here
+  75 |     return $list->count();
+
+[error] LawBorrowKeptPastMove  a_container_calls_code_that_writes_it.eco:81:5
+
+  The law 'a_copy_is_as_long' reads the arguments of 'clone' as storage of their own, and this program still uses '$a' naming storage after that storage changed hands.
+
+  80 | // and beside them one with none of it
+  81 | law a_copy_is_as_long(array<int32> $list) => $list->clone()->count() == $list->count();
+     :     ^^^^^^^^^^^^^^^^^
+  82 | 
+
+  73 | {
+  74 |     $list->sort(by: function(const int32& $a, const int32& $b) : ordering { Numbers::$all->clear(); return $a <=> $b; });
+     :                                                                                            ----- moved or given back here
+  75 |     return $list->count();
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+5 errors, nothing was compiled.

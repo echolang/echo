@@ -2,6 +2,8 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/verifies_unknown_target.eco::thrice::doubled
+0 laws proven, 1 not proven
 [error] UnknownLawTarget  verifies_unknown_target.eco:7:5
 
   The law 'thrice::doubled' verifies 'thrice', which names no function.

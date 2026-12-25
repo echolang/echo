@@ -1,0 +1,29 @@
+// a raw address of a const value made writable, or of storage that says more than its bytes read as
+// another type, needs `unsafe`. inside `unsafe` it compiles
+
+struct Tab
+{
+    internal static const int32 $seed = 7;
+}
+
+struct Pair
+{
+    public int32 $a;
+    public bool $b;
+}
+
+const int32& $r = Tab::$seed;
+ptr<const int32> $p = $r:$;
+ptr<int32> $q = $p:$ as ptr<int32>;
+
+Pair $pair = Pair(1, true);
+ptr<Pair> $pp = &$pair;
+ptr<int32> $first = $pp:$ as ptr<int32>;
+
+unsafe {
+    ptr<int32> $ok = $pp:$ as ptr<int32>;
+}
+
+// adding const promises less, and needs nothing
+ptr<const Pair> $read = $pp:$ as ptr<const Pair>;
+ptr<const uint8> $bytes = $pp:$ as ptr<const uint8>;

@@ -1,0 +1,68 @@
+// a search ends at its count of steps, never at a clock: `letter` has no laws, so each round's four
+// calls read through their bodies grow the normal forms. a first search reading the loop only through
+// its lemma proves it well inside the count
+law groups64::size(string $raw, bool $url) => groups64($raw, $url)->size() == $raw->size() / 3 * 4;
+
+internal law function encoded(string::view $s, bool $url) : string
+{
+    if ($s->size < 3) {
+        return '';
+    }
+
+    $out = encoded($s->sub(0, $s->size - 3), $url);
+    uint32 $w = (($s->byte($s->size - 3) as uint32) << 16) | (($s->byte($s->size - 2) as uint32) << 8)
+        | ($s->byte($s->size - 1) as uint32);
+
+    $out->push(letter((($w >> 18) & 63) as uint8, $url));
+    $out->push(letter((($w >> 12) & 63) as uint8, $url));
+    $out->push(letter((($w >> 6) & 63) as uint8, $url));
+    $out->push(letter(($w & 63) as uint8, $url));
+    return $out;
+}
+
+internal function groups64(const string& $raw, bool $url) : string
+{
+    $out = '';
+    usize $n = $raw->size();
+    usize $i = 0;
+
+    $out->reserve(($n + 2) / 3 * 4);
+
+    while ($i + 3 <= $n) {
+        law::invariant($i <= $n && $i % 3 == 0);
+        law::invariant($out->size() == $i / 3 * 4);
+        law::invariant($out == encoded($raw->sub(0, $i), $url));
+        law::decreases($n - $i);
+        uint32 $w = (($raw->byte($i) as uint32) << 16) | (($raw->byte($i + 1) as uint32) << 8) | ($raw->byte($i + 2) as uint32);
+        $out->push(letter((($w >> 18) & 63) as uint8, $url));
+        $out->push(letter((($w >> 12) & 63) as uint8, $url));
+        $out->push(letter((($w >> 6) & 63) as uint8, $url));
+        $out->push(letter(($w & 63) as uint8, $url));
+        $i = $i + 3;
+    }
+
+    return $out;
+}
+
+internal function letter(uint8 $v, bool $url) : uint8
+{
+    if ($v < 26) {
+        return $v + 65;
+    }
+    if ($v < 52) {
+        return $v + 71;
+    }
+    if ($v < 62) {
+        return $v - 4;
+    }
+    if ($v == 62) {
+        if ($url) {
+            return 45;
+        }
+        return 43;
+    }
+    if ($url) {
+        return 95;
+    }
+    return 47;
+}

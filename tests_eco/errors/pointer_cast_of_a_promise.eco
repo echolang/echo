@@ -1,0 +1,71 @@
+// each of these says more than its bytes, so its address is not another type's outside `unsafe`
+#[unique]
+struct Slot
+{
+    public int32 $n;
+}
+
+struct Handle
+{
+    public int32 $n;
+
+    destructor()
+    {
+        echo $this->n;
+    }
+}
+
+struct Counted
+{
+    public int32 $n;
+
+    constructor(int32 $n)
+    {
+        $this->n = $n;
+    }
+
+    constructor(const Counted& $other)
+    {
+        $this->n = $other->n + 1;
+    }
+}
+
+struct Fixed
+{
+    public const int32 $n;
+}
+
+enum Kind : int32
+{
+    case a = 0;
+    case b = 1;
+}
+
+struct Tagged
+{
+    public Kind $kind;
+}
+
+bool $flag = false;
+Slot $slot = Slot(1);
+Handle $handle = Handle(1);
+Counted $counted = Counted(1);
+Fixed $fixed = Fixed(1);
+Tagged $tagged = Tagged(.a);
+int32? $maybe = 1;
+range<int32> $range = 0 .. 3;
+string $text = 'jaffa';
+ptr<int32> $address = &$slot->n;
+uint8 $byte = 2;
+
+ptr<uint8> $p1 = ptr<uint8>(&$flag);
+ptr<int32> $p2 = ptr<int32>(&$slot);
+ptr<int32> $p3 = ptr<int32>(&$handle);
+ptr<int32> $p4 = ptr<int32>(&$counted);
+ptr<int32> $p5 = ptr<int32>(&$fixed);
+ptr<int32> $p6 = ptr<int32>(&$tagged);
+ptr<int32> $p7 = ptr<int32>(&$maybe);
+ptr<int32> $p8 = ptr<int32>(&$range);
+ptr<uint8> $p9 = ptr<uint8>(&$text);
+ptr<usize> $p10 = ptr<usize>(&$address);
+ptr<bool> $p11 = ptr<bool>(&$byte);

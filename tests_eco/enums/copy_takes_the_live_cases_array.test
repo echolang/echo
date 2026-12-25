@@ -1,0 +1,28 @@
+flags: --track-allocations
+
+--- OUT --->
+18
+18
+18
+3
+3
+3
+a text that is longer than the inline part
+a text that is longer than the inline part
+a text that is longer than the inline part
+3
+3
+3
+p
+p
+p
+y
+y
+y
+c
+c
+c
+447
+448
+0
+0

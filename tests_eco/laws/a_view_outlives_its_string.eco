@@ -1,0 +1,15 @@
+// the end of a string's scope ends its storage: a view of it read after that reads freed memory, which a
+// law would read as the bytes it named
+function outlived() : uint8
+{
+    string::view $v;
+
+    {
+        string $s = 'abcdefghijklmnopqrstuvwxyz0123456789';
+        $v = $s->view();
+    }
+
+    return $v->byte(0);
+}
+
+law outlived::first() => outlived() == 97;

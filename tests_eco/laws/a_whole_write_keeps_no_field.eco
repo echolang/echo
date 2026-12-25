@@ -1,0 +1,26 @@
+// a call that replaces its whole argument changes even a `const` field, so nothing is kept
+
+struct Cursor
+{
+    public const int32 $limit;
+    public int32 $at;
+}
+
+function rewind(Cursor& $c, uint32 $n) : void
+{
+    if ($n > 0) {
+        rewind($c, $n - 1);
+    }
+    else {
+        $c = Cursor(0, 0);
+    }
+}
+
+law function keepsLimit(Cursor $c, uint32 $n) : bool
+{
+    int32 $before = $c->limit;
+    rewind($c, $n);
+    return $c->limit == $before;
+}
+
+law rewind::keeps_limit(Cursor $c, uint32 $n) => keepsLimit($c, $n);

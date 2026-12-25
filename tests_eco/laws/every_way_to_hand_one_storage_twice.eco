@@ -1,0 +1,94 @@
+// a law of a function that reads one argument and writes the other takes them apart. every way the program can hand
+// it one storage twice is found at its call, each beside a law of its own. the last one hands over a value
+
+enum K { case a; case b; }
+struct Cell { public int32 $x; public int32? $m = null; }
+struct Row { public array<int32> $l; public Cell $c; function me() : Cell& { return &$this->c; } }
+class Obj
+{
+    public Cell $c;
+    public Obj? $next = null;
+
+    constructor()
+    {
+        $this->c = Cell(1);
+    }
+
+    function me() : Obj
+    {
+        return $this;
+    }
+
+    function write(int32& $n) : int32
+    {
+        return add_through($this->c->x, $n);
+    }
+}
+struct S { public static Cell $c = Cell(1); }
+function one(Cell& $c) : int32& { return &$c->x; }
+function found(Row& $r) : ptr<int32> { return &$r->c->x; }
+
+function add_match(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_match(int32 $a, int32 $b) : int32 { return add_match($a, $b); }
+law add_match::reads(int32 $a, int32 $b) => two_match($a, $b) == $a;
+function by_match(K $k, int32 $p, int32 $q) : int32 { return add_match(match ($k) { .a => $p, .b => $q, }, $q); }
+
+function add_nested(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_nested(int32 $a, int32 $b) : int32 { return add_nested($a, $b); }
+law add_nested::reads(int32 $a, int32 $b) => two_nested($a, $b) == $a;
+function by_nested(K $k, K $j, int32 $p, int32 $q) : int32 { const int32& $r = match ($k) { .a => $p, .b => $q, }; return add_nested($r, $q); }
+
+function add_call(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_call(int32 $a, int32 $b) : int32 { return add_call($a, $b); }
+law add_call::reads(int32 $a, int32 $b) => two_call($a, $b) == $a;
+function by_call(Cell $c) : int32 { return add_call(one($c), $c->x); }
+
+function add_row(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_row(int32 $a, int32 $b) : int32 { return add_row($a, $b); }
+law add_row::reads(int32 $a, int32 $b) => two_row($a, $b) == $a;
+function by_row(Row $r) : int32 { return add_row($r->me()->x, $r->c->x); }
+
+function add_static(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_static(int32 $a, int32 $b) : int32 { return add_static($a, $b); }
+law add_static::reads(int32 $a, int32 $b) => two_static($a, $b) == $a;
+function by_static() : int32 { return add_static(S::$c->x, S::$c->x); }
+
+function add_object(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_object(int32 $a, int32 $b) : int32 { return add_object($a, $b); }
+law add_object::reads(int32 $a, int32 $b) => two_object($a, $b) == $a;
+function by_object(Obj $o) : int32 { return add_object($o->c->x, $o->me()->c->x); }
+
+function add_element(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_element(int32 $a, int32 $b) : int32 { return add_element($a, $b); }
+law add_element::reads(int32 $a, int32 $b) => two_element($a, $b) == $a;
+function by_element(array<int32> $l) : int32 { return add_element($l[0], $l[0]); }
+
+function add_value(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_value(int32 $a, int32 $b) : int32 { return add_value($a, $b); }
+law add_value::reads(int32 $a, int32 $b) => two_value($a, $b) == $a;
+function by_value(Cell $c) : int32 { $f = &one; return add_value($f($c), $c->x); }
+
+function add_closure(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_closure(int32 $a, int32 $b) : int32 { return add_closure($a, $b); }
+law add_closure::reads(int32 $a, int32 $b) => two_closure($a, $b) == $a;
+function by_closure(Cell $c) : int32 { $f = function(Cell& $d) : int32& { return &$d->x; }; return add_closure($f($c), $c->x); }
+
+function add_binding(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_binding(int32 $a, int32 $b) : int32 { return add_binding($a, $b); }
+law add_binding::reads(int32 $a, int32 $b) => two_binding($a, $b) == $a;
+function by_binding(Row $r) : int32 { int32 $n = 0; foreach ($r->l as &$x) { $n = $n + add_binding($x, $r->l[0]); } return $n; }
+
+function add_guard(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_guard(int32 $a, int32 $b) : int32 { return add_guard($a, $b); }
+law add_guard::reads(int32 $a, int32 $b) => two_guard($a, $b) == $a;
+function by_guard(Row $r) : int32 { $x = guard found($r) else { return 0; }; return add_guard($x, $r->c->x); }
+
+function add_through(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_through(int32 $a, int32 $b) : int32 { return add_through($a, $b); }
+law add_through::reads(int32 $a, int32 $b) => two_through($a, $b) == $a;
+function by_through(Obj? $o, Obj $p) : int32 { return $o?->write($p->c->x) ?? 0; }
+
+function add_question(const int32& $x, int32& $y) : int32 { $y = 100; return $x; }
+function two_question(int32 $a, int32 $b) : int32 { return add_question($a, $b); }
+law add_question::reads(int32 $a, int32 $b) => two_question($a, $b) == $a;
+function by_question(Obj? $o) : int32 { return add_question($o?->c->x ?? 0, 1); }

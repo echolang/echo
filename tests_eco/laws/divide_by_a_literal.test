@@ -1,0 +1,9 @@
+mode: prove
+
+--- OUT --->
+proven  main/divide_by_a_literal.eco::quads::covers
+proven  main/divide_by_a_literal.eco::quads::at_most
+proven  main/divide_by_a_literal.eco::halves::even
+proven  main/divide_by_a_literal.eco::halves::odd
+proven  main/divide_by_a_literal.eco::halves::below
+5 laws proven

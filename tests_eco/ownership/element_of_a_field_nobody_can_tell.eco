@@ -1,0 +1,68 @@
+class Tex
+{
+    public int32 $n;
+
+    destructor()
+    {
+        echo "end {$this->n}";
+    }
+}
+
+struct Look
+{
+    public Tex? $table = null;
+    public string $name = '';
+}
+
+struct Grade
+{
+    public Look[3] $looks;
+
+    public constructor()
+    {
+    }
+}
+
+class Renderer
+{
+    public Grade $grade;
+}
+
+struct System
+{
+    private int32 $made;
+
+    public constructor(Renderer $r, int32 $n)
+    {
+        $this->made = $n;
+
+        for (int32 $i = 0; $i < $n; $i = $i + 1) {
+            $r->grade->looks[$i % 3]->table = Tex($i);
+            $r->grade->looks[$i % 3]->name = "x{$i}";
+        }
+    }
+
+    public const function made() : int32
+    {
+        return $this->made;
+    }
+}
+
+function swap(Renderer $r, int32 $i) : void
+{
+    $r->grade->looks[$i]->table = Tex(50);
+    $r->grade->looks[$i]->table = Tex(51);
+}
+
+function run() : void
+{
+    $r = Renderer(Grade());
+    $s = System($r, 5);
+    swap($r, 1);
+    $made = $s->made();
+    echo "made {$made}";
+}
+
+run();
+$live = mem::live_allocations();
+echo "{$live}";

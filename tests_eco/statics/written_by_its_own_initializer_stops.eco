@@ -1,0 +1,34 @@
+// a type with a destructor of its own is never ended as zeroes, so the write stops the program
+
+struct Gate
+{
+    public int32 $n;
+
+    constructor(int32 $n)
+    {
+        $this->n = $n;
+    }
+
+    destructor()
+    {
+        echo "end {$this->n}";
+    }
+}
+
+struct Hub
+{
+    static bool $first = true;
+    static Gate $gate = make();
+}
+
+function make() : Gate
+{
+    if (Hub::$first) {
+        Hub::$first = false;
+        Hub::$gate = Gate(50);
+    }
+
+    return Gate(1);
+}
+
+echo Hub::$gate->n;

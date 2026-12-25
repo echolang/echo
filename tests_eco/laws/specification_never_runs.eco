@@ -1,0 +1,40 @@
+// a `law function` is written for laws and never emitted: a debug build checks an invariant's
+// conjuncts up to the first that calls one, and the call itself is the prover's alone
+
+// the string `$s` spelled out byte by byte, from the last byte back
+law function spelled_back(string::view $s) : string
+{
+    if ($s->size == 0) {
+        return '';
+    }
+
+    $out = spelled_back($s->sub(0, $s->size - 1));
+    $out->push($s->byte($s->size - 1));
+    return $out;
+}
+
+function copied(const string& $s) : string
+{
+    $out = '';
+
+    for (usize $i = 0; $i < $s->size(); $i = $i + 1) {
+        law::invariant($i <= $s->size() && $out->size() == $i && $out == spelled_back($s->sub(0, $i)));
+        $out->push($s->byte($i));
+    }
+
+    return $out;
+}
+
+// a law filed under a spec function stays a lemma, so the invariant above still unfolds the function
+law spelled_back::size(string::view $s) => spelled_back($s)->size() == $s->size
+{
+    law::decreases($s->size);
+
+    if ($s->size > 0) {
+        spelled_back::size($s->sub(0, $s->size - 1));
+    }
+}
+
+law copied::spelled(string $s) => copied($s) == spelled_back($s->view());
+
+echo copied('abc');

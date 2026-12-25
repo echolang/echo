@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/a_match_arm_beside_null.eco::direct::of_none
+proven  main/a_match_arm_beside_null.eco::direct::of_two
+proven  main/a_match_arm_beside_null.eco::bound::tells
+refuted  main/a_match_arm_beside_null.eco::direct::always_three
+3 laws proven, 1 not proven
+[error] LawRefuted  a_match_arm_beside_null.eco:26:5
+
+  The law 'direct::always_three' is false.
+
+  25 | // false of `none`
+  26 | law direct::always_three(Unit $unit) => direct($unit) == 3;
+     :     ^^^^^^
+  27 | 
+
+  note: it fails for $unit = Unit::none
+
+1 error, nothing was compiled.

@@ -1,0 +1,9 @@
+flags: --track-allocations
+
+--- OUT --->
+array: 0 left
+string: 0 left
+destructor: 0 left
+class: 0 left
+closure: 0 left
+nested optional: 0 left

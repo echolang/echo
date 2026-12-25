@@ -1,0 +1,13 @@
+// nothing goes on behind the match, so the return around it has no value
+enum E { case a; case b; }
+
+function f(E $e) : int32
+{
+    return match ($e) {
+        .a => { return 1; },
+        .b => { return 2; },
+    };
+}
+
+echo f(.a);
+echo mem::live_allocations();

@@ -15,6 +15,7 @@
 #include "AST/TypeCastNode.h"
 #include "AST/VarRefNode.h"
 
+#include <algorithm>
 #include <cassert>
 #include <fmt/core.h>
 #include <unordered_set>
@@ -39,15 +40,13 @@ namespace
 
 ExprNode *member_base(ExprNode *expr)
 {
-    auto &base = static_cast<MemberAccessNode *>(expr)->get_base_node();
-
-    return base.has() && base.is_expression_node() ? base.unsafe_ptr<ExprNode>() : nullptr;
+    return static_cast<MemberAccessNode *>(expr)->base_expr();
 }
 
 // the last node of a place that only re-addresses existing storage: a variable, a static
 // property, or a `?->` marker. null when the expression names no lasting storage at all -
 // a call result, a field of one (`Box()->n`)
-ExprNode *place_anchor(ExprNode *expr)
+ExprNode *place_anchor(ExprNode *expr, ExprNode **leaf = nullptr)
 {
     while (expr != nullptr) {
         switch (expr->get_node_type()) {
@@ -117,6 +116,10 @@ ExprNode *place_anchor(ExprNode *expr)
                 break;
 
             default:
+                if (leaf != nullptr) {
+                    *leaf = expr;
+                }
+
                 return nullptr;
         }
     }
@@ -124,6 +127,25 @@ ExprNode *place_anchor(ExprNode *expr)
     return nullptr;
 }
 
+}
+
+bool place_is_in_a_temporary(ExprNode *expr)
+{
+    ExprNode *leaf = nullptr;
+
+    if (place_anchor(expr, &leaf) != nullptr || leaf == nullptr) {
+        return false;
+    }
+
+    if (leaf->get_node_type() != NodeType::n_expr_call || !leaf->result_type().is_pointer()) {
+        return !leaf->result_type().is_pointer();
+    }
+
+    const auto &arguments = static_cast<FunctionCallExprNode *>(leaf)->arguments;
+
+    return std::any_of(arguments.begin(), arguments.end(), [](ExprNode *argument) {
+        return argument != nullptr && argument->result_type().is_pointer() && place_is_in_a_temporary(argument);
+    });
 }
 
 bool is_unaccounted_storage(const ExprNode &expr)
@@ -179,6 +201,74 @@ VarDeclNode *place_root_of(ExprNode *expr)
     auto *var_ref = static_cast<VarRefNode *>(anchor);
 
     return var_ref->is_var() ? &var_ref->get_var().decl() : nullptr;
+}
+
+ExprNode *held_address_in(ExprNode *place, bool written_through)
+{
+    bool through = written_through;
+
+    while (place != nullptr) {
+        place = strip_implicit_casts(place);
+
+        switch (place->get_node_type()) {
+            // `&E` over a borrow is the address the borrow holds, not the slot's
+            case NodeType::n_expr_addrof: {
+                ExprNode *operand = static_cast<AddrOfExprNode *>(place)->operand;
+                const ValueType taken = place->result_type();
+                through = operand != nullptr && operand->result_type().is_pointer()
+                    && !(taken.is_pointer() && taken.pointee().is_pointer());
+                place = operand;
+                break;
+            }
+
+            case NodeType::n_expr_deref:
+                place = static_cast<DerefExprNode *>(place)->operand;
+                through = true;
+                break;
+
+            case NodeType::n_expr_peel:
+                place = static_cast<PointerValueNode *>(place)->operand;
+                break;
+
+            case NodeType::n_expr_move:
+                place = static_cast<MoveExprNode *>(place)->operand;
+                break;
+
+            case NodeType::n_expr_retain:
+                place = static_cast<RetainExprNode *>(place)->operand;
+                break;
+
+            case NodeType::n_member_access: {
+                if (through && place->result_type().is_pointer()) {
+                    return place;
+                }
+
+                place = member_base(place);
+                through = place != nullptr && place->result_type().is_pointer();
+                break;
+            }
+
+            case NodeType::n_expr_index: {
+                auto *index = static_cast<IndexExprNode *>(place);
+                const bool called = index->element_call != nullptr && !index->element_call->arguments.empty();
+                const ValueType element = index->result_type();
+
+                // an element operator answers the element's address, so an element that is one is a level deeper
+                if (through && element.is_pointer() && (!called || element.pointee().is_pointer())) {
+                    return place;
+                }
+
+                place = called ? index->element_call->arguments[0] : index->base;
+                through = place != nullptr && place->result_type().is_pointer();
+                break;
+            }
+
+            default:
+                return nullptr;
+        }
+    }
+
+    return nullptr;
 }
 
 VarDeclNode *member_path_of(ExprNode *expr, std::vector<std::string> &path)
@@ -246,6 +336,19 @@ std::string place_spelling(const VarDeclNode *root, const MemberPath &path)
     }
 
     return spelling;
+}
+
+const VarDeclNode *method_this_of(const FunctionDeclNode *fn)
+{
+    if (fn == nullptr || !fn->has_receiver() || fn->args.empty() || fn->args[0] == nullptr) {
+        return nullptr;
+    }
+
+    if (fn->is_destructor() || fn->is_interface_requirement() || fn->is_default()) {
+        return nullptr;
+    }
+
+    return fn->args[0];
 }
 
 std::optional<std::string> field_move_refusal(
@@ -325,6 +428,127 @@ ChainBaseNode *chain_base_of(ExprNode *expr)
     }
 
     return static_cast<ChainBaseNode *>(anchor);
+}
+
+bool place_names_one_of(ExprNode &place, const std::vector<VarDeclNode *> &locals)
+{
+    std::vector<ExprNode *> pending { &place };
+
+    while (!pending.empty()) {
+        ExprNode *next = pending.back();
+        pending.pop_back();
+
+        if (next->get_node_type() == NodeType::n_varref) {
+            if (std::find(locals.begin(), locals.end(), place_root_of(next)) != locals.end()) {
+                return true;
+            }
+
+            continue;
+        }
+
+        const auto outer = place_opened_on(*next, {});
+
+        if (!outer.has_value()) {
+            return true;
+        }
+
+        pending.insert(pending.end(), outer->begin(), outer->end());
+    }
+
+    return false;
+}
+
+std::optional<std::vector<ExprNode *>> place_opened_on(ExprNode &place, const ChainBases &chains)
+{
+    const auto one = [](ExprNode *next) {
+        return next != nullptr ? std::vector<ExprNode *>{ next } : std::vector<ExprNode *>{};
+    };
+
+    switch (place.get_node_type()) {
+        case NodeType::n_member_access:
+            return one(member_base(&place));
+
+        case NodeType::n_expr_deref:
+            return one(static_cast<DerefExprNode &>(place).operand);
+
+        case NodeType::n_expr_addrof:
+            return one(static_cast<AddrOfExprNode &>(place).operand);
+
+        case NodeType::n_expr_peel:
+            return one(static_cast<PointerValueNode &>(place).operand);
+
+        case NodeType::n_expr_move:
+            return one(static_cast<MoveExprNode &>(place).operand);
+
+        case NodeType::n_expr_retain:
+            return one(static_cast<RetainExprNode &>(place).operand);
+
+        case NodeType::n_type_cast:
+            return one(static_cast<TypeCastNode &>(place).expr);
+
+        case NodeType::n_expr_temp_bind:
+            return one(static_cast<TemporaryBindExprNode &>(place).body);
+
+        // rewritten, the container is the element operator's receiver
+        case NodeType::n_expr_index: {
+            auto &index = static_cast<IndexExprNode &>(place);
+
+            return one(index.element_call != nullptr && !index.element_call->arguments.empty()
+                ? index.element_call->arguments.front()
+                : index.base);
+        }
+
+        case NodeType::n_expr_chain_base: {
+            const auto found = chains.find(static_cast<const ChainBaseNode *>(&place));
+            return found != chains.end() ? std::optional(one(found->second)) : std::nullopt;
+        }
+
+        // the storage its arms named, or a value of its own
+        case NodeType::n_expr_match: {
+            std::vector<ExprNode *> arms;
+
+            if (value_is_an_address(place)) {
+                for (const MatchExprNode::Arm &arm : static_cast<MatchExprNode &>(place).arms) {
+                    if (arm.value != nullptr) {
+                        arms.push_back(arm.value);
+                    }
+                }
+            }
+
+            return arms;
+        }
+
+        case NodeType::n_varref:
+        case NodeType::n_expr_static_property:
+        case NodeType::n_expr_call:
+        case NodeType::n_expr_indirect_call:
+        case NodeType::n_expr_class_alloc:
+        case NodeType::n_expr_strong:
+        case NodeType::n_expr_null_coalesce:
+        case NodeType::n_expr_optional_chain:
+        case NodeType::n_expr_closure:
+        case NodeType::n_expr_function_ref:
+        case NodeType::n_expr_instanceof:
+        case NodeType::n_expr_binary:
+        case NodeType::n_expr_unary:
+        case NodeType::n_expr_constant_data:
+        case NodeType::n_expr_array_literal:
+        case NodeType::n_expr_map_literal:
+        case NodeType::n_expr_generic_value:
+        case NodeType::n_expr_void:
+        case NodeType::n_string_interpolation:
+        case NodeType::n_literal:
+        case NodeType::n_literal_int:
+        case NodeType::n_literal_float:
+        case NodeType::n_literal_bool:
+        case NodeType::n_literal_string:
+        case NodeType::n_null:
+        case NodeType::n_void:
+            return std::vector<ExprNode *>{};
+
+        default:
+            return std::nullopt;
+    }
 }
 
 bool place_outlives_statement(ExprNode *expr)
@@ -531,7 +755,10 @@ VarDeclNode *names_callee_frame_storage_through_call(
         std::unordered_set<const VarDeclNode *> argument_visited = visited;
 
         if (VarDeclNode *root = names_callee_frame_storage_walk(
-                borrowed_through_deref((*arguments)[i]), function, argument_visited)) {
+            borrowed_through_deref((*arguments)[i]),
+            function,
+            argument_visited
+        )) {
             if (is_class_handle(root) && !is_borrow_of_same_class(result, root)) {
                 // a parameter / `$this` / file-scope outlives the call. a constructor or
                 // factory here is the last handle. a method / assume copies one that still
@@ -657,7 +884,10 @@ VarDeclNode *names_callee_frame_storage_walk(
 
             if (root == nullptr) {
                 if (VarDeclNode *nested = names_callee_frame_storage_walk(
-                        place, function, arm_visited)) {
+                    place,
+                    function,
+                    arm_visited
+                )) {
                     return nested;
                 }
 
@@ -674,7 +904,10 @@ VarDeclNode *names_callee_frame_storage_walk(
                 }
 
                 if (VarDeclNode *from_init = names_callee_frame_storage_walk(
-                        root->init_expr, function, arm_visited)) {
+                    root->init_expr,
+                    function,
+                    arm_visited
+                )) {
                     return from_init;
                 }
 

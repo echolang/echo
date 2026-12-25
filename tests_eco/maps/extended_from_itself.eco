@@ -1,0 +1,27 @@
+// two handles on one object, whose map fills up with removed slots: extending it from itself changes nothing
+class Box
+{
+    public map<uint64, string> $entries;
+    public ordered_map<uint64, string> $ordered;
+}
+
+$a = Box(map<uint64, string>(), ordered_map<uint64, string>());
+$b = $a;
+
+for (uint64 $i = 0; $i < 2000; $i = $i + 1) {
+    $a->entries[$i] = "a string that is long enough {$i}";
+    $a->ordered[$i] = "a string that is long enough {$i}";
+
+    if ($i >= 28) {
+        $a->entries->remove($i - 28);
+        $a->ordered->remove($i - 28);
+    }
+
+    $a->entries->extend($b->entries);
+    $a->ordered->extend($b->ordered);
+}
+
+echo $a->entries->count();
+echo $a->entries[1999 as uint64];
+echo $a->ordered->count();
+echo $a->ordered[1972 as uint64];

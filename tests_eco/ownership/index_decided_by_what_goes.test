@@ -1,0 +1,12 @@
+flags: --track-allocations
+
+--- OUT --->
+another that is long enough
+another that is long enough
+another that is long enough
+another that is long enough
+another that is long enough
+another that is long enough
+another that is long enough
+another that is long enough
+0

@@ -1,0 +1,24 @@
+// what an optimizer may take from two borrows of unlike types: nothing, because one may name what another
+// case left where the other points. an element of an array's own buffer holds one type for good, so a
+// store there is told apart from the length it was found by
+function borrowed(int32& $a, float32& $b) : int32
+{
+    $a = 1;
+    $b = 2.0;
+    return $a;
+}
+
+function element(array<int32>& $a) : usize
+{
+    usize $before = $a->count();
+    $a[0] = 1;
+    return $before + $a->count();
+}
+
+$i = 0;
+float32 $f = 0.0;
+$xs = [0];
+
+echo borrowed($i, $f);
+echo element($xs);
+echo $f;

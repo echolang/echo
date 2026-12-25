@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/an_object_that_names_another_type.eco::same::one
+1 law proven

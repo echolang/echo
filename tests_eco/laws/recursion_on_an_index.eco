@@ -1,0 +1,76 @@
+// a function that hands its sequences on as they came and counts an index down: the index is its measure
+law function topDown(const array<uint32>& $a, const array<uint32>& $b, usize $i) : int32
+{
+    if ($i == 0) {
+        return 0;
+    }
+
+    if ($i > $a->count() || $i > $b->count()) {
+        return 0;
+    }
+
+    if ($a[$i - 1] != $b[$i - 1]) {
+        if ($a[$i - 1] < $b[$i - 1]) {
+            return -1;
+        }
+
+        return 1;
+    }
+
+    return topDown($a, $b, $i - 1);
+}
+
+function compare(const array<uint32>& $a, const array<uint32>& $b) : int32
+{
+    if ($a->count() != $b->count()) {
+        if ($a->count() < $b->count()) {
+            return -1;
+        }
+
+        return 1;
+    }
+
+    usize $i = $a->count();
+
+    while ($i > 0) {
+        law::invariant($i <= $a->count() && $a->count() == $b->count());
+        law::invariant(topDown($a, $b, $a->count()) == topDown($a, $b, $i));
+        $i = $i - 1;
+
+        if ($a[$i] != $b[$i]) {
+            if ($a[$i] < $b[$i]) {
+                return -1;
+            }
+
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+law topDown::antisymmetric(array<uint32> $a, array<uint32> $b, usize $i) where $i <= $a->count(), $i <= $b->count()
+    => topDown($b, $a, $i) == -topDown($a, $b, $i)
+{
+    law::decreases($i);
+
+    if ($i > 0) {
+        topDown::antisymmetric($a, $b, $i - 1);
+    }
+}
+
+law compare::spelled_out(array<uint32> $a, array<uint32> $b) where $a->count() == $b->count()
+    => compare($a, $b) == topDown($a, $b, $a->count());
+
+law compare::antisymmetric(array<uint32> $a, array<uint32> $b) => compare($b, $a) == -compare($a, $b)
+{
+    if ($a->count() == $b->count()) {
+        compare::spelled_out($a, $b);
+        compare::spelled_out($b, $a);
+        topDown::antisymmetric($a, $b, $a->count());
+    }
+}
+
+// false: read from the bottom up, the lowest limb would decide
+law compare::lowest_decides(array<uint32> $a, array<uint32> $b) where $a->count() == $b->count(), $a->count() > 1, $a[0] < $b[0]
+    => compare($a, $b) < 0;

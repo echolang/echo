@@ -1,0 +1,41 @@
+// a default is written once and made by each call that leaves the argument out
+enum shape
+{
+    case dot(int32 $v);
+    case text(int32 $v, string $w);
+}
+
+function make(int32 $n) : shape
+{
+    if ($n > 5) {
+        return shape::text($n, str::repeat("x", 40));
+    }
+
+    return shape::dot($n);
+}
+
+function width(int32 $a, usize $n = match (make(8)) {
+    .dot($v) => 1,
+    .text($v, $w) => match (make($v)) {
+        .dot($x) => 2,
+        .text($x, $y) => $w->size() + $y->size(),
+    },
+}) : usize
+{
+    return $n + $a as usize;
+}
+
+function late<T>(T $a) : usize
+{
+    return width($a as int32);
+}
+
+function all() : void
+{
+    echo width(1);
+    echo width(1, 2);
+    echo late(3);
+}
+
+all();
+echo mem::live_allocations();

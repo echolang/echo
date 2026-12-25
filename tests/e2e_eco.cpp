@@ -279,7 +279,10 @@ namespace
     // what a mismatch costs it - the golden path has already compared its output and carries on, the
     // dump path has nothing worth asserting against a stream that was never produced
     bool check_status(
-        const EchoTests::EcoTestFile &test, const ProcessResult &result, const char *actor)
+        const EchoTests::EcoTestFile &test,
+        const ProcessResult &result,
+        const char *actor
+    )
     {
         if (result.timed_out) {
             FAIL_CHECK(actor << " timed out after the case's deadline");
@@ -303,8 +306,10 @@ namespace
     // there would be nothing to split a combined stream on, and on a rejected program `-p` never
     // runs at all
     void check_dump_section(
-        const EchoTests::EcoTestFile &test, const EchoTests::CheckSection &section,
-        const ProcessResult &result)
+        const EchoTests::EcoTestFile &test,
+        const EchoTests::CheckSection &section,
+        const ProcessResult &result
+    )
     {
         if (test.mode == EchoTests::RunMode::t_build) {
             require_clang();
@@ -326,7 +331,10 @@ namespace
     // `actor` is the only thing that differs between the two modes, so the contract - what counts as
     // matching, and what a failure shows - is spelled once
     void check_program_output(
-        const EchoTests::EcoTestFile &test, const ProcessResult &result, const char *actor)
+        const EchoTests::EcoTestFile &test,
+        const ProcessResult &result,
+        const char *actor
+    )
     {
         const std::string actual = EchoTests::strip_trailing_newline(result.output);
 
@@ -347,7 +355,10 @@ namespace
     // golden would fail on every machine but the one that recorded it, and filtering them would put a
     // copy of the compiler's output format in here
     void check_build_output(
-        const EchoTests::EcoTestFile &test, const fs::path &binary, const CaseOutcome &outcome)
+        const EchoTests::EcoTestFile &test,
+        const fs::path &binary,
+        const CaseOutcome &outcome
+    )
     {
         require_clang();
 
@@ -484,7 +495,12 @@ namespace
 
         // stdin belongs to the program, not to `echoc build` or a dump invocation
         outcome.primary = EchoTests::run_process(
-            command, deadline, {}, env, entry.binary.empty() ? input : std::string());
+            command,
+            deadline,
+            {},
+            env,
+            entry.binary.empty() ? input : std::string()
+        );
 
         if (!seed.publish.empty() && outcome.primary.exit_code == 0) {
             seed.published = publish_seed(entry.scratch, seed.publish);
@@ -627,8 +643,13 @@ namespace
 
             for (const auto &section : entry.test.checks) {
                 _slots[index].dump_commands.push_back(echoc_argv(
-                    entry.test, entry.eco, binary, EchoTests::dump_flag(section.kind), _root,
-                    entry.scratch));
+                    entry.test,
+                    entry.eco,
+                    binary,
+                    EchoTests::dump_flag(section.kind),
+                    _root,
+                    entry.scratch
+                ));
             }
         }
 
@@ -664,7 +685,7 @@ namespace
                     auto found = _seeds.find(signature);
 
                     if (found == _seeds.end()) {
-                        seed.publish = _seed_root / std::to_string(_seeds.size());
+                        seed.publish = _seed_root / std::to_string(_next_seed++);
                         _seeds.emplace(signature, fs::path());
                     }
                     else {
@@ -698,6 +719,9 @@ namespace
         const fs::path _root;
         const fs::path _seed_root = fs::path(EchoTests::e2e_tmp_dir()) / "_stdlib_seed";
         std::map<std::string, fs::path> _seeds;
+
+        // never a number twice: an entry erased would hand its neighbour's directory out again
+        size_t _next_seed = 0;
         std::vector<Slot> _slots;
         std::deque<size_t> _queue;
         std::vector<std::thread> _workers;
@@ -780,7 +804,9 @@ namespace
 
                 if (discovered.test.mode == EchoTests::RunMode::t_build) {
                     discovered.binary = discovered.test.linked_binary(
-                        discovered.scratch, eco.stem());
+                        discovered.scratch,
+                        eco.stem()
+                    );
                 }
             }
 

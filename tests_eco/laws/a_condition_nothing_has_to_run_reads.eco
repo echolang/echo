@@ -1,0 +1,30 @@
+// the same conditions reading what they are about: a call with no effect, on a copy or a `const` borrow
+function above(const int32& $k, int32 $by) : bool
+{
+    $by = $by - 1;
+    return $k > $by;
+}
+
+function asserted(uint8 $n) : int32
+{
+    int32 $k = $n as int32;
+    assert(above($k, 0));
+    law::shows(above($k, 0));
+    return $k;
+}
+
+function counted(uint8 $n) : usize
+{
+    usize $k = 0;
+
+    while ($k < $n as usize) {
+        law::invariant($k <= $n as usize);
+        law::decreases(($n as usize) - $k);
+        $k = $k + 1;
+    }
+
+    return $k;
+}
+
+law asserted::itself(uint8 $n) => asserted($n) == $n as int32;
+law counted::itself(uint8 $n) => counted($n) == $n as usize;

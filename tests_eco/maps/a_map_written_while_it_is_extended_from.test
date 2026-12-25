@@ -1,0 +1,5 @@
+expect: fail
+
+--- OUT --->
+fatal error: a map was written while it was copied
+  at <runtime>:0

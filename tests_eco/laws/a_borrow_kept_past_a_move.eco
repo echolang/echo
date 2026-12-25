@@ -1,0 +1,94 @@
+// a move hands the storage to another owner and ends no borrow of it: the program still writes through the
+// old one what a law reads as the new owner's. each element type is one way of moving
+function bump(int32& $a, const int32& $b) : int32
+{
+    $a = $a + 1;
+    return $b;
+}
+
+law bump::keeps(int32 $a, int32 $b) => bump($a, $b) == $b;
+
+function widen(int64& $a, const int64& $b) : int64
+{
+    $a = $a + 1;
+    return $b;
+}
+
+law widen::keeps(int64 $a, int64 $b) => widen($a, $b) == $b;
+
+function mask(uint16& $a, const uint16& $b) : uint16
+{
+    $a = $a & 1;
+    return $b;
+}
+
+law mask::keeps(uint16 $a, uint16 $b) => mask($a, $b) == $b;
+
+function flip(uint8& $a, const uint8& $b) : uint8
+{
+    $a = $a ^ 255;
+    return $b;
+}
+
+law flip::keeps(uint8 $a, uint8 $b) => flip($a, $b) == $b;
+
+// nothing in the program keeps one of these past a move
+function clear(uint64& $a, const uint64& $b) : uint64
+{
+    $a = 0;
+    return $b;
+}
+
+law clear::keeps(uint64 $a, uint64 $b) => clear($a, $b) == $b;
+
+function plain() : void
+{
+    array<int32> $a = [1, 2];
+    int32& $e = $a[0];
+    array<int32> $b = mv $a;
+    echo bump($e, $b[0]);
+}
+
+function taken() : void
+{
+    array<int64> $a = [1, 2];
+    slice<int64> $s = $a->sub(0, 1);
+    array<int64> $b;
+    $b->take_from($a);
+    echo widen($s[0], $b[0]);
+}
+
+function sorted() : void
+{
+    array<array<uint16>> $all = [[1, 2, 3], [4]];
+    uint16& $e = $all[0][0];
+    $all->sort(by: (const array<uint16>& $x, const array<uint16>& $y) : ordering => $x->count() <=> $y->count());
+    echo mask($e, $all[1][0]);
+}
+
+struct Holder
+{
+    public array<uint8> $bytes;
+}
+
+function field() : void
+{
+    Holder $from = Holder([1, 2]);
+    uint8& $e = $from->bytes[0];
+    Holder $to = Holder([]);
+    $to->bytes = mv $from->bytes;
+    echo flip($e, $to->bytes[0]);
+}
+
+function untouched() : void
+{
+    array<uint64> $a = [1, 2];
+    array<uint64> $b = mv $a;
+    echo clear($b[0], $b[1]);
+}
+
+plain();
+taken();
+sorted();
+field();
+untouched();

@@ -1,0 +1,23 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/law_assert_not_shown.eco::halfway::below
+0 laws proven, 1 not proven
+[error] LawOperationNotShownDefined  law_assert_not_shown.eco:11:5
+
+  The law 'halfway::below' reaches an assertion that may not hold in 'halfway', and nothing shows that it cannot happen.
+
+  10 | 
+  11 | law halfway::below(usize $lo, usize $hi) where $lo <= $hi => halfway($lo, $hi) <= $hi;
+     :     ^^^^^^^
+  12 | 
+
+  5 |     usize $m = $lo + ($hi - $lo) / 2;
+  6 |     law::shows($m < $hi);
+    :          ----- reached here
+  7 | 
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+1 error, nothing was compiled.

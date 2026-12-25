@@ -1,0 +1,41 @@
+// a closure where a static property starts, in a struct, a class and a generic type. the declaration is
+// read by two passes, and the closure is one function all the same
+struct W
+{
+    public static function<int32()> $one = () => 1;
+    public static function<int32(int32)> $twice = (int32 $n) : int32 => $n * 2;
+    public static array<function<int32(int32)>> $table = [(int32 $n) : int32 => $n + 1, (int32 $n) : int32 => $n + 2];
+}
+
+class C
+{
+    public static function<int32(int32)> $nested = function(int32 $n) : int32 {
+        $inner = (int32 $m) : int32 => $m + $n;
+        return $inner(later($n));
+    };
+}
+
+struct G<T>
+{
+    public static function<usize()> $size = () => mem::size<T>();
+}
+
+$f = W::$one;
+echo $f();
+$t = W::$twice;
+echo $t(4);
+$first = W::$table[0];
+$second = W::$table[1];
+echo $first(10);
+echo $second(10);
+$n = C::$nested;
+echo $n(5);
+$a = G<int32>::$size;
+$b = G<int64>::$size;
+echo $a();
+echo $b();
+W::$one = () => 9;
+$g = W::$one;
+echo $g();
+
+function later(int32 $n) : int32 { return $n * 100; }

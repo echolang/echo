@@ -34,10 +34,6 @@ namespace AST
         // where control goes when the value is absent
         ScopeNode *else_scope = nullptr;
 
-        // written by OwnershipPass only. a lowering that seats the payload here skips the copy
-        // constructor and double-frees an owning one. protocol form writes `decl->init_expr` instead
-        ExprNode *bound_value = nullptr;
-
         // which form the statement is. null: a `T?`, tested by gen_has_value. set: the protocol
         // `has_value()` call, branched on before `decl->init_expr` unwraps inside the bound block
         ExprNode *presence_test = nullptr;
@@ -127,10 +123,6 @@ namespace AST
 
             if (presence_test != nullptr) {
                 desc += " if " + presence_test->node_description();
-            }
-
-            if (bound_value != nullptr) {
-                desc += " bound " + bound_value->node_description();
             }
 
             if (failure != nullptr) {

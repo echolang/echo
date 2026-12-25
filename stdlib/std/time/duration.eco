@@ -30,6 +30,9 @@ public struct duration : contract::comparable<duration>
     internal const int64 $secs;
     internal const int64 $nanos;
 
+    // what every duration holds, which a law handed one assumes and the constructor shows
+    law normal() => $this->nanos >= 0 && $this->nanos < NANOS_PER_SEC;
+
     constructor(const int64 $secs, const int64 $nanos)
     {
         int64 $extra = $nanos / NANOS_PER_SEC;

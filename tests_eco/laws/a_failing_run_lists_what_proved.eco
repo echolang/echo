@@ -1,0 +1,9 @@
+// one law false and one proven: the run fails, and still says which proved
+law add::commutes(int32 $a, int32 $b) => add($a, $b) == add($b, $a);
+
+law add::is_a_difference(int32 $a, int32 $b) => add($a, $b) == $a - $b;
+
+function add(int32 $a, int32 $b) : int32
+{
+    return $a + $b;
+}

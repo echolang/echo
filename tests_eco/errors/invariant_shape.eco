@@ -1,0 +1,19 @@
+// an invariant is a law over `$this` alone: no parameters, no premises, no proof, and only a
+// struct states one
+struct Even
+{
+    public int32 $n;
+
+    law even() => $this->n % 2 == 0;
+    law with_parameters(int32 $x) => $x == $x;
+    law premised() where $this->n > 0 => true;
+    law proven_here() => true {}
+}
+
+enum Side
+{
+    case left;
+    case right;
+
+    law sided() => true;
+}

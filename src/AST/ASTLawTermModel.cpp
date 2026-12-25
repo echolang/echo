@@ -1,7 +1,10 @@
 #include "AST/ASTLawTerm.h"
 
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTTypeInvariant.h"
+#include "AST/ASTUnseenCode.h"
 #include "AST/ASTValueType.h"
+#include "AST/ConstantDataExprNode.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/VarDeclNode.h"
@@ -9,8 +12,9 @@
 #include <fmt/core.h>
 
 #include <algorithm>
+#include <functional>
 
-// a container is read through the model its type conforms to, never through its body: which call is
+// a container is read through the model an axiom gives its type, never through its body: which call is
 // which operation is AST::ContainerModels', and the differential pins each one to the compiled program
 
 namespace
@@ -20,7 +24,7 @@ namespace
     typedef Proof::term_id_t term_id_t;
 
     // the longest fixed array read as a value of one constructor per element
-    constexpr uint64_t k_longest_fixed = 64;
+    constexpr uint64_t k_longest_fixed = 128;
 };
 
 Proof::Sort AST::LawTranslator::length_sort() const
@@ -88,6 +92,7 @@ const AST::LawTranslator::SequenceModel &AST::LawTranslator::sequence_model(cons
     model.set = _store->declare_function(fmt::format("set<{}>", name), sequence);
     model.fits = _store->declare_function(fmt::format("fits<{}>", name), Sort::boolean());
     model.mismatch = _store->declare_function(fmt::format("mismatch<{}>", name), length);
+    model.grow = _store->declare_function(fmt::format("grow<{}>", name), sequence);
 
     const auto param = [&](const char *spelled, Proof::function_id_t function, const Sort &sort) {
         return _store->var(fmt::format("${}#{}", spelled, function), sort);
@@ -105,6 +110,14 @@ const AST::LawTranslator::SequenceModel &AST::LawTranslator::sequence_model(cons
         const term_id_t s = param("s", model.count, sequence);
         const term_id_t pushed = _store->op(Op::t_add, length, { count(init(s)), one });
         _store->define_function(model.count, { s }, _store->match(s, { zero, pushed }, length), true, 0);
+    }
+
+    // one element appended below the top of the sort: a run has run out of memory long before the other arm
+    {
+        const term_id_t s = param("s", model.grow, sequence);
+        const term_id_t x = param("x", model.grow, element);
+        const term_id_t room = _store->op(Op::t_lt, Sort::boolean(), { count(s), _store->integer(length.mask(), length) });
+        _store->define_function(model.grow, { s, x }, _store->ite(room, _store->ctor(model.datatype, 1, { s, x }), s));
     }
 
     // the element at an index: the last one where the index is the length of what precedes it
@@ -219,6 +232,35 @@ const AST::LawTranslator::TextModel &AST::LawTranslator::text_model()
     return _text.value();
 }
 
+// where `b` first stands in `s` from `i` on, and `s`'s length where it does not: the one function over text
+// the kernel's sequence theory has no facts about, minted where one is read
+Proof::function_id_t AST::LawTranslator::first_function()
+{
+    if (_first.has_value()) {
+        return _first.value();
+    }
+
+    const SequenceModel &bytes = sequence_model(Sort::integer(8, false));
+    const Sort sequence = Sort::data(bytes.datatype);
+    const Sort length = length_sort();
+    const Proof::function_id_t first = _store->declare_function(fmt::format("first<{}>", _store->spelling(sequence)), length);
+    _first = first;
+
+    const term_id_t s = _store->var(fmt::format("$s#{}", first), sequence);
+    const term_id_t b = _store->var(fmt::format("$b#{}", first), bytes.element);
+    const term_id_t i = _store->var(fmt::format("$i#{}", first), length);
+    const term_id_t count = _store->app(bytes.count, { s });
+    const term_id_t next = _store->app(first, { s, b, _store->op(Op::t_add, length, { i, _store->integer(1, length) }) });
+    const term_id_t here = _store->ite(_store->eq(_store->app(bytes.at, { s, i }), b), i, next);
+    _store->define_function(first, { s, b, i }, _store->ite(_store->op(Op::t_lt, Sort::boolean(), { i, count }), here, count), true);
+
+    // that it ends, for the builder to show: what is left shrinks
+    const term_id_t inside = _store->op(Op::t_le, Sort::boolean(), { _store->app(first, { s, b, i }), count });
+    _loop_lemmas.push_back(LoopLemma { first, {}, inside, { _store->op(Op::t_sub, length, { count, i }) } });
+
+    return first;
+}
+
 const AST::LawTranslator::WindowModel &AST::LawTranslator::window_model(const Proof::Sort &element)
 {
     for (const WindowModel &known : _windows) {
@@ -266,17 +308,84 @@ const AST::LawTranslator::CursorModel &AST::LawTranslator::cursor_model(const Pr
     return _cursors.back();
 }
 
-std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_id_t window, bool grown)
+Proof::term_id_t AST::LawTranslator::fits_in_memory(Proof::term_id_t term, const AST::Node *at)
+{
+    // what the conditions below would pass over without a word
+    std::string passed_over;
+    std::set<std::pair<Proof::datatype_id_t, const char *>> seen;
+    const std::function<void(const Sort &, const char *)> look = [&](const Sort &sort, const char *inside) {
+        if (!sort.is_data() || !passed_over.empty()) {
+            return;
+        }
+
+        if (_carriers.contains(sort.datatype)) {
+            passed_over = "a type parameter's value, which may hold any sequence";
+            return;
+        }
+
+        if (!seen.insert({ sort.datatype, inside }).second) {
+            return;
+        }
+
+        const auto model = std::ranges::find(_sequences, sort.datatype, &SequenceModel::datatype);
+
+        if (model != _sequences.end()) {
+            if (inside != nullptr) {
+                passed_over = fmt::format("a value holding a sequence in {}", inside);
+                return;
+            }
+
+            look(model->element, "its elements");
+            return;
+        }
+
+        const std::vector<Proof::Constructor> &constructors = _store->datatype(sort.datatype).constructors;
+        const char *held_in = constructors.size() == 1 ? inside : "one of its cases";
+
+        for (const Proof::Constructor &constructor : constructors) {
+            for (const Sort &field : constructor.fields) {
+                look(field, held_in);
+            }
+        }
+    };
+
+    look(_store->at(term).sort, nullptr);
+
+    if (!passed_over.empty()) {
+        refuse(fmt::format("'law::fits' of {}", passed_over), at);
+    }
+
+    term_id_t all = _store->true_term();
+
+    for (const term_id_t holds : window_invariant(term, Held::t_in_memory)) {
+        all = all == _store->true_term() ? holds : _store->op(Op::t_and, Sort::boolean(), { all, holds });
+    }
+
+    return owing(term, all);
+}
+
+std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_id_t window, Held held)
 {
     const Sort sort = _store->at(window).sort;
+    const Sort length = length_sort();
+
+    // no allocation holds half the address space, so no sequence a program is handed is that long
+    const auto below_half = [&](term_id_t sequence, const SequenceModel &model) {
+        const term_id_t half = _store->integer(uint64_t(1) << (length.bits - 1), length);
+        return _store->op(Op::t_lt, Sort::boolean(), { _store->app(model.count, { sequence }), half });
+    };
+
+    if (held == Held::t_nothing) {
+        return {};
+    }
 
     for (const SequenceModel &known : _sequences) {
         if (sort.is_data() && known.datatype == sort.datatype) {
-            if (grown) {
-                return {};
+            if (held == Held::t_fitting) {
+                return { _store->app(known.fits, { window }) };
             }
 
-            return { _store->app(known.fits, { window }) };
+            return { _store->app(known.fits, { window }), below_half(window, known) };
         }
     }
 
@@ -286,16 +395,23 @@ std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_i
         }
 
         // the same two checks `sub` makes, so neither sum can wrap
-        const Sort length = length_sort();
-        const term_id_t base = _store->app(sequence_model(known.element).count, { _store->proj(window, 0, 0) });
+        const SequenceModel &base_model = sequence_model(known.element);
+        const term_id_t base_term = _store->proj(window, 0, 0);
+        const term_id_t base = _store->app(base_model.count, { base_term });
         const term_id_t start = _store->proj(window, 0, 1);
         const term_id_t count = _store->proj(window, 0, 2);
 
-        return {
-            _store->app(sequence_model(known.element).fits, { _store->proj(window, 0, 0) }),
+        std::vector<term_id_t> holds = {
+            _store->app(base_model.fits, { base_term }),
             _store->op(Op::t_le, Sort::boolean(), { start, base }),
             _store->op(Op::t_le, Sort::boolean(), { count, _store->op(Op::t_sub, length, { base, start }) }),
         };
+
+        if (held != Held::t_fitting) {
+            holds.push_back(below_half(base_term, base_model));
+        }
+
+        return holds;
     }
 
     // a cursor walks such a window, and never past its end
@@ -305,7 +421,7 @@ std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_i
         }
 
         const term_id_t walked = _store->proj(window, 0, 0);
-        std::vector<term_id_t> holds = window_invariant(walked);
+        std::vector<term_id_t> holds = window_invariant(walked, held);
         holds.push_back(_store->op(Op::t_le, Sort::boolean(), { _store->proj(window, 0, 1), _store->proj(walked, 0, 2) }));
 
         return holds;
@@ -318,8 +434,29 @@ std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_i
         const size_t fields = _store->datatype(sort.datatype).constructors[0].fields.size();
 
         for (size_t k = 0; k < fields; k++) {
-            for (const term_id_t held : window_invariant(_store->proj(window, 0, static_cast<uint32_t>(k)), grown)) {
-                holds.push_back(held);
+            for (const term_id_t held_by_field : window_invariant(_store->proj(window, 0, static_cast<uint32_t>(k)), held)) {
+                holds.push_back(held_by_field);
+            }
+        }
+
+        // and what it states of itself, which a value no round changes was made keeping. what a framework states
+        // nobody here checked
+        const auto owner = _owners.find(sort.datatype);
+
+        if (held == Held::t_as_handed && owner != _owners.end() && !AST::is_unseen_type(*owner->second)) {
+            for (FunctionDeclNode *invariant : type_invariants(*owner->second)) {
+                const std::vector<term_id_t> kept = invariant_terms(*invariant, window, false);
+
+                if (kept.empty()) {
+                    continue;
+                }
+
+                holds.insert(holds.end(), kept.begin(), kept.end());
+
+                if (_assumed != nullptr && _frames.empty()
+                    && std::find(_assumed->begin(), _assumed->end(), owner->second) == _assumed->end()) {
+                    _assumed->push_back(owner->second);
+                }
             }
         }
     }
@@ -327,7 +464,7 @@ std::vector<Proof::term_id_t> AST::LawTranslator::window_invariant(Proof::term_i
     return holds;
 }
 
-bool AST::LawTranslator::keeps_length(Proof::term_id_t after, Proof::term_id_t before)
+bool AST::LawTranslator::keeps_fits(Proof::term_id_t after, Proof::term_id_t before)
 {
     if (after == before) {
         return true;
@@ -337,11 +474,11 @@ bool AST::LawTranslator::keeps_length(Proof::term_id_t after, Proof::term_id_t b
     const Proof::Term term = _store->at(after);
 
     if (term.kind == Proof::TermKind::t_ite) {
-        return keeps_length(term.args[1], before) && keeps_length(term.args[2], before);
+        return keeps_fits(term.args[1], before) && keeps_fits(term.args[2], before);
     }
 
-    // an integer or a bool holds no sequence
-    if (!term.sort.is_data()) {
+    // an integer or a bool holds no sequence, and a path that stops holds nothing
+    if (!term.sort.is_data() || (term.kind == Proof::TermKind::t_app && _store->function(static_cast<Proof::function_id_t>(term.value)).stops)) {
         return true;
     }
 
@@ -356,14 +493,14 @@ bool AST::LawTranslator::keeps_length(Proof::term_id_t after, Proof::term_id_t b
 
         // what `pop` leaves
         if (term.kind == Proof::TermKind::t_proj && term.aux == 1 && term.value == 0) {
-            return keeps_length(term.args[0], before);
+            return keeps_fits(term.args[0], before);
         }
 
         const bool cut = _text.has_value() && known.datatype == _text->datatype
             && (term.value == _text->take || term.value == _text->drop);
 
-        if (term.kind == Proof::TermKind::t_app && (term.value == known.set || cut)) {
-            return keeps_length(term.args[0], before);
+        if (term.kind == Proof::TermKind::t_app && (term.value == known.set || term.value == known.grow || cut)) {
+            return keeps_fits(term.args[0], before);
         }
 
         return false;
@@ -376,7 +513,7 @@ bool AST::LawTranslator::keeps_length(Proof::term_id_t after, Proof::term_id_t b
     }
 
     for (size_t k = 0; k < term.args.size(); k++) {
-        if (!keeps_length(term.args[k], _store->proj(before, 0, static_cast<uint32_t>(k)))) {
+        if (!keeps_fits(term.args[k], _store->proj(before, 0, static_cast<uint32_t>(k)))) {
             return false;
         }
     }
@@ -425,12 +562,20 @@ const AST::LawTranslator::FixedModel &AST::LawTranslator::fixed_model(
     {
         const term_id_t a = _store->var(fmt::format("$a#{}", model.at), fixed);
         const term_id_t i = _store->var(fmt::format("$i#{}", model.at), index);
-        term_id_t found = unreachable(element);
 
-        for (uint64_t k = length; k-- > 0;) {
-            found = _store->ite(_store->eq(i, _store->integer(k, index)), _store->proj(a, 0, static_cast<uint32_t>(k)), found);
-        }
+        // halving the range at each test, so the one stop is past the end and a read is a few tests deep
+        const std::function<term_id_t(uint64_t, uint64_t)> within = [&](uint64_t low, uint64_t high) {
+            if (high - low == 1) {
+                return _store->proj(a, 0, static_cast<uint32_t>(low));
+            }
 
+            const uint64_t middle = low + (high - low) / 2;
+            const term_id_t below = _store->op(Op::t_lt, Sort::boolean(), { i, _store->integer(middle, index) });
+            return _store->ite(below, within(low, middle), within(middle, high));
+        };
+
+        const term_id_t inside = _store->op(Op::t_lt, Sort::boolean(), { i, _store->integer(length, index) });
+        const term_id_t found = length == 0 ? unreachable(element) : _store->ite(inside, within(0, length), unreachable(element));
         _store->define_function(model.at, { a, i }, found);
     }
 
@@ -497,10 +642,13 @@ Proof::term_id_t AST::LawTranslator::model_call(
             refuse(fmt::format("'{}', which a cursor does not answer", node.decl->func_name()), &node);
         }
 
-        require(_store->op(Op::t_lt, truth, { at, _store->proj(walked, 0, 2) }), &node, "an element read before the cursor reached one");
-
         const term_id_t shifted = _store->op(Op::t_add, length, { _store->proj(walked, 0, 1), at });
-        return _store->app(sequence_model(known.element).at, { _store->proj(walked, 0, 0), shifted });
+        return guarded(
+            _store->op(Op::t_lt, truth, { at, _store->proj(walked, 0, 2) }),
+            _store->app(sequence_model(known.element).at, { _store->proj(walked, 0, 0), shifted }),
+            &node,
+            "an element read before the cursor reached one"
+        );
     }
 
     const FixedModel *fixed = nullptr;
@@ -554,18 +702,26 @@ Proof::term_id_t AST::LawTranslator::model_call(
             }
 
             const term_id_t index = args[1];
-            require(_store->op(Op::t_lt, truth, { index, count }), &node, "an index past the end");
 
+            // an element read past the end has no value in either model already
             if (fixed != nullptr) {
+                require(_store->op(Op::t_lt, truth, { index, count }), &node, "an index past the end");
                 return _store->app(fixed->at, { container, index });
             }
 
             if (sequence != nullptr) {
+                require(_store->op(Op::t_lt, truth, { index, count }), &node, "an index past the end");
                 return _store->app(sequence->at, { container, index });
             }
 
+            // the backing sequence reaches past the window: the window's own end is the bound
             const term_id_t shifted = _store->op(Op::t_add, length, { _store->proj(container, 0, 1), index });
-            return _store->app(sequence_model(window->element).at, { _store->proj(container, 0, 0), shifted });
+            return guarded(
+                _store->op(Op::t_lt, truth, { index, count }),
+                _store->app(sequence_model(window->element).at, { _store->proj(container, 0, 0), shifted }),
+                &node,
+                "an index past the end"
+            );
         }
 
         // the same storage, from further along and no further than it reached. text is a new run of bytes
@@ -573,10 +729,15 @@ Proof::term_id_t AST::LawTranslator::model_call(
             if (sequence != nullptr && args.size() == 3 && _text.has_value() && _text->datatype == sequence->datatype) {
                 const term_id_t from = args[1];
                 const term_id_t taken = args[2];
-                require(_store->op(Op::t_le, truth, { from, count }), &node, "a substring that starts past the end");
-                require(_store->op(Op::t_le, truth, { taken, _store->op(Op::t_sub, length, { count, from }) }), &node, "a substring that ends past the end");
-
-                return _store->app(_text->take, { _store->app(_text->drop, { container, from }), taken });
+                // take and drop saturate, where the program stops: the bounds are the kernel's to show
+                const term_id_t cut = _store->app(_text->take, { _store->app(_text->drop, { container, from }), taken });
+                const term_id_t ends = _store->op(Op::t_le, truth, { taken, left_after(count, from) });
+                return guarded(
+                    _store->op(Op::t_le, truth, { from, count }),
+                    guarded(ends, cut, &node, "a substring that ends past the end"),
+                    &node,
+                    "a substring that starts past the end"
+                );
             }
 
             if (window == nullptr || args.size() != 3) {
@@ -585,11 +746,15 @@ Proof::term_id_t AST::LawTranslator::model_call(
 
             const term_id_t from = args[1];
             const term_id_t taken = args[2];
-            require(_store->op(Op::t_le, truth, { from, count }), &node, "a window that starts past the end");
-            require(_store->op(Op::t_le, truth, { taken, _store->op(Op::t_sub, length, { count, from }) }), &node, "a window that ends past the end");
-
             const term_id_t start = _store->op(Op::t_add, length, { _store->proj(container, 0, 1), from });
-            return _store->ctor(window->datatype, 0, { _store->proj(container, 0, 0), start, taken });
+            const term_id_t built = _store->ctor(window->datatype, 0, { _store->proj(container, 0, 0), start, taken });
+            const term_id_t ends = _store->op(Op::t_le, truth, { taken, left_after(count, from) });
+            return guarded(
+                _store->op(Op::t_le, truth, { from, count }),
+                guarded(ends, built, &node, "a window that ends past the end"),
+                &node,
+                "a window that starts past the end"
+            );
         }
 
         // a cursor at the start: over all of a sequence, or over the window it is given
@@ -621,6 +786,14 @@ Proof::term_id_t AST::LawTranslator::model_call(
 
             return _store->app(text_model().less, { container, args[1], _store->integer(0, length_sort()) });
 
+        case ModelOperation::t_first:
+            if (sequence == nullptr || args.size() != 3 || _store->at(args[1]).sort != sequence->element
+                || sequence->datatype != text_model().datatype) {
+                refuse(fmt::format("'{}', which looks for something other than a byte in a run of bytes", node.decl->func_name()), &node);
+            }
+
+            return _store->app(first_function(), { container, args[1], args[2] });
+
         case ModelOperation::t_concat:
             if (sequence == nullptr || args.size() != 2 || !_text.has_value() || _text->datatype != sequence->datatype) {
                 refuse(fmt::format("'{}', which joins something other than two runs of bytes", node.decl->func_name()), &node);
@@ -637,6 +810,7 @@ Proof::term_id_t AST::LawTranslator::model_call(
         case ModelOperation::t_clear:
         case ModelOperation::t_append:
         case ModelOperation::t_reserve:
+        case ModelOperation::t_take:
         case ModelOperation::t_advance:
         case ModelOperation::t_current:
         case ModelOperation::t_key:
@@ -647,7 +821,8 @@ Proof::term_id_t AST::LawTranslator::model_call(
         fmt::format(
             "'{}' over '{}', which a law does not read",
             node.decl->func_name(),
-            node.decl->args.empty() ? std::string() : node.decl->args[0]->type().get_type_desciption()),
+            node.decl->args.empty() ? std::string() : node.decl->args[0]->type().get_type_desciption()
+        ),
         &node
     );
 }
@@ -672,18 +847,31 @@ AST::FunctionCallExprNode *AST::LawTranslator::effect_call(AST::ExprNode *expr) 
 Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST::LawTranslator::Bindings &env)
 {
     const ModelOperation operation = _models.operation_of(node.decl);
+    refuse_unstable_operation(*node.decl, &node);
+
+    // its module may have a second operator, and one whose argument was converted is anyone's to take
+    refuse_unstable_call(node, &node);
 
     if (node.arguments.empty()) {
         refuse(fmt::format("'{}', called with nothing to change", node.decl->func_name()), &node);
     }
 
-    std::vector<term_id_t> args;
+    Arguments read_in = arguments_of(node, env);
+    const std::vector<term_id_t> &args = read_in.values;
 
-    for (size_t i = 0; i < node.arguments.size(); i++) {
-        const term_id_t argument = value(node.arguments[i], env);
-        args.push_back(i < node.decl->args.size() && node.decl->args[i] != nullptr
-            ? arrive(argument, node.decl->args[i]->type(), &node)
-            : argument);
+    if (!read_in.places[0].has_value()) {
+        refuse(fmt::format("'{}', which changes something other than a local", node.decl->func_name()), &node);
+    }
+
+    // what the call was given its container through: the place it writes back to
+    Place &place = *read_in.places[0];
+
+    if (const std::optional<std::string> why = unwritable(*place.root)) {
+        refuse(fmt::format("'{}', which changes its container, {}", node.decl->func_name(), *why), &node);
+    }
+
+    for (const term_id_t argument : args) {
+        static_cast<void>(made_here(argument, &node));
     }
 
     const term_id_t container = args[0];
@@ -705,13 +893,7 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
         const term_id_t more = _store->op(Op::t_lt, Sort::boolean(), { stepped, _store->proj(walked, 0, 2) });
         const term_id_t next = _store->ite(more, _store->op(Op::t_add, length, { stepped, _store->integer(1, length) }), stepped);
 
-        ExprNode *place = node.arguments[0];
-
-        while (place != nullptr && place->get_node_type() == NodeType::n_expr_addrof) {
-            place = static_cast<AddrOfExprNode *>(place)->operand;
-        }
-
-        assign(place, _store->ctor(known->datatype, 0, { walked, next }), env, &node);
+        write(place, _store->ctor(known->datatype, 0, { walked, next }), env, &node, true);
 
         return more;
     }
@@ -737,7 +919,7 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
                 refuse(fmt::format("'{}', which appends something other than one element", node.decl->func_name()), &node);
             }
 
-            changed = _store->ctor(sequence->datatype, 1, { container, args[1] });
+            changed = _store->app(sequence->grow, { container, args[1] });
             break;
 
         case ModelOperation::t_pop: {
@@ -750,7 +932,12 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
         }
 
         case ModelOperation::t_clear:
+            changed = owing(container, _store->ctor(sequence->datatype, 0, {}));
+            break;
+
+        case ModelOperation::t_take:
             changed = _store->ctor(sequence->datatype, 0, {});
+            answer = container;
             break;
 
         // read by `reserve`, as a statement: the program stops where there is no room
@@ -778,55 +965,55 @@ Proof::term_id_t AST::LawTranslator::effect(AST::FunctionCallExprNode &node, AST
         case ModelOperation::t_key:
         case ModelOperation::t_equals:
         case ModelOperation::t_less:
+        case ModelOperation::t_first:
         case ModelOperation::t_identity:
         case ModelOperation::t_concat:
             refuse(fmt::format("'{}', which does not change its container", node.decl->func_name()), &node);
     }
 
-    // what the call was given its container through: a place it writes back to
-    ExprNode *place = node.arguments[0];
+    write(place, made_here(changed, &node), env, &node, true);
 
-    while (place != nullptr && place->get_node_type() == NodeType::n_expr_addrof) {
-        place = static_cast<AddrOfExprNode *>(place)->operand;
-    }
-
-    assign(place, changed, env, &node);
-
-    return answer;
+    return made_here(answer, &node);
 }
 
-Proof::term_id_t AST::LawTranslator::room_for(AST::FunctionCallExprNode &node, Proof::term_id_t count, const SequenceModel &model)
+bool AST::LawTranslator::constant_fill(AST::FunctionCallExprNode &node, AST::LawTranslator::Bindings &env)
 {
-    const Sort length = length_sort();
-    const ComplexType *owner = _models.modelled_owner(*node.decl);
-    term_id_t room = _store->true_term();
-
-    // text keeps a terminator past its bytes, so a block of the largest `usize` is never asked for
-    if (owner != nullptr && _models.model_of(owner) == ContainerModel::t_text) {
-        room = _store->op(Op::t_lt, Sort::boolean(), { count, _store->integer(length.mask(), length) });
-        require(room, &node, "a reserve of more bytes than a block can hold");
-        return room;
+    // the expansion's one shape: the array, the table, its length
+    if (node.decl == nullptr || node.arguments.size() != 3 || node.decl->args.size() != 3
+        || node.arguments[1]->get_node_type() != NodeType::n_expr_constant_data) {
+        return false;
     }
 
-    // a count whose bytes pass the largest `usize` saturates, and no allocator answers that
-    uint64_t bytes = 0;
+    refuse_unstable_operation(*node.decl, &node);
 
-    if (model.element.is_bool()) {
-        bytes = 1;
-    }
-    else if (model.element.is_int()) {
-        bytes = model.element.bits / 8;
-    }
-    else {
-        refuse(fmt::format("'{}' of elements whose size a law does not know", node.decl->func_name()), &node);
+    const auto &data = static_cast<const ConstantDataExprNode &>(*node.arguments[1]);
+    ExprNode *filled = node.arguments[0];
+
+    while (filled->get_node_type() == NodeType::n_expr_addrof) {
+        filled = static_cast<AddrOfExprNode *>(filled)->operand;
     }
 
-    if (bytes > 1) {
-        room = _store->op(Op::t_le, Sort::boolean(), { count, _store->integer(length.mask() / bytes, length) });
-        require(room, &node, "a reserve of more elements than a block can hold");
+    Place place = resolve(filled, env, &node);
+    const term_id_t container = read(place, env, &node);
+    const Sort sort = _store->at(container).sort;
+
+    const auto sequence = std::find_if(_sequences.begin(), _sequences.end(), [&](const SequenceModel &known) {
+        return sort.is_data() && known.datatype == sort.datatype;
+    });
+
+    if (sequence == _sequences.end() || !sequence->element.is_int()) {
+        refuse("a table of constants filled into something that is not a sequence of integers", &node);
     }
 
-    return room;
+    term_id_t changed = container;
+
+    for (uint64_t bits : data.bits) {
+        changed = _store->app(sequence->grow, { changed, _store->integer(bits, sequence->element) });
+    }
+
+    write(place, changed, env, &node, true);
+
+    return true;
 }
 
 Proof::term_id_t AST::LawTranslator::reserve(
@@ -841,7 +1028,11 @@ Proof::term_id_t AST::LawTranslator::reserve(
         refuse(fmt::format("'{}', which makes room for something other than a count", call.decl->func_name()), &call);
     }
 
-    const Sort sort = _store->at(value(call.arguments[0], env)).sort;
+    refuse_unstable_operation(*call.decl, &call);
+
+    const Arguments read_in = arguments_of(call, env);
+    const term_id_t container = read_in.values[0];
+    const Sort sort = _store->at(container).sort;
     const auto model = std::find_if(_sequences.begin(), _sequences.end(), [&](const SequenceModel &known) {
         return sort.is_data() && known.datatype == sort.datatype;
     });
@@ -850,76 +1041,10 @@ Proof::term_id_t AST::LawTranslator::reserve(
         refuse(fmt::format("'{}' over something that is not a sequence", call.decl->func_name()), &call);
     }
 
-    const term_id_t count = arrive(value(call.arguments[1], env), call.decl->args[1]->type(), &call);
-    const term_id_t room = room_for(call, count, *model);
+    // the count is owed a value, room is not: a reserve with none has run out of memory
+    const term_id_t count = read_in.values[1];
 
-    // the value is as it was, so only the rest is owed: it runs where there is room, and the program
-    // stops where there is not
-    if (room == _store->true_term()) {
-        return sequence(list, index + 1, rest, env);
-    }
-
-    _path.push_back(room);
-    const term_id_t after = sequence(list, index + 1, rest, env);
-    _path.pop_back();
-
-    return _store->ite(room, after, unreachable(_frames.back().result));
-}
-
-void AST::LawTranslator::assign_element(
-    AST::FunctionCallExprNode &element,
-    Proof::term_id_t arriving,
-    AST::LawTranslator::Bindings &env,
-    const AST::Node *at
-)
-{
-    if (element.arguments.size() != 2 || element.decl == nullptr || element.decl->args.empty()) {
-        refuse("an element written at something other than one index", at);
-    }
-
-    ValueType container_type = element.decl->args[0]->type();
-
-    if (container_type.is_pointer()) {
-        container_type = container_type.pointee();
-    }
-
-    if (_models.model_of(container_type.get_complex_type()) == ContainerModel::t_window) {
-        refuse(fmt::format("a write through '{}', into elements another value owns", container_type.get_type_desciption()), at);
-    }
-
-    const term_id_t container = value(element.arguments[0], env);
-    const term_id_t index = value(element.arguments[1], env);
-    const Sort sort = _store->at(container).sort;
-    const Sort truth = Sort::boolean();
-    term_id_t changed = Proof::k_no_term;
-
-    for (const FixedModel &known : _fixed) {
-        if (sort.is_data() && known.datatype == sort.datatype) {
-            const term_id_t placed = arrive(arriving, container_type.get_complex_type()->instantiation_args[0], at);
-            require(_store->op(Op::t_lt, truth, { index, _store->integer(known.length, length_sort()) }), at, "an index past the end");
-            changed = _store->app(known.set, { container, index, placed });
-        }
-    }
-
-    for (const SequenceModel &known : _sequences) {
-        if (sort.is_data() && known.datatype == sort.datatype) {
-            const term_id_t placed = arrive(arriving, container_type.get_complex_type()->instantiation_args[0], at);
-            require(_store->op(Op::t_lt, truth, { index, _store->app(known.count, { container }) }), at, "an index past the end");
-            changed = _store->app(known.set, { container, index, placed });
-        }
-    }
-
-    if (changed == Proof::k_no_term) {
-        refuse("an element written into something that is not a container", at);
-    }
-
-    ExprNode *place = element.arguments[0];
-
-    while (place != nullptr && place->get_node_type() == NodeType::n_expr_addrof) {
-        place = static_cast<AddrOfExprNode *>(place)->operand;
-    }
-
-    assign(place, changed, env, at);
+    return owing_values({ container, count }, [&]() { return sequence(list, index + 1, rest, env); });
 }
 
 std::vector<AST::LawTranslator::Domain> AST::LawTranslator::model_domains() const
@@ -947,7 +1072,8 @@ std::vector<AST::LawTranslator::SequenceShape> AST::LawTranslator::sequence_shap
 
     for (const SequenceModel &model : _sequences) {
         SequenceShape shape {
-            model.datatype, model.element, length_sort(), model.count, model.fits, model.at, model.set, model.mismatch, {}, {}, {}, {}
+            model.datatype, model.element, length_sort(), model.count, model.fits, model.at, model.set, model.mismatch, model.grow,
+            {}, {}, {}, {}
         };
 
         if (_text.has_value() && _text->datatype == model.datatype) {

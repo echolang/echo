@@ -1,0 +1,42 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/generic_answer_bound_and_unread.eco::w::five
+unproven  main/generic_answer_bound_and_unread.eco::w::returns
+0 laws proven, 2 not proven
+[error] LawOperationNotShownDefined  generic_answer_bound_and_unread.eco:28:5
+
+  The law 'Bad::width$total' reaches a call that stops the program in 'width', and nothing shows that it cannot happen.
+
+  27 | 
+  28 | law w::five<T: Sized<T>>(T $x) => w<T>($x) == 5;
+     :     ^
+  29 | law w::returns<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+
+  14 |         if ($this->z == 0) {
+  15 |             die('no width');
+     :             --- reached here
+  16 |         }
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+[error] generic_answer_bound_and_unread.eco:28:5
+
+  The law 'w::five' reads its parameters' 'width' as having a value wherever it is handed one, and that is not proven of 'Bad', a type of this program in their range.
+
+  27 | 
+  28 | law w::five<T: Sized<T>>(T $x) => w<T>($x) == 5;
+     :     ^
+  29 | law w::returns<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+
+[error] generic_answer_bound_and_unread.eco:29:5
+
+  The law 'w::returns' reads its parameters' 'width' as having a value wherever it is handed one, and that is not proven of 'Bad', a type of this program in their range.
+
+  28 | law w::five<T: Sized<T>>(T $x) => w<T>($x) == 5;
+  29 | law w::returns<T: Sized<T>>(T $x) => law::defined(w<T>($x));
+     :     ^
+  30 | 
+
+3 errors, nothing was compiled.

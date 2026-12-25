@@ -384,8 +384,7 @@ public function max(uint64 $a, uint64 $b) : uint64;
 // what the integer min and max compute, for a law: an intrinsic has no body to prove anything from.
 // each pair names the input it returns, and everything else about them is proven from that
 
-#[echoc::axiom]
-law
+public axiom
 {
     min_int32_picks_b(int32 $a, int32 $b) where $b < $a => min($a, $b) == $b;
     min_int32_picks_a(int32 $a, int32 $b) where !($b < $a) => min($a, $b) == $a;

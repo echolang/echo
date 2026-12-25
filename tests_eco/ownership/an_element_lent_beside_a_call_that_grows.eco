@@ -1,0 +1,24 @@
+// a lent element is looked up after what grows its container
+struct Row { public array<int32> $cells; public int32 $n; }
+function widen(array<Row>& $rows) : int32 { int32 $i = 0; while ($i < 100) { $rows[] = Row([], 0); $i = $i + 1; } return 8; }
+function at0(array<Row>& $rows) : usize { widen($rows); return 0; }
+function show(const Row& $r, int32 $n) : int32 { return $r->n + 0 * $n; }
+array<Row> $r = [Row([1], 1)];
+$k = show($r[0], widen($r));
+echo "{$r->count()} {$k}";
+$r = [Row([1], 1)];
+$r[0]->cells->push(widen($r));
+echo $r[0]->cells->count();
+$r = [Row([1], 1)];
+$r[0]->cells[at0($r)] = 9;
+echo $r[0]->cells[0];
+$r = [Row([5], 1)];
+echo $r[0]->cells[at0($r)];
+struct Dict { public map<int32, int32> $m; }
+function wide(array<Dict>& $d) : int32 { int32 $i = 0; while ($i < 100) { $d[] = Dict([]); $i = $i + 1; } return 4; }
+array<Dict> $d = [Dict([1 => 2])];
+$d[0]->m[wide($d)] = wide($d);
+echo $d[0]->m->has(4);
+function name(array<string>& $a) : string { int32 $i = 0; while ($i < 100) { $a[] = "y{$i}"; $i = $i + 1; } return "x and a tail that is on the heap"; }
+array<string> $s = ["x and a tail that is on the heap"];
+echo $s[0] == name($s);

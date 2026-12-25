@@ -3,6 +3,7 @@
 #include "AST/ASTBuiltin.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTRecursiveVisitor.h"
+#include "AST/ASTRunningCode.h"
 #include "AST/ASTSourceToken.h"
 #include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
@@ -89,7 +90,7 @@ namespace
         void visitFunctionCallExpr(AST::FunctionCallExprNode &node) override
         {
             // a teardown the ownership pass planted ends a value, which a law never reads again
-            if (AST::LawTranslator::is_planted_teardown(node.decl)) {
+            if (AST::RunningCode::is_planted_teardown(node.decl)) {
                 return;
             }
 
@@ -161,90 +162,8 @@ namespace
         }
     };
 
-    AST::ExprNode *place_of(AST::ExprNode *argument)
-    {
-        while (argument != nullptr && argument->get_node_type() == AST::NodeType::n_expr_addrof) {
-            argument = static_cast<AST::AddrOfExprNode *>(argument)->operand;
-        }
 
-        return argument;
-    }
 };
-
-bool AST::LawTranslator::writes_through(const AST::ValueType &type)
-{
-    return type.is_pointer() && !type.is_nullable() && !type.pointee().is_const();
-}
-
-std::unordered_set<const AST::VarDeclNode *> AST::LawTranslator::writes_in(AST::Node &subtree)
-{
-    WriteScan scan([this](const FunctionDeclNode &callee, size_t i) { return callee_writes(callee, i); });
-    subtree.accept(scan);
-
-    return std::move(scan.written);
-}
-
-bool AST::LawTranslator::callee_writes(const AST::FunctionDeclNode &callee, size_t index)
-{
-    const VarDeclNode *param = index < callee.args.size() ? callee.args[index] : nullptr;
-
-    if (param == nullptr || !writes_through(param->type())) {
-        return false;
-    }
-
-    if (const ModelOperation operation = _models.operation_of(&callee); operation != ModelOperation::t_none) {
-        return index == 0 && model_operation_writes(operation);
-    }
-
-    // what has no body to read may do anything with what it is lent
-    if (callee.body == nullptr) {
-        return true;
-    }
-
-    const std::vector<const VarDeclNode *> &written = written_params(callee);
-
-    return std::find(written.begin(), written.end(), param) != written.end();
-}
-
-Proof::term_id_t AST::LawTranslator::write_back(AST::FunctionCallExprNode &node, Proof::term_id_t applied, AST::LawTranslator::Bindings &env)
-{
-    const FunctionDeclNode &decl = *node.decl;
-    const std::vector<const VarDeclNode *> &written = written_params(decl);
-    const bool answers = !decl.get_return_type().is_void();
-
-    if (_conditional > 0) {
-        refuse(fmt::format("a call to '{}', which writes through an argument, where it may not run", decl.func_name()), &node);
-    }
-
-    // a value written through and also lent another way is one storage the callee sees twice
-    std::vector<const VarDeclNode *> roots(node.arguments.size(), nullptr);
-
-    for (size_t i = 0; i < node.arguments.size() && i < decl.args.size(); i++) {
-        if (decl.args[i] != nullptr && decl.args[i]->type().is_pointer()) {
-            roots[i] = AST::place_root_of(node.arguments[i]);
-        }
-    }
-
-    for (size_t k = 0; k < written.size(); k++) {
-        const auto position = std::find(decl.args.begin(), decl.args.end(), written[k]);
-        const size_t i = static_cast<size_t>(position - decl.args.begin());
-
-        if (i >= node.arguments.size() || roots[i] == nullptr) {
-            refuse(fmt::format("a call to '{}', which writes through something other than a local", decl.func_name()), &node);
-        }
-
-        for (size_t j = 0; j < roots.size(); j++) {
-            if (j != i && roots[j] == roots[i]) {
-                refuse(fmt::format("a call to '{}', which writes through '{}' and is lent it again", decl.func_name(), roots[i]->name_full()), &node);
-            }
-        }
-
-        const auto field = static_cast<uint32_t>((answers ? 1 : 0) + k);
-        assign(place_of(node.arguments[i]), _store->proj(applied, 0, field), env, &node);
-    }
-
-    return answers ? _store->proj(applied, 0, 0) : _store->true_term();
-}
 
 Proof::term_id_t AST::LawTranslator::assertion(
     AST::FunctionCallExprNode &call,
@@ -269,7 +188,7 @@ Proof::term_id_t AST::LawTranslator::assertion(
         loop->leading = false;
     }
 
-    const term_id_t holds = value(call.arguments[0], env);
+    const term_id_t holds = left_out(call, env);
 
     if (invariant) {
         loop->invariants.push_back(holds);
@@ -388,8 +307,9 @@ Proof::term_id_t AST::LawTranslator::loop(
         after[shape.carried[i]] = _store->proj(ran, 0, static_cast<uint32_t>(1 + i));
     }
 
+    // a loop runs whether or not anything after it reads what it carried out
     if (!shape.answer.has_value()) {
-        return sequence(list, index + 1, rest, after);
+        return owing_values({ ran }, [&]() { return sequence(list, index + 1, rest, after); });
     }
 
     // a `return` from inside the loop is what the function answers, carried out of every loop around it
@@ -434,7 +354,7 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
         return known->second;
     }
 
-    WriteScan scan([this](const FunctionDeclNode &callee, size_t i) { return callee_writes(callee, i); });
+    WriteScan scan([this](const FunctionDeclNode &callee, size_t i) { return _borrows.callee_writes(callee, i); });
 
     if (condition != nullptr) {
         condition->accept(scan);
@@ -472,6 +392,7 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
         }
     }
 
+    Beginning beginning(*this);
     const std::string name = fmt::format("{}$loop{}", decl->func_name(), _loops_minted[decl]++);
 
     // one record however the loop ends, so what a law reads off it is a field rather than a case
@@ -512,6 +433,8 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
     opened.written = written;
     opened.out = out;
     opened.loop = &loop;
+    opened.saved_reading = std::exchange(_reading, {});
+    opened.saved_established = std::exchange(_established, {});
     _frames.push_back(std::move(opened));
     _path.clear();
 
@@ -592,7 +515,8 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
         _path.pop_back();
         loop.next = nullptr;
 
-        close_frame(_frames.back(), _store->ite(test, ran, finished), conditions);
+        const term_id_t round_body = _store->ite(test, ran, finished);
+        close_frame(_frames.back(), round_body, conditions);
 
         if (!pure && !loop.invariants.empty()) {
             refuse("an invariant of a loop whose condition changes what it tests, such as a 'foreach'", condition);
@@ -643,10 +567,28 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
                 term_id_t returned = _store->false_term();
 
                 if (loop.answer.has_value() && !loop.returned_when.empty()) {
-                    returned = loop.returned_when.front();
+                    // the paths that answer one value, as one case: a law about the answer reads it without
+                    // telling those paths apart
+                    std::vector<std::pair<term_id_t, term_id_t>> by_answer;
 
-                    for (size_t i = 1; i < loop.returned_when.size(); i++) {
-                        returned = _store->op(Op::t_or, Sort::boolean(), { returned, loop.returned_when[i] });
+                    for (const auto &[path, answer] : loop.returned_when) {
+                        const auto same = std::find_if(by_answer.begin(), by_answer.end(), [&](const auto &group) {
+                            return group.second == answer;
+                        });
+
+                        if (same == by_answer.end()) {
+                            by_answer.emplace_back(path, answer);
+                        }
+                        else {
+                            same->first = _store->op(Op::t_or, Sort::boolean(), { same->first, path });
+                        }
+                    }
+
+                    returned = Proof::k_no_term;
+
+                    for (const auto &[paths, answer] : by_answer) {
+                        const term_id_t one = _store->op(Op::t_and, Sort::boolean(), { _store->eq(loop.answered, answer), paths });
+                        returned = returned == Proof::k_no_term ? one : _store->op(Op::t_or, Sort::boolean(), { returned, one });
                     }
 
                     Proof::Substitution at_return = at_end;
@@ -657,6 +599,17 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
                     returned = _store->true_term();
                 }
 
+                // a record that answers is one a `return` left: it says so, or a law could not tell it from
+                // one that ended. a round was on its way there, so the loop's test held of what it began with
+                if (loop.answer.has_value() && !loop.returned_when.empty()) {
+                    const term_id_t left = _store->eq(how, _store->integer(Loop::k_returned, how_sort));
+                    returned = _store->op(Op::t_and, Sort::boolean(), { left, returned });
+
+                    if (condition != nullptr) {
+                        returned = _store->op(Op::t_and, Sort::boolean(), { _store->substitute(test, at_end), returned });
+                    }
+                }
+
                 const term_id_t otherwise = loop.breaks
                     ? _store->ite(_store->eq(how, _store->integer(Loop::k_broke, how_sort)), broke_well, returned)
                     : returned;
@@ -664,34 +617,86 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
                 post = _store->ite(_store->eq(how, _store->integer(Loop::k_ended, how_sort)), ended_well, otherwise);
             }
 
+            // unchanged by every round is as handed, built by what keeps `fits` still fits, anything else neither
+            const std::vector<std::vector<term_id_t>> &rounds = _frames.back().self_calls;
+            std::vector<Held> held(params.size(), Held::t_nothing);
+
+            for (size_t i = 0; i < params.size(); i++) {
+                const auto every_round = [&](const auto &keeps) {
+                    return std::all_of(rounds.begin(), rounds.end(), [&](const std::vector<term_id_t> &args) {
+                        return i < args.size() && keeps(args[i]);
+                    });
+                };
+
+                if (every_round([&](term_id_t arg) { return arg == params[i]; })) {
+                    held[i] = Held::t_as_handed;
+                }
+                else if (every_round([&](term_id_t arg) { return keeps_fits(arg, params[i]); })) {
+                    held[i] = Held::t_fitting;
+                }
+            }
+
             // every way out but a `break` that changed what it hands out leaves the values a round began
-            // with, so the invariants hold there whichever way it left
+            // with, so the invariants hold there whichever way it left, and what a round grew still fits
             term_id_t claim = _store->eq(whole, whole);
+            std::vector<term_id_t> kept = loop.invariants;
 
-            if (!loop.invariants.empty() && !(loop.breaks && loop.broke_changed)) {
-                term_id_t kept = loop.invariants.front();
+            for (size_t i = loop.reads.size(); i < params.size(); i++) {
+                if (held[i] == Held::t_fitting) {
+                    const std::vector<term_id_t> fitting = window_invariant(params[i], Held::t_fitting);
+                    kept.insert(kept.end(), fitting.begin(), fitting.end());
+                }
+            }
 
-                for (size_t i = 1; i < loop.invariants.size(); i++) {
-                    kept = _store->op(Op::t_and, Sort::boolean(), { kept, loop.invariants[i] });
+            if (!kept.empty() && !(loop.breaks && loop.broke_changed)) {
+                term_id_t all = kept.front();
+
+                for (size_t i = 1; i < kept.size(); i++) {
+                    all = _store->op(Op::t_and, Sort::boolean(), { all, kept[i] });
                 }
 
-                claim = _store->op(Op::t_and, Sort::boolean(), { claim, _store->substitute(kept, at_end) });
+                claim = _store->op(Op::t_and, Sort::boolean(), { claim, _store->substitute(all, at_end) });
+            }
+
+            // a field of a carried struct no round changes is the one the loop started with wherever it ends:
+            // a reader whose input stays put says so past the loop
+            if (!(loop.breaks && loop.broke_changed)) {
+                for (size_t i = loop.reads.size(); i < params.size(); i++) {
+                    const Sort sort = _store->at(params[i]).sort;
+
+                    if (held[i] == Held::t_as_handed || !sort.is_data() || _store->datatype(sort.datatype).constructors.size() != 1) {
+                        continue;
+                    }
+
+                    const size_t fields = _store->datatype(sort.datatype).constructors.front().fields.size();
+
+                    for (size_t f = 0; f < fields; f++) {
+                        const term_id_t before = _store->proj(params[i], 0, static_cast<uint32_t>(f));
+                        const bool unchanged = std::all_of(rounds.begin(), rounds.end(), [&](const std::vector<term_id_t> &args) {
+                            if (i >= args.size()) {
+                                return false;
+                            }
+
+                            const Proof::Term &next = _store->at(args[i]);
+                            return args[i] == params[i] || _store->proj(args[i], 0, static_cast<uint32_t>(f)) == before
+                                || (next.kind == Proof::TermKind::t_ctor && next.args.size() == fields && next.args[f] == before);
+                        });
+
+                        if (unchanged) {
+                            const term_id_t after = _store->proj(_store->substitute(params[i], at_end), 0, static_cast<uint32_t>(f));
+                            claim = _store->op(Op::t_and, Sort::boolean(), { claim, _store->eq(after, before) });
+                        }
+                    }
+                }
             }
 
             claim = _store->op(Op::t_and, Sort::boolean(), { claim, post });
             const std::vector<term_id_t> measures = loop.measures.empty() ? measure_candidates(test) : loop.measures;
 
-            // a slice or a cursor it is handed is one the program built, as a law's parameter is. a sequence a
-            // round may lengthen may grow past `fits`, which an invariant bounding it shows instead
             std::vector<term_id_t> premises;
-            const std::vector<std::vector<term_id_t>> &rounds = _frames.back().self_calls;
 
             for (size_t i = 0; i < params.size(); i++) {
-                const bool grown = std::any_of(rounds.begin(), rounds.end(), [&](const std::vector<term_id_t> &args) {
-                    return i >= args.size() || !keeps_length(args[i], params[i]);
-                });
-
-                for (const term_id_t holds : window_invariant(params[i], grown)) {
+                for (const term_id_t holds : window_invariant(params[i], held[i])) {
                     premises.push_back(holds);
                 }
             }
@@ -702,31 +707,130 @@ AST::LawTranslator::Loop &AST::LawTranslator::loop_function(
                 loop.round->premises = premises;
             }
 
+            // several invariants are proven one at a time, each kept by a round from those before it
+            std::vector<LoopStage> stages;
+
+            if (loop.invariants.size() > 1) {
+                const size_t windows = premises.size() - loop.invariants.size();
+
+                for (size_t k = 0; k < loop.invariants.size(); k++) {
+                    const std::optional<term_id_t> kept_here = kept_by_round(round_body, loop, loop.invariants[k]);
+
+                    if (!kept_here.has_value()) {
+                        stages.clear();
+                        break;
+                    }
+
+                    std::vector<term_id_t> given(premises.begin(), premises.begin() + static_cast<std::ptrdiff_t>(windows + k + 1));
+                    stages.push_back(LoopStage { std::move(given), *kept_here });
+                }
+            }
+
             loop.lemma = _loop_lemmas.size();
-            _loop_lemmas.push_back(LoopLemma { loop.function, std::move(premises), claim, measures, {} });
+            _loop_lemmas.push_back(LoopLemma {
+                loop.function, std::move(premises), claim, measures, {}, std::move(stages), loop.stated, decl->func_name()
+            });
         }
     }
     catch (...) {
         _path = std::move(_frames.back().saved_path);
         _sink = _frames.back().saved_sink;
+        _reading = std::move(_frames.back().saved_reading);
+        _established = std::move(_frames.back().saved_established);
         _frames.pop_back();
-        _conditions.erase(&statement);
-        _loops.erase(&statement);
         throw;
     }
 
     _path = std::move(_frames.back().saved_path);
     _sink = _frames.back().saved_sink;
-
-    // a cycle through the loop is a cycle of the function around it
-    if (_frames.back().in_cycle && _frames.size() > 1) {
-        std::vector<const FunctionDeclNode *> &outer = _frames[_frames.size() - 2].cycle_read;
-        outer.insert(outer.end(), _frames.back().cycle_read.begin(), _frames.back().cycle_read.end());
-    }
-
+    _reading = std::move(_frames.back().saved_reading);
+    _established = std::move(_frames.back().saved_established);
     _frames.pop_back();
+    beginning.finish();
 
     return loop;
+}
+
+std::optional<Proof::term_id_t> AST::LawTranslator::kept_by_round(
+    Proof::term_id_t round,
+    const AST::LawTranslator::Loop &loop,
+    Proof::term_id_t holds
+)
+{
+    const std::vector<term_id_t> &params = loop.params;
+    std::unordered_map<term_id_t, term_id_t> done;
+    bool kept = true;
+
+    const auto stops = [&](term_id_t term) {
+        const Proof::Term &node = _store->at(term);
+
+        return node.kind == Proof::TermKind::t_app && std::any_of(_unreachable.begin(), _unreachable.end(), [&](const auto &known) {
+            return known.second == node.value;
+        });
+    };
+
+    const std::function<term_id_t(term_id_t)> walk = [&](term_id_t tail) -> term_id_t {
+        if (const auto known = done.find(tail); known != done.end()) {
+            return known->second;
+        }
+
+        const Proof::Term node = _store->at(tail);
+        term_id_t out = _store->true_term();
+
+        switch (node.kind) {
+            case Proof::TermKind::t_ite: {
+                // an invariant's own check: the ones up to this stage are its premises, and the ones after
+                // it are not assumed, so the stage never leans on what is proven later
+                const bool checks = std::find(loop.invariants.begin(), loop.invariants.end(), node.args[0]) != loop.invariants.end();
+
+                out = checks && stops(node.args[2])
+                    ? walk(node.args[1])
+                    : _store->ite(node.args[0], walk(node.args[1]), walk(node.args[2]));
+                break;
+            }
+            case Proof::TermKind::t_match: {
+                std::vector<term_id_t> arms;
+
+                for (size_t i = 1; i < node.args.size(); i++) {
+                    arms.push_back(walk(node.args[i]));
+                }
+
+                out = _store->match(node.args[0], std::move(arms), Sort::boolean());
+                break;
+            }
+            case Proof::TermKind::t_app: {
+                const auto function = static_cast<Proof::function_id_t>(node.value);
+
+                if (function == loop.function) {
+                    Proof::Substitution next;
+
+                    for (size_t i = 0; i < params.size() && i < node.args.size(); i++) {
+                        next.emplace(params[i], node.args[i]);
+                    }
+
+                    out = _store->substitute(holds, next);
+                }
+                else if (!stops(tail)) {
+                    kept = false;
+                }
+
+                break;
+            }
+            case Proof::TermKind::t_ctor:
+                kept = kept && node.sort.is_data() && node.sort.datatype == loop.exit;
+                break;
+            default:
+                kept = false;
+                break;
+        }
+
+        done.emplace(tail, out);
+        return out;
+    };
+
+    const term_id_t claim = walk(round);
+
+    return kept ? std::optional(claim) : std::nullopt;
 }
 
 Proof::term_id_t AST::LawTranslator::leave(const AST::Node &control, AST::LawTranslator::Bindings &env)
@@ -761,6 +865,31 @@ Proof::term_id_t AST::LawTranslator::leave(const AST::Node &control, AST::LawTra
     return exit_of(*loop, Loop::k_broke, fields, Proof::k_no_term);
 }
 
+Proof::term_id_t AST::LawTranslator::without_constant_addend(Proof::term_id_t term) const
+{
+    const Proof::Term node = _store->at(term);
+
+    if (node.kind != Proof::TermKind::t_op || node.args.size() != 2) {
+        return term;
+    }
+
+    const auto op = static_cast<Op>(node.value);
+
+    if (op != Op::t_add && op != Op::t_sub) {
+        return term;
+    }
+
+    if (_store->at(node.args[1]).kind == Proof::TermKind::t_int) {
+        return node.args[0];
+    }
+
+    if (op == Op::t_add && _store->at(node.args[0]).kind == Proof::TermKind::t_int) {
+        return node.args[1];
+    }
+
+    return term;
+}
+
 std::vector<Proof::term_id_t> AST::LawTranslator::measure_candidates(Proof::term_id_t test)
 {
     std::vector<term_id_t> found;
@@ -774,6 +903,14 @@ std::vector<Proof::term_id_t> AST::LawTranslator::measure_candidates(Proof::term
 
             if (op == Op::t_lt || op == Op::t_le || op == Op::t_eq) {
                 const Sort sort = _store->at(node.args[0]).sort;
+                const term_id_t lhs = without_constant_addend(node.args[0]);
+                const term_id_t rhs = without_constant_addend(node.args[1]);
+
+                // `$at + 64 <= $n` shrinks `$n - $at`, which stays in range where the sides are compared
+                if (lhs != node.args[0] || rhs != node.args[1]) {
+                    found.push_back(_store->op(Op::t_sub, sort, { rhs, lhs }));
+                }
+
                 found.push_back(_store->op(Op::t_sub, sort, { node.args[1], node.args[0] }));
                 found.push_back(_store->op(Op::t_sub, sort, { node.args[0], node.args[1] }));
             }
@@ -848,8 +985,9 @@ std::vector<Proof::term_id_t> AST::LawTranslator::entry_facts_at(const Loop &loo
     return facts;
 }
 
-// a term with a value wherever its variables, all among `vars`, have one: no division or shift, no
-// call but a sequence's count, no field but of a record with one constructor
+// a term with a value wherever its variables, all among `vars`, have one: a division only by a literal
+// that is not 0 (nor -1 on a signed sort), a shift only by a literal below the width, no call but a
+// sequence's count, no field but of a record with one constructor
 bool AST::LawTranslator::total_over(Proof::term_id_t term, const std::set<Proof::term_id_t> &vars) const
 {
     const Proof::Term &node = _store->at(term);
@@ -864,7 +1002,20 @@ bool AST::LawTranslator::total_over(Proof::term_id_t term, const std::set<Proof:
             const auto op = static_cast<Op>(node.value);
 
             if (op == Op::t_div || op == Op::t_rem || op == Op::t_shl || op == Op::t_shr) {
-                return false;
+                const Proof::Term &by = _store->at(node.args[1]);
+                const Proof::Sort &sort = by.sort;
+
+                if (by.kind != Proof::TermKind::t_int || !sort.is_int()) {
+                    return false;
+                }
+
+                const uint64_t mask = sort.bits >= 64 ? ~uint64_t(0) : (uint64_t(1) << sort.bits) - 1;
+                const uint64_t value = by.value & mask;
+                const bool shift = op == Op::t_shl || op == Op::t_shr;
+
+                if (shift ? value >= sort.bits : value == 0 || (sort.is_signed && value == mask)) {
+                    return false;
+                }
             }
 
             break;

@@ -1,0 +1,47 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_types_that_end_and_alias.eco::ended::five
+unprovable  main/generic_law_types_that_end_and_alias.eco::twice::five
+unprovable  main/generic_law_types_that_end_and_alias.eco::kept::first
+unprovable  main/generic_law_types_that_end_and_alias.eco::held::first
+proven  main/generic_law_types_that_end_and_alias.eco::looked::five
+1 law proven, 4 not proven
+[error] generic_law_types_that_end_and_alias.eco:22:5
+
+  The law 'ended::five' is about every type its parameters stand for, and it cannot be read that way: 'Gone' is outside its range: a law cannot read it as a value, it being the type 'Gone', whose destructor runs code a value does not show, and 'ended' copies one or ends one there, which may run code of its own.
+
+  21 | function ended<T>(T $x) : int32 { return 5; }
+  22 | law ended::five<T>(T $x) => ended<T>($x) == 5;
+     :     ^^^^^
+  23 | 
+
+[error] generic_law_types_that_end_and_alias.eco:26:5
+
+  The law 'twice::five' is about every type its parameters stand for, and it cannot be read that way: 'Odd' is outside its range: a law cannot read it as a value, it being the type 'Odd', whose copy constructor runs code a value does not show, and 'twice' copies one or ends one there, which may run code of its own.
+
+  25 | function twice<T>(const T& $x) : int32 { Two<T> $t = Two<T>($x, $x); return 5; }
+  26 | law twice::five<T>(T $x) => twice<T>($x) == 5;
+     :     ^^^^^
+  27 | 
+
+[error] generic_law_types_that_end_and_alias.eco:30:5
+
+  The law 'kept::first' is about every type its parameters stand for, and it cannot be read that way: 'int32&' is outside its range: a law cannot read it as a value, it being an address, which a generic body reads through, and 'kept' holds one.
+
+  29 | function kept<T>(T $x, T $y) : T { Two<T> $p = Two<T>($x, $y); $p->a = $y; $p->b = $y; return $x; }
+  30 | law kept::first<T>(T $x, T $y) => kept<T>($x, $y) === $x;
+     :     ^^^^
+  31 | 
+
+[error] generic_law_types_that_end_and_alias.eco:34:5
+
+  The law 'held::first' is about every type its parameters stand for, and it cannot be read that way: 'int32?' is outside its range: it may be absent already, and an optional of it is the same type.
+
+  33 | function held<T>(T $x, T $y) : T { T? $z = $x; return $z ?? $y; }
+  34 | law held::first<T>(T $x, T $y) => held<T>($x, $y) === $x;
+     :     ^^^^
+  35 | 
+
+4 errors, nothing was compiled.

@@ -515,9 +515,11 @@ private function partition_cyclic_le<T, L>(ptr<T> $data, usize $n, usize $pivot_
  * Swap-based Lomuto. Pivot parked at the end, then each smaller element swapped
  * onto the write cursor. `$i` runs to `$n - 1` and no further, so a broken `$less`
  * still finishes: the result is an unspecified permutation, never a walk off the end.
+ *
+ * For an element that is only its bytes, so the pivot is a copy the loop can keep in a register.
  */
 #[inline]
-private function partition_swap_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
+private function partition_bytes_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
 {
     usize $last = $n - 1;
     swap_at<T>($data, $pivot_pos, $last);
@@ -541,8 +543,33 @@ private function partition_swap_by<T, L>(ptr<T> $data, usize $n, usize $pivot_po
     }
 }
 
+// the pivot compared where it lies: a copy of it would be an owner's, and may not exist
 #[inline]
-private function partition_swap_le_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
+private function partition_swap_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
+{
+    usize $last = $n - 1;
+    swap_at<T>($data, $pivot_pos, $last);
+
+    unsafe {
+        usize $store = 0;
+        usize $i = 0;
+
+        while ($i < $last) {
+            if ($less->less($data:$[$i], $data:$[$last])) {
+                swap_at<T>($data, $store, $i);
+                $store = $store + 1;
+            }
+
+            $i = $i + 1;
+        }
+
+        swap_at<T>($data, $store, $last);
+        return $store;
+    }
+}
+
+#[inline]
+private function partition_bytes_le_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
 {
     usize $last = $n - 1;
     swap_at<T>($data, $pivot_pos, $last);
@@ -566,6 +593,31 @@ private function partition_swap_le_by<T, L>(ptr<T> $data, usize $n, usize $pivot
     }
 }
 
+// as above, for `<=`
+#[inline]
+private function partition_swap_le_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
+{
+    usize $last = $n - 1;
+    swap_at<T>($data, $pivot_pos, $last);
+
+    unsafe {
+        usize $store = 0;
+        usize $i = 0;
+
+        while ($i < $last) {
+            if (!$less->less($data:$[$last], $data:$[$i])) {
+                swap_at<T>($data, $store, $i);
+                $store = $store + 1;
+            }
+
+            $i = $i + 1;
+        }
+
+        swap_at<T>($data, $store, $last);
+        return $store;
+    }
+}
+
 #[inline]
 private function partition_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, const L& $less) : usize
 {
@@ -573,7 +625,7 @@ private function partition_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos, co
         return partition_cyclic_lt<T, L>($data, $n, $pivot_pos, $less);
     }
     else {
-        return partition_swap_by<T, L>($data, $n, $pivot_pos, $less);
+        return partition_bytes_by<T, L>($data, $n, $pivot_pos, $less);
     }
 }
 
@@ -584,7 +636,7 @@ private function partition_le_by<T, L>(ptr<T> $data, usize $n, usize $pivot_pos,
         return partition_cyclic_le<T, L>($data, $n, $pivot_pos, $less);
     }
     else {
-        return partition_swap_le_by<T, L>($data, $n, $pivot_pos, $less);
+        return partition_bytes_le_by<T, L>($data, $n, $pivot_pos, $less);
     }
 }
 
@@ -651,6 +703,57 @@ private function quick_by<T, L>(ptr<T> $data, usize $n, T? $ancestor, usize $lim
     }
 }
 
+// `quick_by` for what is more than its bytes: a pivot is compared where it lies, so nothing is copied and a type
+// that cannot be sorts as well. `$ancestor` is the element ahead of this run, which nothing moves any more
+private function quick_in_place<T, L>(ptr<T> $data, usize $n, ptr<const T> $ancestor, usize $limit, const L& $less) : void
+{
+    while ($n > 20) {
+        if ($limit == 0) {
+            heap_by<T, L>($data, 0, $n - 1, $less);
+            return;
+        }
+
+        $limit = $limit - 1;
+
+        unsafe {
+            usize $pivot_pos = choose_pivot_by<T, L>($data, $n, $less);
+
+            if ($ancestor:$ != null && !$less->less($ancestor:$[0], $data:$[$pivot_pos])) {
+                usize $next = partition_swap_le_by<T, L>($data, $n, $pivot_pos, $less) + 1;
+
+                if ($next >= $n) {
+                    return;
+                }
+
+                $data:$ = $data:$ + $next;
+                $n = $n - $next;
+                $ancestor:$ = null;
+                continue;
+            }
+
+            usize $num_lt = partition_swap_by<T, L>($data, $n, $pivot_pos, $less);
+
+            if ($num_lt > 1) {
+                quick_in_place<T, L>($data, $num_lt, $ancestor:$, $limit, $less);
+            }
+
+            usize $right = $num_lt + 1;
+
+            if ($right >= $n) {
+                return;
+            }
+
+            $ancestor:$ = ptr<const T>($data:$ + $num_lt);
+            $data:$ = $data:$ + $right;
+            $n = $n - $right;
+        }
+    }
+
+    if ($n > 1) {
+        insertion_by<T, L>($data, 0, $n - 1, $less);
+    }
+}
+
 /**
  * Reverse `$n` elements. Four-byte integers use a vector reverse; everything else swaps.
  */
@@ -658,7 +761,10 @@ private function reverse_run<T>(ptr<T> $data, usize $n) : void
 {
     const if (mem::is_integer<T>()) {
         if (mem::size<T>() == 4) {
-            reverse_words($data:$ as ptr<int32>, $n);
+            // an integer of four bytes, whose words reversed are its values reversed
+            unsafe {
+                reverse_words($data:$ as ptr<int32>, $n);
+            }
             return;
         }
     }
@@ -731,7 +837,12 @@ internal function unstable<T, L>(ptr<T> $data, usize $n, const L& $less) : void
         $budget = 1;
     }
 
-    quick_by<T, L>($data, $n, null, $budget, $less);
+    const if (mem::is_trivially_copyable<T>()) {
+        quick_by<T, L>($data, $n, null, $budget, $less);
+    }
+    else {
+        quick_in_place<T, L>($data, $n, null, $budget, $less);
+    }
 }
 
 /**

@@ -22,7 +22,7 @@ namespace AST
 
     // `guard` over `contract::unwrappable` / `checkable`. a binding `T?` is decided in the parser;
     // statement-form `T?` only hoists a short-lived subject. unwrap lands on the binding's
-    // `init_expr`, never `bound_value` (that double-frees an owning payload). callees come off
+    // `init_expr`. callees come off
     // UnwrapPlan, never by name. inside the fixpoint: after OperatorRewriter, before ForeachLowering
     class GuardLowering : private FixpointLowering
     {

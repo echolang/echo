@@ -1,0 +1,8 @@
+flags: --track-allocations
+
+--- OUT --->
+6 e
+9 e
+badge one, long enough for the heap e
+a label, long enough for the heap e
+0

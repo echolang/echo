@@ -30,6 +30,8 @@
 #include "Parser/SymbolParser.h"
 #include "Parser/AttributeParser.h"
 #include "Parser/VisibilityParser.h"
+#include "Parser/LawDeclParser.h"
+#include "Parser/OperatorDeclParser.h"
 #include "Token.h"
 
 #include <fmt/core.h>
@@ -203,12 +205,17 @@ bool Parser::parse_parameter_list(
 
     const bool kept = options.kept.value_or(payload.pass != Pass::t_declarations);
     AST::DeclarationPublishScope defaults_publish(
-        payload.context, payload.context.publish_declarations && kept);
+        payload.context,
+        payload.context.publish_declarations && kept
+    );
 
     while (!cursor.is_type(options.closing)) {
         if (cursor.is_done()) {
             payload.collector.collect_issue<AST::Issue::UnexpectedToken>(
-                payload.context.code_ref(report_at), options.closing, Token::Type::t_unknown);
+                payload.context.code_ref(report_at),
+                options.closing,
+                Token::Type::t_unknown
+            );
             cursor.try_skip_to_next_statement();
             return false;
         }
@@ -218,7 +225,9 @@ bool Parser::parse_parameter_list(
         // body. consumed even when promotion is refused, so the two passes stay on the
         // same tokens
         const VisibilityPrefix promotion = parse_visibility_prefix(
-            payload, VisibilityPosition::t_member);
+            payload,
+            VisibilityPosition::t_member
+        );
 
         if (promotion.was_written() && !allow_property_promotion) {
             payload.collector.collect_issue<AST::Issue::PromotedParameterNotOnConstructor>(
@@ -226,7 +235,9 @@ bool Parser::parse_parameter_list(
                 fmt::format(
                     "'{}' on a parameter declares a property, so it can only sit on a constructor "
                     "parameter.",
-                    promotion.token->value()));
+                    promotion.token->value()
+                )
+            );
         }
 
         // `mv Buffer $items` - this parameter takes ownership of its argument. read here rather than
@@ -274,9 +285,12 @@ bool Parser::parse_parameter_list(
                     fmt::format(
                         "The parameter '{}' needs a type - write it before the name, as in 'int32 {}'.",
                         param->name_full(),
-                        param->name_full()));
+                        param->name_full()
+                    )
+                );
                 param->set_type_node(&payload.context.emplace_node<AST::TypeNode>(
-                    AST::ValueType::make_unknown()));
+                    AST::ValueType::make_unknown()
+                ));
             }
 
             param->takes_ownership = takes_ownership;
@@ -296,7 +310,9 @@ bool Parser::parse_parameter_list(
                 auto &const_node = payload.context.emplace_node<AST::TypeNode>(
                     AST::ValueType::make_pointer(
                         AST::ValueType::make_const(written.pointee()),
-                        written.is_nullable()));
+                        written.is_nullable()
+                    )
+                );
                 if (from->type_token.has_value()) {
                     const_node.type_token.emplace(from->type_token.value());
                 }
@@ -314,7 +330,8 @@ bool Parser::parse_parameter_list(
                     payload.collector.collect_issue<AST::Issue::PromotedParameterCannotBeStatic>(
                         payload.context.code_ref(param->static_token.value()),
                         "'static' on a promoted parameter would declare storage the type owns, not "
-                        "a field. Drop 'static', or declare the static property in the type body.");
+                        "a field. Drop 'static', or declare the static property in the type body."
+                    );
                 }
                 else if (access_effect != AST::AccessEffect::t_none) {
                     payload.collector.collect_issue<AST::Issue::PromotedParameterCannotCarryAccess>(
@@ -323,7 +340,9 @@ bool Parser::parse_parameter_list(
                             "'{}' on a promoted parameter is a call-site access, not something a "
                             "field can store. Drop the access word, or drop the visibility so this "
                             "stays a parameter.",
-                            AST::access_effect_spelling(access_effect)));
+                            AST::access_effect_spelling(access_effect)
+                        )
+                    );
                 }
                 else {
                     param->visibility = promotion.value;
@@ -339,7 +358,9 @@ bool Parser::parse_parameter_list(
                             fmt::format(
                                 "The label '{}' is already used on parameter '{}'.",
                                 label->value(),
-                                earlier->name_full()));
+                                earlier->name_full()
+                            )
+                        );
                         break;
                     }
                 }
@@ -359,6 +380,33 @@ bool Parser::parse_parameter_list(
     return true;
 }
 
+size_t Parser::function_modifier_length(const Parser::Cursor &cursor)
+{
+    size_t offset = cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "law" ? 1 : 0;
+
+    while (cursor.peek_is_type(offset, Token::Type::t_static)
+        || cursor.peek_is_type(offset, Token::Type::t_const)
+        || cursor.peek_is_type(offset, Token::Type::t_unsafe)) {
+        offset++;
+    }
+
+    return offset;
+}
+
+bool Parser::starts_constructor(const Parser::Cursor &cursor)
+{
+    return cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "constructor";
+}
+
+bool Parser::starts_init(const Parser::Cursor &cursor)
+{
+    return cursor.is_type(Token::Type::t_identifier)
+        && cursor.current().value() == "init"
+        && (cursor.peek_is_type(1, Token::Type::t_open_brace)
+            || cursor.peek_is_type(1, Token::Type::t_open_paren)
+            || cursor.peek_is_type(1, Token::Type::t_colon));
+}
+
 bool Parser::starts_funcdecl(Parser::Cursor &cursor)
 {
     // the member modifier prefix, one keyword of each kind. it is *optional* here rather than a
@@ -371,12 +419,7 @@ bool Parser::starts_funcdecl(Parser::Cursor &cursor)
     // though `const static` is refused there, and deliberately: a predicate that did not recognise it
     // would send the declaration to the *property* scanner, and the refusal a reader gets would be
     // about a type name rather than about the two modifiers they wrote
-    size_t offset = 0;
-
-    while (cursor.peek_is_type(offset, Token::Type::t_static)
-        || cursor.peek_is_type(offset, Token::Type::t_const)) {
-        offset++;
-    }
+    const size_t offset = function_modifier_length(cursor);
 
     if (!cursor.peek_is_type(offset, Token::Type::t_function)) {
         return false;
@@ -613,6 +656,11 @@ static void inherit_enclosing_type_params(Parser::Payload &payload, AST::Functio
         decl.inherited_type_param_count = decl.type_parameters.size();
         decl.enclosing_function = enclosing;
     }
+    else if (AST::TypeDeclNode *owner = payload.context.self_struct_ptr) {
+        // where a property of a generic type starts: a template too, cloned with each instance's value
+        decl.type_parameters = owner->type_parameters();
+        decl.inherited_type_param_count = decl.type_parameters.size();
+    }
 }
 
 static AST::FunctionDeclNode *make_closure_decl(Parser::Payload &payload, const TokenReference &site)
@@ -620,7 +668,8 @@ static AST::FunctionDeclNode *make_closure_decl(Parser::Payload &payload, const 
     auto name_token = payload.context.make_virtual_token(
         fmt::format("closure${}", payload.context.site_discriminator(site)),
         Token::Type::t_identifier,
-        site);
+        site
+    );
 
     auto *decl = payload.context.emplace_nodep<AST::FunctionDeclNode>(name_token, site);
     decl->is_closure = true;
@@ -684,7 +733,8 @@ AST::ClosureExprNode *Parser::parse_closure_literal(Parser::Payload &payload)
     AST::ComplexType *environment = payload.collector.type_registry.create_anonymous_type(
         closure_decl->func_name() + ".env",
         AST::ComplexTypeKind::t_class,
-        payload.context.current_namespace);
+        payload.context.current_namespace
+    );
 
     // `args[0]`, ahead of everything the user wrote - which is where capture_variable reads it back from
     std::vector<AST::VarDeclNode *> rebuilt;
@@ -699,7 +749,12 @@ AST::ClosureExprNode *Parser::parse_closure_literal(Parser::Payload &payload)
 
     // a closure's list is kept or discarded with the parse that holds the closure
     if (!parse_parameter_list(
-            payload, rebuilt, closure_scope, function_token, ParameterListOptions { .kept = true })) {
+        payload,
+        rebuilt,
+        closure_scope,
+        function_token,
+        ParameterListOptions { .kept = true }
+    )) {
         closure_decl->replace_args(std::move(rebuilt));
         return nullptr;
     }
@@ -722,7 +777,8 @@ AST::ClosureExprNode *Parser::parse_closure_literal(Parser::Payload &payload)
     if (cursor.is_type(Token::Type::t_double_arrow)) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(cursor.current()),
-            "a shorthand closure is written '(params) => expr' without 'function' - drop the keyword");
+            "a shorthand closure is written '(params) => expr' without 'function' - drop the keyword"
+        );
         cursor.skip();
         skip_default_expression(cursor);
         return nullptr;
@@ -760,13 +816,19 @@ AST::ClosureExprNode *Parser::parse_arrow_closure(Parser::Payload &payload, AST:
     AST::ComplexType *environment = payload.collector.type_registry.create_anonymous_type(
         closure_decl->func_name() + ".env",
         AST::ComplexTypeKind::t_class,
-        payload.context.current_namespace);
+        payload.context.current_namespace
+    );
 
     std::vector<AST::VarDeclNode *> rebuilt;
     push_environment_param(payload, rebuilt, closure_scope, environment, site_token);
 
     if (!parse_parameter_list(
-            payload, rebuilt, closure_scope, site_token, ParameterListOptions { .kept = true })) {
+        payload,
+        rebuilt,
+        closure_scope,
+        site_token,
+        ParameterListOptions { .kept = true }
+    )) {
         closure_decl->replace_args(std::move(rebuilt));
         return nullptr;
     }
@@ -802,7 +864,8 @@ AST::ClosureExprNode *Parser::parse_arrow_closure(Parser::Payload &payload, AST:
     // let apply_generic bind T = void
     if (closure_decl->return_type == nullptr) {
         closure_decl->return_type = &payload.context.emplace_node<AST::TypeNode>(
-            AST::ValueType::make_unknown());
+            AST::ValueType::make_unknown()
+        );
     }
 
     if (!parse_function_body(payload, *closure_decl, closure_scope, &closure_expr, arrow_token)) {
@@ -841,7 +904,9 @@ void Parser::check_attribute_site(
 
     if (refusal.has_value()) {
         payload.collector.collect_issue<AST::Issue::MisplacedAttribute>(
-            payload.context.code_ref(attribute.attribute_tokens), *refusal);
+            payload.context.code_ref(attribute.attribute_tokens),
+            *refusal
+        );
     }
 }
 
@@ -875,7 +940,8 @@ static void plant_caller_param(
     if (decl.is_closure) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(at),
-            "'#[caller]' cannot mark a closure - bind `std::src::caller()` to a local first.");
+            "'#[caller]' cannot mark a closure - bind `std::src::caller()` to a local first."
+        );
         decl.tracks_caller = false;
         return;
     }
@@ -883,7 +949,8 @@ static void plant_caller_param(
     if (decl.has_unspellable_name() || decl.is_destructor() || decl.has_synthesized_body()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(at),
-            "'#[caller]' cannot mark this declaration.");
+            "'#[caller]' cannot mark this declaration."
+        );
         decl.tracks_caller = false;
         return;
     }
@@ -893,7 +960,9 @@ static void plant_caller_param(
             payload.context.code_ref(at),
             fmt::format(
                 "'#[caller]' needs {}.",
-                payload.collector.core_types.spelling(AST::CoreTypeKind::t_source_location)));
+                payload.collector.core_types.spelling(AST::CoreTypeKind::t_source_location)
+            )
+        );
         decl.tracks_caller = false;
         return;
     }
@@ -906,7 +975,8 @@ static void plant_caller_param(
 
     const AST::ValueType loc = payload.collector.core_types.type(AST::CoreTypeKind::t_source_location);
     auto &type_node = payload.context.emplace_node<AST::TypeNode>(
-        AST::ValueType::make_pointer(AST::ValueType::make_const(loc), false));
+        AST::ValueType::make_pointer(AST::ValueType::make_const(loc), false)
+    );
 
     auto token = payload.context.make_virtual_token("$__caller", Token::Type::t_varname, at);
     auto *vardecl = payload.context.emplace_nodep<AST::VarDeclNode>(token, &type_node);
@@ -931,6 +1001,7 @@ void Parser::publish_declaration_markers(
     // it ever looks at this flag, so the combination costs nothing and refusing it would break that file
     funcdecl->is_inline = funcdecl->attributes.get_first("inline") != nullptr;
     funcdecl->is_cold = funcdecl->attributes.get_first(std::string(AST::compiler_attribute::cold)) != nullptr;
+    funcdecl->is_marked_element = funcdecl->attributes.get_first(std::string(AST::compiler_attribute::element)) != nullptr;
     funcdecl->tracks_caller = funcdecl->attributes.get_first("caller") != nullptr;
 
     if (funcdecl->tracks_caller) {
@@ -945,7 +1016,8 @@ void Parser::publish_declaration_markers(
                 payload, export_attr, "export",
                 [](AST::AttributeReader &reader, const AST::AttributeValue &written) {
                     return reader.string(written);
-                });
+                }
+            );
         }
         else {
             funcdecl->export_name = nametoken.value();
@@ -978,14 +1050,17 @@ void Parser::publish_declaration_markers(
 
                     reader.refuse(
                         written.span,
-                        "the 'deprecated' attribute wants a name or a string here.");
+                        "the 'deprecated' attribute wants a name or a string here."
+                    );
                     return std::optional<std::string>();
-                });
+                }
+            );
 
             if (replacement.has_value() && replacement->empty()) {
                 payload.collector.collect_issue<AST::Issue::InvalidAttributeValue>(
                     payload.context.code_ref(deprecated_attr->attribute_tokens),
-                    "the 'deprecated' attribute wants a replacement spelling.");
+                    "the 'deprecated' attribute wants a replacement spelling."
+                );
             }
             else if (replacement.has_value()) {
                 funcdecl->deprecated_replacement = std::move(*replacement);
@@ -1021,7 +1096,9 @@ void Parser::publish_implicit_conversion(
 
     const auto report = [&](const std::string &message) {
         payload.collector.collect_issue<AST::Issue::InvalidImplicitConversion>(
-            payload.context.code_ref(implicit_attr->attribute_tokens), message);
+            payload.context.code_ref(implicit_attr->attribute_tokens),
+            message
+        );
     };
 
     // a free function converts nothing: which type the conversion is *from* is the type it is
@@ -1030,7 +1107,8 @@ void Parser::publish_implicit_conversion(
         report(fmt::format(
             "Only a method can declare an implicit conversion - '{}' is a free function, and a "
             "conversion converts the type it is declared on.",
-            nametoken.value()));
+            nametoken.value()
+        ));
         return;
     }
 
@@ -1042,7 +1120,16 @@ void Parser::publish_implicit_conversion(
         && funcdecl->member_kind != AST::MemberKind::t_static_method) {
         report(fmt::format(
             "Only a method can declare an implicit conversion - a {} cannot be one.",
-            funcdecl->is_constructor() ? "constructor" : "destructor"));
+            funcdecl->is_constructor() ? "constructor" : "destructor"
+        ));
+        return;
+    }
+
+    if (funcdecl->is_unsafe) {
+        report(fmt::format(
+            "'{}' is an 'unsafe function', and a conversion the compiler writes has no 'unsafe' block to stand in.",
+            nametoken.value()
+        ));
         return;
     }
 
@@ -1062,12 +1149,14 @@ void Parser::publish_implicit_conversion(
             report(fmt::format(
                 "'{}' is generic, and an implicit conversion on a generic type is not supported yet - "
                 "the target type would have to be substituted per instantiation.",
-                owner_struct->type_name()));
+                owner_struct->type_name()
+            ));
         } else {
             report(fmt::format(
                 "'{}' is generic, and an implicit conversion that still names a type parameter is not "
                 "supported yet - the other type would have to be substituted per use.",
-                nametoken.value()));
+                nametoken.value()
+            ));
         }
         return;
     }
@@ -1079,7 +1168,8 @@ void Parser::publish_implicit_conversion(
     if (!target.has_complex_type()) {
         report(fmt::format(
             "An implicit conversion must return a declared type - '{}' is not one.",
-            target.get_type_desciption()));
+            target.get_type_desciption()
+        ));
         return;
     }
 
@@ -1091,7 +1181,8 @@ void Parser::publish_implicit_conversion(
         report(fmt::format(
             "An implicit conversion cannot return the interface '{}' - declare the conformance on the "
             "type instead, and a value of it widens on its own.",
-            target.get_type_desciption()));
+            target.get_type_desciption()
+        ));
         return;
     }
 
@@ -1111,14 +1202,16 @@ void Parser::publish_implicit_conversion(
         if (funcdecl->args.size() != 1) {
             report(fmt::format(
                 "An inbound conversion takes one parameter - the source. '{}::{}' declares {}.",
-                owner_struct->type_name(), nametoken.value(), funcdecl->args.size()));
+                owner_struct->type_name(), nametoken.value(), funcdecl->args.size()
+            ));
             return;
         }
 
         if (!(target == owner_struct->value_type())) {
             report(fmt::format(
                 "An inbound conversion must return '{}' - the type it is declared on.",
-                owner_struct->type_name()));
+                owner_struct->type_name()
+            ));
             return;
         }
 
@@ -1130,7 +1223,8 @@ void Parser::publish_implicit_conversion(
             report(fmt::format(
                 "'{}' is generic, and an implicit conversion that still names a type parameter is not "
                 "supported yet - the other type would have to be substituted per use.",
-                nametoken.value()));
+                nametoken.value()
+            ));
             return;
         }
 
@@ -1140,7 +1234,8 @@ void Parser::publish_implicit_conversion(
         if (AST::parameter_auto_borrows(source)) {
             report(fmt::format(
                 "An inbound conversion takes the source by value - '{}::{}' takes '{}'.",
-                owner_struct->type_name(), nametoken.value(), source.get_type_desciption()));
+                owner_struct->type_name(), nametoken.value(), source.get_type_desciption()
+            ));
             return;
         }
 
@@ -1153,7 +1248,8 @@ void Parser::publish_implicit_conversion(
                 payload.context.code_ref(implicit_attr->attribute_tokens),
                 owner_struct->value_type().get_type_desciption(),
                 source.get_type_desciption(),
-                existing->declaration_site_token());
+                existing->declaration_site_token()
+            );
             return;
         }
 
@@ -1168,7 +1264,8 @@ void Parser::publish_implicit_conversion(
         report(fmt::format(
             "An implicit conversion takes no parameters - '{}::{}' declares {}.",
             owner_struct->type_name(), nametoken.value(),
-            funcdecl->args.size() - funcdecl->implicit_arg_count()));
+            funcdecl->args.size() - funcdecl->implicit_arg_count()
+        ));
         return;
     }
 
@@ -1178,7 +1275,8 @@ void Parser::publish_implicit_conversion(
     if (target == owner_struct->value_type()) {
         report(fmt::format(
             "An implicit conversion must return a type other than '{}'.",
-            owner_struct->type_name()));
+            owner_struct->type_name()
+        ));
         return;
     }
 
@@ -1192,7 +1290,8 @@ void Parser::publish_implicit_conversion(
         report(fmt::format(
             "An implicit conversion must return a value that owns nothing - '{}' has to be "
             "destroyed. Write the call out instead.",
-            target.get_type_desciption()));
+            target.get_type_desciption()
+        ));
         return;
     }
 
@@ -1204,7 +1303,8 @@ void Parser::publish_implicit_conversion(
             payload.context.code_ref(implicit_attr->attribute_tokens),
             target.get_type_desciption(),
             owner_struct->value_type().get_type_desciption(),
-            existing->declaration_site_token());
+            existing->declaration_site_token()
+        );
         return;
     }
 
@@ -1217,13 +1317,21 @@ std::optional<Parser::MemberModifiers> Parser::take_funcdecl_keyword(
 )
 {
     auto &cursor = payload.cursor;
-    MemberModifiers modifiers { visibility, std::nullopt, std::nullopt };
+    MemberModifiers modifiers { visibility, std::nullopt, std::nullopt, std::nullopt, std::nullopt };
+
+    if (cursor.is_type(Token::Type::t_identifier) && cursor.current().value() == "law") {
+        modifiers.law_token.emplace(cursor.current());
+        cursor.skip();
+    }
 
     // both orders, because starts_funcdecl accepts both - a refusal about the pair is worth more than
     // one about whichever of them happened to be second
-    while (cursor.is_type({ Token::Type::t_const, Token::Type::t_static })) {
+    while (cursor.is_type({ Token::Type::t_const, Token::Type::t_static, Token::Type::t_unsafe })) {
         if (cursor.is_type(Token::Type::t_static)) {
             modifiers.static_token.emplace(cursor.current());
+        }
+        else if (cursor.is_type(Token::Type::t_unsafe)) {
+            modifiers.unsafe_token.emplace(cursor.current());
         }
         else {
             modifiers.const_token.emplace(cursor.current());
@@ -1256,6 +1364,87 @@ AST::FunctionDeclNode *Parser::parse_funcdecl(
     }
 
     return parse_funcdecl_at_name(payload, kind, *modifiers, block_attributes);
+}
+
+static constexpr const char *k_unsafe_law_function = "no program runs a 'law function'";
+
+void Parser::refuse_misplaced_unsafe(Parser::Payload &payload)
+{
+    auto &cursor = payload.cursor;
+
+    if (!cursor.is_type(Token::Type::t_unsafe) || starts_lawdecl(cursor)) {
+        return;
+    }
+
+    const auto at_unsafe = cursor.snapshot();
+    const TokenReference written = cursor.current();
+    cursor.skip();
+
+    if (cursor.is_done()) {
+        cursor.restore(at_unsafe);
+        return;
+    }
+
+    std::string word = cursor.current().value();
+    const char *reason = nullptr;
+
+    if (starts_operatordecl(cursor)) {
+        reason = "an operator is written without a name to look its promise up by. Write a named function instead";
+    }
+    else if (starts_constructor(cursor)) {
+        reason = "a constructor also runs where the compiler builds the value. Write an 'unsafe static function' instead";
+    }
+    else if (starts_init(cursor)) {
+        reason = "every constructor runs it";
+    }
+    else if (cursor.is_type(Token::Type::t_destructor)) {
+        reason = "the compiler calls it, and nobody could write the block";
+    }
+    else if (cursor.is_type(Token::Type::t_identifier) && word == "law" && starts_funcdecl(cursor)) {
+        word = "law function";
+        reason = k_unsafe_law_function;
+    }
+
+    if (reason == nullptr) {
+        cursor.restore(at_unsafe);
+        return;
+    }
+
+    payload.collector.collect_issue<AST::Issue::MisplacedUnsafe>(payload.context.code_ref(written), word, reason);
+}
+
+// whether the word stays: refused where a call has nobody to write the block around it
+static bool takes_unsafe(
+    Parser::Payload &payload,
+    Parser::FuncDeclKind kind,
+    const Parser::MemberModifiers &modifiers,
+    const TokenReference &nametoken
+)
+{
+    if (!modifiers.unsafe_token.has_value()) {
+        return false;
+    }
+
+    const char *reason = nullptr;
+
+    if (modifiers.law_token.has_value()) {
+        reason = k_unsafe_law_function;
+    }
+    else if (kind == Parser::FuncDeclKind::t_requirement
+        || (payload.context.self_struct_ptr != nullptr
+            && payload.context.self_struct_ptr->complex_type().kind == AST::ComplexTypeKind::t_interface)) {
+        reason = "a call through the interface could not see the word";
+    }
+
+    if (reason != nullptr) {
+        payload.collector.collect_issue<AST::Issue::MisplacedUnsafe>(
+            payload.context.code_ref(modifiers.unsafe_token.value()),
+            nametoken.value(),
+            reason
+        );
+    }
+
+    return reason == nullptr;
 }
 
 AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
@@ -1291,7 +1480,9 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
                 fmt::format(
                     "'{}' is reserved and cannot be a {} name",
                     spelling,
-                    payload.context.self_struct_ptr != nullptr ? "method" : "function"));
+                    payload.context.self_struct_ptr != nullptr ? "method" : "function"
+                )
+            );
             Parser::skip_refused_function(payload);
             return nullptr;
         }
@@ -1361,6 +1552,8 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
     // first already recorded - the same standing every other field reconciled on a declaration site has
     funcdecl->visibility = modifiers.visibility.value;
     funcdecl->declared_in = AST::origin_at(payload.context);
+    funcdecl->is_specification = modifiers.law_token.has_value();
+    funcdecl->is_unsafe = takes_unsafe(payload, kind, modifiers, nametoken);
 
     // a `function` written inside a `{ }` block is a scoped declaration - the lexical namespace above
     // is the block's - and it has no access to the enclosing frame. an enclosing *type parameter* is
@@ -1376,7 +1569,9 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
             fmt::format(
                 "'{}' cannot be declared inside a generic function's body - it has no access to the "
                 "enclosing type parameters. Declare it at file scope instead.",
-                nametoken.value()));
+                nametoken.value()
+            )
+        );
         Parser::skip_refused_function(payload);
         return nullptr;
     }
@@ -1437,7 +1632,9 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
             fmt::format(
                 "'{}' is not a method, so it cannot be declared const - only a receiver is what "
                 "`const` would qualify. Write `const` on the parameters that are read-only instead.",
-                nametoken.value()));
+                nametoken.value()
+            )
+        );
     }
 
     // a method of a generic struct carries the owner's parameters ahead of its own, so that one
@@ -1490,12 +1687,15 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
                     fmt::format(
                         "'{}' cannot be const and consume '$this' - a const method only reads the "
                         "receiver.",
-                        nametoken.value()));
+                        nametoken.value()
+                    )
+                );
             }
 
             if (self_type != nullptr && self_type->type.is_pointer()) {
                 auto &value_type = payload.context.emplace_node<AST::TypeNode>(
-                    AST::ValueType::make_mutable(self_type->type.pointee()));
+                    AST::ValueType::make_mutable(self_type->type.pointee())
+                );
                 rebuilt[0]->set_type_node(&value_type);
             }
 
@@ -1587,16 +1787,27 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
         // table would make `$box->make(1)` resolve - a call whose args[0] the callee never declared
         if (funcdecl->is_static_method()) {
             payload.collector.functions.register_static_function(
-                payload.collector, payload.context.code_ref(nametoken), funcdecl, owner_struct->complex_type());
+                payload.collector,
+                payload.context.code_ref(nametoken),
+                funcdecl,
+                owner_struct->complex_type()
+            );
         }
         else {
             payload.collector.functions.register_member_function(
-                payload.collector, payload.context.code_ref(nametoken), funcdecl, owner_struct->complex_type());
+                payload.collector,
+                payload.context.code_ref(nametoken),
+                funcdecl,
+                owner_struct->complex_type()
+            );
         }
     }
     else {
         payload.collector.functions.register_function(
-            payload.collector, payload.context.code_ref(nametoken), funcdecl);
+            payload.collector,
+            payload.context.code_ref(nametoken),
+            funcdecl
+        );
     }
 
     // ...and then, of an already-registered declaration, the second fact `#[implicit]` states about
@@ -1621,7 +1832,8 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
         if (funcdecl->is_generic()) {
             payload.collector.collect_issue<AST::Issue::ExternGeneric>(
                 payload.context.code_ref(nametoken),
-                "An extern function cannot be generic - a single C symbol has no per-instantiation body");
+                "An extern function cannot be generic - a single C symbol has no per-instantiation body"
+            );
             Parser::skip_refused_function(payload);
             return nullptr;
         }
@@ -1631,7 +1843,8 @@ AST::FunctionDeclNode *Parser::parse_funcdecl_at_name(
         if (!cursor.is_type(Token::Type::t_semicolon)) {
             payload.collector.collect_issue<AST::Issue::ExternHasBody>(
                 payload.context.code_ref(nametoken),
-                "An extern function declaration cannot have a body - it must end with ';'");
+                "An extern function declaration cannot have a body - it must end with ';'"
+            );
             Parser::skip_refused_function(payload);
             return nullptr;
         }

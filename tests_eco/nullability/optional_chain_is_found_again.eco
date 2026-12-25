@@ -1,0 +1,94 @@
+class Hub
+{
+    public array<Row?> $rows;
+    public map<int32, Row?> $by_key;
+    public Row? $row;
+}
+
+struct Pod
+{
+    public int32 $n;
+
+    function add(int32 $by) : int32 { return $this->n * 10 + $by; }
+}
+
+struct Row
+{
+    public array<int32> $cells;
+    public string $text;
+    public Pod? $pod;
+    public array<Pod?> $pods;
+
+    function add(int32 $n) : int32 { $this->cells[] = $n; return $this->cells->count() as int32; }
+    function name(string $with, int32 $n) : string { return "{$this->text} {$with} {$n}"; }
+    const function pick(int32 $at) : Pod? { return $this->pods[$at as usize]; }
+}
+
+function row(int32 $n) : Row
+{
+    return Row([1, 2, 3], "a text on the heap, number {$n}", Pod(4), [Pod(5), Pod(6), null]);
+}
+
+// makes every container the row may lie in move
+function widen(Hub $hub, string $who, int32 $n) : int32
+{
+    echo $who;
+
+    for (int32 $i = 0; $i < 40; $i++) {
+        $hub->rows[] = row($i);
+        $hub->by_key[$i + 100] = row($i);
+
+        if ($hub->rows[0] != null) {
+            $hub->rows[0]?->pods->push(Pod(0));
+        }
+    }
+
+    return $n;
+}
+
+function drop(Hub $hub, string $who) : int32
+{
+    echo $who;
+    $hub->row = null;
+    $hub->rows[0] = null;
+    return 1;
+}
+
+function found(Hub $hub) : void
+{
+    echo $hub->rows[0]?->add(widen($hub, "a", 1)) ?? -1;
+    echo $hub->rows[0]?->cells->count() ?? 0;
+    echo $hub->by_key[7]?->add(widen($hub, "b", 1)) ?? -1;
+    echo $hub->by_key[7]?->cells->count() ?? 0;
+
+    // a chain of more than one, with something that runs behind the first, the second and both
+    echo $hub->rows[0]?->pod?->add(widen($hub, "c", 1)) ?? -1;
+    echo $hub->rows[0]?->pods[widen($hub, "d", 1) as usize]?->add(2) ?? -1;
+    echo $hub->rows[0]?->pods[widen($hub, "e", 1) as usize]?->add(widen($hub, "f", 3)) ?? -1;
+    echo $hub->rows[0]?->pick(widen($hub, "g", 0))?->add(widen($hub, "h", 4)) ?? -1;
+
+    // what is not there runs none of it
+    echo $hub->rows[0]?->pods[2]?->add(widen($hub, "never ", 1)) ?? -1;
+
+    $hub->rows[0]?->cells->push(widen($hub, "i", 9));
+    echo $hub->rows[0]?->cells->count() ?? 0;
+}
+
+// one that is gone once the arguments ran answers as one that never was there, and they are ended
+function gone(Hub $hub) : void
+{
+    echo $hub->row?->name("a word on the heap, {$hub->rows->count()}", drop($hub, "j")) ?? "gone";
+    echo $hub->row == null;
+    echo $hub->rows[0]?->add(widen($hub, "never ", 1)) ?? -1;
+}
+
+function main_test() : void
+{
+    Hub $hub = Hub([row(1)], [7 => row(2)], row(3));
+    found($hub);
+    gone($hub);
+}
+
+$before = mem::live_allocations();
+main_test();
+echo mem::live_allocations() - $before;

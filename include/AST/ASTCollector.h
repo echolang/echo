@@ -15,6 +15,7 @@
 #include "AST/ASTNode.h"
 #include "AST/ASTAttrCollect.h"
 #include "AST/ASTDiagnostic.h"
+#include "AST/ASTStorageAudit.h"
 
 #include "Token.h"
 
@@ -59,6 +60,9 @@ namespace AST
         // interned by AST::attr_plan_for, keyed on attribute name plus the schema type
         AttrPlanTable attr_plans;
 
+        // where the storage audit could not say what an address still names. written by a checked run alone
+        StorageDoubts storage_doubts;
+
         // create a registry for the native scalar cast types
 
         Collector();
@@ -80,7 +84,8 @@ namespace AST
                 &code_ref.token_slice.tokens,
                 code_ref.token_slice.start_index,
                 code_ref.token_slice.end_index,
-                issue->message()).second;
+                issue->message()
+            ).second;
 
             if (!is_first) {
                 return;

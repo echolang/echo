@@ -1,0 +1,33 @@
+// a variable may be lent to its own initializer, and what that writes into it ends when the answer arrives
+struct S { public array<int32> $s; }
+class O { public int32 $n; destructor() { echo "gone {$this->n}"; } }
+
+function mk(S& $p) : S
+{
+    $p->s[] = 7;
+    return S([1]);
+}
+
+function held(O?& $p) : O
+{
+    $p = O(9);
+    return O(10);
+}
+
+function untouched(const S& $p) : S { return S([2, 3]); }
+
+function go() : void
+{
+    for (int32 $i = 0; $i < 3; $i++) {
+        S $x = mk($x);
+        echo $x->s->count();
+    }
+
+    O? $o = held($o);
+    echo "made";
+    S $u = untouched($u);
+    echo $u->s->count();
+}
+
+go();
+echo mem::live_allocations();

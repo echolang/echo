@@ -113,6 +113,10 @@ namespace AST
     // asks where the destination is already known
     bool bind_function_ref_to(ExprNode *expr, const ValueType &destination, Collector &collector, const Reach &reach);
 
+    // binds a unique candidate, or the one its destination picks, once every declaration is known. a unique
+    // one even when it cannot be addressed: TypeChecker reports the refusal against a chosen name
+    void settle_function_ref(FunctionRefExprNode &ref, Collector &collector, const Reach &reach);
+
     // **what `&name` is at this destination.** a C function pointer sitting at a
     // callable destination is the Echo callable of the same signature; otherwise
     // `from`. scoring and inference both ask this, so neither has to know about
@@ -127,7 +131,8 @@ namespace AST
 
         return ValueType::make_callable(
             from.signature().return_type,
-            from.signature().parameter_types);
+            from.signature().parameter_types
+        );
     }
 
     // the function ref this expression is, under implicit casts, or null

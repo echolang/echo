@@ -1,0 +1,187 @@
+// two bytes pushed into a string and read back: proven once a search node grows its kit from its
+// parent's, rather than learning every hypothesis again
+
+// where the scalars stop, and the surrogate halves none of them is
+const uint32 CP_SURR_HIGH_MIN = 55296;
+const uint32 CP_SURR_LOW_MAX = 57343;
+const uint32 CP_BMP = 65536;
+const uint32 CP_MAX = 1114111;
+
+struct Utf8Step
+{
+    uint32 $cp;
+    usize $len;
+    bool $ok;
+}
+
+function decodeAt(const string& $text, usize $from) : Utf8Step
+{
+    usize $n = $text->size();
+
+    if ($from >= $n) {
+        return Utf8Step(0, 0, false);
+    }
+
+    uint8 $lead = $text->byte($from);
+    usize $width = utf8LeadWidth($lead);
+
+    if ($width == 0) {
+        return Utf8Step(0, 1, false);
+    }
+
+    if ($width == 1) {
+        return Utf8Step($lead, 1, true);
+    }
+
+    if ($from + $width > $n) {
+        return Utf8Step(0, 1, false);
+    }
+
+    // at most three continuation bytes, each checked before it is read into the scalar
+    uint8 $b1 = $text->byte($from + 1);
+
+    if (($b1 & 192) != 128) {
+        return Utf8Step(0, 1, false);
+    }
+
+    // widened before any shift: a shift of a byte stays a byte
+    uint32 $head = $lead;
+    uint32 $c1 = $b1 & 63;
+    uint32 $cp = 0;
+    uint32 $min = 0;
+
+    if ($width == 2) {
+        $cp = (($head & 31) << 6) | $c1;
+        $min = 128;
+    }
+    else {
+        uint8 $b2 = $text->byte($from + 2);
+
+        if (($b2 & 192) != 128) {
+            return Utf8Step(0, 1, false);
+        }
+
+        uint32 $c2 = $b2 & 63;
+
+        if ($width == 3) {
+            $cp = (($head & 15) << 12) | ($c1 << 6) | $c2;
+            $min = 2048;
+        }
+        else {
+            uint8 $b3 = $text->byte($from + 3);
+
+            if (($b3 & 192) != 128) {
+                return Utf8Step(0, 1, false);
+            }
+
+            uint32 $c3 = $b3 & 63;
+            $cp = (($head & 7) << 18) | ($c1 << 12) | ($c2 << 6) | $c3;
+            $min = CP_BMP;
+        }
+    }
+
+    if ($cp < $min || $cp > CP_MAX) {
+        return Utf8Step(0, 1, false);
+    }
+
+    if ($cp >= CP_SURR_HIGH_MIN && $cp <= CP_SURR_LOW_MAX) {
+        return Utf8Step(0, 1, false);
+    }
+
+    return Utf8Step($cp, $width, true);
+}
+
+function pushCp(string& $out, uint32 $cp) : void
+{
+    if ($cp < 128) {
+        uint8 $b = $cp;
+        $out->push($b);
+
+        return;
+    }
+
+    if ($cp < 2048) {
+        uint32 $b0 = 192 | ($cp >> 6);
+        uint32 $b1 = 128 | ($cp & 63);
+        uint8 $u0 = $b0;
+        uint8 $u1 = $b1;
+        $out->push($u0);
+        $out->push($u1);
+
+        return;
+    }
+
+    if ($cp < CP_BMP) {
+        uint32 $b0 = 224 | ($cp >> 12);
+        uint32 $b1 = 128 | (($cp >> 6) & 63);
+        uint32 $b2 = 128 | ($cp & 63);
+        uint8 $u0 = $b0;
+        uint8 $u1 = $b1;
+        uint8 $u2 = $b2;
+        $out->push($u0);
+        $out->push($u1);
+        $out->push($u2);
+
+        return;
+    }
+
+    uint32 $b0 = 240 | ($cp >> 18);
+    uint32 $b1 = 128 | (($cp >> 12) & 63);
+    uint32 $b2 = 128 | (($cp >> 6) & 63);
+    uint32 $b3 = 128 | ($cp & 63);
+    uint8 $u0 = $b0;
+    uint8 $u1 = $b1;
+    uint8 $u2 = $b2;
+    uint8 $u3 = $b3;
+    $out->push($u0);
+    $out->push($u1);
+    $out->push($u2);
+    $out->push($u3);
+}
+
+/**
+ * How many bytes this lead promises. Continuation bytes (0x80..0xBF) and 5-byte leads
+ * are 0 — not a character start. Overlong C0/C1 still report 2; `decodeAt` rejects them
+ * with the `$min` check.
+ */
+function utf8LeadWidth(uint8 $lead) : usize
+{
+    if ($lead < 128) {
+        return 1;
+    }
+
+    if ($lead < 192) {
+        return 0;
+    }
+
+    if ($lead < 224) {
+        return 2;
+    }
+
+    if ($lead < 240) {
+        return 3;
+    }
+
+    if ($lead < 248) {
+        return 4;
+    }
+
+    return 0;
+}
+
+law utf8LeadWidth::bounded(uint8 $lead) => utf8LeadWidth($lead) <= 4;
+
+law decodeAt::steps(string $t, usize $from) where $from < $t->size() => decodeAt($t, $from)->len >= 1;
+
+law decodeAt::in_bounds(string $t, usize $from) where $from < $t->size() => decodeAt($t, $from)->len <= $t->size() - $from;
+
+// what `pushCp` writes for `$cp`, as a string of its own
+law function pushed(uint32 $cp) : string
+{
+    string $s = '';
+    pushCp($s, $cp);
+    return $s;
+}
+
+law pushCp::two_byte_round_trip(uint32 $cp) where $cp >= 128, $cp < 2048
+    => decodeAt(pushed($cp), 0)->ok && decodeAt(pushed($cp), 0)->cp == $cp && decodeAt(pushed($cp), 0)->len == 2;

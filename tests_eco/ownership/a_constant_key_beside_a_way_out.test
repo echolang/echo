@@ -1,0 +1,11 @@
+flags: --track-allocations
+
+--- OUT --->
+written 88 1
+both 88 2
+first 88 2
+second 88 2
+coalesced 88 2
+argument 88 11
+rounds 0 9
+0

@@ -1,0 +1,5 @@
+expect: fail
+
+--- OUT --->
+fatal error: an array was written while it was sorted
+  at <runtime>:0

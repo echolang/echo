@@ -25,6 +25,7 @@
 
 #include <fmt/core.h>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -65,7 +66,20 @@ void synthesize_map_forward(
         ? map.name_span.first()
         : map.map_span.first();
 
-    if (!AST::find_member_functions(&owner, map.name).empty()) {
+    const std::vector<AST::FunctionDeclNode *> written = AST::find_member_functions(&owner, map.name);
+
+    if (!written.empty()) {
+        // one the author wrote answers for the map. one the compiler did, `value()`, says something else
+        if (std::any_of(written.begin(), written.end(), [](const AST::FunctionDeclNode *fn) { return fn->is_implicitly_generated; })) {
+            payload.collector.collect_issue<AST::Issue::GenericError>(
+                payload.context.code_ref(at),
+                fmt::format(
+                    "'{}' already answers '{}()' on its own, so no map can take that name - give the map another.",
+                    owner.namespaced_name(), map.name
+                )
+            );
+        }
+
         return;
     }
 
@@ -76,7 +90,12 @@ void synthesize_map_forward(
         : payload.collector.type_registry.get_or_create_optional(map.value_type);
 
     auto &decl = Parser::begin_synthesized_enum_function(
-        payload, owner, name_token, AST::MemberKind::t_method, returned);
+        payload,
+        owner,
+        name_token,
+        AST::MemberKind::t_method,
+        returned
+    );
 
     Parser::push_enum_const_receiver(payload, decl, self_value_type, at);
 
@@ -93,7 +112,10 @@ void synthesize_map_forward(
 
     AST::TypeSubstitution subst;
     AST::CloneContext cc(
-        payload.context.module.nodes, subst, payload.collector.type_registry);
+        payload.context.module.nodes,
+        subst,
+        payload.collector.type_registry
+    );
 
     for (AST::EnumMap::Association &assoc : map.associations) {
         AST::MatchExprNode::Arm arm { at };
@@ -111,7 +133,8 @@ void synthesize_map_forward(
         AST::MatchExprNode::Arm else_arm { at };
         else_arm.scope = &payload.context.emplace_node<AST::ScopeNode>();
         auto *null_node = payload.context.emplace_nodep<AST::NullNode>(
-            payload.context.make_virtual_token("null", Token::Type::t_null, at));
+            payload.context.make_virtual_token("null", Token::Type::t_null, at)
+        );
         AST::bind_null_to(null_node, returned);
         else_arm.value = null_node;
         match.arms.push_back(else_arm);
@@ -121,10 +144,15 @@ void synthesize_map_forward(
     match.patterns_decided = true;
 
     decl.body->children.push_back(AST::make_ref(
-        payload.context.emplace_node<AST::ReturnNode>(&match, at)));
+        payload.context.emplace_node<AST::ReturnNode>(&match, at)
+    ));
 
     payload.collector.functions.register_member_function(
-        payload.collector, payload.context.code_ref(name_token), &decl, owner);
+        payload.collector,
+        payload.context.code_ref(name_token),
+        &decl,
+        owner
+    );
 
     stamp_map_function(decl, map);
     map.forward = &decl;
@@ -150,7 +178,12 @@ void synthesize_map_reverse(
     const AST::ValueType optional = payload.collector.type_registry.get_or_create_optional(self_value_type);
 
     auto &decl = Parser::begin_synthesized_enum_function(
-        payload, owner, name_token, AST::MemberKind::t_static_method, optional);
+        payload,
+        owner,
+        name_token,
+        AST::MemberKind::t_static_method,
+        optional
+    );
 
     Parser::push_enum_raw_param(payload, decl, map.value_type, at);
     if (!decl.args.empty() && decl.args[0] != nullptr) {
@@ -159,7 +192,10 @@ void synthesize_map_reverse(
 
     AST::TypeSubstitution subst;
     AST::CloneContext cc(
-        payload.context.module.nodes, subst, payload.collector.type_registry);
+        payload.context.module.nodes,
+        subst,
+        payload.collector.type_registry
+    );
 
     for (const AST::EnumMap::Association &assoc : map.associations) {
         auto constructors = AST::find_static_functions(&owner, assoc.case_name);
@@ -169,13 +205,24 @@ void synthesize_map_reverse(
 
         AST::ExprNode *rhs = cc.child(assoc.value);
         Parser::plant_enum_from_equality_arm(
-            payload, decl, constructors[0], self_value_type, optional, rhs, at);
+            payload,
+            decl,
+            constructors[0],
+            self_value_type,
+            optional,
+            rhs,
+            at
+        );
     }
 
     Parser::plant_enum_from_null_return(payload, decl, optional, at);
 
     payload.collector.functions.register_static_function(
-        payload.collector, payload.context.code_ref(name_token), &decl, owner);
+        payload.collector,
+        payload.context.code_ref(name_token),
+        &decl,
+        owner
+    );
 
     stamp_map_function(decl, map);
     map.reverse = &decl;
@@ -200,7 +247,9 @@ void mint_one_map(Parser::Payload &payload, AST::EnumMap &map)
             payload.context.code_ref(at),
             fmt::format(
                 "A map cannot be declared on the generic enum '{}' - write it on a concrete enum.",
-                owner_name));
+                owner_name
+            )
+        );
         return;
     }
 
@@ -210,7 +259,9 @@ void mint_one_map(Parser::Payload &payload, AST::EnumMap &map)
             fmt::format(
                 "A map cannot be declared on the open enum '{}' - the leftover is not a case "
                 "the reverse could name.",
-                owner_name));
+                owner_name
+            )
+        );
         return;
     }
 
@@ -219,7 +270,9 @@ void mint_one_map(Parser::Payload &payload, AST::EnumMap &map)
             payload.context.code_ref(at),
             fmt::format(
                 "A map cannot be declared on '{}' - a map is a relation over payload-free cases.",
-                owner_name));
+                owner_name
+            )
+        );
         return;
     }
 
@@ -237,7 +290,9 @@ void mint_one_map(Parser::Payload &payload, AST::EnumMap &map)
                 payload.context.code_ref(case_at),
                 fmt::format(
                     "'{}' has no case named '{}'.",
-                    owner_name, assoc.case_name));
+                    owner_name, assoc.case_name
+                )
+            );
             associations_ok = false;
             continue;
         }
@@ -247,7 +302,9 @@ void mint_one_map(Parser::Payload &payload, AST::EnumMap &map)
                 payload.context.code_ref(case_at),
                 fmt::format(
                     "'.{}' already appears in '{}' - every case appears once.",
-                    assoc.case_name, map.name));
+                    assoc.case_name, map.name
+                )
+            );
             associations_ok = false;
             continue;
         }
@@ -274,7 +331,9 @@ void mint_one_map(Parser::Payload &payload, AST::EnumMap &map)
     const std::string range_refusal = AST::enum_map_range_refusal(map.value_type);
     if (!range_refusal.empty()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
-            payload.context.code_ref(at), range_refusal);
+            payload.context.code_ref(at),
+            range_refusal
+        );
         return;
     }
 
@@ -303,13 +362,18 @@ void Parser::parse_file_scope_enum_map(
     if (block_token.has_value()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(payload.cursor.current()),
-            "A map belongs at file or namespace scope, or inside the enum it maps.");
+            "A map belongs at file or namespace scope, or inside the enum it maps."
+        );
         parse_enum_map(payload, nullptr, false, visibility);
         return;
     }
 
     parse_enum_map(
-        payload, nullptr, payload.pass == Pass::t_declarations, visibility);
+        payload,
+        nullptr,
+        payload.pass == Pass::t_declarations,
+        visibility
+    );
 }
 
 void Parser::parse_enum_map(
@@ -360,7 +424,8 @@ void Parser::parse_enum_map(
         if (enum_node != nullptr) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(for_token),
-                "A map inside the enum already names it - `for` belongs on a map written outside.");
+                "A map inside the enum already names it - `for` belongs on a map written outside."
+            );
         }
 
         target_type = Parser::parse_type(payload);
@@ -368,7 +433,8 @@ void Parser::parse_enum_map(
     else if (enum_node == nullptr) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
             payload.context.code_ref(map_token),
-            "A map at file scope has to name the enum: `map glfw : int32 for KeyCode { ... }`.");
+            "A map at file scope has to name the enum: `map glfw : int32 for KeyCode { ... }`."
+        );
     }
 
     if (!payload.expect_token(Token::Type::t_open_brace)) {
@@ -389,7 +455,8 @@ void Parser::parse_enum_map(
         if (!cursor.is_type(Token::Type::t_dot)) {
             payload.collector.collect_issue<AST::Issue::GenericError>(
                 payload.context.code_ref(cursor.current()),
-                "A map association is `.case = <value>;`.");
+                "A map association is `.case = <value>;`."
+            );
             cursor.try_skip_to_next_statement({ Token::Type::t_open_brace });
             if (cursor.is_type(Token::Type::t_open_brace)) {
                 cursor.skip();
@@ -452,7 +519,9 @@ void Parser::parse_enum_map(
                 payload.context.code_ref(map_token),
                 fmt::format(
                     "A map has to name an enum - '{}' is not one.",
-                    target_type->type.get_type_desciption()));
+                    target_type->type.get_type_desciption()
+                )
+            );
             return;
         }
 
@@ -469,15 +538,21 @@ void Parser::parse_enum_map(
             payload.context.code_ref(name_token),
             fmt::format(
                 "'{}' already declares a map named '{}'.",
-                owner_name, name_token.value()));
+                owner_name, name_token.value()
+            )
+        );
         return;
     }
 
     const std::string kind_refusal = AST::enum_map_range_kind_refusal(
-        name_token.value(), type_node->type);
+        name_token.value(),
+        type_node->type
+    );
     if (!kind_refusal.empty()) {
         payload.collector.collect_issue<AST::Issue::GenericError>(
-            payload.context.code_ref(map_token), kind_refusal);
+            payload.context.code_ref(map_token),
+            kind_refusal
+        );
         return;
     }
 

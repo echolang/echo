@@ -1,0 +1,17 @@
+// an `init` hands `$this` on before a field with no zero value is set. the constructor around it is the compiler's
+enum Kind : int32 { case small = 1; case large = 2; }
+class Node { public int32 $n; constructor() { $this->n = 1; } }
+
+struct Lent { public int32 $w; public Kind $k; init { $this->k = classify($this); } }
+struct Copied { public int32 $w; public Kind $k; init { $before = $this; $this->k = .small; } }
+struct Handle { public int32 $w; public Node $root; init { peek($this); $this->root = Node(); } }
+struct Itself { public int32 $w; public Kind $k; public Kind $shown; init { $this->k = .small; $this->shown = shown($this); } }
+
+function classify(const Lent& $l) : Kind { return $l->k; }
+function peek(const Handle& $h) : void { echo $h->root->n; }
+function shown(const Itself& $i) : Kind { return $i->shown; }
+
+$a = Lent(1);
+$b = Copied(1);
+$c = Handle(1);
+$d = Itself(1);

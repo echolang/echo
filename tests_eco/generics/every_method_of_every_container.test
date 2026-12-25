@@ -1,0 +1,13 @@
+# the standard library's laws speak of every type its tests build a container of, and none of these may be one
+mode: test
+flags: --track-allocations
+
+--- OUT --->
+ok   1/7  main/every_method_of_every_container.eco::every_method_over_a_string
+ok   2/7  main/every_method_of_every_container.eco::every_method_over_a_struct_with_a_destructor
+ok   3/7  main/every_method_of_every_container.eco::every_method_over_a_class
+ok   4/7  main/every_method_of_every_container.eco::every_method_over_an_optional
+ok   5/7  main/every_method_of_every_container.eco::slots_handed_out_before_they_are_filled
+ok   6/7  main/every_method_of_every_container.eco::every_method_over_an_enum_with_an_indirect_case
+ok   7/7  main/every_method_of_every_container.eco::every_method_ends_what_it_made_once
+7 tests passed

@@ -1,0 +1,31 @@
+// an address handed to C keeps its pointee's promise however it got there: held in a local, or cast to
+// the pointer the function takes
+extern
+{
+    function memset(ptr<Pos> $p, int32 $c, usize $n) : ptr<Pos>;
+}
+
+struct Pos
+{
+    public int32 $x;
+
+    law nonneg() => $this->x >= 0;
+
+    constructor()
+    {
+        $this->x = 1;
+    }
+}
+
+function read(Pos $p) : int32
+{
+    return $p->x;
+}
+
+law read::nonneg(Pos $p) => read($p) >= 0;
+
+Pos $p = Pos();
+ptr<Pos> $q = &$p;
+memset($q, 255, 4);
+memset((&$p) as ptr<Pos>, 255, 4);
+echo read($p);

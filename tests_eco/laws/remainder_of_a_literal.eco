@@ -1,0 +1,11 @@
+// what is known of a remainder carries across a step: two even values, one below the other, are two
+// apart at least, which integer rounding shows and no reading over fractions does
+
+function step(usize $i) : usize
+{
+    return $i + 2;
+}
+
+law step::stays_in(usize $i, usize $n) where $i <= $n, $i % 2 == 0, $n % 2 == 0, $i < $n => step($i) <= $n;
+law step::halves(usize $i, usize $n) where $i <= $n, $i % 2 == 0, $n % 2 == 0, $i < $n => step($i) / 2 == $i / 2 + 1;
+law step::thirds(usize $i) where $i % 3 == 0, $i < 0x1000000000000000 => (step($i) + 1) / 3 * 4 == $i / 3 * 4 + 4;

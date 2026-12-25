@@ -8,11 +8,13 @@ import EchoKernel.Law
 import EchoKernel.Core.Transport
 import EchoKernel.Core.Fields
 import EchoKernel.Core.Typing
+import EchoKernel.Core.Inhabited
 import EchoKernel.Core.Preservation
 import EchoKernel.Logic.Sequent
 import EchoKernel.Logic.Check
 import EchoKernel.Logic.Lemmas
 import EchoKernel.Logic.SoundDeriv
 import EchoKernel.Logic.SoundProof
+import EchoKernel.Logic.Instance
 import EchoKernel.Logic.Each
 import EchoKernel.Logic.Refute

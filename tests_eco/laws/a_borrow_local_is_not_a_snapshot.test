@@ -1,0 +1,66 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_borrow_local_is_not_a_snapshot.eco::via_field::one
+unprovable  main/a_borrow_local_is_not_a_snapshot.eco::via_elem::one
+unprovable  main/a_borrow_local_is_not_a_snapshot.eco::via_local::one
+unprovable  main/a_borrow_local_is_not_a_snapshot.eco::write_through::one
+0 laws proven, 4 not proven
+[error] LawReachesUnprovable  a_borrow_local_is_not_a_snapshot.eco:39:5
+
+  The law 'via_field::one' cannot be checked: it reaches a write to '$s' while '$r', which names its storage, is read after it, which a law would read as what it named before in 'via_field'.
+
+  38 | 
+  39 | law via_field::one() => via_field() == 1;
+     :     ^^^^^^^^^
+  40 | law via_elem::one(array<int32> $a) where $a->count() == 1 && $a[0] == 1 => via_elem($a) == 1;
+
+  11 |     int32& $r = $s->x;
+  12 |     $s->x = 5;
+     :           - reached here
+  13 |     return $r;
+
+[error] LawReachesUnprovable  a_borrow_local_is_not_a_snapshot.eco:40:5
+
+  The law 'via_elem::one' cannot be checked: it reaches a write to '$a' while '$r', which names its storage, is read after it, which a law would read as what it named before in 'via_elem'.
+
+  39 | law via_field::one() => via_field() == 1;
+  40 | law via_elem::one(array<int32> $a) where $a->count() == 1 && $a[0] == 1 => via_elem($a) == 1;
+     :     ^^^^^^^^
+  41 | law via_local::one() => via_local() == 1;
+
+  18 |     int32& $r = $a[0];
+  19 |     $a[0] = 5;
+     :           - reached here
+  20 |     return $r;
+
+[error] LawReachesUnprovable  a_borrow_local_is_not_a_snapshot.eco:41:5
+
+  The law 'via_local::one' cannot be checked: it reaches a write to '$n' while '$r', which names its storage, is read after it, which a law would read as what it named before in 'via_local'.
+
+  40 | law via_elem::one(array<int32> $a) where $a->count() == 1 && $a[0] == 1 => via_elem($a) == 1;
+  41 | law via_local::one() => via_local() == 1;
+     :     ^^^^^^^^^
+  42 | law write_through::one() => write_through() == 1;
+
+  26 |     int32& $r = $n;
+  27 |     $n = 5;
+     :        - reached here
+  28 |     return $r;
+
+[error] LawReachesUnprovable  a_borrow_local_is_not_a_snapshot.eco:42:5
+
+  The law 'write_through::one' cannot be checked: it reaches an assignment to something other than a local value, one of its fields or one of its elements in 'write_through'.
+
+  41 | law via_local::one() => via_local() == 1;
+  42 | law write_through::one() => write_through() == 1;
+     :     ^^^^^^^^^^^^^
+  43 | 
+
+  34 |     int32& $r = $n;
+  35 |     $r = 5;
+     :        - reached here
+  36 |     return $n;
+
+4 errors, nothing was compiled.

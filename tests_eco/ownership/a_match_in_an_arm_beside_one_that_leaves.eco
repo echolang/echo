@@ -1,0 +1,12 @@
+// a subject made in one arm is nothing the way out of another ends
+struct Gate { public int32 $id; destructor() { echo "end {$this->id}"; } }
+enum E { case none; case some(Gate $g); }
+function open(int32 $n) : E { if ($n == 0) { return .none; } return .some(Gate($n)); }
+function go(E $e) : int32
+{
+    return match ($e) {
+        .some($g) => match (open($g->id)) { .some($in) => $in->id, .none => 0, },
+        .none => { return -1; },
+    };
+}
+echo go(open(1)); echo go(open(0));

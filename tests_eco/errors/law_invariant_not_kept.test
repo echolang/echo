@@ -2,6 +2,10 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_invariant_not_kept.eco::counted::all
+unproven  main/law_invariant_not_kept.eco::nested::all
+unproven  main/law_invariant_not_kept.eco::carried::all
+0 laws proven, 3 not proven
 [error] LawInvariantNotKept  law_invariant_not_kept.eco:15:5
 
   The law 'counted::all' needs a loop invariant in 'counted' to hold again after every round, and a round may break it.

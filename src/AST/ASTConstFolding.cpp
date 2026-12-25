@@ -1,15 +1,20 @@
 #include "AST/ASTConstFolding.h"
 
+#include "AST/ASTBuiltin.h"
 #include "AST/ASTBundle.h"
 #include "AST/ASTCollector.h"
 #include "AST/ASTConstFold.h"
 #include "AST/ASTDetach.h"
 #include "AST/ASTFile.h"
 #include "AST/ASTIssue.h"
+#include "AST/ASTLawCarrier.h"
+#include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTModule.h"
 #include "AST/ASTRegion.h"
 #include "AST/ConstExprNode.h"
 #include "AST/ConstIfNode.h"
+#include "AST/IfStatementNode.h"
+#include "AST/TypeNode.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/LiteralValueNode.h"
@@ -17,13 +22,15 @@
 
 #include <fmt/core.h>
 
+#include <algorithm>
+
 #include <unordered_set>
 
 namespace AST
 {
 
 ConstFolding::ConstFolding(Bundle &bundle)
-    : _bundle(bundle), _collector(bundle.collector)
+    : RecursiveVisitor(WrittenTypes::t_passed_over), _bundle(bundle), _collector(bundle.collector)
 {
 }
 
@@ -128,7 +135,8 @@ ExprNode *ConstFolding::rewrite_value_edge(ExprNode *expr)
     if (value == nullptr) {
         return refuse_expr(marker, fmt::format(
             "a '{}' has no literal spelling, so there is nothing for this 'const' to become.",
-            folded.type.get_type_desciption()));
+            folded.type.get_type_desciption()
+        ));
     }
 
     detach(marker);
@@ -168,7 +176,10 @@ ExprNode *ConstFolding::literal_for(const ConstFoldResult &folded, const TokenRe
 {
     if (folded.type.is_boolean_type()) {
         return &_current_module->nodes.emplace_back<LiteralBoolExprNode>(_current_module->make_virtual_token(
-            folded.as_bool() ? "true" : "false", Token::Type::t_bool_literal, at));
+            folded.as_bool() ? "true" : "false",
+            Token::Type::t_bool_literal,
+            at
+        ));
     }
 
     if (!folded.type.is_integer_type()) {
@@ -184,7 +195,35 @@ ExprNode *ConstFolding::literal_for(const ConstFoldResult &folded, const TokenRe
 
     return &_current_module->nodes.emplace_back<LiteralIntExprNode>(
         _current_module->make_virtual_token(text, Token::Type::t_integer_literal, at),
-        folded.type.get_primitive_type());
+        folded.type.get_primitive_type()
+    );
+}
+
+namespace
+{
+    // a type question about a law's carrier, which is every type at once
+    struct AsksOfACarrier : RecursiveVisitor
+    {
+        bool found = false;
+
+        void visitFunctionCallExpr(FunctionCallExprNode &node) override
+        {
+            const bool query = node.decl != nullptr && node.decl->is_builtin()
+                && AST::builtin_foldability(AST::builtin_kind_for(node.decl->builtin.value())) != AST::BuiltinFoldability::t_not_a_query;
+
+            if (query) {
+                for (const ValueType &arg : node.decl->instantiation_args) {
+                    found = found || AST::mentions_law_carrier(arg);
+                }
+
+                for (const TypeNode *written : node.explicit_type_args) {
+                    found = found || (written != nullptr && AST::mentions_law_carrier(written->type));
+                }
+            }
+
+            RecursiveVisitor::visitFunctionCallExpr(node);
+        }
+    };
 }
 
 void ConstFolding::lower(ScopeNode &scope, size_t index)
@@ -198,6 +237,33 @@ void ConstFolding::lower(ScopeNode &scope, size_t index)
     }
 
     const ConstFoldResult folded = const_fold(branch->condition);
+
+    // asked of a law's carrier, the branch is an `if`: at each type it stands for, the arm taken is the
+    // one its condition is there. only a law reads such a body, so both arms stay
+    if (folded.result == ConstFoldResult::Result::t_pending) {
+        AsksOfACarrier asks;
+        branch->condition->accept(asks);
+
+        if (asks.found) {
+            auto &ordinary = _current_module->nodes.emplace_back<IfStatementNode>(
+                branch->condition,
+                branch->if_scope != nullptr ? branch->if_scope : &_current_module->nodes.emplace_back<ScopeNode>(),
+                branch->else_scope
+            );
+            ordinary.token_if.emplace(branch->token_const);
+
+            if (ordinary.if_scope->parent_ptr == nullptr) {
+                ordinary.if_scope->parent_ptr = &scope;
+            }
+
+            scope.children[index] = make_ref(ordinary);
+            branch->condition = nullptr;
+            branch->if_scope = nullptr;
+            branch->else_scope = nullptr;
+            _changed = true;
+            return;
+        }
+    }
 
     if (folded.result == ConstFoldResult::Result::t_pending) {
         // **out of rounds is out of answers** - see finalize(). the discard is the half that matters: a
@@ -230,7 +296,8 @@ void ConstFolding::lower(ScopeNode &scope, size_t index)
         refuse(scope, index, *branch, fmt::format(
             "a 'const if' condition has to be a 'bool', and this one works out to a '{}'. compare it "
             "against something rather than branching on the value itself.",
-            folded.type.get_type_desciption()));
+            folded.type.get_type_desciption()
+        ));
         return;
     }
 

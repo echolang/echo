@@ -1,0 +1,12 @@
+// the subject of a `match` in the index of a write ends behind the write
+enum E { case one(int32 $v); case pair(int32 $v, string $w); }
+function mk(int32 $a) : E {
+  if ($a > 1) { return .pair($a, "abcdefghijklmnopqrstuvwxyz{$a}"); }
+  return .one($a);
+}
+function f(int32 $a) : int32 {
+  $l = [1, 2];
+  $l[match (mk($a)) { .one($v) => 0 as usize, .pair($v, $w) => 1 as usize }] = 5;
+  return $l[1];
+}
+echo f(3);

@@ -1,0 +1,25 @@
+// a temporary ends with the expression that made it: a view of it outlives it
+function mk() : string
+{
+    string $t;
+
+    for (int32 $i = 0; $i < 40; $i = $i + 1) {
+        $t->push(97);
+    }
+
+    return $t;
+}
+
+function go() : uint8
+{
+    string::view $v = mk()->view();
+    string $u;
+
+    for (int32 $i = 0; $i < 40; $i = $i + 1) {
+        $u->push(120);
+    }
+
+    return $v->byte(0);
+}
+
+law go::first() => go() == 97;

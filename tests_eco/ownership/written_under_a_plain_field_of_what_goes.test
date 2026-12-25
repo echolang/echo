@@ -1,0 +1,14 @@
+flags: --track-allocations
+
+--- OUT --->
+a string that is long enough 1
+a string that is long enough 2
+a string that is long enough 3
+a string that is long enough 4!
+a string that is long enough 5!
+a string that is long enough 6
+a string that is long enough 0
+a string that is long enough 1!
+a string that is long enough 0
+a string that is long enough 1!
+0

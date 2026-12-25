@@ -1,0 +1,50 @@
+// what a method leaves in its receiver is a law about a law function that runs it
+struct Tank
+{
+    public uint32 $level;
+    public uint32 $size;
+    public uint32 $seen;
+
+    // the search has no reason to open this at a call: its laws say what it leaves
+    function fill(uint32 $by) : void
+    {
+        uint32 $i = 0;
+
+        while ($i < $by) {
+            law::invariant($i <= $by && $this->level <= $this->size);
+
+            if ($this->level < $this->size) {
+                $this->level = $this->level + 1;
+            }
+
+            $this->seen = $this->seen * 31 + $this->level;
+            $i = $i + 1;
+        }
+    }
+}
+
+law function filled(Tank $t, uint32 $by) : Tank
+{
+    $t->fill($by);
+    return $t;
+}
+
+law Tank::fill::stays_below(Tank $t, uint32 $by) where $t->level <= $t->size => filled($t, $by)->level <= $t->size;
+law Tank::fill::keeps_size(Tank $t, uint32 $by) where $t->level <= $t->size => filled($t, $by)->size == $t->size;
+
+function thrice(Tank $t, uint32 $a, uint32 $b, uint32 $c) : uint32
+{
+    $t->fill($a);
+    $t->fill($b);
+    $t->fill($c);
+    return $t->level;
+}
+
+law thrice::below(Tank $t, uint32 $a, uint32 $b, uint32 $c) where $t->level <= $t->size => thrice($t, $a, $b, $c) <= $t->size;
+
+// false: a tank handed in over its size stays over it
+law Tank::fill::any(Tank $t, uint32 $by) => filled($t, $by)->level <= $t->size;
+law thrice::any(Tank $t, uint32 $a, uint32 $b, uint32 $c) => thrice($t, $a, $b, $c) <= $t->size;
+
+// false: the size is kept, the level is not
+law thrice::keeps_level(Tank $t, uint32 $a, uint32 $b, uint32 $c) where $t->level <= $t->size => thrice($t, $a, $b, $c) == $t->level;

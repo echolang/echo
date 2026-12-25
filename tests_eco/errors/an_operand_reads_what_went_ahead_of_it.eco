@@ -1,0 +1,18 @@
+// the operands run as written where one may leave, so what went first is gone in the arm that gives a value
+
+enum way { case leave; case stay; }
+
+struct pair { public string $a; public string $b; }
+
+function refill(pair& $p) : usize { $p = pair('longer', 'b'); return 7; }
+function both(string $a, usize $n) : usize { return $a->size() * 100 + $n; }
+
+function run(pair $p, way $w) : usize
+{
+    return both(mv $p->a, match ($w) {
+        .leave => { return 3; },
+        .stay => refill($p)
+    });
+}
+
+echo run(pair('x', 'b'), .stay);

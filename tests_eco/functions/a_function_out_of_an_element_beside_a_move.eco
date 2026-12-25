@@ -1,0 +1,17 @@
+// a function called out of an element, one argument of it copied beside the move of another
+struct Gate
+{
+    int32 $n;
+    string $s;
+
+}
+function eat(Gate $g) : int32 { return $g->n; }
+function go() : void
+{
+    array<function<int32(Gate, int32)>> $f;
+    $f[] = function(Gate $g, int32 $n) : int32 { return $g->n + $n; };
+    Gate $p = Gate(3, "a{1}");
+    $r = $f[0]($p, eat(mv $p));
+    echo "{$r}\n";
+}
+go();

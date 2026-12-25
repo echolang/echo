@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_view_through_a_type_cycle.eco::stale::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_view_through_a_type_cycle.eco:33:5
+
+  The law 'stale::first' cannot be checked: it reaches a write to '$s' while '$w', which names its storage, is read after it, which a law would read as what it named before in 'stale'.
+
+  32 | 
+  33 | law stale::first() => stale() == 97;
+     :     ^^^^^
+  34 | 
+
+  27 |     Wrap $w = Wrap($t);
+  28 |     $s->clear();
+     :         ----- reached here
+  29 |     $s->push(120);
+
+1 error, nothing was compiled.

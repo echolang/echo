@@ -1,0 +1,5 @@
+mode: prove
+
+--- OUT --->
+proven  main/recursive_answers_shown_separate.eco::swap::swaps
+1 law proven

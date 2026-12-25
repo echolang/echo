@@ -2,6 +2,8 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_inherited_not_proven.eco::Nat::plus_comm
+0 laws proven, 1 not proven
 [error] LawNotProven  law_inherited_not_proven.eco:8:6
 
   The law 'Nat::plus_comm' could not be proven.

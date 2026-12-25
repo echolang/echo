@@ -1,0 +1,34 @@
+// an address somebody stored is a value: it is read in its turn, and what runs behind it may write where it stood.
+// one an element answers is looked up last, as every element is
+struct P { public ptr<uint8> $raw; constructor(ptr<uint8> $r) { $this->raw:$ = $r; } }
+class F { public ptr<uint8> $raw; public array<uint8> $b; public array<ptr<uint8>> $l = []; public P $p; static ptr<uint8> $s = null;
+ constructor() { $this->b = [97, 98]; $this->raw:$ = $this->b->data(); $this->p = P($this->raw); $this->l[] = $this->raw; F::$s:$ = $this->raw; } 
+ function me(int32 $n) : F { return $this; } }
+function idx(F $f, int32 $n) : int32
+{
+    $f->p = P(null);
+
+    for ($i = 0; $i < 40; $i++) {
+        $f->l[] = null;
+    }
+
+    $f->l[0]:$ = null;
+    $f->raw:$ = null;
+    F::$s:$ = null;
+
+    return $n;
+}
+function take(ptr<uint8> $p, int32 $n) : void { if ($p:$ == null) { echo "null {$n}"; } else { echo "{$p as int32} {$n}"; } }
+function cons(ptr<const uint8> $p, int32 $n) : void { if ($p:$ == null) { echo "null {$n}"; } else { echo "{$p as int32} {$n}"; } }
+function lend(uint8& $p, int32 $n) : void { echo "{$p as int32} {$n}"; }
+extern { function memchr(ptr<const uint8> $p, int32 $c, usize $n) : ptr<uint8>; }
+function a1() : void { $f = F(); take($f->raw, idx($f, 1)); }
+function a2() : void { $f = F(); cons($f->raw, idx($f, 2)); }
+function a3() : void { $f = F(); take($f->p->raw, idx($f, 3)); }
+function a4() : void { $f = F(); take($f->l[0], idx($f, 4)); }
+function a5() : void { $f = F(); take(F::$s, idx($f, 5)); }
+function a6() : void { $f = F(); take($f->me(1)->raw, idx($f, 6)); }
+function a7() : void { $f = F(); $q = &memchr; ptr<uint8> $r = $q($f->raw, idx($f, 97), 2); take($r, 7); }
+function a8() : void { $f = F(); unsafe { lend($f->raw, idx($f, 8)); } }
+function a9() : void { $f = F(); $c = function(ptr<uint8> $p, int32 $n) : void { take($p, $n); }; $c($f->raw, idx($f, 9)); }
+a1(); a2(); a3(); a4(); a5(); a6(); a7(); a9(); a8();

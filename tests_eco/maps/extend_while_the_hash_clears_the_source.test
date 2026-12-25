@@ -1,0 +1,5 @@
+flags: --track-allocations
+
+--- OUT --->
+key 2, a text on the heap: value 2, a text on the heap
+8

@@ -1,0 +1,33 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_static_is_first_read_inside_a_stop.eco::of::bounded
+proven  main/a_static_is_first_read_inside_a_stop.eco::Gauge::constructor::kept
+unprovable  main/a_static_is_first_read_inside_a_stop.eco::Gauge::put::kept
+proven  main/a_static_is_first_read_inside_a_stop.eco::Gauge::fill::kept
+proven  main/a_static_is_first_read_inside_a_stop.eco::Gauge::$zero::kept
+3 laws proven, 2 not proven
+[error] InvariantObligationUnchecked  a_static_is_first_read_inside_a_stop.eco:9:14
+
+  The method 'Gauge::put(int32)' cannot be checked against the invariant 'kept' of 'Gauge': the static property '$g', which is not 'const': it is shared state any function may write in 'peek'.
+
+   8 |     const function get() : int32 { return $this->n; }
+   9 |     function put(int32 $k) : void
+     :              ^^^
+  10 |     {
+
+  note: no law handed a 'Gauge' is proven while one of its producers is not checked
+
+[error] LawRestsOnInvariant  a_static_is_first_read_inside_a_stop.eco:29:5
+
+  The law 'of::bounded' holds where its 'Gauge' keeps the invariant 'kept', which the method 'Gauge::put(int32)' is not shown to keep.
+
+  28 | 
+  29 | law of::bounded(const Gauge& $g) => of($g) <= 100;
+     :     ^^
+  30 | 
+
+  note: the kernel proved it from the invariant, and that holds of every value only once every constructor and changing method keeps it
+
+2 errors, nothing was compiled.

@@ -2,6 +2,14 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_proof_steps.eco::not_smaller
+unproven  main/law_proof_steps.eco::chicken
+unproven  main/law_proof_steps.eco::egg
+unproven  main/law_proof_steps.eco::has_effect
+proven  main/law_proof_steps.eco::needs
+unproven  main/law_proof_steps.eco::premise_owed
+unproven  main/law_proof_steps.eco::bad_assert
+1 law proven, 6 not proven
 [error] CircularLawApplication  law_proof_steps.eco:27:5
 
   The proof of 'egg' applies 'chicken', whose own proof rests on 'egg'.

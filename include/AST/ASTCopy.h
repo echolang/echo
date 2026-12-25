@@ -68,6 +68,10 @@ namespace AST
     // makes the whole uncopyable. a different ladder from needs_destruction, and not cached on ComplexType
     CopyKind classify_copy(const ValueType &type);
 
+    // may copying a value of this type run code the program wrote: a copy constructor of its own, however deep.
+    // the copying counterpart of end_may_run_written_code
+    bool copy_may_run_written_code(const ValueType &type);
+
     // true when a copy is a call rather than bytes: a retain, a declared constructor, or an owner
     inline bool copy_needs_constructor(const ValueType &type)
     {

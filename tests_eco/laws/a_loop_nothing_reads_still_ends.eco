@@ -1,0 +1,14 @@
+// a loop whose locals nothing reads after it still runs: shown to end, the law about what follows holds
+function counted(usize $n) : usize
+{
+    usize $i = 0;
+
+    while ($i < $n) {
+        law::invariant($i <= $n);
+        $i = $i + 1;
+    }
+
+    return 5;
+}
+
+law counted::five(usize $n) => counted($n) == 5;

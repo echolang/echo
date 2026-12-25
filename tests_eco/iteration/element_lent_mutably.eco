@@ -1,0 +1,19 @@
+// `D& $r = $e` is a way to write `$e`, so the element is a copy and the array keeps what it had
+
+struct Item
+{
+    public int32 $id;
+    public array<int32> $l;
+}
+
+array<Item> $items = [Item(1, [1]), Item(2, [2])];
+int32 $sum = 0;
+
+foreach ($items as $e) {
+    Item& $r = $e;
+    $r->id = 5;
+    $sum = $sum + $e->id;
+}
+
+echo $sum;
+echo $items[0]->id;

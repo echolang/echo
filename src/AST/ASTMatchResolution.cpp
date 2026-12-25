@@ -297,7 +297,8 @@ void MatchResolution::resolve(MatchExprNode &node)
         // "'int32' is not an enum" however this node reached the value
         refuse(node, node.token, fmt::format(
             "'match' reads which case an enum is holding, and '{}' is not an enum.",
-            peeled_subject.get_type_desciption()));
+            peeled_subject.get_type_desciption()
+        ));
         return;
     }
 
@@ -329,7 +330,8 @@ void MatchResolution::resolve(MatchExprNode &node)
             refuse(node, arm.token, fmt::format(
                 "this 'match' is over '{}', so its patterns name that enum's cases - '{}' is a "
                 "different type.",
-                subject_type.get_type_desciption(), arm.owner->type.get_type_desciption()));
+                subject_type.get_type_desciption(), arm.owner->type.get_type_desciption()
+            ));
             return;
         }
 
@@ -338,13 +340,16 @@ void MatchResolution::resolve(MatchExprNode &node)
         if (entry == nullptr) {
             refuse(node, arm.token, fmt::format(
                 "'{}' has no case named '{}'.",
-                subject_type.get_type_desciption(), arm.case_name));
+                subject_type.get_type_desciption(), arm.case_name
+            ));
             return;
         }
 
         if (covered[entry->ordinal]) {
             refuse(node, arm.token, fmt::format(
-                "'{}' is already covered by an earlier arm.", arm.case_name));
+                "'{}' is already covered by an earlier arm.",
+                arm.case_name
+            ));
             return;
         }
 
@@ -365,7 +370,8 @@ void MatchResolution::resolve(MatchExprNode &node)
                 entry->payload_field_count == 1 ? "" : "s",
                 entry->payload_field_count,
                 entry->payload_field_count == 1 ? "" : "s",
-                bindings.size()));
+                bindings.size()
+            ));
             return;
         }
 
@@ -390,7 +396,10 @@ void MatchResolution::resolve(MatchExprNode &node)
 
             auto &type_node = _current_module->nodes.emplace_back<TypeNode>(
                 ValueType::make_pointer(
-                    member_type_through(peeled_subject, prop.type), false));
+                    member_type_through(peeled_subject, prop.type),
+                    false
+                )
+            );
             binding->set_type_node(&type_node);
 
             _changed = true;
@@ -438,7 +447,8 @@ void MatchResolution::resolve(MatchExprNode &node)
             "'else' arm.",
             subject_type.get_type_desciption(),
             missing.size() == 1 ? "one is" : fmt::format("{} are", missing.size()),
-            list));
+            list
+        ));
         return;
     }
 
@@ -448,7 +458,8 @@ void MatchResolution::resolve(MatchExprNode &node)
     if (has_else && missing.empty() && !ct->enum_cases().empty() && !may_grow) {
         refuse(node, node.token, fmt::format(
             "this 'match' already covers every case of '{}', so its 'else' arm can never run.",
-            subject_type.get_type_desciption()));
+            subject_type.get_type_desciption()
+        ));
         return;
     }
 
@@ -506,7 +517,8 @@ void MatchResolution::resolve(MatchExprNode &node)
             refuse(
                 node,
                 location_of_expression(source != nullptr ? source : arm.value),
-                no_value_reason(*arm.value));
+                no_value_reason(*arm.value)
+            );
             return;
         }
 
@@ -524,7 +536,8 @@ void MatchResolution::resolve(MatchExprNode &node)
             continue;
         }
 
-        if (arm.value == nullptr || !is_place_expression(*arm.value)) {
+        // a place inside a value the arm made ends with the arm, so its address is no answer
+        if (arm.value == nullptr || !is_place_expression(*arm.value) || place_is_in_a_temporary(arm.value)) {
             all_places = false;
         }
 
@@ -609,7 +622,8 @@ void MatchResolution::resolve(MatchExprNode &node)
             unified.get_type_desciption(),
             (arm.value == nullptr || unified_from_block)
                 ? " An arm written '{ ... }' produces nothing, so every arm has to be one."
-                : ""));
+                : ""
+        ));
 
         return;
     }

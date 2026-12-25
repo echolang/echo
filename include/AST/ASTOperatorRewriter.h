@@ -23,6 +23,7 @@ namespace AST
     class ExprNode;
     class FunctionCallExprNode;
     class ReturnNode;
+    class CollectionLiteralExprNode;
     class IndirectCallExprNode;
     class IndexExprNode;
     class MatchExprNode;
@@ -62,6 +63,7 @@ namespace AST
         void visit_index_expr(IndexExprNode &node) override;
         void visitFunctionCallExpr(FunctionCallExprNode &node) override;
         void visit_indirect_call_expr(IndirectCallExprNode &node) override;
+        void visit_foreach(ForeachNode &node) override;
         void visitReturn(ReturnNode &node) override;
 
         // rule 5's three sites - see upgrade_optional_operand below
@@ -151,6 +153,10 @@ namespace AST
         // lives with that expression, not the statement
         ExprNode *bind_expression_hoists(ExprNode *expr, const TokenReference &at);
 
+        // an untyped declaration asks the first entry of its literal for the type, so a `$a[1]` there
+        // is resolved ahead of the expansion
+        void settle_first_entry(CollectionLiteralExprNode &literal);
+
         // walk a value edge and wrap it if the walk hoisted, the same isolate `&&` / `||` use
         // a `while` / `for` condition uses this so the array is rebuilt each iteration. `at` may
         // be null on a compiler-made `while`; a token is then taken from the hoist itself
@@ -161,6 +167,8 @@ namespace AST
         // first infers from the first element, so `return [A(), B()]` into `array<Named>`
         // typed as A. call args use the same skip. a foreach source has no dest and expands
         bool waiting_on_dest(ExprNode *expr) const;
+
+        const ExprNode *_foreach_source = nullptr;
 
         // bound_type is idempotent; CallResolver types call arguments after this pass
         void value_edges_except_untyped_collections(std::vector<ExprNode *> &arguments);

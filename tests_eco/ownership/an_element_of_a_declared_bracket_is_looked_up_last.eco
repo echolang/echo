@@ -1,0 +1,38 @@
+struct Cell
+{
+    public int32 $n;
+    public string $text;
+
+    function scale(int32 $by) : int32 { return $this->n * 10 + $by; }
+}
+
+struct Grid
+{
+    public array<Cell> $cells;
+    public usize $width;
+}
+
+operator (Grid& $grid)[usize $x, usize $y] : Cell&
+{
+    return $grid->cells->at($y * $grid->width + $x);
+}
+
+function widen(Grid& $grid) : int32
+{
+    for (int32 $i = 0; $i < 100; $i++) {
+        $grid->cells[] = Cell(1, "another");
+    }
+
+    return 1;
+}
+
+function lend(const Cell& $cell, int32 $by) : int32 { return $cell->n * 10 + $by; }
+function text(const string& $text, int32 $by) : string { return "{$text} {$by}"; }
+
+usize $last = 0;
+Grid $grid = Grid([Cell(8, "a text on the heap, long enough")], 1);
+echo lend($grid[0, $last], widen($grid));
+echo $grid[0, $last]->scale(widen($grid));
+echo text($grid[0, $last]->text, widen($grid));
+$grid[0, $last]->n = widen($grid);
+echo $grid[0, $last]->n;

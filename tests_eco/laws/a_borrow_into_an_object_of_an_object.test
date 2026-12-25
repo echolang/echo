@@ -1,0 +1,23 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_borrow_into_an_object_of_an_object.eco::bump::keeps
+0 laws proven, 1 not proven
+[error] LawBorrowKeptPastMove  a_borrow_into_an_object_of_an_object.eco:8:5
+
+  The law 'bump::keeps' reads the arguments of 'bump' as storage of their own, and this program still uses '$e' naming storage after that storage changed hands.
+
+  7 | 
+  8 | law bump::keeps(int32 $x, int32 $y) => bump($x, $y) == $y;
+    :     ^^^^
+  9 | 
+
+  21 | int32& $e = $o->inner->a[0];
+  22 | $o = Outer(Inner([4]));
+     :    - moved or given back here
+  23 | 
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+1 error, nothing was compiled.

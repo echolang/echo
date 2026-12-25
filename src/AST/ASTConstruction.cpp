@@ -4,10 +4,13 @@
 #include "AST/ASTConstructor.h"
 #include "AST/ASTControlFlow.h"
 #include "AST/ASTIssue.h"
+#include "AST/ASTModule.h"
 #include "AST/ASTNullability.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTRecursiveVisitor.h"
 #include "AST/ASTSourceToken.h"
+#include "AST/ASTUnseenCode.h"
+#include "AST/ASTZeroValue.h"
 #include "AST/AssignNode.h"
 #include "AST/ConstIfNode.h"
 #include "AST/ExprNode.h"
@@ -28,8 +31,10 @@
 
 #include <fmt/core.h>
 
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace
@@ -53,6 +58,10 @@ namespace
     {
         std::string name;
         TokenReference at;
+
+        // `$this` whole, `returned` the constructor handing it back
+        bool whole = false;
+        bool returned = false;
     };
 
     struct MethodSummary
@@ -141,10 +150,7 @@ namespace
         }
 
         auto *access = static_cast<AST::MemberAccessNode *>(expr);
-        AST::NodeReference &base_ref = access->get_base_node();
-        AST::ExprNode *base = base_ref.has() && base_ref.is_expression_node()
-            ? peel_address(base_ref.unsafe_ptr<AST::ExprNode>())
-            : nullptr;
+        AST::ExprNode *base = access->base_expr() != nullptr ? peel_address(access->base_expr()) : nullptr;
 
         if (base != nullptr && base->get_node_type() == AST::NodeType::n_member_access) {
             return nullptr;
@@ -164,6 +170,18 @@ namespace
         }
 
         return out;
+    }
+
+    // the ways out of a loop's body other than its end. none where nothing gets there
+    struct LoopWays
+    {
+        std::optional<FieldSet> breaks;
+        std::optional<FieldSet> continues;
+    };
+
+    void join_way(std::optional<FieldSet> &into, const FieldSet &way)
+    {
+        into = into.has_value() ? intersect(*into, way) : way;
     }
 
     void join_completed(PathResult &into, const PathResult &from)
@@ -253,18 +271,28 @@ namespace
         const AST::VarDeclNode *self = nullptr;
         std::vector<Read> *reads = nullptr;
         bool as_statement = false;
+        bool returning = false;
         WalkEnv &env;
+
+        // the innermost loop around what is walked
+        LoopWays *loop = nullptr;
+
+        // the fields whose zeroes are no value. engaged, only those are read, and `$this` whole is a
+        // read of each
+        const FieldSet *no_zero = nullptr;
 
         ConstructionWalk(
             FieldSet incoming,
             const AST::VarDeclNode *self,
             std::vector<Read> *reads,
-            WalkEnv &env
+            WalkEnv &env,
+            const FieldSet *no_zero = nullptr
         ) :
             result { std::move(incoming), true, {}, {}, {} },
             self(self),
             reads(reads),
-            env(env)
+            env(env),
+            no_zero(no_zero)
         {}
 
         void statement_edge(AST::Node *node) override
@@ -281,16 +309,33 @@ namespace
         {
             if (reads != nullptr) {
                 if (const std::string *name = direct_property_of_self(&node, self)) {
-                    if (result.fallthrough.count(*name) == 0) {
+                    if (result.fallthrough.count(*name) == 0 && (no_zero == nullptr || no_zero->count(*name) != 0)) {
                         const TokenReference *token = AST::source_token_of(node);
                         if (token != nullptr) {
                             reads->push_back(Read { *name, *token });
                         }
                     }
+
+                    if (no_zero != nullptr) {
+                        return;
+                    }
                 }
             }
 
             AST::RecursiveVisitor::visitMemberAccess(node);
+        }
+
+        void visitVarRef(AST::VarRefNode &node) override
+        {
+            if (no_zero != nullptr && node.is_var() && &node.get_var().decl() == self) {
+                for (const std::string &name : *no_zero) {
+                    if (result.fallthrough.count(name) == 0) {
+                        reads->push_back(Read { name, node.get_var().use_token(), true, returning });
+                    }
+                }
+            }
+
+            AST::RecursiveVisitor::visitVarRef(node);
         }
 
         void visitScope(AST::ScopeNode &node) override
@@ -314,19 +359,32 @@ namespace
 
         void visitReturn(AST::ReturnNode &node) override
         {
+            returning = node.expr != nullptr && node.expr->get_node_type() == AST::NodeType::n_varref;
             collect_value(node.expr);
+            returning = false;
             result.completed.push_back(result.fallthrough);
             result.falls_through = false;
         }
 
-        void visit_loop_control(AST::LoopControlNode &) override
+        void visit_loop_control(AST::LoopControlNode &node) override
         {
+            if (loop != nullptr) {
+                join_way(node.kind == AST::LoopControlKind::t_break ? loop->breaks : loop->continues, result.fallthrough);
+            }
+
             result.falls_through = false;
         }
 
         void visitFunctionCallExpr(AST::FunctionCallExprNode &node) override
         {
-            AST::RecursiveVisitor::visitFunctionCallExpr(node);
+            if (no_zero != nullptr && enters_method_of_self(node)) {
+                for (size_t i = 1; i < node.arguments.size(); i++) {
+                    collect_value(node.arguments[i]);
+                }
+            }
+            else {
+                AST::RecursiveVisitor::visitFunctionCallExpr(node);
+            }
 
             absorb_this_method(node);
 
@@ -346,9 +404,17 @@ namespace
         {
             collect_value(node.value_expr);
 
+            // a value written through a borrow field reads which storage it names
+            if (no_zero != nullptr && node.target != nullptr && node.target->get_node_type() == AST::NodeType::n_expr_deref) {
+                collect_value(node.target);
+            }
+
             if (const std::string *name = direct_property_of_self(node.target, self)) {
                 result.fallthrough.insert(*name);
                 result.assigned_any.insert(*name);
+            }
+            else if (no_zero != nullptr) {
+                collect_value(node.target);
             }
         }
 
@@ -367,7 +433,6 @@ namespace
             collect_node(node.decl);
             collect_value(node.subject);
             collect_value(node.presence_test);
-            collect_value(node.bound_value);
 
             PathResult else_r = walk_statement(node.else_scope, result.fallthrough);
             join_from(result, else_r);
@@ -412,29 +477,55 @@ namespace
 
         void visitWhileStatement(AST::WhileStatementNode &node) override
         {
-            collect_value(node.condition);
-            PathResult body_r = walk_statement(node.loop_scope, result.fallthrough);
-            join_from(result, body_r);
+            walk_loop(node.condition, node.loop_scope, nullptr);
         }
 
         void visit_for_statement(AST::ForStatementNode &node) override
         {
-            const FieldSet incoming = result.fallthrough;
-            collect_value(node.condition);
-            PathResult body_r = walk_statement(node.loop_scope, incoming);
-            join_from(result, body_r);
-            PathResult step_r = walk_statement(node.step, incoming);
-            join_from(result, step_r);
+            walk_loop(node.condition, node.loop_scope, node.step);
         }
 
         void visit_foreach(AST::ForeachNode &node) override
         {
-            collect_value(node.source);
-            PathResult body_r = walk_statement(node.body, result.fallthrough);
-            join_from(result, body_r);
+            walk_loop(node.source, node.body, nullptr);
         }
 
     private:
+        // the same walk AST::check_unassigned_locals makes of one, over the fields that are assigned
+        void walk_loop(AST::ExprNode *head, AST::ScopeNode *body, AST::ScopeNode *step)
+        {
+            LoopWays ways;
+            LoopWays *outer = std::exchange(loop, &ways);
+
+            collect_value(head);
+            const PathResult round = walk_statement(body, result.fallthrough);
+            join_from(result, round);
+
+            if (round.falls_through) {
+                join_way(ways.continues, round.fallthrough);
+            }
+
+            // the step runs behind the body, never ahead of it
+            if (step != nullptr && ways.continues.has_value()) {
+                join_from(result, walk_statement(step, *ways.continues));
+            }
+
+            loop = outer;
+
+            if (!AST::condition_is_always_true(head)) {
+                return;
+            }
+
+            if (ways.breaks.has_value()) {
+                result.fallthrough = *ways.breaks;
+                return;
+            }
+
+            // never left, so it hands nothing back, as a `die` does not
+            result.died_with.push_back(result.fallthrough);
+            result.falls_through = false;
+        }
+
         void collect_value(AST::ExprNode *expr)
         {
             collect_node(expr);
@@ -480,10 +571,13 @@ namespace
 
         PathResult walk_statement(AST::Node *node, FieldSet incoming)
         {
-            ConstructionWalk inner(std::move(incoming), self, reads, env);
+            ConstructionWalk inner(std::move(incoming), self, reads, env, no_zero);
+            inner.loop = loop;
             inner.statement_edge(node);
             return inner.result;
         }
+
+        bool enters_method_of_self(const AST::FunctionCallExprNode &node) const;
 
         void absorb_this_method(AST::FunctionCallExprNode &node);
     };
@@ -559,16 +653,34 @@ namespace
         return env.summaries.emplace(&decl, std::move(summary)).first->second;
     }
 
+    // a framework's interface has `{}` where the image's constructor is, which says nothing of its fields
+    bool is_cut(const AST::FunctionDeclNode &ctor)
+    {
+        const AST::Module *module = ctor.declared_in.module;
+        return module != nullptr && module->is_interface && AST::body_is_the_images(ctor);
+    }
+
+    bool ConstructionWalk::enters_method_of_self(const AST::FunctionCallExprNode &node) const
+    {
+        const AST::FunctionDeclNode *decl = node.decl;
+
+        if (decl == nullptr || decl->body == nullptr) {
+            return false;
+        }
+
+        const bool enters = decl->member_kind == AST::MemberKind::t_method
+            || (no_zero != nullptr && decl->member_kind == AST::MemberKind::t_init);
+
+        return enters && receiver_is_self(node, self);
+    }
+
     void ConstructionWalk::absorb_this_method(AST::FunctionCallExprNode &node)
     {
-        AST::FunctionDeclNode *decl = node.decl;
-        if (decl == nullptr || decl->member_kind != AST::MemberKind::t_method || decl->body == nullptr) {
+        if (!enters_method_of_self(node)) {
             return;
         }
 
-        if (!receiver_is_self(node, self)) {
-            return;
-        }
+        AST::FunctionDeclNode *decl = node.decl;
 
         const AST::VarDeclNode *inner_self = method_this(*decl);
         if (inner_self == nullptr) {
@@ -583,14 +695,16 @@ namespace
             }
 
             env.visiting.insert(decl);
-            ConstructionWalk inner(result.fallthrough, inner_self, reads, env);
+            ConstructionWalk inner(result.fallthrough, inner_self, reads, env, no_zero);
             inner.statement_edge(decl->body);
             env.visiting.erase(decl);
 
             const FieldSet all = all_paths_of(inner.result);
             result.fallthrough.insert(all.begin(), all.end());
             result.assigned_any.insert(
-                inner.result.assigned_any.begin(), inner.result.assigned_any.end());
+                inner.result.assigned_any.begin(),
+                inner.result.assigned_any.end()
+            );
 
             if (as_statement && !inner.result.falls_through && inner.result.completed.empty()) {
                 result.falls_through = false;
@@ -692,13 +806,23 @@ void AST::check_construction(AST::TypeDeclNode &type, AST::Collector &collector,
                 fmt::format(
                     "'{}' is not assigned on all paths of 'init'. Give every path an assignment, "
                     "or leave it to the constructor.",
-                    prop->name_full()));
+                    prop->name_full()
+                )
+            );
         }
 
         FieldSet ctor_entry;
 
+        // an interface has the constructor and not its body, which its own build walked
+        bool sees_every = true;
+
         auto note_ctor_assigns = [&](AST::FunctionDeclNode *ctor) {
             if (ctor == nullptr || ctor->body == nullptr) {
+                return;
+            }
+
+            if (is_cut(*ctor)) {
+                sees_every = false;
                 return;
             }
 
@@ -725,20 +849,25 @@ void AST::check_construction(AST::TypeDeclNode &type, AST::Collector &collector,
         note_ctor_assigns(type.synthesized_constructor());
 
         std::vector<Read> reads;
-        walk_scope(init->body, ctor_entry, init_self, &reads, env);
+
+        if (sees_every) {
+            walk_scope(init->body, ctor_entry, init_self, &reads, env);
+        }
 
         for (const Read &read : reads) {
             collector.collect_issue<AST::Issue::InitReadsUnassignedField>(
                 code_ref(module, read.at),
                 fmt::format(
                     "'init' reads '{}' before every constructor has assigned it.",
-                    read.name));
+                    read.name
+                )
+            );
         }
 
     }
 
     auto check_ctor = [&](AST::FunctionDeclNode *ctor) {
-        if (ctor == nullptr || ctor->body == nullptr) {
+        if (ctor == nullptr || ctor->body == nullptr || is_cut(*ctor)) {
             return;
         }
 
@@ -770,7 +899,9 @@ void AST::check_construction(AST::TypeDeclNode &type, AST::Collector &collector,
                 code_ref(module, ctor->declaration_site_token()),
                 fmt::format(
                     "'{}' is not assigned on all paths of this constructor.",
-                    prop->name_full()));
+                    prop->name_full()
+                )
+            );
         }
     };
 
@@ -779,4 +910,62 @@ void AST::check_construction(AST::TypeDeclNode &type, AST::Collector &collector,
     }
 
     check_ctor(type.synthesized_constructor());
+}
+
+void AST::check_construction_reads(FunctionDeclNode &ctor, Collector &collector, Module &module)
+{
+    const VarDeclNode *self = constructor_this(ctor);
+
+    if (self == nullptr || !self->has_type() || !self->type().has_complex_type() || is_cut(ctor)) {
+        return;
+    }
+
+    const ComplexType &type = *self->type().get_complex_type();
+    FieldSet no_zero;
+
+    for (size_t i = 0; i < type.property_count(); i++) {
+        if (zero_value_refusal(type.get_property_type(i)).has_value()) {
+            no_zero.insert(type.get_property(i).name);
+        }
+    }
+
+    if (no_zero.empty()) {
+        return;
+    }
+
+    WalkEnv env;
+    std::vector<Read> reads;
+    ConstructionWalk walk({}, self, &reads, env, &no_zero);
+    walk.statement_edge(ctor.body);
+
+    FieldSet reported;
+
+    for (const Read &read : reads) {
+        const ValueType &field = type.get_property_type(read.name);
+
+        // a field no path may leave alone is check_construction's to report
+        if ((read.returned && !construction_admits_zero(field, collector)) || !reported.insert(read.name).second) {
+            continue;
+        }
+
+        const std::string why = fmt::format(
+            "a '{}' has no value to start with, as {}.",
+            field.get_type_desciption(), *zero_value_refusal(field)
+        );
+
+        if (read.returned) {
+            collector.collect_issue<Issue::NoValueToStartWith>(
+                code_ref(module, ctor.declaration_site_token()),
+                fmt::format("'${}' is not assigned on all paths of this constructor: {}", read.name, why)
+            );
+            continue;
+        }
+
+        collector.collect_issue<Issue::NoValueToStartWith>(
+            code_ref(module, read.at),
+            read.whole
+                ? fmt::format("'$this' is handed on before '${}' is assigned: {}", read.name, why)
+                : fmt::format("'${}' is read before it is assigned: {}", read.name, why)
+        );
+    }
 }

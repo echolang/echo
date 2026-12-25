@@ -1,0 +1,8 @@
+mode: prove
+
+--- OUT --->
+proven  main/generic_law_proven_once.eco::id::same
+proven  main/generic_law_proven_once.eco::pushed::counts
+proven  main/generic_law_proven_once.eco::pushed::last
+proven  main/generic_law_proven_once.eco::first_or::keeps
+4 laws proven

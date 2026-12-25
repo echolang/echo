@@ -1,0 +1,93 @@
+// a round trip through two loops, each read as a function of the prefix it has seen: `twice` writes
+// every byte two times, `halve` keeps the second of each pair. the loops' invariants equate what
+// they built with those functions, and the round trip is an induction on the functions alone. the
+// functions are `law function`, so a debug build never runs them and the laws filed under them stay lemmas
+
+function twice(const string& $s) : string
+{
+    $out = '';
+
+    for (usize $i = 0; $i < $s->size(); $i = $i + 1) {
+        law::invariant($i <= $s->size() && $out->size() == $i + $i && $out == doubled($s->sub(0, $i)));
+        $out->push($s->byte($i));
+        $out->push($s->byte($i));
+    }
+
+    return $out;
+}
+
+function halve(const string& $t) : string
+{
+    $out = '';
+
+    for (usize $i = 0; $i + 1 < $t->size(); $i = $i + 2) {
+        law::invariant($i <= $t->size() && $i % 2 == 0 && $out == halved($t->sub(0, $i)));
+        law::decreases($t->size() - $i);
+        $out->push($t->byte($i + 1));
+    }
+
+    return $out;
+}
+
+// `$s` with every byte written twice, from the last byte back
+law function doubled(string::view $s) : string
+{
+    if ($s->size == 0) {
+        return '';
+    }
+
+    $out = doubled($s->sub(0, $s->size - 1));
+    $out->push($s->byte($s->size - 1));
+    $out->push($s->byte($s->size - 1));
+    return $out;
+}
+
+// the second byte of each pair of `$t`, from the last pair back
+law function halved(string::view $t) : string
+{
+    if ($t->size < 2) {
+        return '';
+    }
+
+    $out = halved($t->sub(0, $t->size - 2));
+    $out->push($t->byte($t->size - 1));
+    return $out;
+}
+
+law twice_spelled(string $s) => twice($s) == doubled($s->view());
+
+law halve_spelled(string $t) where $t->size() % 2 == 0 => halve($t) == halved($t->view());
+
+law doubled::size(string::view $s) => doubled($s)->size() == $s->size + $s->size
+{
+    law::decreases($s->size);
+
+    if ($s->size > 0) {
+        doubled::size($s->sub(0, $s->size - 1));
+    }
+}
+
+law doubled::undone(string::view $s) => halved(doubled($s)) == $s
+{
+    law::decreases($s->size);
+
+    if ($s->size > 0) {
+        doubled::size($s->sub(0, $s->size - 1));
+        doubled::undone($s->sub(0, $s->size - 1));
+    }
+}
+
+law halve_undoes_twice(string $s) where $s->size() < 0x4000000000000000 => halve(twice($s)) == $s
+{
+    twice_spelled($s);
+    doubled::size($s->view());
+    doubled::undone($s->view());
+    halve_spelled(twice($s));
+}
+
+test round_trip
+{
+    assert(twice('ab') == 'aabb');
+    assert(halve(twice('hello')) == 'hello');
+    assert(halve('') == '');
+}

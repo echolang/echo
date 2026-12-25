@@ -2,6 +2,7 @@
 
 #include "AST/VarDeclNode.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTUnassignedLocals.h"
 #include "AST/AssignNode.h"
 #include "AST/ExprNode.h"
 #include "AST/GuardNode.h"
@@ -92,6 +93,7 @@ static bool cursor_starts_statement(const Parser::Cursor &cursor)
     case Token::Type::t_internal:
     case Token::Type::t_const:
     case Token::Type::t_static:
+    case Token::Type::t_unsafe:
     case Token::Type::t_hash:
         return true;
     default:
@@ -143,7 +145,9 @@ bool Parser::refuse_compound_assignment(Parser::Payload &payload)
             "There is no '{}' - write `$i = $i {} 5` instead of `$i {} 5`.",
             spelling,
             std::string(spelling, std::strlen(spelling) - 1),
-            spelling));
+            spelling
+        )
+    );
     cursor.try_skip_to_next_statement();
     return true;
 }
@@ -277,7 +281,8 @@ static AST::ExprNode *bind_incdec_target(
     auto name_token = payload.context.make_virtual_token(
         fmt::format("$__inc{}", payload.context.incdec_bind_count++),
         Token::Type::t_varname,
-        op_token);
+        op_token
+    );
 
     // the type arrives from the initializer. an index is still untyped here - OperatorRewriter
     // attaches the element contract inside the fixpoint - so this is unknown until then.
@@ -287,7 +292,8 @@ static AST::ExprNode *bind_incdec_target(
     tmp.declaring_function = payload.context.current_function_ptr;
     tmp.init_expr = &addr;
     tmp.set_type_node(&payload.context.emplace_node<AST::TypeNode>(
-        AST::infer_declaration_type(addr, false)));
+        AST::infer_declaration_type(addr, false)
+    ));
     payload.context.scope().add_vardecl(tmp);
 
     auto &write_var = payload.context.emplace_node<AST::VarNode>(&tmp);
@@ -295,6 +301,25 @@ static AST::ExprNode *bind_incdec_target(
 
     auto &read_var = payload.context.emplace_node<AST::VarNode>(&tmp);
     return &payload.context.emplace_node<AST::VarRefNode>(&read_var);
+}
+
+AST::ExprNode *Parser::parse_incdec_of_place(Parser::Payload &payload, AST::ExprNode *&target)
+{
+    const TokenReference op_token = payload.cursor.current();
+
+    if (!AST::is_assignable_target(*target)) {
+        payload.collector.collect_issue<AST::Issue::AssignToNonPlace>(
+            payload.context.code_ref(op_token),
+            "'" + op_token.value() + "' needs an expression with storage to step"
+        );
+        payload.cursor.try_skip_to_next_statement();
+        return nullptr;
+    }
+
+    payload.cursor.skip();
+
+    AST::ExprNode *operand = bind_incdec_target(payload, target, op_token, target);
+    return build_incdec_value(payload, operand, op_token);
 }
 
 AST::ExprNode *Parser::parse_assigned_value(
@@ -311,7 +336,8 @@ AST::ExprNode *Parser::parse_assigned_value(
     if (!AST::is_assignable_target(*target)) {
         payload.collector.collect_issue<AST::Issue::AssignToNonPlace>(
             payload.context.code_ref(assign_token),
-            "cannot assign to this expression - it has no storage to write into");
+            "cannot assign to this expression - it has no storage to write into"
+        );
         cursor.try_skip_to_next_statement();
         return nullptr;
     }
@@ -333,7 +359,9 @@ AST::ExprNode *Parser::parse_assigned_value(
                 "'{}' can only introduce a new declaration, and this name already holds storage. "
                 "Writing to it would have to end the value it holds on the path that binds and leave it "
                 "alone on the path that leaves. Declare a new name instead.",
-                word));
+                word
+            )
+        );
         // Parser::parse_guard / parse_try own the production. a skip_until on else/semicolon/brace
         // stops at a `}` inside the subject and leaves the real else arm in the stream;
         // try_skip_to_next_statement stops at the first `;` of the else arm. statement
@@ -437,7 +465,11 @@ AST::VarDeclNode *Parser::parse_varexpr(
         && payload.context.current_closure() != nullptr)
     {
         captured_base = Parser::capture_variable(
-            payload, found.decl, nametoken, found.boundaries_crossed);
+            payload,
+            found.decl,
+            nametoken,
+            found.boundaries_crossed
+        );
 
         if (captured_base == nullptr) {
             cursor.try_skip_to_next_statement();
@@ -499,7 +531,8 @@ AST::VarDeclNode *Parser::parse_varexpr(
             if (!AST::is_assignable_target(*target)) {
                 payload.collector.collect_issue<AST::Issue::AssignToNonPlace>(
                     payload.context.code_ref(assign_token),
-                    "'" + assign_token.value() + "' needs an expression with storage to step");
+                    "'" + assign_token.value() + "' needs an expression with storage to step"
+                );
                 cursor.try_skip_to_next_statement();
                 return nullptr;
             }
@@ -521,7 +554,11 @@ AST::VarDeclNode *Parser::parse_varexpr(
                 cursor.restore(target_start);
                 if (captured_base != nullptr) {
                     AST::ExprNode *again = Parser::capture_variable(
-                        payload, found.decl, nametoken, found.boundaries_crossed);
+                        payload,
+                        found.decl,
+                        nametoken,
+                        found.boundaries_crossed
+                    );
                     operand = again != nullptr ? parse_assign_target(payload, again) : nullptr;
                 }
                 else {
@@ -683,6 +720,7 @@ AST::VarDeclNode *Parser::parse_varexpr(
     auto expr = parse_expr(payload, vardecl->optional_type_node());
     payload.hiding_static_property = previous_hiding;
     vardecl->init_expr = expr;
+    vardecl->initializer_refused = expr == nullptr;
 
     if (!vardecl->has_type()) {
         // if there is no explicit type we need to be able to infer it
@@ -690,6 +728,16 @@ AST::VarDeclNode *Parser::parse_varexpr(
             payload.collector.collect_issue<AST::Issue::GenericError>(payload.context.code_ref(cursor.here()), "cannot infer type of variable without an initializer");
             cursor.try_skip_to_next_statement();
             return nullptr;
+        }
+        else if (AST::VarNode *own = AST::own_name_in(*vardecl->init_expr, *vardecl)) {
+            // the type is the initializer's, and the initializer's is this one's
+            payload.collector.collect_issue<AST::Issue::ReadsItself>(
+                payload.context.code_ref(own->use_token()),
+                vardecl->name_full(),
+                "Declare it before this line."
+            );
+            vardecl->initializer_refused = true;
+            vardecl->set_type_node(&payload.context.emplace_node<AST::TypeNode>(AST::ValueType::make_unknown()));
         }
         else {
             // AST::infer_declaration_type owns the rule - see it for both halves and for the
@@ -699,7 +747,8 @@ AST::VarDeclNode *Parser::parse_varexpr(
             // and never what holds them, so the type arrives in the fixpoint, from
             // AST::array_literal_type_for - the same state `$x = f();` on an unsettled call is in
             vardecl->set_type_node(&payload.context.emplace_node<AST::TypeNode>(
-                AST::infer_declaration_type(*vardecl->init_expr, is_const)));
+                AST::infer_declaration_type(*vardecl->init_expr, is_const)
+            ));
         }
     }
 

@@ -1,0 +1,40 @@
+expect: fail
+
+--- OUT --->
+[error] NoValueToStartWith  zero_of_a_borrow.eco:10:6
+
+  '$deep' is read before it is assigned: a 'Deep' has no value to start with, as a 'int32&' always names a value, and zeroes name none.
+
+   9 | Deep $deep;
+  10 | echo $deep->n;
+     :      ^^^^^
+  11 | Handle $handle;
+
+[error] NoValueToStartWith  zero_of_a_borrow.eco:12:6
+
+  '$handle' is read before it is assigned: a 'Handle' has no value to start with, as a 'Node' always holds an object, and zeroes hold none.
+
+  11 | Handle $handle;
+  12 | echo $handle->node->n;
+     :      ^^^^^^^
+  13 | Callback $callback;
+
+[error] NoValueToStartWith  zero_of_a_borrow.eco:14:6
+
+  '$callback' is read before it is assigned: a 'Callback' has no value to start with, as a 'function<int32()>' always has code to call, and zeroes have none.
+
+  13 | Callback $callback;
+  14 | echo $callback->call();
+     :      ^^^^^^^^^
+  15 | Handle[2] $both;
+
+[error] NoValueToStartWith  zero_of_a_borrow.eco:16:6
+
+  '$both' is read before it is assigned: a 'Handle[2]' has no value to start with, as a 'Node' always holds an object, and zeroes hold none.
+
+  15 | Handle[2] $both;
+  16 | echo $both[1]->node->n;
+     :      ^^^^^
+  17 | 
+
+4 errors, nothing was compiled.

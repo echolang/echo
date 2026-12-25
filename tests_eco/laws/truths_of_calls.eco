@@ -1,0 +1,22 @@
+// two truths calls answer, compared: bit-blasting reads each as a variable of its own, so the
+// induction's step, `!(even($p) == odd($p))` to `!(!even($p) == !odd($p))`, is one bit-blast
+
+enum Nat { case zero; indirect case succ(Nat $pred); }
+
+function even(const Nat& $n) : bool
+{
+    return match ($n) {
+        Nat::zero => true,
+        Nat::succ($p) => !even($p),
+    };
+}
+
+function odd(const Nat& $n) : bool
+{
+    return match ($n) {
+        Nat::zero => false,
+        Nat::succ($p) => !odd($p),
+    };
+}
+
+law one_or_other(const Nat& $n) => even($n) != odd($n);

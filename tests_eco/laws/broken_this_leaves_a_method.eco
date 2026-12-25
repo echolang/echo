@@ -1,0 +1,129 @@
+// a method may break its type's invariant and mend it, but no value may leave while it is broken
+
+struct Copied
+{
+    private int32 $m;
+    law day() => $this->m < 100;
+    constructor() { $this->m = 0; }
+    public const function get() : int32 { return $this->m; }
+
+    public function leak() : Copied
+    {
+        $this->m = 5000;
+        Copied $c = $this;
+        $this->m = 0;
+        return $c;
+    }
+}
+
+function copied(const Copied& $c) : int32 { return $c->get(); }
+law copied::small(const Copied& $c) => copied($c) < 100;
+
+struct Lent
+{
+    private int32 $m;
+    law day() => $this->m < 100;
+    constructor() { $this->m = 0; }
+    public const function get() : int32 { return $this->m; }
+
+    public function leak() : int32
+    {
+        $this->m = 5000;
+        int32 $r = lent($this);
+        $this->m = 0;
+        return $r;
+    }
+}
+
+function lent(const Lent& $c) : int32 { return $c->get(); }
+law lent::small(const Lent& $c) => lent($c) < 100;
+
+struct Held
+{
+    private int32 $m;
+    law day() => $this->m < 100;
+    constructor() { $this->m = 0; }
+    public const function get() : int32 { return $this->m; }
+
+    public function leak() : Holder
+    {
+        $this->m = 5000;
+        Holder $h = Holder($this);
+        $this->m = 0;
+        return $h;
+    }
+}
+
+struct Holder
+{
+    public Held $held;
+    public constructor(const Held& $h) { $this->held = $h; }
+}
+
+function held(const Holder& $h) : int32 { return $h->held->get(); }
+law held::small(const Holder& $h) => held($h) < 100;
+
+// broken by the round before
+struct Looped
+{
+    private int32 $m;
+    law day() => $this->m < 100;
+    constructor() { $this->m = 0; }
+    public const function get() : int32 { return $this->m; }
+
+    public function leak() : Looped
+    {
+        Looped $c = Looped();
+        int32 $i = 0;
+        while ($i < 2) { $c = $this; $this->m = 5000; $i = $i + 1; }
+        $this->m = 0;
+        return $c;
+    }
+}
+
+function looped(const Looped& $c) : int32 { return $c->get(); }
+law looped::small(const Looped& $c) => looped($c) < 100;
+
+// a constructor lends what it has not finished
+struct Unfinished
+{
+    private int32 $m;
+    public static int32 $seen = 0;
+    law day() => $this->m < 100;
+    constructor() { $this->m = 5000; Unfinished::$seen = unfinished($this); $this->m = 0; }
+    public const function get() : int32 { return $this->m; }
+}
+
+function unfinished(const Unfinished& $c) : int32 { return $c->get(); }
+law unfinished::small(const Unfinished& $c) => unfinished($c) < 100;
+
+// mended before anything sees it
+struct Mended
+{
+    private int32 $m;
+    law day() => $this->m < 100;
+    constructor() { $this->m = 0; }
+    public const function get() : int32 { return $this->m; }
+
+    public function step() : void
+    {
+        $this->m = $this->m + 1;
+        if ($this->m >= 100) { $this->m = 0; }
+    }
+}
+
+function mended(const Mended& $c) : int32 { return $c->get(); }
+law mended::small(const Mended& $c) => mended($c) < 100;
+
+Copied $a = Copied();
+Lent $b = Lent();
+Held $c = Held();
+Looped $d = Looped();
+Unfinished $e = Unfinished();
+Mended $f = Mended();
+$f->step();
+echo copied($a->leak());
+echo $b->leak();
+echo held($c->leak());
+echo looped($d->leak());
+echo Unfinished::$seen;

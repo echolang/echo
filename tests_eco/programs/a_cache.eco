@@ -1,0 +1,142 @@
+internal struct Slot
+{
+    public string $key;
+    public array<int32> $vals;
+    public int32 $prev;
+    public int32 $next;
+}
+
+internal struct Lru
+{
+    public array<Slot> $slots;
+    public map<string, int32> $by;
+    public int32 $head;
+    public int32 $tail;
+    public usize $max;
+    public int32 $hits;
+    public int32 $misses;
+
+    public constructor(usize $max)
+    {
+        $this->slots = [];
+        $this->by = map<string, int32>();
+        $this->head = -1;
+        $this->tail = -1;
+        $this->max = $max;
+        $this->hits = 0;
+        $this->misses = 0;
+    }
+
+    public function unlink(int32 $i) : void
+    {
+        $p = $this->slots[$i as usize]->prev;
+        $n = $this->slots[$i as usize]->next;
+
+        if ($p >= 0) {
+            $this->slots[$p as usize]->next = $n;
+        }
+        else {
+            $this->head = $n;
+        }
+
+        if ($n >= 0) {
+            $this->slots[$n as usize]->prev = $p;
+        }
+        else {
+            $this->tail = $p;
+        }
+    }
+
+    public function front(int32 $i) : void
+    {
+        $this->slots[$i as usize]->prev = -1;
+        $this->slots[$i as usize]->next = $this->head;
+
+        if ($this->head >= 0) {
+            $this->slots[$this->head as usize]->prev = $i;
+        }
+
+        $this->head = $i;
+
+        if ($this->tail < 0) {
+            $this->tail = $i;
+        }
+    }
+
+    public function get(const string& $k) : array<int32>?
+    {
+        if (!$this->by->has($k)) {
+            $this->misses = $this->misses + 1;
+            return null;
+        }
+
+        int32 $i = $this->by[$k];
+        $this->unlink($i);
+        $this->front($i);
+        $this->hits = $this->hits + 1;
+
+        return $this->slots[$i as usize]->vals;
+    }
+
+    public function put(string $k, array<int32> $v) : void
+    {
+        if ($this->by->has($k)) {
+            int32 $i = $this->by[$k];
+            $this->slots[$i as usize]->vals = mv $v;
+            $this->unlink($i);
+            $this->front($i);
+
+            return;
+        }
+
+        if ($this->slots->count() < $this->max) {
+            $this->slots[] = Slot($k, mv $v, -1, -1);
+            $this->by[$k] = $this->slots->count() as int32 - 1;
+            $this->front($this->slots->count() as int32 - 1);
+
+            return;
+        }
+
+        int32 $i = $this->tail;
+        $this->unlink($i);
+        echo "evict {$this->slots[$i as usize]->key}";
+        $this->by->remove($this->slots[$i as usize]->key);
+        $this->slots[$i as usize] = Slot($k, mv $v, -1, -1);
+        $this->by[$k] = $i;
+        $this->front($i);
+    }
+}
+
+internal function show(Lru& $c, string $k) : void
+{
+    array<int32> $v = guard $c->get($k) else {
+        echo "miss {$k}";
+        return;
+    }
+
+    echo "hit {$k} {$v->count()}";
+}
+
+internal function run() : void
+{
+    Lru $c = Lru(3);
+    $c->put('a', [1]);
+    show($c, 'a');
+    show($c, 'b');
+    $c->put('b', [1, 2]);
+    $c->put('c', [1, 2]);
+    $c->put('c', [1, 2, 3]);
+    $c->get('a');
+    $c->put('d', []);
+    show($c, 'c');
+    $c->get('d');
+    $c->get('zz');
+    array<string> $k = $c->by->keys();
+    $k->sort();
+    echo str::join($k, ',');
+    echo "{$c->hits} hits {$c->misses} misses";
+}
+
+run();
+int64 $n0 = mem::live_allocations();
+echo "live {$n0}";

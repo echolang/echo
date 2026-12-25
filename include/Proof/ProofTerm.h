@@ -7,8 +7,10 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Proof
@@ -175,6 +177,9 @@ namespace Proof
 
         // a call that stops the program: it has no value, where an intrinsic has one nobody knows
         bool stops = false;
+
+        // `define_function` was asked, with a body or, for one nobody knows, without
+        bool defined = false;
     };
 
     typedef std::unordered_map<term_id_t, term_id_t> Substitution;
@@ -199,6 +204,14 @@ namespace Proof
             uint32_t structural = k_no_structural
         );
         const Function &function(function_id_t id) const { return _functions[id]; }
+
+        // the first thing these reach that was begun and never finished, in words: a function declared and never
+        // defined, or a datatype with no constructors, of which everything holds
+        std::optional<std::string> read_in_part(const std::vector<term_id_t> &terms);
+
+        // a datatype this one reaches of which there is no value, no constructor being one whose fields all have
+        // one. the checker takes no law of a program with such a type: everything holds of nothing
+        std::optional<datatype_id_t> without_value(datatype_id_t root) const;
 
         const Term &at(term_id_t id) const { return _terms[id]; }
         size_t size() const { return _terms.size(); }
@@ -250,12 +263,26 @@ namespace Proof
         // is `argument` a part of `parameter` reached through at least one field: a structural step
         bool descends_into(term_id_t argument, term_id_t parameter) const;
 
+        // is `argument` an integer `parameter` with a number other than zero taken off
+        bool counts_down(term_id_t argument, term_id_t parameter) const;
+
+        // is `argument` an integer `parameter` with a number other than zero added
+        bool counts_up(term_id_t argument, term_id_t parameter) const;
+
+        // is `argument` an unsigned `parameter` divided by a number past one
+        bool divides_down(term_id_t argument, term_id_t parameter) const;
+
+        // a term as a reader is shown it, cut off where the text grows past what one is
         std::string render(term_id_t term) const;
 
         // `bool`, `uint32`, or a datatype's name: what a sort is written as, in a render and in a datatype's name
         std::string spelling(const Sort &sort) const;
 
     private:
+        // the characters a render keeps
+        static constexpr size_t k_max_rendered = 4096;
+
+        void write(term_id_t term, std::string &out) const;
         term_id_t intern(Term term);
         term_id_t substitute(term_id_t term, const Substitution &replace, Substitution &done);
 
@@ -266,6 +293,11 @@ namespace Proof
         std::vector<std::string> _variable_names;
         std::map<std::string, uint64_t> _variable_ids;
         std::unordered_map<term_id_t, term_id_t> _field_variables;
+
+        // what `read_in_part` found whole, which stays so
+        std::unordered_set<term_id_t> _whole_terms;
+        std::unordered_set<function_id_t> _whole_functions;
+        std::unordered_set<datatype_id_t> _whole_datatypes;
         term_id_t _true = k_no_term;
         term_id_t _false = k_no_term;
     };

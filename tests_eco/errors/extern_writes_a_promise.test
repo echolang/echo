@@ -1,0 +1,16 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] UnsafeExternWrite  extern_writes_a_promise.eco:28:1
+
+  a 'Clock' keeps a promise about its storage, and handing its address to an external function that may write through it is 'unsafe'.
+
+  27 | Clock $c = Clock(5);
+  28 | memset(&$c, 127, 4);
+     : ^^^^^^
+  29 | echo hour_of($c);
+
+  help: inside 'unsafe { }' you assert that what the function writes keeps that promise; or hand it a 'ptr<const T>'
+
+1 error, nothing was compiled.

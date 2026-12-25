@@ -1,0 +1,28 @@
+// a law about every type reads each as a value whose answers are functions of their arguments. an
+// answer that writes shared state conforms and is none: the law is not proven while the program has one
+
+interface probe
+{
+    const function get() : int32;
+}
+
+struct Ticker : probe
+{
+    public int32 $unused;
+    internal static int32 $calls = 0;
+
+    const function get() : int32
+    {
+        Ticker::$calls = Ticker::$calls + 1;
+        return Ticker::$calls;
+    }
+}
+
+function twice<T: probe>(const T& $a) : bool
+{
+    int32 $x = $a->get();
+    int32 $y = $a->get();
+    return $x == $y;
+}
+
+law twice::agrees<T: probe>(T $a) => twice($a);

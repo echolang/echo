@@ -1,0 +1,16 @@
+// a T&, an object and a function to call always name something, so a value holding one has no zero to
+// start with, at any depth
+struct Borrow { public int32& $place; }
+struct Deep { public Borrow $inner; public int32 $n; }
+class Node { public int32 $n = 1; }
+struct Handle { public Node $node; }
+struct Callback { public function<int32()> $call; }
+
+Deep $deep;
+echo $deep->n;
+Handle $handle;
+echo $handle->node->n;
+Callback $callback;
+echo $callback->call();
+Handle[2] $both;
+echo $both[1]->node->n;

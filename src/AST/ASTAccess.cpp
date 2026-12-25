@@ -2,13 +2,17 @@
 
 #include "AST/ASTConstFold.h"
 #include "AST/ASTConstness.h"
+#include "AST/ASTCopy.h"
 #include "AST/ASTPlaceExpr.h"
+#include "AST/ASTZeroValue.h"
 #include "AST/ExprNode.h"
 #include "AST/FunctionDeclNode.h"
 #include "AST/MemberAccessNode.h"
 #include "AST/VarDeclNode.h"
 #include "AST/VarNode.h"
 #include "AST/VarRefNode.h"
+
+#include <fmt/format.h>
 
 #include <algorithm>
 
@@ -170,10 +174,7 @@ static bool collect_projections(AST::ExprNode *expr, AST::AccessPath &into, bool
             auto *member = static_cast<AST::MemberAccessNode *>(expr);
 
             if (record) {
-                AST::Projection step;
-                step.kind = AST::ProjectionKind::t_field;
-                step.field = member->get_member_name().value();
-                into.projections.push_back(std::move(step));
+                into.projections.push_back(AST::Projection::of_field(member->get_member_name().value()));
             }
 
             auto &base = member->get_base_node();
@@ -213,18 +214,7 @@ static bool collect_projections(AST::ExprNode *expr, AST::AccessPath &into, bool
             // the array itself
             if (index->indexed_base_type().is_inline_array()) {
                 if (record) {
-                    AST::Projection step;
-                    step.kind = AST::ProjectionKind::t_dynamic;
-
-                    if (index->indices.size() == 1 && index->indices[0] != nullptr) {
-                        const AST::ConstFoldResult folded = AST::const_fold(index->indices[0]);
-                        if (folded.is_folded() && folded.type.is_integer_type()) {
-                            step.kind = AST::ProjectionKind::t_element;
-                            step.index = folded.bits;
-                        }
-                    }
-
-                    into.projections.push_back(std::move(step));
+                    into.projections.push_back(AST::element_step(index->indices.size() == 1 ? index->indices[0] : nullptr));
                 }
 
                 expr = index->base;
@@ -244,18 +234,7 @@ static bool collect_projections(AST::ExprNode *expr, AST::AccessPath &into, bool
             }
 
             if (record) {
-                AST::Projection step;
-                step.kind = AST::ProjectionKind::t_dynamic;
-
-                if (args.size() == 2) {
-                    const AST::ConstFoldResult folded = AST::const_fold(args[1]);
-                    if (folded.is_folded() && folded.type.is_integer_type()) {
-                        step.kind = AST::ProjectionKind::t_element;
-                        step.index = folded.bits;
-                    }
-                }
-
-                into.projections.push_back(std::move(step));
+                into.projections.push_back(AST::element_step(args.size() == 2 ? args[1] : nullptr));
             }
 
             expr = args[0];
@@ -268,6 +247,22 @@ static bool collect_projections(AST::ExprNode *expr, AST::AccessPath &into, bool
     }
 
     return false;
+}
+
+AST::Projection AST::element_step(AST::ExprNode *index)
+{
+    Projection step;
+
+    if (index != nullptr) {
+        const ConstFoldResult folded = AST::const_fold(index);
+
+        if (folded.is_folded() && folded.type.is_integer_type()) {
+            step.kind = ProjectionKind::t_element;
+            step.index = folded.bits;
+        }
+    }
+
+    return step;
 }
 
 AST::VarDeclNode *AST::access_root_of(AST::ExprNode *expr)
@@ -304,6 +299,84 @@ static bool goes_through_a_pointer(const AST::AccessPath &path)
     return false;
 }
 
+// the spelling every payload field has, and a struct's field may have too
+static bool is_payload_spelled(const std::string &field)
+{
+    return field.rfind("__c", 0) == 0;
+}
+
+bool AST::fields_share_bytes(const AST::ValueType &type, const std::string &a, const std::string &b)
+{
+    if (!is_payload_spelled(a) || !is_payload_spelled(b)) {
+        return false;
+    }
+
+    if (!type.has_complex_type() || type.get_complex_type() == nullptr) {
+        return true;
+    }
+
+    const AST::ComplexType *complex = type.get_complex_type();
+
+    if (complex->kind != AST::ComplexTypeKind::t_enum) {
+        return false;
+    }
+
+    const auto case_of = [&](const std::string &field) {
+        const auto *property = complex->find_property(field);
+        return property != nullptr ? complex->case_owning_property(property->index) : nullptr;
+    };
+
+    const auto *left = case_of(a);
+    const auto *right = case_of(b);
+    return left == nullptr || right == nullptr || left != right;
+}
+
+bool AST::stays_in_the_frame(const AST::AccessPath &place)
+{
+    if (!place.is_known() || !place.root->has_type()) {
+        return false;
+    }
+
+    AST::ValueType at = AST::value_type_of(place.root->type());
+
+    for (const AST::Projection &step : place.projections) {
+        const bool in_place = step.kind == AST::ProjectionKind::t_field || at.is_inline_array();
+
+        if (!in_place || at.is_pointer() || AST::classify_copy(at) == AST::CopyKind::t_retain) {
+            return false;
+        }
+
+        at = AST::type_after(at, step);
+    }
+
+    return true;
+}
+
+AST::ValueType AST::type_after(const AST::ValueType &type, const AST::Projection &step)
+{
+    const AST::ValueType at = AST::value_type_of(type);
+
+    if (step.kind != AST::ProjectionKind::t_field) {
+        if (at.is_inline_array()) {
+            return at.array_element();
+        }
+
+        // a container's one argument is its element
+        const AST::ComplexType *container = at.has_complex_type() ? at.get_complex_type() : nullptr;
+
+        return container != nullptr && container->instantiation_args.size() == 1
+            ? container->instantiation_args.front()
+            : AST::ValueType::make_unknown();
+    }
+
+    if (!at.has_complex_type() || at.get_complex_type() == nullptr) {
+        return AST::ValueType::make_unknown();
+    }
+
+    const auto *property = at.get_complex_type()->find_property(step.field);
+    return property != nullptr ? at.get_complex_type()->get_property_type(property->index) : AST::ValueType::make_unknown();
+}
+
 AST::Overlap AST::path_overlap(const AST::AccessPath &a, const AST::AccessPath &b)
 {
     if (!a.is_known() || !b.is_known()) {
@@ -329,6 +402,17 @@ AST::Overlap AST::path_overlap(const AST::AccessPath &a, const AST::AccessPath &
 
     const size_t common = std::min(a.projections.size(), b.projections.size());
 
+    // the type the steps before the one at `end` lead to
+    const auto type_at = [&](size_t end) {
+        AST::ValueType at = a.root->has_type() ? AST::value_type_of(a.root->type()) : AST::ValueType::make_unknown();
+
+        for (size_t i = 0; i < end; i++) {
+            at = AST::value_type_of(AST::type_after(at, a.projections[i]));
+        }
+
+        return at;
+    };
+
     for (size_t i = 0; i < common; i++) {
         const AST::Projection &pa = a.projections[i];
         const AST::Projection &pb = b.projections[i];
@@ -340,7 +424,9 @@ AST::Overlap AST::path_overlap(const AST::AccessPath &a, const AST::AccessPath &
         switch (pa.kind) {
         case AST::ProjectionKind::t_field:
             if (pa.field != pb.field) {
-                return AST::Overlap::t_disjoint;
+                const bool shared = is_payload_spelled(pa.field) && is_payload_spelled(pb.field)
+                    && AST::fields_share_bytes(type_at(i), pa.field, pb.field);
+                return shared ? AST::Overlap::t_unknown : AST::Overlap::t_disjoint;
             }
             break;
 
@@ -381,6 +467,55 @@ bool AST::function_pointer_promotes_raw_storage(const AST::ValueType &from, cons
     // reinterpreting a raw word as one - or extracting the word to store it - is the promise
     return (from.is_pointer() && to.is_c_function())
         || (from.is_c_function() && to.is_pointer());
+}
+
+std::string AST::const_pointee_dropped()
+{
+    return "What it points at is declared const, and a write through it would change that";
+}
+
+std::optional<std::string> AST::pointer_cast_refusal(const AST::ValueType &from, const AST::ValueType &to)
+{
+    if (!from.is_pointer() || !to.is_pointer()) {
+        return std::nullopt;
+    }
+
+    const ValueType had = from.pointee();
+    const ValueType has = to.pointee();
+
+    if (had.is_const() && !has.is_const()) {
+        return AST::const_pointee_dropped();
+    }
+
+    if (ValueType::make_mutable(had) == ValueType::make_mutable(has)) {
+        return std::nullopt;
+    }
+
+    // a borrow is a trusted view of its own type, read or written
+    if (!to.is_nullable()) {
+        return "A borrow is trusted to name a value of its own type, and this storage is of another";
+    }
+
+    // nothing is written through a const pointee, unless what is read there is an address to write through
+    if (has.is_const()) {
+        return AST::holds_an_address(has)
+            ? std::optional<std::string>(fmt::format(
+                "A '{}' holds an address, and one read out of another type's bytes may name anything",
+                ValueType::make_mutable(has).get_type_desciption()
+            ))
+            : std::nullopt;
+    }
+
+    for (const ValueType &pointee : { had, has }) {
+        if (!AST::storage_is_plain(pointee)) {
+            return fmt::format(
+                "A '{}' says more than its bytes, and a write through it, or beside it, could make that false",
+                pointee.get_type_desciption()
+            );
+        }
+    }
+
+    return std::nullopt;
 }
 
 bool AST::place_is_raw_derived(AST::ExprNode *expr)

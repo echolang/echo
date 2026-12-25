@@ -1,5 +1,22 @@
 expect: fail
 
 --- OUT --->
-fatal error: &$a[] needs elements that are just bytes - writing through T& would destroy leftover storage
-  at core/array.eco:977
+[error] UnsatisfiedTypeConstraint  array_append_borrow_owning.eco:5:21
+
+  Type parameter 'T' of 'operator []' is constrained to 'plain' but was given 'string': a 'string' holds the address of storage, so not every byte pattern is one
+
+  4 | array<string> $words = [];
+  5 | string& $s = &$words[];
+    :                     ^^^
+  6 | 
+
+[error] InvalidTypeConversion  array_append_borrow_owning.eco:5:9
+
+  Invalid type conversion: cannot implicitly convert '[unknown]&' to 'string&' - write the cast explicitly to assert it is not null
+
+  4 | array<string> $words = [];
+  5 | string& $s = &$words[];
+    :         ^^
+  6 | 
+
+2 errors, nothing was compiled.

@@ -1,0 +1,5 @@
+// an enum with an integer behind it answers `value()` itself
+enum Code : int32 { case a = 1; case b = 2; map value : int32 { .a = 10; .b = 20; } }
+enum Plain { case a; case b; map value : int32 { .a = 10; .b = 20; } }
+
+echo Code::b->value() + Plain::b->value();

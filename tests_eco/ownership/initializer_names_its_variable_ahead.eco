@@ -1,0 +1,30 @@
+// a piece of an initializer stands ahead of the declaration, and finds the variable empty. what it leaves in it
+// ends before the answer is stored
+enum E { case a(string $s); case b; }
+struct S { public string $s; }
+
+function put(string& $s) : string { $s = str::from(1000000000000000009); return "{$s}!"; }
+function pick(const array<string>& $s) : string { return $s[1]; }
+function op(S& $s) : S? { $s->s = str::from(1000000000000000001); return S("op"); }
+function open(S& $s) : result<S, string> { $s->s = str::from(1000000000000000002); return .ok(S("open")); }
+
+function fill(map<string, string>& $m) : map<string, string> { $m["a"] = str::from(1000000000000000003); return ["b" => $m["a"]]; }
+
+function one() : void { string $x = "{$x}a"; echo $x; }
+function two() : void { string $x = pick(["k", str::concat("z", "{$x}a")]); echo $x; }
+function three() : void { string $x = match (E::a(put($x))) { .a($s) => $s, else => "z" }; echo $x; }
+function four() : void { S $x = guard op($x) else { return; } echo $x->s; }
+function five() : void { S $x = guard open($x) else { return; } echo $x->s; }
+function six() : void { string[2] $x = [put($x[0]), "k"]; echo $x[0]; }
+function seven() : void { string[2] $x = [put($x[1]), put($x[0])]; echo $x[0]; echo $x[1]; }
+function eight() : void { map<string, string> $x = fill($x); echo $x["b"]; echo $x->count(); }
+
+one();
+two();
+three();
+four();
+five();
+six();
+seven();
+eight();
+echo mem::live_allocations();

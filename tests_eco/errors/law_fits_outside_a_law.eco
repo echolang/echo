@@ -1,0 +1,7 @@
+// only a law or a proof asks it
+function short(string $s) : bool
+{
+    return law::fits($s);
+}
+
+echo short('a');

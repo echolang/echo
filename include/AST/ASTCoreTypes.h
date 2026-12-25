@@ -108,10 +108,10 @@ namespace AST
         t_law_sequence,
         t_law_fixed_sequence,
         t_law_window,
-        t_law_const_window,
         t_law_cursor,
         t_law_text,
         t_law_owned_text,
+        t_law_text_builder,
 
         // `struct variadic_args` - the C variadic bridge, and a marker rather than a type with a
         // shape: it is legal only as the *last parameter of an extern declaration*, and the only
@@ -269,7 +269,9 @@ namespace AST
     };
 
     std::optional<CoreCrashInfoLayout> resolve_core_crash_info_layout(
-        const CoreTypes &types, std::string &out_error);
+        const CoreTypes &types,
+        std::string &out_error
+    );
 
     // where here()/caller() fill `std::src::location`. by name, crash_info's reason
     struct CoreSourceLocationLayout
@@ -285,7 +287,9 @@ namespace AST
     };
 
     std::optional<CoreSourceLocationLayout> resolve_core_source_location_layout(
-        const CoreTypes &types, std::string &out_error);
+        const CoreTypes &types,
+        std::string &out_error
+    );
 };
 
 #endif

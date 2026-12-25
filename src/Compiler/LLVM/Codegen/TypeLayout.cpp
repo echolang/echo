@@ -3,6 +3,7 @@
 #include "AST/ASTCompleteness.h"
 #include "AST/ASTValueType.h"
 #include "Compiler/CompilerException.h"
+#include "Compiler/LLVM/Codegen/SizedLayout.h"
 #include "Compiler/LLVM/Codegen/StructureLayout.h"
 #include "Compiler/LLVM/Codegen/TargetMachine.h"
 #include "Compiler/TargetSubtarget.h"
@@ -24,7 +25,7 @@ namespace
     struct LayoutState
     {
         llvm::LLVMContext context;
-        llvm::DataLayout layout;
+        Compiler::LLVM::SizedLayout layout;
         std::unordered_map<const AST::ComplexType *, llvm::Type *> structs;
         LayoutState *previous = nullptr;
 
@@ -49,7 +50,7 @@ namespace
         }
 
         llvm::Type *llvm_ty = t_current->llvm_type(type);
-        if (llvm_ty == nullptr || llvm_ty->isVoidTy()) {
+        if (llvm_ty == nullptr || !llvm_ty->isSized()) {
             return std::nullopt;
         }
 
@@ -67,7 +68,7 @@ namespace
         }
 
         llvm::Type *llvm_ty = t_current->llvm_type(type);
-        if (llvm_ty == nullptr || llvm_ty->isVoidTy()) {
+        if (llvm_ty == nullptr || !llvm_ty->isSized()) {
             return std::nullopt;
         }
 
@@ -93,7 +94,8 @@ llvm::Type *LayoutState::struct_type(const AST::ComplexType *ct)
     if (!Compiler::LLVM::fill_aggregate_llvm_type(
             st, *ct, context, layout, [this](const AST::ValueType &field) {
                 return llvm_type(field);
-            })) {
+            }
+    )) {
         structs.erase(ct);
         return nullptr;
     }
@@ -106,7 +108,8 @@ llvm::Type *LayoutState::llvm_type(const AST::ValueType &type)
     return Compiler::LLVM::llvm_type_of(
         type, context, layout, [this](const AST::ComplexType *ct) {
             return struct_type(ct);
-        });
+        }
+    );
 }
 
 struct Compiler::LLVM::LayoutQueryScope::Impl
@@ -123,7 +126,12 @@ Compiler::LLVM::LayoutQueryScope::LayoutQueryScope(const Compiler::CompilerOptio
     const std::string triple = options.codegen.effective_triple();
 
     if (!Compiler::resolve_subtarget(
-            triple, options.target_cpu, options.target_features, sub, error)) {
+        triple,
+        options.target_cpu,
+        options.target_features,
+        sub,
+        error
+    )) {
         throw Compiler::InternalCompilerException(error);
     }
 

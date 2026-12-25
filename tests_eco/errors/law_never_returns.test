@@ -2,6 +2,10 @@ mode: prove
 expect: fail
 
 --- OUT --->
+unproven  main/law_never_returns.eco::spins
+unproven  main/law_never_returns.eco::spin_is_zero
+unproven  main/law_never_returns.eco::stays
+0 laws proven, 3 not proven
 [error] LawNotProven  law_never_returns.eco:16:5
 
   The law 'spins' could not be proven.

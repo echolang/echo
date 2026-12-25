@@ -1,0 +1,7 @@
+mode: test
+flags: --prove
+timeout: 120000
+
+--- OUT --->
+ok   1/1  main/signed_sentinel_digit.eco::steps_through_a_number
+1 test passed

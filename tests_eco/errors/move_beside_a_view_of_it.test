@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] PartialMove  move_beside_a_view_of_it.eco:22:14
+
+  'mv' cannot hand '$u' over where a part of it is being written or lent - the borrow would be left naming what the move took
+
+  21 | string::view $w = $u->view();
+  22 | echo eat($w, mv $u);
+     :              ^^
+  23 | echo eat($other->view(), $other);
+
+1 error, nothing was compiled.

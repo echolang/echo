@@ -1,0 +1,21 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/a_view_outlives_its_string.eco::outlived::first
+0 laws proven, 1 not proven
+[error] LawReachesUnprovable  a_view_outlives_its_string.eco:15:5
+
+  The law 'outlived::first' cannot be checked: it reaches the end of '$s' while '$v', which names its storage, is read after it, which a law would read as what it named before in 'outlived'.
+
+  14 | 
+  15 | law outlived::first() => outlived() == 97;
+     :     ^^^^^^^^
+  16 | 
+
+  7 |     {
+  8 |         string $s = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    :                ------- reached here
+  9 |         $v = $s->view();
+
+1 error, nothing was compiled.

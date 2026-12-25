@@ -1,0 +1,20 @@
+// `$a = array<int64>()` gives back the block `$x` names, and `$x` is then read on no path that is taken. so
+// nothing may load it ahead of the branch: the page may be gone
+function f(int64& $x, array<int64>& $a, int64 $n) : int64
+{
+    $a = array<int64>();
+    int64 $s = 0;
+
+    for (int64 $i = 0; $i < $n; $i++) {
+        if (($s ^ $i) == 77777) {
+            $s = $s + ($x ^ $i);
+        }
+
+        $s = $s + 2;
+    }
+
+    return $s;
+}
+
+array<int64> $a = [1, 2, 3];
+echo f($a[1], $a, 4);

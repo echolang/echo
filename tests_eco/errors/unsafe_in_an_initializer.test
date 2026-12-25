@@ -1,0 +1,91 @@
+expect: fail
+
+--- OUT --->
+[error] UnsatisfiedTypeConstraint  unsafe_in_an_initializer.eco:3:44
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'K': 'K' is one of its cases and nothing else, so not every byte pattern is one
+
+  2 | enum K : int32 { case a = 3; case b = 4; }
+  3 | enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+    :                                            ^^^^^^^^
+  4 | function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+
+[error] UnsatisfiedTypeConstraint  unsafe_in_an_initializer.eco:4:27
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'K': 'K' is one of its cases and nothing else, so not every byte pattern is one
+
+  3 | enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+  4 | function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+    :                           ^^^^^^^^
+  5 | struct Table
+
+[error] UnsatisfiedTypeConstraint  unsafe_in_an_initializer.eco:9:24
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'K': 'K' is one of its cases and nothing else, so not every byte pattern is one
+
+   8 |     public static uint32 $fine = mem::bit_cast<uint32>(1.5 as float32);
+   9 |     public K $f = mem::bit_cast<K>(0);
+     :                        ^^^^^^^^
+  10 |     private K $g = mem::bit_cast<K>(0);
+
+[error] UnsatisfiedTypeConstraint  unsafe_in_an_initializer.eco:10:25
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'K': 'K' is one of its cases and nothing else, so not every byte pattern is one
+
+   9 |     public K $f = mem::bit_cast<K>(0);
+  10 |     private K $g = mem::bit_cast<K>(0);
+     :                         ^^^^^^^^
+  11 |     public string::view $v = string::view(null, 9);
+
+[error] UnsatisfiedTypeConstraint  unsafe_in_an_initializer.eco:13:33
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'K': 'K' is one of its cases and nothing else, so not every byte pattern is one
+
+  12 | }
+  13 | class Obj { private K $g = mem::bit_cast<K>(0); }
+     :                                 ^^^^^^^^
+  14 | struct Gen<T> { public static T $k = mem::bit_cast<T>(0); private T $p = mem::bit_cast<T>(0); }
+
+[error] UnsatisfiedTypeConstraint  unsafe_in_an_initializer.eco:14:79
+
+  Type parameter 'To' of 'bit_cast' is constrained to 'plain' but was given 'K': 'K' is one of its cases and nothing else, so not every byte pattern is one
+
+  13 | class Obj { private K $g = mem::bit_cast<K>(0); }
+  14 | struct Gen<T> { public static T $k = mem::bit_cast<T>(0); private T $p = mem::bit_cast<T>(0); }
+     :                                                                               ^^^^^^^^
+  15 | echo take(); $p = Pay::one(); $q = Pay::view(); $t = Table(); echo Table::$k == K::a; $o = Obj(); $gg = Gen<K>(); echo Gen<K>::$k == K::a; echo Table::$fine;
+
+[error] ContainerBuiltFromFields  unsafe_in_an_initializer.eco:3:97
+
+  a 'string::view' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+  2 | enum K : int32 { case a = 3; case b = 4; }
+  3 | enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+    :                                                                                                 ^^^^
+  4 | function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+[error] ContainerBuiltFromFields  unsafe_in_an_initializer.eco:4:67
+
+  a 'slice<const int32>' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+  3 | enum Pay { case none; case one(K $k = mem::bit_cast<K>(0)); case view(string::view $s = string::view(null, 5)); }
+  4 | function take(K $k = mem::bit_cast<K>(0), slice<const int32> $w = slice<const int32>(null, 7)) : int32 { return 1; }
+    :                                                                   ^^^^^
+  5 | struct Table
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+[error] ContainerBuiltFromFields  unsafe_in_an_initializer.eco:11:38
+
+  a 'string::view' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+  10 |     private K $g = mem::bit_cast<K>(0);
+  11 |     public string::view $v = string::view(null, 9);
+     :                                      ^^^^
+  12 | }
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+9 errors, nothing was compiled.

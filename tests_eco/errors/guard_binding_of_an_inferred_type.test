@@ -1,0 +1,13 @@
+expect: fail
+
+--- OUT --->
+[error] guard_binding_of_an_inferred_type.eco:4:8
+
+  'string' cannot hold the 'int32' inside a 'int32?'
+
+  3 | $n = Slot<int32>(4);
+  4 | string $s = guard $n->p else { die('absent'); }
+    :        ^^
+  5 | echo $s;
+
+1 error, nothing was compiled.

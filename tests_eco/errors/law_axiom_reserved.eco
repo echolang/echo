@@ -1,2 +1,15 @@
-#[echoc::axiom]
-law assumed(int32 $a) => $a == $a;
+// only the standard library takes anything without proof, a claim or what a type is read as
+struct bag
+{
+    int32 $n;
+}
+
+axiom assumed(int32 $a) => $a == $a;
+
+axiom {
+    also(int32 $a) => $a == $a;
+}
+
+axiom bag : law::fixed_sequence<int32>;
+
+law fine(int32 $a) => $a == $a;

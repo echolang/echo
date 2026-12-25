@@ -1,0 +1,28 @@
+// the value grows the array the written element is in
+struct Row { public array<int32> $cells; }
+function widen(array<Row>& $rows) : int32 { int32 $i = 0; while ($i < 50) { $rows[] = Row([]); $i = $i + 1; } return 8; }
+array<Row> $rows = [Row([1])];
+$rows[0]->cells[0] = widen($rows);
+echo $rows[0]->cells[0];
+$rows = [Row([1])];
+$rows[0]->cells[] = widen($rows);
+echo $rows[0]->cells->count();
+class Tree
+{
+    public array<Nd> $nodes;
+
+    public function add(int32 $d) : int32
+    {
+        $me = $this->nodes->count();
+        $this->nodes[] = Nd($d, []);
+
+        if ($d > 0) {
+            $this->nodes[$me]->kids[] = $this->add($d - 1);
+            $this->nodes[$me]->kids[] = $this->add($d - 1);
+        }
+
+        return $me as int32;
+    }
+}
+struct Nd { public int32 $d; public array<int32> $kids; }
+$t = Tree([]); $t->add(4); echo $t->nodes->count(); int32 $e = 0; foreach ($t->nodes as const &$n) { $e = $e + $n->kids->count() as int32; } echo $e;

@@ -1,0 +1,44 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unprovable  main/generic_law_unread.eco::g::zero
+unprovable  main/generic_law_unread.eco::numbers
+unproven  main/generic_law_unread.eco::all_one
+0 laws proven, 3 not proven
+[error] LawReachesUnprovable  generic_law_unread.eco:18:5
+
+  The law 'g::zero' cannot be checked: it reaches a call to 'f', which has another overload of its arity another type in the law's parameter's place could choose in 'g'.
+
+  17 | 
+  18 | law g::zero<T>(T $x) => g($x) == 0;
+     :     ^
+  19 | 
+
+  14 | {
+  15 |     return f<T>($x);
+     :            - reached here
+  16 | }
+
+[error] generic_law_unread.eco:20:5
+
+  The law 'numbers' is about every type its parameters stand for, and it cannot be read that way: 'T' is constrained to 'numeric', and a law is proven of a parameter only through the interfaces it names - state it of each type instead.
+
+  19 | 
+  20 | law numbers<T: numeric>(T $x) => true;
+     :     ^^^^^^^
+  21 | 
+
+[error] LawNotProven  generic_law_unread.eco:29:5
+
+  The law 'all_one' could not be proven.
+
+  28 | 
+  29 | law all_one<T: singleton<T>>(T $a, T $b) => $a === $b;
+     :     ^^^^^^^
+  30 | 
+
+  note: stuck on: ($a == $b)
+  help: a proof body can split the cases this is stuck on, or apply another law
+
+3 errors, nothing was compiled.

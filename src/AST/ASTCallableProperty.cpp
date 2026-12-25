@@ -31,7 +31,7 @@ namespace AST
         {
         public:
             CallablePropertyRewriter(Module &module, DetachBatch &batch) :
-                _module(module), _batch(batch)
+                RecursiveVisitor(WrittenTypes::t_passed_over), _module(module), _batch(batch)
             {};
 
             bool changed() const { return _changed; }

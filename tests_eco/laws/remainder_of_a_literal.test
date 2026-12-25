@@ -1,0 +1,7 @@
+mode: prove
+
+--- OUT --->
+proven  main/remainder_of_a_literal.eco::step::stays_in
+proven  main/remainder_of_a_literal.eco::step::halves
+proven  main/remainder_of_a_literal.eco::step::thirds
+3 laws proven

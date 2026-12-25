@@ -1,0 +1,9 @@
+// an entry of a `T[N]` fills a slot nothing was put in, and one that leaves ends only the ones before it
+struct Gate { public int32 $id; destructor() { echo "end {$this->id}"; } }
+enum E { case none; case some(int32 $n); }
+function go(E $e) : int32
+{
+    Gate[2] $pair = [Gate(1), match ($e) { .none => { return 0; }, .some($n) => Gate($n), }];
+    return $pair[0]->id + $pair[1]->id;
+}
+echo go(.some(2)); echo go(.none);

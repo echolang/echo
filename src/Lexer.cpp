@@ -203,147 +203,164 @@ void LexerEngine::run(TokenCollection &tokens, LexerCursor &cursor) const
 #define ECHO_LEX_FNC_CUST_KEYWORD(name, lit, type) \
     name.push_back(std::make_unique<LexerFunction::KeywordToken>(lit, type));
 
+namespace
+{
+    // every function the language is lexed with
+    LexerEngine::FunctionList language_functions()
+    {
+        // build a list of lexer functions
+        ECHO_LEX_MAKE_FNCLIST(lx_functions);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_semicolon);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_colon);
+        // `:$` reaches the pointer itself. a StringToken's priority is its length, so the two
+        // character match wins over the plain `:` sharing the trie's ':' node, and `::` keeps its
+        // own deeper node. the trailing '$' is what keeps `$pp:$:$` spellable - a bare `:` would
+        // lex two of them as the namespace separator
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_ptr_of);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_comma);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_dot);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_accessorlr);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_and);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_or);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_eq);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_neq);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_leq);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_geq);
+        // the law operators. none of the four is spellable as Echo otherwise, so the longer match
+        // reinterprets no existing program
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_identical);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_not_identical);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_implies);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_iff);
+        // `=>` before the bare `=`. a StringToken's priority is its length and the trie descends to the
+        // deepest match, the same rule that keeps `?->` from lexing as `??` - and `=` immediately followed
+        // by `>` is unspellable in Echo otherwise, so this cannot reinterpret an existing program
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_double_arrow);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_assign);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_and);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_or);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_xor);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_inc);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_dec);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_shl);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_shr);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_add);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_sub);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_mul);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_div);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_mod);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_pow);
+        // `?->` and `??` before the bare `?`. a StringToken's priority is its length, so the trie picks the
+        // longest match at a shared prefix - the same rule that keeps `:$` from lexing as a bare `:`
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_optional_arrow);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_qmark_qmark);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_qmark);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_exclamation);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_tilde);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_open_angle);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_close_angle);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_open_paren);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_close_paren);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_open_brace);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_close_brace);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_open_bracket);
+        ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_close_bracket);
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_hash);
+
+        // every keyword spelled out of identifier characters goes in as a KEYWORD rather than a
+        // STRING: a plain StringToken matches a prefix, so `const` ate the head of `constructor` and
+        // `for` the head of `forward`. the keyword variant is the same trie entry plus a one
+        // character look-ahead for a word boundary
+        ECHO_LEX_FNC_CUST_KEYWORD(lx_functions, "true", Token::Type::t_bool_literal);
+        ECHO_LEX_FNC_CUST_KEYWORD(lx_functions, "false", Token::Type::t_bool_literal);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_const);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_echo);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_function);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_return);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_if);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_else);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_guard);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_try);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_while);
+        // `foreach` before `for`, though the order here does not decide it: insert_function_into_tree
+        // truncates at three characters so both land in the "for" node, and sort_functiontree orders by
+        // priority descending - a KeywordToken's priority is its length, so `foreach` is tried first and
+        // `for(` still falls through to `for`
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_foreach);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_for);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_break);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_continue);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_namespace);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_use);
+
+        // not a word keyword - `::` cannot collide with an identifier, so it stays a plain string
+        ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_namespace_sep);
+
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_ptr);
+
+        // keywords for `ptr`'s reason: `weak` names a type constructor, so it has to be recognised in type
+        // position where no identifier can be, and `strong` is its inverse operation. FNC_KEYWORD rather
+        // than FNC_STRING, which matches a *prefix* and would break every identifier starting with them
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_weak);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_strong);
+
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_null);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_struct);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_class);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_interface);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_enum);
+        // `case` and `match` are keywords rather than contextual words, which is what `constructor` and
+        // `type` are. the difference is where they appear: those two are read in one position each, inside a
+        // type body, so a name that happens to spell one is still an identifier everywhere else. `match`
+        // starts an *expression*, so it has to be a keyword or `match ($x)` is a call to a function named
+        // match - and `case` reads as a declaration head, where a contextual word would make
+        // `case timeout(int32 $a);` ambiguous with a statement calling `timeout`
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_case);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_match);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_extern);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_as);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_destructor);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_instanceof);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_mv);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_unsafe);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_private);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_internal);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_public);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_operator);
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_static);
+
+        // a keyword even in a build that will drop every test block, because the token filter that drops one
+        // has to recognise it - and a word that lexes differently depending on a flag is a word whose meaning
+        // no reader can settle
+        ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_test);
+
+        lx_functions.push_back(std::make_unique<LexerFunction::NumericLiteral>());
+        lx_functions.push_back(std::make_unique<LexerFunction::StringLiteral>());
+        lx_functions.push_back(std::make_unique<LexerFunction::VariableName>());
+        lx_functions.push_back(std::make_unique<LexerFunction::HexLiteral>());
+        lx_functions.push_back(std::make_unique<LexerFunction::BinaryLiteral>());
+        lx_functions.push_back(std::make_unique<LexerFunction::SingleLineComment>());
+        lx_functions.push_back(std::make_unique<LexerFunction::MultiLineComment>());
+        lx_functions.push_back(std::make_unique<LexerFunction::Identifier>());
+        lx_functions.push_back(std::make_unique<LexerFunction::ReferenceFrom>());
+
+        return lx_functions;
+    }
+
+    // nothing in it is written once it is built, so one serves every file, on any thread
+    const LexerEngine &language_engine()
+    {
+        static LexerEngine::FunctionList functions = language_functions();
+        static const LexerEngine engine(functions);
+
+        return engine;
+    }
+}
+
 void Lexer::tokenize(TokenCollection &tokens, const std::string &input)
 {
     auto cursor = LexerCursor(input);
-
-    // build a list of lexer functions
-    ECHO_LEX_MAKE_FNCLIST(lx_functions);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_semicolon);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_colon);
-    // `:$` reaches the pointer itself. a StringToken's priority is its length, so the two
-    // character match wins over the plain `:` sharing the trie's ':' node, and `::` keeps its
-    // own deeper node. the trailing '$' is what keeps `$pp:$:$` spellable - a bare `:` would
-    // lex two of them as the namespace separator
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_ptr_of);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_comma);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_dot);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_accessorlr);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_and);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_or);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_eq);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_neq);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_leq);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_logical_geq);
-    // the law operators. none of the four is spellable as Echo otherwise, so the longer match
-    // reinterprets no existing program
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_identical);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_not_identical);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_implies);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_iff);
-    // `=>` before the bare `=`. a StringToken's priority is its length and the trie descends to the
-    // deepest match, the same rule that keeps `?->` from lexing as `??` - and `=` immediately followed
-    // by `>` is unspellable in Echo otherwise, so this cannot reinterpret an existing program
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_double_arrow);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_assign);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_and);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_or);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_xor);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_inc);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_dec);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_shl);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_shr);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_add);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_sub);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_mul);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_div);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_op_mod);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_op_pow);
-    // `?->` and `??` before the bare `?`. a StringToken's priority is its length, so the trie picks the
-    // longest match at a shared prefix - the same rule that keeps `:$` from lexing as a bare `:`
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_optional_arrow);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_qmark_qmark);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_qmark);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_exclamation);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_tilde);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_open_angle);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_close_angle);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_open_paren);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_close_paren);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_open_brace);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_close_brace);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_open_bracket);
-    ECHO_LEX_FNC_CHAR(lx_functions, Token::Type::t_close_bracket);
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_hash);
-
-    // every keyword spelled out of identifier characters goes in as a KEYWORD rather than a
-    // STRING: a plain StringToken matches a prefix, so `const` ate the head of `constructor` and
-    // `for` the head of `forward`. the keyword variant is the same trie entry plus a one
-    // character look-ahead for a word boundary
-    ECHO_LEX_FNC_CUST_KEYWORD(lx_functions, "true", Token::Type::t_bool_literal);
-    ECHO_LEX_FNC_CUST_KEYWORD(lx_functions, "false", Token::Type::t_bool_literal);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_const);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_echo);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_function);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_return);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_if);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_else);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_guard);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_try);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_while);
-    // `foreach` before `for`, though the order here does not decide it: insert_function_into_tree
-    // truncates at three characters so both land in the "for" node, and sort_functiontree orders by
-    // priority descending - a KeywordToken's priority is its length, so `foreach` is tried first and
-    // `for(` still falls through to `for`
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_foreach);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_for);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_break);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_continue);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_namespace);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_use);
-
-    // not a word keyword - `::` cannot collide with an identifier, so it stays a plain string
-    ECHO_LEX_FNC_STRING(lx_functions, Token::Type::t_namespace_sep);
-
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_ptr);
-
-    // keywords for `ptr`'s reason: `weak` names a type constructor, so it has to be recognised in type
-    // position where no identifier can be, and `strong` is its inverse operation. FNC_KEYWORD rather
-    // than FNC_STRING, which matches a *prefix* and would break every identifier starting with them
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_weak);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_strong);
-
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_null);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_struct);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_class);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_interface);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_enum);
-    // `case` and `match` are keywords rather than contextual words, which is what `constructor` and
-    // `type` are. the difference is where they appear: those two are read in one position each, inside a
-    // type body, so a name that happens to spell one is still an identifier everywhere else. `match`
-    // starts an *expression*, so it has to be a keyword or `match ($x)` is a call to a function named
-    // match - and `case` reads as a declaration head, where a contextual word would make
-    // `case timeout(int32 $a);` ambiguous with a statement calling `timeout`
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_case);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_match);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_extern);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_as);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_destructor);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_instanceof);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_mv);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_unsafe);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_private);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_internal);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_public);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_operator);
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_static);
-
-    // a keyword even in a build that will drop every test block, because the token filter that drops one
-    // has to recognise it - and a word that lexes differently depending on a flag is a word whose meaning
-    // no reader can settle
-    ECHO_LEX_FNC_KEYWORD(lx_functions, Token::Type::t_test);
-
-    lx_functions.push_back(std::make_unique<LexerFunction::NumericLiteral>());
-    lx_functions.push_back(std::make_unique<LexerFunction::StringLiteral>());
-    lx_functions.push_back(std::make_unique<LexerFunction::VariableName>());
-    lx_functions.push_back(std::make_unique<LexerFunction::HexLiteral>());
-    lx_functions.push_back(std::make_unique<LexerFunction::BinaryLiteral>());
-    lx_functions.push_back(std::make_unique<LexerFunction::SingleLineComment>());
-    lx_functions.push_back(std::make_unique<LexerFunction::MultiLineComment>());
-    lx_functions.push_back(std::make_unique<LexerFunction::Identifier>());
-    lx_functions.push_back(std::make_unique<LexerFunction::ReferenceFrom>());
-
-    LexerEngine(lx_functions).run(tokens, cursor);
+    language_engine().run(tokens, cursor);
 }
 
 void LexerCursor::reset()

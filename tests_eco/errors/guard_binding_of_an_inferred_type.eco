@@ -1,0 +1,5 @@
+struct Slot<T> { public T? $p; }
+
+$n = Slot<int32>(4);
+string $s = guard $n->p else { die('absent'); }
+echo $s;

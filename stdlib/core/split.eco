@@ -2,30 +2,32 @@
  * Cutting text: `split`, `lines`, `replace`.
  *
  * `str::parts` and `join` stay in str.eco; this file is the walks that mint parts or rewrite a
- * buffer. `find_byte` lives here so the comma scan has no `push` inside it.
+ * buffer. `walk_to` lives here so the comma scan has no `push` inside it.
  */
 
 namespace str;
 
 /**
- * Offset of the first `$b` in `$n` bytes at `$p`, or `$n` when it is not there.
+ * Where the first `$b` stands from `$from` on, or `$v->size` when there is none, by a walk.
  *
  * Its own function so the loop has no `push` inside it. Fields here are a
  * handful of bytes; a `memchr` call per field is slower than this walk.
  */
-private function find_byte(ptr<const uint8> $p, usize $n, uint8 $b) : usize
+internal function walk_to(const string::view& $v, uint8 $b, usize $from) : usize
 {
-    usize $i = 0;
+    usize $i = $from;
 
-    while ($i < $n) {
-        if ($p:$[$i] == $b) {
+    while ($i < $v->size) {
+        law::invariant($from <= $i && $i <= $v->size);
+
+        if ($v->byte($i) == $b) {
             return $i;
         }
 
         $i = $i + 1;
     }
 
-    return $n;
+    return $v->size;
 }
 
 /**
@@ -43,7 +45,7 @@ private function find_byte(ptr<const uint8> $p, usize $n, uint8 $b) : usize
  */
 public function split(const string& $text, const string& $sep) : parts
 {
-    return split($text, $sep, ~(0 as usize));
+    return split($text, $sep, std::math::MAX_USIZE);
 }
 
 /**
@@ -57,9 +59,10 @@ public function split(const string& $text, const string& $sep, usize $limit) : p
 {
     array<part> $spans = array<part>();
     string::view $all = $text->view();
+    string::view $needle = $sep->view();
     usize $n = $all->size;
 
-    if ($sep->empty()) {
+    if ($needle->size == 0) {
         $spans->push(part(0, $n));
 
         return parts($text, $spans);
@@ -72,45 +75,61 @@ public function split(const string& $text, const string& $sep, usize $limit) : p
         $cuts = $limit - 1;
     }
 
-    string::view $needle = $sep->view();
-    bool $one = $needle->size == 1;
-    uint8 $b = 0;
-
-    if ($one) {
-        $b = $sep->byte(0);
-    }
-
-    ptr<const uint8> $bytes = $all->bytes;
     usize $start = 0;
 
-    while (true) {
-        usize $remain = $n - $start;
-        // with no cut left the rest is the last part, which is the not-found answer
-        usize $at = $remain;
+    while ($cuts > 0) {
+        law::invariant($start <= $n);
+        law::invariant($spans->count() <= $start);
+        law::invariant(tiles($all, $needle, $spans, $start));
 
-        if ($cuts > 0) {
-            // a character separator is a byte scan with no store inside it, then one
-            // push. a loop that stores a view on every comma will not vectorise
-            if ($one) {
-                $at = find_byte($bytes:$ + $start, $remain, $b);
-            }
-            else {
-                $at = $all->sub($start, $remain)->find($needle);
-            }
+        usize $at = next_cut($all, $needle, $start);
+
+        if ($at >= $n) {
+            break;
         }
 
-        // `find` answers the haystack's own size when there is no match - there is no `Option`
-        // to hand back, and the size is the one value always to hand and never a valid index
-        if ($at >= $remain) {
-            $spans->push(part($start, $remain));
-
-            return parts($text, $spans);
-        }
-
-        $spans->push(part($start, $at));
-        $start = $start + $at + $needle->size;
+        $spans->push(part($start, $at - $start));
+        $start = $at + $needle->size;
         $cuts = $cuts - 1;
     }
+
+    $spans->push(part($start, $n - $start));
+
+    return parts($text, $spans);
+}
+
+/**
+ * Where the next `$needle` stands from `$start` on, or `$all->size` when there is none.
+ *
+ * A one byte separator is a byte scan of its own: fields are short, and a walk beats a search there.
+ */
+#[inline]
+internal function next_cut(const string::view& $all, string::view $needle, usize $start) : usize
+{
+    if ($needle->size == 1) {
+        return walk_to($all, $needle->byte(0), $start);
+    }
+
+    return find_from($all, $needle, $start);
+}
+
+/**
+ * Joining what was cut gives the text back, whatever the separator and however many parts were
+ * allowed. An empty separator cuts nothing.
+ */
+public law split_then_join(string $t, string $s) where law::fits(split($t, $s)) => join(split($t, $s), $s) == $t
+{
+    split_then_join_upto($t, $s, std::math::MAX_USIZE);
+}
+
+public law split_then_join_upto(string $t, string $s, usize $limit) where law::fits(split($t, $s, $limit))
+    => join(split($t, $s, $limit), $s) == $t
+{
+    split_covers($t, $s, $limit);
+    split_keeps_text($t, $s, $limit);
+    covers_within($t, $s, split($t, $s, $limit)->spans);
+    join_is_glued(split($t, $s, $limit), $s);
+    covers_glued($t, $s, split($t, $s, $limit)->spans);
 }
 
 /**
@@ -128,19 +147,18 @@ public function lines(const string& $text) : parts
     array<part> $spans = array<part>();
     string::view $all = $text->view();
     usize $n = $all->size;
-    ptr<const uint8> $bytes = $all->bytes;
     usize $start = 0;
 
     while ($start < $n) {
-        usize $at = find_byte($bytes:$ + $start, $n - $start, CH_LF);
-        usize $len = $at;
+        usize $at = walk_to($all, CH_LF, $start);
+        usize $end = $at;
 
-        if ($start + $at < $n && $at > 0 && $bytes:$[$start + $at - 1] == CH_CR) {
-            $len = $at - 1;
+        if ($at < $n && $at > $start && $all->byte($at - 1) == CH_CR) {
+            $end = $at - 1;
         }
 
-        $spans->push(part($start, $len));
-        $start = $start + $at + 1;
+        $spans->push(part($start, $end - $start));
+        $start = $at + 1;
     }
 
     return parts($text, $spans);
@@ -159,7 +177,7 @@ public function lines(const string& $text) : parts
  */
 public function replace(const string& $text, const string& $from, const string& $to) : string
 {
-    return replace_upto($text, $from, $to, ~(0 as usize));
+    return replace_upto($text, $from, $to, std::math::MAX_USIZE);
 }
 
 /**
@@ -212,7 +230,7 @@ private function replace_upto(const string& $text, const string& $from, const st
     usize $to_n = $to->size();
     usize $kept = $n - $count * $from_n;
 
-    if ($to_n > 0 && $count > (~(0 as usize) - $kept) / $to_n) {
+    if ($to_n > 0 && $count > (std::math::MAX_USIZE - $kept) / $to_n) {
         mem::out_of_memory();
     }
 

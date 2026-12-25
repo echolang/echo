@@ -1,0 +1,6 @@
+// a method that writes `$q` runs once a part of it is gone
+
+struct R { public array<int32> $c; function add(int32 $k) : int32 { $this->c[0] = $k; return $k; } }
+function eat(mv array<int32> $v) : int32 { return $v->count() as int32; }
+function one() : int32 { $q = R([8, 9]); return $q->add(eat(mv $q->c)); }
+echo one();

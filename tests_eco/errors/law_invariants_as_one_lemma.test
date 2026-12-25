@@ -1,0 +1,26 @@
+mode: prove
+expect: fail
+timeout: 120000
+
+--- OUT --->
+unproven  main/law_invariants_as_one_lemma.eco::links::counts_gaps
+0 laws proven, 1 not proven
+[error] LawLoopRoundNotShown  law_invariants_as_one_lemma.eco:39:5
+
+  The law 'links::counts_gaps' reaches a loop in 'links' whose rounds are not shown to keep its invariants.
+
+  38 | 
+  39 | law links::counts_gaps(string $raw) => links($raw) == between($raw->view());
+     :     ^^^^^
+  40 | 
+
+   9 | 
+  10 |     while ($i != $raw->size()) {
+     :     ----- this loop
+  11 |         law::invariant($i <= $raw->size() && $c == between($raw->sub(0, $i)));
+
+  note: no values echoc tried start a round that breaks an invariant or an operation, so it cannot name which part is not shown
+  help: each invariant has to hold again after a round from the invariants and the condition alone, and `law::decreases` can say what a round makes smaller
+  help: invariants written as `law::invariant` lines of their own are shown one at a time, each from the ones above it
+
+1 error, nothing was compiled.

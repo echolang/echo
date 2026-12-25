@@ -1,0 +1,37 @@
+
+--- OUT --->
+ann's log: ann is 7
+ann's log: bob:ann!
+ann's log: ann!
+bob's log: ann! 2
+bob's boxed log: ann ann!
+a text on the heap, annann!
+bob's log: ann ann!
+2
+end ann's boxed log
+end bob's boxed log
+end bob's log
+end ann's log
+-
+drop
+end cid's boxed log
+cid's log: held dropped, on the heap
+end cid's log
+2
+-1
+drop
+end dan's log
+end eve's boxed log
+end dan's boxed log
+eve's log: held dropped, on the heap
+end eve's log
+2
+-
+a text on the heap, oncefay!
+4
+a text on the heap, oncefay!
+drop
+end fay's log
+end fay's boxed log
+-1
+0

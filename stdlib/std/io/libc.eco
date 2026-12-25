@@ -230,7 +230,7 @@ internal extern {
     // to that handle is decoded as OEM (850, 437), which is why `c_write` goes
     // through `console_write` first. pinned in the JIT next to `_write` for
     // the same msvcrt-vs-UCRT reason
-    function _get_osfhandle as c_get_osfhandle(int32 $fd) : ptr<uint8>;
+    function _get_osfhandle as c_get_osfhandle(int32 $fd) : ptr<os_handle>;
     function _commit as c_fsync(int32 $fd) : int32;
     // 0 on success, an errno otherwise - wrapped as c_ftruncate below
     function _chsize_s as c_chsize_s(int32 $fd, int64 $length) : int32;
@@ -262,17 +262,17 @@ internal struct console_screen_buffer_info
 }
 
 internal extern {
-    function GetConsoleMode as c_GetConsoleMode(ptr<uint8> $h, ptr<uint32> $mode) : int32;
-    function SetConsoleMode as c_SetConsoleMode(ptr<uint8> $h, uint32 $mode) : int32;
+    function GetConsoleMode as c_GetConsoleMode(ptr<os_handle> $h, ptr<uint32> $mode) : int32;
+    function SetConsoleMode as c_SetConsoleMode(ptr<os_handle> $h, uint32 $mode) : int32;
     function WriteConsoleW as c_WriteConsoleW(
-        ptr<uint8> $h,
+        ptr<os_handle> $h,
         ptr<uint16> $text,
         uint32 $n,
         ptr<uint32> $written,
         ptr<uint8> $reserved
     ) : int32;
     function GetConsoleScreenBufferInfo as c_GetConsoleScreenBufferInfo(
-        ptr<uint8> $h,
+        ptr<os_handle> $h,
         ptr<console_screen_buffer_info> $info
     ) : int32;
 
@@ -299,19 +299,19 @@ internal extern {
         ptr<uint8> $security,
         uint32 $disposition,
         uint32 $flags,
-        ptr<uint8> $template
-    ) : ptr<uint8>;
-    function CloseHandle as c_CloseHandle(ptr<uint8> $h) : int32;
+        ptr<os_handle> $template
+    ) : ptr<os_handle>;
+    function CloseHandle as c_CloseHandle(ptr<os_handle> $h) : int32;
     function GetFileInformationByHandle as c_GetFileInformationByHandle(
-        ptr<uint8> $h, ptr<handle_info> $info) : int32;
+        ptr<os_handle> $h, ptr<handle_info> $info) : int32;
     function GetFileInformationByHandleEx as c_GetFileInformationByHandleEx(
-        ptr<uint8> $h, int32 $class, ptr<attribute_tag_info> $info, uint32 $size) : int32;
+        ptr<os_handle> $h, int32 $class, ptr<attribute_tag_info> $info, uint32 $size) : int32;
     function GetFinalPathNameByHandleW as c_GetFinalPathNameByHandleW(
-        ptr<uint8> $h, ptr<uint16> $path, uint32 $count, uint32 $flags) : uint32;
+        ptr<os_handle> $h, ptr<uint16> $path, uint32 $count, uint32 $flags) : uint32;
     function GetFullPathNameW as c_GetFullPathNameW(
         ptr<uint16> $file, uint32 $count, ptr<uint16> $buf, ptr<uint8> $file_part) : uint32;
     function SetFileInformationByHandle as c_SetFileInformationByHandle(
-        ptr<uint8> $h, int32 $class, ptr<basic_info> $info, uint32 $size) : int32;
+        ptr<os_handle> $h, int32 $class, ptr<basic_info> $info, uint32 $size) : int32;
     function CopyFileW as c_CopyFileW(ptr<uint16> $from, ptr<uint16> $to, int32 $fail_if_exists) : int32;
     function ReplaceFileW as c_ReplaceFileW(
         ptr<uint16> $replaced,
@@ -326,7 +326,7 @@ internal extern {
     function CreateSymbolicLinkW as c_CreateSymbolicLinkW(
         ptr<uint16> $link, ptr<uint16> $target, uint32 $flags) : uint8;
     function DeviceIoControl as c_DeviceIoControl(
-        ptr<uint8> $h,
+        ptr<os_handle> $h,
         uint32 $code,
         ptr<uint8> $in,
         uint32 $in_n,
@@ -338,13 +338,13 @@ internal extern {
 
     // an overlapped pipe end, read and written through `raw_end`. kernel32, so no JIT pin either
     function ReadFile as c_ReadFile(
-        ptr<uint8> $h, ptr<uint8> $buf, uint32 $count, ptr<uint32> $done, ptr<overlapped> $ov) : int32;
+        ptr<os_handle> $h, ptr<uint8> $buf, uint32 $count, ptr<uint32> $done, ptr<overlapped> $ov) : int32;
     function WriteFile as c_WriteFile(
-        ptr<uint8> $h, ptr<const uint8> $buf, uint32 $count, ptr<uint32> $done, ptr<overlapped> $ov) : int32;
+        ptr<os_handle> $h, ptr<const uint8> $buf, uint32 $count, ptr<uint32> $done, ptr<overlapped> $ov) : int32;
     function GetOverlappedResult as c_GetOverlappedResult(
-        ptr<uint8> $h, ptr<overlapped> $ov, ptr<uint32> $done, int32 $wait) : int32;
+        ptr<os_handle> $h, ptr<overlapped> $ov, ptr<uint32> $done, int32 $wait) : int32;
     function CreateEventW as c_CreateEventW(
-        ptr<uint8> $security, int32 $manual_reset, int32 $initial, ptr<uint16> $name) : ptr<uint8>;
+        ptr<uint8> $security, int32 $manual_reset, int32 $initial, ptr<uint16> $name) : ptr<os_handle>;
 }
 
 // BY_HANDLE_FILE_INFORMATION. a FILETIME is two DWORDs and 4-byte aligned, so it is spelled as
@@ -689,9 +689,9 @@ internal function c_ftruncate(int32 $fd, int64 $length) : int32
 #[end]
 
 #[if: os == windows]
-internal function invalid_handle(ptr<uint8> $h) : bool
+internal function invalid_handle<T>(ptr<T> $h) : bool
 {
-    return mem::bit_cast<usize, ptr<uint8>>($h) == std::math::MAX_USIZE;
+    return mem::bit_cast<usize, ptr<T>>($h) == std::math::MAX_USIZE;
 }
 
 internal function win32_ioerror() : ioerror

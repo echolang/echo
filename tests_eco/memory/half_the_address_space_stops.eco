@@ -1,0 +1,20 @@
+// no block holds half the address space or more: a container asked for one stops the program, which
+// is what lets a law take every sequence it is handed to be shorter than that
+
+#[tests: expects death]
+test a_string_that_long {
+    string $s = '';
+    $s->reserve(~(0 as usize) >> 1);
+}
+
+#[tests: expects death]
+test an_array_that_long {
+    array<uint8> $a = [];
+    $a->reserve((~(0 as usize) >> 1) + 1);
+}
+
+#[tests: expects death]
+test a_stable_array_that_long {
+    stable_array<uint8> $a = stable_array<uint8>();
+    $a->reserve((~(0 as usize) >> 1) + 1);
+}

@@ -1,0 +1,15 @@
+// what a statement read says nothing of the return behind it
+class Hub { public array<int32> $xs; }
+
+function count(Hub $h) : int32 { return $h->xs->count() as int32; }
+function twice(int32 $n) : int32 { return $n * 2; }
+function lend(const int32& $a, int32 $n) : int32 { return $a + $n; }
+
+function total(Hub $h) : int32
+{
+    $h->xs[0] = $h->xs[1];
+    return lend($h->xs[0], twice(count($h)));
+}
+
+echo total(Hub([39, 40]));
+echo mem::live_allocations();

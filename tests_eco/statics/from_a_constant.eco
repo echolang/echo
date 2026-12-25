@@ -1,0 +1,16 @@
+const LIMIT = 7;
+
+struct Limits
+{
+    public static int32 $low = std::math::MIN_INT32;
+    public static int32 $more = LIMIT + 1;
+}
+
+struct Box<T>
+{
+    public static int32 $made = LIMIT;
+}
+
+echo Limits::$low;
+echo Limits::$more;
+echo Box<bool>::$made;

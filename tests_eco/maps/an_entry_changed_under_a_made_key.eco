@@ -1,0 +1,24 @@
+// the key is kept for as long as the entry is written
+struct P { public int32 $age; public string $n; public array<int32> $l; }
+function k(string $w) : string { echo "[k {$w}]"; return "{$w}"; }
+function v(int32 $x) : int32 { echo "[v {$x}]"; return $x; }
+function one() : void {
+    $c = ["a" => 1, "b1" => 2];
+    int32 $i = 1;
+    $c["a"]++; $c["b{$i}"]++; $c["b{$i}"]--; $c[k("a")]++;
+    echo $c["a"]; echo $c["b1"]; echo ' ';
+    $p = ["ann" => P(1, "ann on the heap, long", [1, 2])];
+    $p["ann"]->age = 31; $p[k("ann")]->age = v(4); $p["ann"]->n = "other, on the heap as well {$i}"; $p["ann"]->l[1] = 9; $p["ann"]->l[0]++;
+    $p["ann"]->l = [5, 6];
+    echo $p["ann"]->age; echo $p["ann"]->n; echo $p["ann"]->l[1]; echo $p["ann"]->l[0]; echo ' ';
+    $r = [1 => [1, 2]];
+    $r[1][0] = 7; $r[$i + 0][1]++; $r[1][$i] = $r[1][0] + 1;
+    echo $r[1][0]; echo $r[1][1];
+    $mm = ["x" => ["y" => 1]];
+    $mm["x"]["y"]++; $mm["x"]["y"] = 5; $mm["x"]["y"]--; echo $mm["x"]["y"];
+    for (int32 $j = 0; $j < 3; $mm["x"]["y"]++) { $j++; $c["a"]++; if ($j == 2) { continue; } }
+    echo $mm["x"]["y"]; echo $c["a"];
+    foreach ($p["ann"]->l as &$e) { $e++; }
+    echo $p["ann"]->l[1];
+}
+one(); echo mem::live_allocations();

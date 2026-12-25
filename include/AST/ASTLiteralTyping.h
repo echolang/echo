@@ -22,6 +22,9 @@ namespace AST
     struct CodeRef;
     struct Operator;
 
+    // both integers, or both floating point, whatever their widths and signs
+    bool same_numeric_family(const ValueType &a, const ValueType &b);
+
     // **the three tokens the lexer produces for a written integer.** decimal, hex (`0x`), binary
     // (`0b`). the type grammar, an array length and a call's explicit type arguments all ask this,
     // so a `sized<0x10>` cannot scan as a type in one walk and fail to parse in the other
@@ -163,7 +166,11 @@ namespace AST
     };
 
     BinaryReconciliation reconcile_binary_operands(
-        const Operator *op, ExprNode *lhs, ExprNode *rhs, NodeCollection &nodes);
+        const Operator *op,
+        ExprNode *lhs,
+        ExprNode *rhs,
+        NodeCollection &nodes
+    );
 
     // the two binary sites' reporting, written once: a warning if the retype moved, a refusal
     // on the channel `refusal_kind` names. the caret is the operand's own token, which names
@@ -171,7 +178,8 @@ namespace AST
     void report_binary_reconciliation(
         Collector &collector,
         const Module *module,
-        const BinaryReconciliation &reconciled);
+        const BinaryReconciliation &reconciled
+    );
 
     // dest-type literals on the live tree: initializer, assignment rhs, return, `??` RHS, match
     // arm, `$x as T`, untyped indirect-call args. also bind_null_to and `#[implicit]` at a place

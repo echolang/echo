@@ -1,0 +1,21 @@
+// $a key borrowed out of the map that the write rehashes, over every kind of key and value
+struct J { public string $name; public int32 $n; }
+function long(int32 $i) : string { return "{$i} and again long enough for a heap"; }
+function own(string $k) : void { map<string, string> $m = []; $m["k"] = $k; int32 $i = 0;
+  while ($i < 13) { $m[long($i)] = "x"; $i = $i + 1; }
+  $m[$m["k"]] = "found";
+  echo "string map {$m->has($k)} {$m->count()}"; }
+function ord(string $k) : void { ordered_map<string, string> $m = []; $m["k"] = $k; int32 $i = 0;
+  while ($i < 13) { $m[long($i)] = "x"; $i = $i + 1; }
+  $m[$m["k"]] = "found";
+  echo "ordered {$m->has($k)} {$m->count()} {$m->keys()[14]}"; }
+function num() : void { map<int32, int32> $m = []; $m[1] = 77; int32 $i = 0;
+  while ($i < 13) { $m[$i + 100] = 1; $i = $i + 1; }
+  $m[$m[1]] = 5;
+  echo "int map {$m->has(77)} {$m->count()}"; }
+function fld(string $k) : void { map<string, J> $m = []; $m["k"] = J($k, 1); int32 $i = 0;
+  while ($i < 13) { $m[long($i)] = J("x", 1); $i = $i + 1; }
+  $m[$m["k"]->name] = J("found", 2);
+  echo "struct map {$m->has($k)} {$m->count()}"; }
+string $k = long(50);
+own($k); ord($k); num(); fld($k);

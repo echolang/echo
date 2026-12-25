@@ -3,6 +3,9 @@
  *
  * A `law` states a fact about the program for every value of its parameters, and `echoc prove`
  * shows it from what the functions it mentions do.
+ *
+ * Nothing in here is part of a finished program. `invariant` is the one that runs at all: a debug build
+ * checks it, as an `assert`. `shows` and `decreases` never run.
  */
 
 namespace law;
@@ -19,6 +22,29 @@ namespace law;
  */
 #[echoc::builtin: law_same]
 public function same<T>(const T& $a, const T& $b) : bool;
+
+/**
+ * Evaluating `$value` reaches no stop: no division by zero, no failed `assert`, no `die`, and every
+ * call in it returns. `$value` may be a call that answers nothing, `law::defined($s->compress($b, 0))`.
+ *
+ * In an interface, a law whose claim is this says where a requirement is answered: a type may answer
+ * it with a function that stops outside those arguments, and a law about every type reads the
+ * requirement as stopping wherever the type's answer does. Only a law or a proof may call it, and
+ * nothing runs when one does.
+ */
+#[echoc::builtin: law_defined]
+public function defined<T>(const T& $value) : bool;
+
+/**
+ * Every sequence `$value` holds is one a program can hold: shorter than half the address space.
+ *
+ * A law's own parameters are read as fitting, since no container ever holds more. What a function
+ * answers has to be shown to, and what an interface's requirement answers cannot be, having no body:
+ * a law of the interface whose claim is this says it, and each type that conforms shows it. Only a
+ * law or a proof may call it, and nothing runs when one does.
+ */
+#[echoc::builtin: law_fits]
+public function fits<T>(const T& $value) : bool;
 
 /**
  * The rest of this proof is an induction on `$measure`.
@@ -49,103 +75,14 @@ public function decreases<T>(T $measure) : void;
 public function invariant(bool $holds) : void;
 
 /**
- * What a law reads a growing, owning container as: a sequence, built one append at a time.
+ * A fact the prover shows where it stands and then knows for the rest of the function.
  *
- * A container's body is pointer code, and a law cannot reason about that. Conforming to this
- * says what value the body keeps, so a law reads `$a->count()` as the length of a sequence
- * rather than as a read of whatever field holds it. The element operator is `get`, the append
- * operator `push`, a constructor with no parameters the empty sequence, and a copy constructor a
- * copy. `reserve` makes room and leaves the value as it was. A method that only hands its own
- * parameters to one of those is that operation too.
+ * A law about a function reads its body as written. Where the step from one statement to the next is
+ * more than the search finds on its own, this states the fact in between: it has to follow from what
+ * holds there, and what follows it may use it. An `assert` does the same and also runs in a debug
+ * build; this one never runs, so it costs nothing in a loop that has to stay fast.
  *
- * `internal`, because a law trusts it: a type that conforms is never read through its body, so
- * only the standard library may make that promise.
+ * In a proof body it is a step, as an `assert` is.
  */
-#[echoc::core: law_sequence]
-internal interface sequence<T>
-{
-    const function count() : usize;
-    const function empty() : bool;
-    function pop() : T;
-    function clear() : void;
-    function reserve(usize $count) : void;
-}
-
-/**
- * The same for a container whose length is its type's: one value of N fields, never grown.
- */
-#[echoc::core: law_fixed_sequence]
-internal interface fixed_sequence
-{
-    const function count() : usize;
-    const function empty() : bool;
-}
-
-/**
- * What a law reads a borrowed view as: a window onto a sequence another value owns. Laws only
- * read through one, so it has no operation that writes.
- */
-#[echoc::core: law_window]
-internal interface window<T>
-{
-    const function count() : usize;
-    const function empty() : bool;
-    function sub(usize $from, usize $count) : slice<T>;
-}
-
-/**
- * The same narrowing from a window you may only read. A second interface for the reason
- * `contract::const_iterable` is one: a requirement's receiver is part of the requirement.
- */
-#[echoc::core: law_const_window]
-internal interface const_window<V>
-{
-    const function sub(usize $from, usize $count) : slice<V>;
-}
-
-/**
- * What a law reads a borrowed run of bytes as: the bytes it shows, a sequence of `uint8`.
- *
- * Not a window like a slice: a law only reads text, so two views holding the same bytes are one
- * value wherever they point. The length is the view's own `$size`, which the string layout names.
- * `less` is the order: byte by byte, then the shorter first.
- */
-#[echoc::core: law_text]
-internal interface text
-{
-    const function empty() : bool;
-    const function byte(usize $index) : uint8;
-    const function sub(usize $from, usize $len) : string::view;
-    const function equals(string::view $other) : bool;
-    const function less(string::view $other) : bool;
-}
-
-/**
- * The same for text that owns its bytes and may grow: still the bytes, and nothing about where
- * they live. `view()` is the same value, `concat` and `append` put two runs together, `push` adds
- * one byte, `reserve` leaves the bytes as they were.
- */
-#[echoc::core: law_owned_text]
-internal interface owned_text
-{
-    const function size() : usize;
-    const function empty() : bool;
-    const function byte(usize $index) : uint8;
-    const function sub(usize $from, usize $len) : string;
-    const function equals(const string& $other) : bool;
-    const function view() : string::view;
-    const function concat(string $other) : string;
-    function append(string $other) : void;
-    function push(uint8 $byte) : void;
-    function clear() : void;
-    function reserve(usize $capacity) : void;
-}
-
-/**
- * What a law reads a `foreach` cursor as: a window and how far along it the loop has stepped.
- * Its operations are the `contract::iterator` and `contract::keyed` it already declares.
- */
-#[echoc::core: law_cursor]
-internal interface cursor
-{
-}
+#[echoc::builtin: law_shows]
+public function shows(bool $holds) : void;

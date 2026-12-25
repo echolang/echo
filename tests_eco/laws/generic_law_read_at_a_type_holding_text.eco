@@ -1,0 +1,48 @@
+// a generic law read at a type whose values hold a string: what the law at the carriers says of every
+// value, it says at the type of every value the type's own laws are about
+interface ranked<T>
+{
+    operator (const T& $a) < (const T& $b) : bool;
+
+    const function lower(const T& $b) : T;
+
+    law lower_not_above(const T& $a, const T& $b) => !($a < $a->lower($b));
+}
+
+function floor<T: ranked<T>>(T $a, T $b) : T
+{
+    return $a->lower($b);
+}
+
+law floor::not_above<T: ranked<T>>(T $a, T $b) => !($a < floor($a, $b))
+{
+    ranked::lower_not_above($a, $b);
+}
+
+struct Name : ranked<Name>
+{
+    public string $text;
+
+    const function lower(const Name& $b) : Name
+    {
+        if ($b->text->view() < $this->text->view()) {
+            return $b;
+        }
+
+        return $this;
+    }
+}
+
+operator (const Name& $a) < (const Name& $b) : bool
+{
+    return $a->text->view() < $b->text->view();
+}
+
+function lowest(Name $a, Name $b) : Name
+{
+    return floor($a, $b);
+}
+
+law lowest::not_above(Name $a, Name $b) => !($a < lowest($a, $b));
+
+echo lowest(Name('b'), Name('a'))->text;

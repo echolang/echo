@@ -1,0 +1,67 @@
+// a method hands a field on beside what it was given: a borrow of the caller's is the caller's to keep apart
+class Out
+{
+    public array<string> $lines = [];
+    constructor() {}
+
+    function write(string::view $topic, string $body) : void
+    {
+        $t = str::from($topic);
+        $this->lines[] = "{$t}:{$body}";
+    }
+}
+
+class Log { public string $prefix; }
+
+struct Page
+{
+    public string $text;
+    public array<string> $parts;
+    public Out $out;
+
+    function flush(string::view $topic) : void
+    {
+        $this->out->write($topic, mv $this->text);
+        $this->text = "";
+    }
+
+    function fill(string& $into) : void
+    {
+        joined($into, mv $this->parts);
+        $this->parts = [];
+    }
+
+    function render(const string& $end) : string
+    {
+        $text = glue(flat(mv $this->parts), $end);
+        $this->parts = [];
+        return $text;
+    }
+
+    function under(const array<string>& $names, Log $log, usize $at) : string
+    {
+        $text = glue(flat(mv $this->parts), $names[$at]) + glue($log->prefix, flat([$names[0]]));
+        $this->parts = [];
+        return $text;
+    }
+}
+
+operator (const string& $a) + (const string& $b) : string { return "{$a}{$b}"; }
+
+function joined(string& $into, array<string> $parts) : void { $into = str::join($parts, "."); }
+function flat(array<string> $parts) : string { return str::join($parts, "."); }
+function glue(const string& $a, const string& $b) : string { return "{$a}{$b}"; }
+
+$out = Out();
+$page = Page("one", ["x", "y"], $out);
+$page->flush("log");
+echo $out->lines[0];
+
+$text = "";
+$page->fill($text);
+echo $text;
+
+$page->parts = ["a", "b"];
+echo $page->render("|");
+$page->parts = ["c", "d"];
+echo $page->under(["n", "m"], Log("p"), 1);

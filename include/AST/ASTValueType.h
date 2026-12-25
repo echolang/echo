@@ -7,6 +7,7 @@
 #include "AST/ASTVisibility.h"
 #include "Token.h"
 
+#include <atomic>
 #include <type_traits>
 #include <string>
 #include <vector>
@@ -106,6 +107,8 @@ namespace AST
         t_kind_class,
         // `T : extern interface` - the open kind predicate for plugin contracts
         t_kind_extern_interface,
+        // `T : plain` - any bytes of `T`'s size are a `T`. AST::plain_refusal
+        t_kind_plain,
         // **a compile-time integer used as a generic argument**, the bound `10` in
         // `fixed_array<int32, 10>`. not a type a program holds: it sits in `instantiation_args`
         // so the intern cache, TypeSubstitution and the mangler keep talking in ValueType. the
@@ -159,6 +162,11 @@ namespace AST
     // case constructor, the pattern binding and the teardown), since a name that is derived in four
     // places is a name that can differ in one
     std::string enum_payload_property_name(size_t case_ordinal, const std::string &field_name);
+
+    // empty unless `name` is a slot the compiler lays out for itself - an enum's tag and payloads, a `T?`'s
+    // two, an `extern interface`'s - which no program names: written, it is a value nothing made. the
+    // passes mint their accesses past the parser, which is where this is asked
+    std::string compiler_slot_refusal(const std::string &name);
 
     // **may this name be constructed as `Owner::name`?** empty when it may, or when the owner is not
     // an enum or the name is not the leftover case. the leftover exists for `match` and exhaustiveness;
@@ -325,6 +333,10 @@ namespace AST
 
         static ValueType make_extern_interface_kind_constraint() {
             return ValueType(ValueTypeKind::t_kind_extern_interface, ValueTypePrimitive::t_void);
+        }
+
+        static ValueType make_plain_kind_constraint() {
+            return ValueType(ValueTypeKind::t_kind_plain, ValueTypePrimitive::t_void);
         }
 
         static ValueType void_type() {
@@ -683,6 +695,10 @@ namespace AST
             return kind == ValueTypeKind::t_kind_extern_interface;
         }
 
+        bool is_plain_kind_constraint() const {
+            return kind == ValueTypeKind::t_kind_plain;
+        }
+
         bool is_interface() const {
             return kind == ValueTypeKind::t_interface;
         }
@@ -881,6 +897,7 @@ namespace AST
                 // no extra state: every `class` atom is the same predicate
                 case ValueTypeKind::t_kind_class:
                 case ValueTypeKind::t_kind_extern_interface:
+                case ValueTypeKind::t_kind_plain:
                     return true;
 
                 // identity is the value: same primitive (what N was declared as) and the same
@@ -968,7 +985,8 @@ namespace AST
     {
         ValueType type(ValueTypeKind::t_callable, ValueTypePrimitive::t_void);
         type._signature = std::make_shared<const CallableSignature>(
-            CallableSignature { std::move(return_type), std::move(parameter_types) });
+            CallableSignature { std::move(return_type), std::move(parameter_types) }
+        );
         return type;
     }
 
@@ -976,7 +994,8 @@ namespace AST
     {
         ValueType type(ValueTypeKind::t_c_function, ValueTypePrimitive::t_void);
         type._signature = std::make_shared<const CallableSignature>(
-            CallableSignature { std::move(return_type), std::move(parameter_types) });
+            CallableSignature { std::move(return_type), std::move(parameter_types) }
+        );
         return type;
     }
 
@@ -1039,6 +1058,10 @@ namespace AST
         // deliberately not on ValueType: it is a property of the declared type, identical for every
         // spelling of it, and a flag on the interning identity would fork `buffer<T>` in two
         bool is_unique = false;
+
+        // the address inside says which one it is and names no storage, as in a `type_id`. set where the core
+        // type is bound
+        bool is_identity = false;
 
         // written `#[atomic]`: this class's reference count is an atomic RMW, so a handle may be
         // retained and released on more than one thread. the contents are not covered - two writers
@@ -1104,6 +1127,10 @@ namespace AST
         // the declaration node that embeds this layout. null on an instantiation (read
         // through template_or_self) and on a compiler-minted anonymous layout
         TypeDeclNode *declaration = nullptr;
+
+        // a generic law's stand-in for this type parameter: a type nothing else names, conforming to the
+        // parameter's constraint and nothing more. AST::law_carrier_of is the one minter
+        const TypeParamDecl *law_carrier_of = nullptr;
 
         bool is_class_kind() const {
             return kind == ComplexTypeKind::t_class;
@@ -1206,8 +1233,20 @@ namespace AST
         // knows how a t_generic ValueType maps back to a declaration
         bool declares_type_param(const ValueType &type) const;
 
+        // is this layout known to be stored in itself nowhere, however deep. written by `has_layout_cycle`,
+        // and forgotten with every other answer once a layout an answer was read from changes
+        bool is_known_finite() const {
+            return _finite_at.load(std::memory_order_relaxed) == _layout_generation.load(std::memory_order_relaxed);
+        }
+
+        void note_finite() const {
+            _finite_at.store(_layout_generation.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        }
+
         void add_property(
-            const std::string &name, ValueType type, Visibility visibility = Visibility::t_public
+            const std::string &name,
+            ValueType type,
+            Visibility visibility = Visibility::t_public
         ) {
             // on a template, a `T`-typed property must reference one of this type's own declared
             // parameters. instantiations carry no type_parameters of their own, so the check only
@@ -1216,6 +1255,7 @@ namespace AST
             if (type.is_type_param() && !is_instantiated() && is_generic()) {
                 assert(declares_type_param(type));
             }
+            layout_changes();
             _property_map[name] = _properties.size();
             _properties.push_back(Property { _properties.size(), name, type, visibility });
         }
@@ -1230,6 +1270,7 @@ namespace AST
         // re-derived shape a variable's own inferred type has. a declared struct never needs this: its
         // properties are written with their types
         void set_property_type(size_t index, ValueType type) {
+            layout_changes();
             _properties.at(index).type = type;
         }
 
@@ -1404,6 +1445,8 @@ namespace AST
         };
 
         void add_enum_case(EnumCase entry) {
+            // an instance reads its template's cases, so what is known of one goes as well
+            _layout_generation++;
             _enum_cases.push_back(std::move(entry));
         }
 
@@ -1658,6 +1701,25 @@ namespace AST
 
     private:
         std::vector<Property> _properties;
+
+        // a moment no copy takes along
+        struct Moment : std::atomic<uint64_t>
+        {
+            Moment() : std::atomic<uint64_t>(0) {}
+            Moment(const Moment &) : Moment() {}
+            Moment &operator=(const Moment &) { store(0, std::memory_order_relaxed); return *this; }
+        };
+
+        // when the answer of is_known_finite() was found, or zero
+        mutable Moment _finite_at;
+        static inline std::atomic<uint64_t> _layout_generation = 1;
+
+        void layout_changes()
+        {
+            if (_finite_at.load(std::memory_order_relaxed) != 0) {
+                _layout_generation++;
+            }
+        }
         std::unordered_map<std::string, size_t> _property_map;
         std::vector<FunctionDeclNode *> _methods;
         std::vector<FunctionDeclNode *> _static_methods;
@@ -1787,6 +1849,7 @@ namespace std
             case AST::ValueTypeKind::t_unknown:
             case AST::ValueTypeKind::t_kind_class:
             case AST::ValueTypeKind::t_kind_extern_interface:
+            case AST::ValueTypeKind::t_kind_plain:
                 break;
             }
 
@@ -1893,6 +1956,10 @@ namespace AST
         // through `args`. Implemented in ASTValueType.cpp so it can call the unified substitute_type
         ComplexType *get_or_create_instantiation(ComplexType *tmpl, const std::vector<ValueType> &args);
 
+        // an instance of this template asks for a larger one while it is made, so there is no last type
+        bool grows_without_end(const ComplexType *type) const { return _growing.count(type) != 0; }
+        bool has_growing_type() const { return !_growing.empty(); }
+
         // a type the *compiler* declares, with no TypeDeclNode behind it and no template it instantiates
         // - a closure's capture environment is the one caller today. it is nothing but a name, a kind and
         // whatever properties the caller appends
@@ -1958,6 +2025,10 @@ namespace AST
         std::unordered_map<std::tuple<ComplexType*, std::vector<ValueType>>, ComplexType*, TypeRegistryKeyHash> _instantiations;
         std::unordered_set<ComplexType *> _deriving;
 
+        // templates whose own layout asks for a larger instance of themselves, without an end
+        static constexpr int64_t MAX_OPEN_INSTANTIATIONS = 16;
+        std::unordered_set<const ComplexType *> _growing;
+
         // the tagged optionals, keyed on the payload. a separate map from `_instantiations` because an
         // optional instantiates no template - there is nothing to substitute and nothing to go stale -
         // and because the key is one type rather than a (template, args) pair
@@ -2015,8 +2086,8 @@ namespace AST
     //
     // ranking or settling against that pointee is premature: argument_fit would score `t_none`
     // and CallResolver's `t_no_viable` arm is final, taken in the round before MatchResolution
-    // answers what the binding holds. the two readers are argument_fit and
-    // CallResolver::arguments_are_determined
+    // answers what the binding holds. the readers are argument_fit,
+    // CallResolver::arguments_are_determined and cast_plan_for
     inline bool type_is_determined_for_fit(const ValueType &type) {
         if (is_undetermined_type(type)) {
             return false;

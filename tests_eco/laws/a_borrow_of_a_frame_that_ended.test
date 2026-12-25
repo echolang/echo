@@ -1,0 +1,41 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+unproven  main/a_borrow_of_a_frame_that_ended.eco::small_get
+unproven  main/a_borrow_of_a_frame_that_ended.eco::Small::constructor::below_ten
+unproven  main/a_borrow_of_a_frame_that_ended.eco::Small::$zero::below_ten
+0 laws proven, 3 not proven
+[error] LawBorrowKeptPastMove  a_borrow_of_a_frame_that_ended.eco:6:9
+
+  The invariant 'below_ten' of 'Small' holds while only its own members write what it stores, and this program still uses a borrow kept in an object, a static or a closure naming storage after that storage changed hands.
+
+  5 | 
+  6 |     law below_ten() => $this->n < 10;
+    :         ^^^^^^^^^^^^^
+  7 | 
+
+  25 | 
+  26 | function held() : Holder
+     :          ---- moved or given back here
+  27 | {
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+[error] LawBorrowKeptPastMove  a_borrow_of_a_frame_that_ended.eco:19:5
+
+  The law 'small_get' holds where its 'Small' keeps the invariant 'below_ten', and this program still uses a borrow kept in an object, a static or a closure naming storage after that storage changed hands.
+
+  18 | 
+  19 | law small_get(const Small& $s) => $s->get() < 10;
+     :     ^^^^^^^^^
+  20 | 
+
+  25 | 
+  26 | function held() : Holder
+     :          ---- moved or given back here
+  27 | {
+
+  help: use the borrow before the move, take it again from the new owner, or hand over a copy
+
+2 errors, nothing was compiled.

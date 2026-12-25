@@ -1,0 +1,12 @@
+struct In { public string $a; public string $b; }
+struct Out { public In $in; public string[2] $f; }
+struct R { public string $r = ''; constructor(string& $p0, string $p1) { $this->r = $p0; $p0 = $p1; } }
+function eats(mv In $i) : string { return $i->a; }
+function main_() : void {
+    string[2] $f = ['zero is quite long here ok', 'one is quite long here okay'];
+    $x = Out(In('aaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbb'), mv $f);
+    string& $r0 = &$x->f[1];
+    $r = R($r0, eats(mv $x->in))->r;
+    echo "{$r} {$x->f[1]}";
+}
+main_();

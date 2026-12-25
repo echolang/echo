@@ -1,0 +1,5 @@
+flags: --track-allocations
+
+--- OUT --->
+one, a longer text on the heap by now 2
+0

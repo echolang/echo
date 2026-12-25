@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <unordered_set>
 
 namespace AST
 {
@@ -62,6 +63,20 @@ namespace AST
     // does not answer this: a cycle is a type that will never have a size, and the
     // incomplete-type sentence would tell the reader to write `ptr<Node?>`
     std::optional<std::string> layout_cycle_refusal(const ValueType &type);
+
+    // is there such a sentence. one walk answers for every type stored by value inside this one
+    bool has_layout_cycle(const ValueType &type);
+
+    // **can a value of this enum ever be made?** nullopt when it can. an enum every case of which needs a
+    // value of the enum itself, through any number of types, has no first value. asked by AST::TypeChecker of
+    // each enum's declaration. an optional, a pointer, a handle and a container may hold none, so each ends
+    // such a circle. a type parameter counts as having a value
+    std::optional<std::string> no_value_refusal(const ValueType &type);
+
+    // **the first `T[N]` anywhere in this type that counts half the address space or more**, null when none
+    // does. elements of no size would take no room, and every count of a sequence is taken to be below half,
+    // as `regrow` keeps an `array<T>`'s. `clean` keeps the types already walked
+    std::optional<ValueType> oversized_array_in(const ValueType &type, std::unordered_set<const ComplexType *> &clean);
 };
 
 #endif

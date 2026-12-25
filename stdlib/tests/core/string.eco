@@ -18,17 +18,17 @@ function string_cleared(string $s) : string
 }
 
 law string_concat_size(string $a, string $b) => $a->concat($b)->size() == $a->size() + $b->size();
-law string_concat_keeps_left(string $a, string $b, usize $i) where $b->size() <= ~(0 as usize) - $a->size(), $i < $a->size()
+law string_concat_keeps_left(string $a, string $b, usize $i) where $b->size() <= std::math::MAX_USIZE - $a->size(), $i < $a->size()
     => $a->concat($b)->byte($i) == $a->byte($i);
-law string_concat_puts_right(string $a, string $b, usize $i) where $b->size() <= ~(0 as usize) - $a->size(), $i < $b->size()
+law string_concat_puts_right(string $a, string $b, usize $i) where $b->size() <= std::math::MAX_USIZE - $a->size(), $i < $b->size()
     => $a->concat($b)->byte($a->size() + $i) == $b->byte($i);
-law string_concat_prefix(string $a, string $b) where $b->size() <= ~(0 as usize) - $a->size()
+law string_concat_prefix(string $a, string $b) where $b->size() <= std::math::MAX_USIZE - $a->size()
     => $a->concat($b)->sub(0, $a->size()) === $a;
-law string_concat_suffix(string $a, string $b) where $b->size() <= ~(0 as usize) - $a->size()
+law string_concat_suffix(string $a, string $b) where $b->size() <= std::math::MAX_USIZE - $a->size()
     => $a->concat($b)->sub($a->size(), $b->size()) === $b;
 law string_append_is_concat(string $a, string $b) => string_appended($a, $b) === $a->concat($b);
 law string_push_grows(string $s, uint8 $b) => string_pushed($s, $b)->size() == $s->size() + 1;
-law string_push_appends(string $s, uint8 $b) where $s->size() < ~(0 as usize) => string_pushed($s, $b)->byte($s->size()) == $b;
+law string_push_appends(string $s, uint8 $b) where $s->size() < std::math::MAX_USIZE => string_pushed($s, $b)->byte($s->size()) == $b;
 law string_clear_empties(string $s) => string_cleared($s)->empty();
 law string_empty_is_no_size(string $s) => $s->empty() == ($s->size() == 0);
 law string_sub_size(string $s, usize $from, usize $n) where $from <= $s->size(), $n <= $s->size() - $from
@@ -81,6 +81,33 @@ test find_returns_the_byte_offset
     string $s = 'hello';
     assert($s->find('ll') == 2);
     assert($s->find('z') == $s->size());
+}
+
+#[group: "core"]
+test find_starts_where_it_is_told
+{
+    string $s = 'one two one two, a long enough text to leave the first block one';
+    assert($s->find('one', 0) == 0);
+    assert($s->find('one', 1) == 8);
+    assert($s->find('one', 9) == $s->size() - 3);
+    assert($s->find('one', $s->size() - 2) == $s->size());
+    assert($s->find('one', $s->size() + 5) == $s->size());
+    assert($s->find('') == 0);
+    assert($s->find('', 4) == 4);
+    assert('aaab'->find('aab') == 1);
+    assert('ab'->find('abc') == 2);
+}
+
+#[group: "core"]
+test index_of_finds_the_first_byte
+{
+    string::view $v = 'a,b,c'->view();
+    assert($v->index_of(44, 0) == 1);
+    assert($v->index_of(44, 1) == 1);
+    assert($v->index_of(44, 2) == 3);
+    assert($v->index_of(44, 4) == 5);
+    assert($v->index_of(44, 9) == 5);
+    assert(''->view()->index_of(44, 0) == 0);
 }
 
 #[group: "core"]

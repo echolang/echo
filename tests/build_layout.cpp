@@ -76,6 +76,26 @@ bool holds_an_object(const fs::path &directory)
     return false;
 }
 
+void write_c_shim_module(const ScopedProject &project)
+{
+    write_file(
+        project.root() / "module.eco",
+        "#[module: \"withc\"]\n"
+        "#[sources: \"src/*.eco\"]\n"
+        "#[cc: sources \"c/*.c\"]\n"
+    );
+    write_file(project.root() / "c" / "shim.c", "int shim_answer(void) { return 41; }\n");
+    write_file(project.root() / "src" / "api.eco", "extern { function shim_answer() : int32; }\n");
+    write_file(project.root() / "src" / "main.eco", "echo shim_answer() + 1;\n");
+}
+
+void require_c_store_marked(const ScopedProject &project)
+{
+    std::error_code ec;
+    REQUIRE(fs::exists(project.build_dir() / "withc" / "CACHEDIR.TAG", ec));
+    REQUIRE(holds_an_object(project.build_dir() / "withc" / "cc"));
+}
+
 };
 
 TEST_CASE("an embedded stdlib: manifest is compiler-supplied", "[layout]")
@@ -99,7 +119,9 @@ TEST_CASE("a module's artifacts go to 'ecobuild' beside its manifest", "[layout]
     write_file(project.root() / "app" / "app.eco", "echo deflib::twice(21);\n");
 
     const ProcessResult built = project.echoc(
-        "build -o out -m " + quoted(project.root() / "lib") + " app.eco", project.root() / "app");
+        "build -o out -m " + quoted(project.root() / "lib") + " app.eco",
+        project.root() / "app"
+    );
 
     REQUIRE(built.exit_code == 0);
 
@@ -120,7 +142,8 @@ TEST_CASE("every directory a build creates carries the cache marker", "[layout]"
 
     REQUIRE(project.echoc(
         "build -o out -m " + quoted(project.root() / "lib") + " app.eco",
-        project.root() / "app").exit_code == 0);
+        project.root() / "app"
+    ).exit_code == 0);
 
     // **the signature has to be the first 43 bytes**, or the backup tools that honour the Cache Directory
     // Tagging Specification do not recognise it - which is half of what writing the file buys
@@ -144,7 +167,8 @@ TEST_CASE("a manifest may name its own build directory", "[layout]")
     {
         REQUIRE(project.echoc(
             "build -o out -m " + quoted(project.root() / "lib") + " app.eco",
-            project.root() / "app").exit_code == 0);
+            project.root() / "app"
+        ).exit_code == 0);
 
         REQUIRE(holds_an_object(project.root() / "lib" / "target"));
 
@@ -159,7 +183,8 @@ TEST_CASE("a manifest may name its own build directory", "[layout]")
         // artifacts wherever the person building it happened to be standing
         REQUIRE(project.echoc(
             "build -o out -m " + quoted(project.root() / "lib") + " " + quoted(project.root() / "app" / "app.eco"),
-            project.root()).exit_code == 0);
+            project.root()
+        ).exit_code == 0);
 
         REQUIRE(holds_an_object(project.root() / "lib" / "target"));
 
@@ -196,7 +221,8 @@ TEST_CASE("`--build-dir` outranks the manifest", "[layout]")
     const ProcessResult built = project.echoc(
         "build -o out -m " + quoted(project.root() / "lib")
             + " --build-dir " + quoted(project.build_dir()) + " app.eco",
-        project.root() / "app");
+        project.root() / "app"
+    );
 
     REQUIRE(built.exit_code == 0);
 
@@ -207,6 +233,36 @@ TEST_CASE("`--build-dir` outranks the manifest", "[layout]")
     std::error_code ec;
     REQUIRE_FALSE(fs::exists(project.root() / "lib" / "target", ec));
     REQUIRE_FALSE(fs::exists(project.root() / "lib" / "ecobuild", ec));
+}
+
+TEST_CASE("a module's C under `--build-dir` leaves its directory one echoc marked", "[layout]")
+{
+    // the C store is the first thing a build makes under the module's directory: made on the way past, that
+    // directory held something and carried no marker, and the same build refused it as somebody else's
+    ScopedProject project("flag_with_c");
+    write_c_shim_module(project);
+
+    const ProcessResult built = project.echoc(
+        "build -o out --build-dir " + quoted(project.build_dir()),
+        project.root()
+    );
+
+    REQUIRE(built.exit_code == 0);
+    REQUIRE(EchoTests::run_binary(project.root() / "out").output.find("42") != std::string::npos);
+    require_c_store_marked(project);
+}
+
+TEST_CASE("a module's C under `--build-dir` is marked after a test run too", "[layout]")
+{
+    ScopedProject project("flag_with_c_test");
+    write_c_shim_module(project);
+    write_file(project.root() / "src" / "answer_test.eco", "test answers { assert(shim_answer() == 41); }\n");
+
+    REQUIRE(project.echoc(
+        "test --build-dir " + quoted(project.build_dir()),
+        project.root()
+    ).exit_code == 0);
+    require_c_store_marked(project);
 }
 
 TEST_CASE("a build leaves nothing beside the binary it produced", "[layout]")
@@ -260,7 +316,8 @@ TEST_CASE("a build directory holding somebody else's work is refused", "[layout]
     const ProcessResult result = project.echoc(
         "build -o out -m " + quoted(project.root() / "lib")
             + " --build-dir " + quoted(project.build_dir()) + " app.eco",
-        project.root() / "app");
+        project.root() / "app"
+    );
 
     REQUIRE(result.exit_code == 1);
     REQUIRE(result.output.find("CACHEDIR.TAG") != std::string::npos);
@@ -292,7 +349,9 @@ TEST_CASE("a build directory over the sources is refused at the manifest", "[lay
         write_file(project.root() / "lib" / "src" / "lib.eco", "namespace sourcelib;\n");
 
         const ProcessResult result = project.echoc(
-            "build -o out -m " + quoted(project.root() / "lib") + " app.eco", project.root() / "app");
+            "build -o out -m " + quoted(project.root() / "lib") + " app.eco",
+            project.root() / "app"
+        );
 
         INFO("build_dir: '" << named << "' expecting: " << expected);
 

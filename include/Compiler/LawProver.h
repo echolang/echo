@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -14,6 +16,8 @@ namespace AST
 
 namespace Compiler
 {
+    struct LawLockLedger;
+
     enum class LawVerdict
     {
         t_proven,
@@ -45,6 +49,25 @@ namespace Compiler
         t_no_kernel
     };
 
+    // can a law's premises all hold, the worse answer last
+    enum class LawVacuity
+    {
+        // it has none, or none were sought
+        t_none,
+
+        // the kernel confirmed values that make them true
+        t_satisfiable,
+
+        // no such values were found
+        t_unknown,
+
+        // they cannot
+        t_vacuous,
+    };
+
+    // as a report spells it, empty for none
+    const char *law_vacuity_text(LawVacuity vacuity);
+
     // one law, as a run reports it. the diagnostic about a failure is on the collector
     struct LawResult
     {
@@ -62,15 +85,24 @@ namespace Compiler
         std::vector<std::string> axioms;
         std::vector<std::string> targets;
 
+        // the laws of its constraints it takes for granted, of a law about every type
+        std::vector<std::string> assumes;
+
         // its premises and claim as Echo reads them
         std::string statement;
 
         // the values that break it, when the kernel confirmed them
         std::string counterexample;
 
-        // `vacuous` when its premises cannot all hold, `satisfiable` when the kernel confirmed values that
-        // make them true, `unknown` when no such values were found, empty when it has none or none were sought
-        std::string vacuity;
+        LawVacuity vacuity = LawVacuity::t_none;
+
+        // for a law about every type, each type in range whose waiver of a law it assumed leaves it saying
+        // nothing there: `Odd, which waives 'transitive'`
+        std::vector<std::string> waived_in_range;
+
+        // for a law that assumes laws of its type parameters: no type of the program is shown to keep them all,
+        // so what it assumes may contradict itself and the law say nothing
+        bool kept_by_no_type = false;
     };
 
     struct LawRun
@@ -84,8 +116,20 @@ namespace Compiler
         // where certificates the kernel accepted are kept, sealed, to be tried before a search. empty is none
         std::filesystem::path certificate_cache;
 
+        // where proofs are kept for every program of this user. empty is none
+        std::filesystem::path proof_store;
+
+        // takes every file of `certificate_cache` this program reads or writes, for prune_certificates
+        std::set<std::filesystem::path> *kept_certificates = nullptr;
+
         // look for values that make each law's premises true, for `vacuity`
         bool witnesses = false;
+
+        // what the run's programs together say of each module's lock. settle_law_locks reads it after the last
+        LawLockLedger *ledger = nullptr;
+
+        // `--checker-memory`, in bytes: 0 for the checker's default
+        std::uint64_t checker_memory = 0;
     };
 
     // checks every law the bundle still holds (the ones AST::retire_laws kept) and every law an

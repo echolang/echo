@@ -1,0 +1,11 @@
+struct Hub { static array<Val> $m = []; static bool $on = false; }
+struct Val { public int32 $n; public string $s;
+  constructor(int32 $n) { $this->n = $n; $this->s = "value number {$n} on the heap, far"; }
+  constructor(const Val& $o) { $this->n = $o->n; $this->s = $o->s;
+    if (Hub::$on) { Hub::$on = false; $x = Hub::$m->pop(); echo "popped {$x->n}"; } }
+}
+for (int32 $i = 0; $i < 10; $i++) { Hub::$m[] = Val($i); }
+Hub::$on = true;
+$c = Hub::$m;
+echo $c->count(); echo Hub::$m->count();
+foreach ($c as const &$v) { echo $v->s; }

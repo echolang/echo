@@ -1,0 +1,82 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+[error] InvariantFieldWrite  a_field_leaves_inside_another_value.eco:22:21
+
+  'direct' answers a 'Ref', which can hold a mutable way to a 'int32' from 'Positive', whose invariant 'positive' every value keeps: a caller could write a field through it. Answer one that only reads, or a copy.
+
+  21 | 
+  22 |     public function direct() : Ref { $this->x = 0; return Ref($this->x); }
+     :                     ^^^^^^
+  23 |     public function deep() : Deep { $this->x = 0; return Deep(Ref($this->x)); }
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  a_field_leaves_inside_another_value.eco:23:21
+
+  'deep' answers a 'Deep', which can hold a mutable way to a 'int32' from 'Positive', whose invariant 'positive' every value keeps: a caller could write a field through it. Answer one that only reads, or a copy.
+
+  22 |     public function direct() : Ref { $this->x = 0; return Ref($this->x); }
+  23 |     public function deep() : Deep { $this->x = 0; return Deep(Ref($this->x)); }
+     :                     ^^^^
+  24 |     public function maybe() : Ref? { $this->x = 0; return Ref($this->x); }
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  a_field_leaves_inside_another_value.eco:24:21
+
+  'maybe' answers a 'Ref?', which can hold a mutable way to a 'int32' from 'Positive', whose invariant 'positive' every value keeps: a caller could write a field through it. Answer one that only reads, or a copy.
+
+  23 |     public function deep() : Deep { $this->x = 0; return Deep(Ref($this->x)); }
+  24 |     public function maybe() : Ref? { $this->x = 0; return Ref($this->x); }
+     :                     ^^^^^
+  25 |     public function many() : array<Ref> { $this->x = 0; return [Ref($this->x)]; }
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  a_field_leaves_inside_another_value.eco:25:21
+
+  'many' answers a 'array<Ref>', which can hold a mutable way to a 'int32' from 'Positive', whose invariant 'positive' every value keeps: a caller could write a field through it. Answer one that only reads, or a copy.
+
+  24 |     public function maybe() : Ref? { $this->x = 0; return Ref($this->x); }
+  25 |     public function many() : array<Ref> { $this->x = 0; return [Ref($this->x)]; }
+     :                     ^^^^
+  26 |     public function way() : Way { $this->x = 0; return .some(Ref($this->x)); }
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  a_field_leaves_inside_another_value.eco:26:21
+
+  'way' answers a 'Way', which can hold a mutable way to a 'int32' from 'Positive', whose invariant 'positive' every value keeps: a caller could write a field through it. Answer one that only reads, or a copy.
+
+  25 |     public function many() : array<Ref> { $this->x = 0; return [Ref($this->x)]; }
+  26 |     public function way() : Way { $this->x = 0; return .some(Ref($this->x)); }
+     :                     ^^^
+  27 |     public function over() : Over<int32> { $this->x = 0; return Over<int32>($this->x); }
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  a_field_leaves_inside_another_value.eco:27:21
+
+  'over' answers a 'Over<int32>', which can hold a mutable way to a 'int32' from 'Positive', whose invariant 'positive' every value keeps: a caller could write a field through it. Answer one that only reads, or a copy.
+
+  26 |     public function way() : Way { $this->x = 0; return .some(Ref($this->x)); }
+  27 |     public function over() : Over<int32> { $this->x = 0; return Over<int32>($this->x); }
+     :                     ^^^^
+  28 |     public function each() : slice_iterator<int32> { return $this->all->sub()->iterate(); }
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+[error] InvariantFieldWrite  a_field_leaves_inside_another_value.eco:28:21
+
+  'each' answers a 'slice_iterator<int32>', which can hold a mutable way to a 'int32' from 'Positive', whose invariant 'positive' every value keeps: a caller could write a field through it. Answer one that only reads, or a copy.
+
+  27 |     public function over() : Over<int32> { $this->x = 0; return Over<int32>($this->x); }
+  28 |     public function each() : slice_iterator<int32> { return $this->all->sub()->iterate(); }
+     :                     ^^^^
+  29 | }
+
+  help: call a method of the type that makes the change, or build a new value with one of its constructors
+
+7 errors, nothing was compiled.

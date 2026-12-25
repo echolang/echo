@@ -1,0 +1,39 @@
+// what a module may still declare over a type of the standard library: an operator the type has not got, a
+// key its own does not take, and one broader than its own, which loses to it
+struct Point { public usize $x; }
+
+struct Foo { public int32 $v; }
+
+struct Counter { public static int32 $asked = 77; }
+
+operator (const array<int32>& $a) == (const array<int32>& $b) : bool { return $a->count() == $b->count(); }
+
+operator<T> (array<T>& $a) == (int32 $n) : bool { return $a->count() == ($n as usize); }
+
+operator (array<int32>& $a)[Point $p] : int32& { return $a->at($p->x); }
+
+operator (map<string, int32>& $m)[const string::view& $k] : int32& { return &Counter::$asked; }
+
+operator (std::time::duration $a) * (float64 $n) : float64 { return 1.5; }
+
+operator (const Foo& $a) > (const Foo& $b) : bool { return $a->v > $b->v; }
+
+operator (const Foo& $a) == (const string& $b) : bool { return $b == 'foo'; }
+
+operator<T : contract::comparable<T>> (const T& $a) == (const T& $b) : bool { die('never for a string'); }
+
+array<int32> $a = [4, 5];
+echo $a == $a;
+echo $a == 2;
+echo $a[Point(1)];
+echo $a[1];
+
+map<string, int32> $m = ['a' => 1];
+string $k = 'a';
+echo $m[$k];
+echo $m[$k->view()];
+
+echo std::time::duration::zero() * 2.0;
+echo Foo(2) > Foo(1);
+echo Foo(1) == 'foo';
+echo $k == 'a';

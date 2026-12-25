@@ -1,0 +1,31 @@
+// what a law about every type cannot read: a call another type could resolve elsewhere, a constraint that is
+// not an interface, and a constraint's law that compares by identity, which is not assumed
+function f(int32 $x) : int32
+{
+    return 1;
+}
+
+function f<U>(const U& $x) : int32
+{
+    return 0;
+}
+
+function g<T>(T $x) : int32
+{
+    return f<T>($x);
+}
+
+law g::zero<T>(T $x) => g($x) == 0;
+
+law numbers<T: numeric>(T $x) => true;
+
+interface singleton<T>
+{
+    function get() : T;
+
+    law one(const T& $a, const T& $b) => $a === $b;
+}
+
+law all_one<T: singleton<T>>(T $a, T $b) => $a === $b;
+
+echo g(5);
