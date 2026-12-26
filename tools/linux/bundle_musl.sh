@@ -19,7 +19,10 @@ fi
 dest=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 MUSL_VER=1.2.5
 MUSL_SHA=a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
-MUSL_URL="https://musl.libc.org/releases/musl-${MUSL_VER}.tar.gz"
+# tried in order. the hash below is what is trusted, not the host
+MUSL_URLS="https://musl.libc.org/releases/musl-${MUSL_VER}.tar.gz
+https://sources.buildroot.net/musl/musl-${MUSL_VER}.tar.gz
+https://distfiles.macports.org/musl/musl-${MUSL_VER}.tar.gz"
 PATCH_DIR=$(cd "$(dirname "$0")" && pwd)/patches
 # upstream fixes not in a 1.2.5 release, applied in order. drop them on a musl >= 1.2.7
 PATCHES="CVE-2025-26519-1 CVE-2025-26519-2 CVE-2026-6042 CVE-2026-40200"
@@ -28,7 +31,19 @@ work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
 echo "bundle_musl: fetching musl ${MUSL_VER}"
-curl -fsSL --proto '=https' --tlsv1.2 -o "${work}/musl.tar.gz" "${MUSL_URL}"
+fetched=
+for url in ${MUSL_URLS}; do
+    if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 -o "${work}/musl.tar.gz" "${url}"; then
+        fetched=1
+        break
+    fi
+    echo "bundle_musl: could not fetch ${url}" >&2
+done
+
+if [ -z "${fetched}" ]; then
+    echo "bundle_musl: no host answered with musl ${MUSL_VER}" >&2
+    exit 1
+fi
 
 if command -v sha256sum >/dev/null 2>&1; then
     actual=$(sha256sum "${work}/musl.tar.gz" | awk '{ print $1 }')
