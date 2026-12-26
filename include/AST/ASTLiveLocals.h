@@ -5,6 +5,7 @@
 
 #include "AST/ASTNodeReference.h"
 
+#include <cstddef>
 #include <unordered_map>
 #include <vector>
 
