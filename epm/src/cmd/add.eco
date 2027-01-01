@@ -2,6 +2,7 @@ namespace epm::cmd;
 
 use command;
 use epm::cli::{App, start_from_cli, work_context};
+use epm::lock;
 use epm::manifest;
 use epm::sys;
 use epm::util;
@@ -94,10 +95,24 @@ public function add(const App& $app, const command::Parsed& $cli) : int32
 }
 
 /**
- * Resolves after `$mod` was edited, and puts `$before` back when that fails.
+ * Resolves after `$mod` was edited, and puts `$before` back when that fails,
+ * with the lock that went with it.
  */
 function update_or_restore(const string& $mod, const string& $before, command::CLIContext $ctx) : int32
 {
+    string $lock_path = lock::path_beside($mod);
+    bool $had_lock = sys::is_file($lock_path);
+    string $lock_before = '';
+
+    if ($had_lock) {
+        string $read = guard std::fs::readfile($lock_path) else ($e) {
+            $ctx->printError("cannot read {$lock_path}: {$e}");
+            return 1;
+        }
+
+        $lock_before = $read;
+    }
+
     int32 $code = update_at(sys::dirname($mod), '', $ctx);
 
     if ($code != 0) {
@@ -105,6 +120,19 @@ function update_or_restore(const string& $mod, const string& $before, command::C
 
         if ($restored->failed()) {
             $ctx->printError("update failed, and the original {$mod} could not be restored");
+        }
+
+        bool $lock_back = true;
+
+        if ($had_lock) {
+            $lock_back = !std::fs::writefile($lock_path, $lock_before)->failed();
+        }
+        else {
+            $lock_back = sys::remove_all($lock_path);
+        }
+
+        if (!$lock_back) {
+            $ctx->printError("update failed, and the original {$lock_path} could not be restored");
         }
     }
 
@@ -191,6 +219,18 @@ public function remove(const App& $app, const command::Parsed& $cli) : int32
         return 1;
     }
 
+    manifest::Manifest $man = guard manifest::load($mod) else ($e) {
+        $ctx->printError($e);
+        return 1;
+    }
+
+    foreach ($man->locals as const &$l) {
+        if ($l->name == $name) {
+            $ctx->printError("'{$name}' has an #[epm::local:] entry in {$mod} - remove that line first");
+            return 1;
+        }
+    }
+
     if (!manifest::remove_line($mod, $name)->failed()) {
         $ctx->line("removed {$name}");
         return update_or_restore($mod, $before, $ctx);
@@ -199,11 +239,6 @@ public function remove(const App& $app, const command::Parsed& $cli) : int32
     if (!manifest::remove_depend_line($mod, $name)->failed()) {
         $ctx->line("removed path depend {$name}");
         return 0;
-    }
-
-    manifest::Manifest $man = guard manifest::load($mod) else ($e) {
-        $ctx->printError($e);
-        return 1;
     }
 
     usize $i = 0;

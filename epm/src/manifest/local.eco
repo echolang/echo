@@ -1,0 +1,145 @@
+/**
+ * `#[epm::local: { name:, path: }]`: a checkout that stands in for a package
+ * while it is developed. The requirement and the lock stay what they are; only
+ * vendor/<name> becomes a link to the checkout, and only while the path exists.
+ */
+
+namespace epm::manifest;
+
+use epm::sys;
+
+/**
+ * One entry as the root wrote it.
+ */
+public struct Local
+{
+    string $name;
+    string $path;
+
+    constructor(string $name, string $path)
+    {
+        $this->name = $name;
+        $this->path = $path;
+    }
+}
+
+/**
+ * An entry whose path is there. `$written` is for people, `$directory` is
+ * absolute with every link followed.
+ */
+public struct Checkout
+{
+    string $name;
+    string $written;
+    string $directory;
+
+    constructor(string $name, string $written, string $directory)
+    {
+        $this->name = $name;
+        $this->written = $written;
+        $this->directory = $directory;
+    }
+
+    const function module() : string
+    {
+        return sys::join($this->directory, 'module.eco');
+    }
+}
+
+/**
+ * The root's entries whose path exists on this machine. A missing path is not
+ * an error: it is every other machine. A path that is there and holds no
+ * module.eco is one.
+ */
+public function checkouts(const Manifest& $root) : result<array<Checkout>, string>
+{
+    array<Checkout> $out = array<Checkout>();
+    array<string> $seen = array<string>();
+    string $base = sys::dirname($root->path);
+
+    foreach ($root->locals as const &$l) {
+        if (!usable_name($l->name)) {
+            return .error("#[epm::local:] '{$l->name}' is not a usable package name");
+        }
+
+        if (name_seen($seen, $l->name)) {
+            return .error("#[epm::local:] '{$l->name}' is declared twice");
+        }
+
+        $seen[] = $l->name;
+
+        if ($l->path->empty()) {
+            return .error("#[epm::local:] '{$l->name}' has no path");
+        }
+
+        string $probe = $l->path;
+
+        if (!sys::is_absolute($probe)) {
+            $probe = sys::join($base, $l->path);
+        }
+
+        if (!sys::exists($probe)) {
+            continue;
+        }
+
+        if (!sys::is_file(sys::join($probe, 'module.eco'))) {
+            return .error("#[epm::local:] '{$l->name}': there is no module.eco at '{$l->path}'");
+        }
+
+        string $real = sys::real($probe);
+
+        if ($real->empty()) {
+            return .error("#[epm::local:] '{$l->name}': cannot resolve '{$l->path}'");
+        }
+
+        // vendor/ is epm's to delete. a checkout in there would be replaced by a link to itself
+        string $vendor = sys::real(sys::join($base, 'vendor'));
+
+        if (!$vendor->empty() && ($real == $vendor || sys::is_below($real, $vendor))) {
+            return .error("#[epm::local:] '{$l->name}': '{$l->path}' is inside vendor/, which epm replaces. Keep the checkout outside of it");
+        }
+
+        $out[] = Checkout($l->name, $l->path, $real);
+    }
+
+    return .ok($out);
+}
+
+public function checkout_of(const array<Checkout>& $checkouts, const string& $name) : Checkout?
+{
+    foreach ($checkouts as const &$c) {
+        if ($c->name == $name) {
+            return $c;
+        }
+    }
+
+    return null;
+}
+
+function take_locals(json::Value $tools, array<Local>& $into) : void
+{
+    array<json::Value> $items = $tools->asArray() ?? array<json::Value>();
+
+    foreach ($items as &$tool) {
+        if (($tool['namespace']->asStr() ?? '') != 'epm' || ($tool['name']->asStr() ?? '') != 'local') {
+            continue;
+        }
+
+        string $name = '';
+        string $path = '';
+        array<json::Value> $fields = $tool['value']['fields']->asArray() ?? array<json::Value>();
+
+        foreach ($fields as &$f) {
+            string $key = $f['key']->asStr() ?? '';
+
+            if ($key == 'name') {
+                $name = $f['value']['text']->asStr() ?? '';
+            }
+            else if ($key == 'path') {
+                $path = $f['value']['text']->asStr() ?? '';
+            }
+        }
+
+        $into[] = Local($name, $path);
+    }
+}

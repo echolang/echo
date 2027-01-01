@@ -136,6 +136,28 @@ JSON files is a complete repository.
 - `epm search <query>` asks every repository whose `epm.json` has a `search`
   template and prints one package a line.
 
+## Local checkouts
+
+```echo
+#[requires: "echolang/libjson" { version: "^0.1" }]
+#[epm::local: { name: "echolang/libjson", path: "../../echolibs/libjson" }]
+```
+
+While the path exists, `vendor/echolang/libjson` is a symbolic link to it. While it does not, the entry does
+nothing. Only the root's entries count.
+
+- epm makes and removes the link. It never writes, hashes or deletes anything behind it, and never goes
+  through a linked directory to remove something below it.
+- `epm.lock.json` is the same with and without the checkout. The hash of a new git release is taken from a
+  checkout in `vendor/.epm-published/`, which is removed again.
+- What only a checkout requires is solved with every locked package held at its version, installed into
+  `vendor/`, and recorded in `vendor/.epm-local.json` with every link epm made. Both are removed when nothing
+  needs them, and the extras are solved again when the lock changes.
+- An entry for a package nothing requires is a warning: another machine may have the checkout that does.
+- `epm install --no-local` and `epm update --no-local` install the locked releases. `epm verify` fails on a
+  link, and `epm tree` marks one `(local)`.
+- A link in `vendor/` that no entry names is replaced by the locked release, and epm says so.
+
 ## epm.lock.json
 
 `lockVersion` 3. Versions 1 and 2 still load, and the next `epm install`

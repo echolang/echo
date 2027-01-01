@@ -352,3 +352,19 @@ public function sort_versions(array<Version>& $items) : void
         $i = $i + 1;
     }
 }
+
+/**
+ * Whether `$version` is a version, `$range` a range, and the one in the other.
+ */
+public function in_range(const string& $version, const string& $range) : bool
+{
+    Version $v = guard parse_version($version) else {
+        return false;
+    }
+
+    Range $r = guard parse_range($range) else {
+        return false;
+    }
+
+    return satisfies($v, $r);
+}

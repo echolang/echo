@@ -103,6 +103,10 @@ public function verify_at(const string& $start, command::CLIContext $ctx) : int3
             $errors[] = "missing vendor/{$e->name}";
             $failed = $failed + 1;
         }
+        else if (sys::is_link($dir)) {
+            $errors[] = link_refusal($vendor, $e->name);
+            $failed = $failed + 1;
+        }
         else if ($e->sha256->empty()) {
             $errors[] = "lock entry '{$e->name}' has no sha256 - run `epm update`";
             $failed = $failed + 1;
@@ -128,6 +132,14 @@ public function verify_at(const string& $start, command::CLIContext $ctx) : int3
         $i = $i + 1;
     }
 
+    // a link only another checkout asked for is in no lock entry
+    foreach (linked_names($vendor) as const &$name) {
+        if ($lock->find($name) == null) {
+            $errors[] = link_refusal($vendor, $name);
+            $failed = $failed + 1;
+        }
+    }
+
     if ($failed > 0) {
         $bar->fail();
 
@@ -146,6 +158,12 @@ public function verify_at(const string& $start, command::CLIContext $ctx) : int3
     }
 
     return 0;
+}
+
+private function link_refusal(const string& $vendor, const string& $name) : string
+{
+    string $target = sys::link_target(sys::join($vendor, $name));
+    return "vendor/{$name} is a link to {$target}, not the locked release - run `epm install --no-local`";
 }
 
 public function tree(const App& $app, const command::Parsed& $cli) : int32
@@ -204,7 +222,7 @@ public function tree_at(const string& $start, command::CLIContext $ctx) : int32
         }
 
         if (!manifest::name_seen($shown, $name)) {
-            $t->root->children[] = tree_node($name, $lock, 0);
+            $t->root->children[] = tree_node($name, $lock, sys::join(sys::dirname($man->path), 'vendor'), 0);
             $shown[] = $name;
         }
 
@@ -215,7 +233,12 @@ public function tree_at(const string& $start, command::CLIContext $ctx) : int32
     return 0;
 }
 
-private function tree_node(const string& $name, const lock::Lock& $lock, int32 $depth) : element::Node
+private function tree_node(
+    const string& $name,
+    const lock::Lock& $lock,
+    const string& $vendor,
+    int32 $depth
+) : element::Node
 {
     if ($depth > 32) {
         return element::Node($name);
@@ -245,12 +268,16 @@ private function tree_node(const string& $name, const lock::Lock& $lock, int32 $
         $title = "{$title}  [{$inside}]";
     }
 
+    if (sys::is_link(sys::join($vendor, $have->name))) {
+        $title = "{$title}  (local)";
+    }
+
     element::Node $n = element::Node($title);
 
     usize $i = 0;
 
     while ($i < $have->requires->count()) {
-        $n->children[] = tree_node($have->requires[$i], $lock, $depth + 1);
+        $n->children[] = tree_node($have->requires[$i], $lock, $vendor, $depth + 1);
         $i = $i + 1;
     }
 

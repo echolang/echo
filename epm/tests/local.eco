@@ -1,0 +1,505 @@
+use command;
+use epm::cmd;
+use epm::lock;
+use epm::manifest;
+use epm::scratch;
+use epm::sys;
+
+/**
+ * An app requiring `lib` from a git remote, beside a checkout of it that has an
+ * uncommitted edit.
+ */
+struct Bench
+{
+    string $root;
+    string $app;
+    string $remote;
+    string $checkout;
+
+    constructor(string $name)
+    {
+        $this->root = scratch::dir($name);
+        $this->app = sys::join($this->root, 'app');
+        $this->remote = sys::join($this->root, 'remote');
+        $this->checkout = sys::join($this->root, 'lib');
+
+        scratch::git_module($this->remote, 'lib', '1.0.0', '');
+        scratch::path_module($this->checkout, 'lib', '1.1.0', '');
+        scratch::file($this->checkout, 'src/edit.eco', "// not committed\n");
+    }
+
+    // the project, with `$extra` under its requirement on lib
+    const function project(const string& $extra) : void
+    {
+        scratch::path_module(
+            $this->app,
+            'app',
+            '0.1.0',
+            "#[epm::repository: \{ name: \"pack\", disabled: true }]\n#[requires: \"lib\" \{ version: \"^1.0\", source: git \"{$this->remote}\" }]\n{$extra}"
+        );
+    }
+
+    const function local() : string
+    {
+        return "#[epm::local: \{ name: \"lib\", path: \"../lib\" }]\n";
+    }
+
+    const function vendored(const string& $name) : string
+    {
+        return sys::join(sys::join($this->app, 'vendor'), $name);
+    }
+
+    const function locked() : string
+    {
+        return scratch::read(sys::join($this->app, 'epm.lock.json'));
+    }
+
+    const function install(local: bool $local) : int32
+    {
+        return cmd::install_at($this->app, command::CLIContext::plain(), false, local: $local);
+    }
+}
+
+test local_links_a_checkout_and_the_lock_does_not_change
+{
+    Bench $b = Bench('local-link');
+    $b->project('');
+    assert(cmd::install_at($b->app) == 0);
+    string $lock = $b->locked();
+    assert(!sys::is_link($b->vendored('lib')));
+
+    string $before = sys::tree_sha256($b->checkout);
+    $b->project($b->local());
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('lib')));
+    assert(sys::is_file(sys::join($b->vendored('lib'), 'src/edit.eco')));
+    assert($b->locked() == $lock);
+
+    // a second install and both updates leave the checkout as it is
+    assert(cmd::install_at($b->app) == 0);
+    assert(cmd::update_at($b->app, '') == 0);
+    assert(cmd::update_at($b->app, 'other') == 0);
+    assert(sys::is_link($b->vendored('lib')));
+    assert($b->locked() == $lock);
+    assert(sys::tree_sha256($b->checkout) == $before);
+    assert(cmd::tree_at($b->app) == 0);
+
+    scratch::gone($b->root);
+}
+
+test local_from_the_first_install_writes_the_same_lock
+{
+    Bench $b = Bench('local-first');
+    $b->project($b->local());
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('lib')));
+    assert(!sys::exists($b->vendored('.epm-published')));
+    string $lock = $b->locked();
+
+    assert(sys::remove_all(sys::join($b->app, 'epm.lock.json')));
+    assert(sys::remove_all(sys::join($b->app, 'vendor')));
+    $b->project('');
+    assert(cmd::install_at($b->app) == 0);
+    assert($b->locked() == $lock);
+
+    scratch::gone($b->root);
+}
+
+test local_is_ignored_when_the_path_is_not_there
+{
+    Bench $b = Bench('local-absent');
+    $b->project($b->local());
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('lib')));
+
+    // moved away: the link dangles, and the release takes its place
+    string $away = sys::join($b->root, 'away');
+    assert(sys::rename($b->checkout, $away));
+    assert(cmd::install_at($b->app) == 0);
+    assert(!sys::is_link($b->vendored('lib')));
+    assert(cmd::verify_at($b->app) == 0);
+    assert(sys::is_file(sys::join($away, 'src/edit.eco')));
+
+    scratch::gone($b->root);
+}
+
+test no_local_installs_the_release_and_the_next_install_links_again
+{
+    Bench $b = Bench('local-off');
+    $b->project($b->local());
+    assert(cmd::install_at($b->app) == 0);
+    assert(cmd::verify_at($b->app) == 1);
+
+    assert($b->install(local: false) == 0);
+    assert(!sys::is_link($b->vendored('lib')));
+    assert(!sys::is_file(sys::join($b->vendored('lib'), 'src/edit.eco')));
+    assert(cmd::verify_at($b->app) == 0);
+    assert(sys::is_file(sys::join($b->checkout, 'src/edit.eco')));
+
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('lib')));
+
+    scratch::gone($b->root);
+}
+
+test what_only_the_checkout_requires_is_installed_beside_the_lock
+{
+    Bench $b = Bench('local-extra');
+    string $leaf = sys::join($b->root, 'leaf-remote');
+    string $twig = sys::join($b->root, 'twig-remote');
+    scratch::git_module($twig, 'twig', '1.0.0', '');
+    scratch::git_module($leaf, 'leaf', '1.0.0', "#[requires: \"twig\" \{ version: \"^1.0\", source: git \"{$twig}\" }]\n");
+
+    $b->project($b->local());
+    assert(cmd::install_at($b->app) == 0);
+    string $lock = $b->locked();
+
+    scratch::path_module($b->checkout, 'lib', '1.1.0', "#[requires: \"leaf\" \{ version: \"^1.0\", source: git \"{$leaf}\" }]\n");
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_file(sys::join($b->vendored('leaf'), 'module.eco')));
+    assert(sys::is_file(sys::join($b->vendored('twig'), 'module.eco')));
+    assert($b->locked() == $lock);
+
+    // known from the last run: the remotes are not asked again
+    assert(sys::rename($leaf, "{$leaf}-gone"));
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_file(sys::join($b->vendored('leaf'), 'module.eco')));
+
+    // needed no more
+    scratch::path_module($b->checkout, 'lib', '1.1.0', '');
+    assert(cmd::install_at($b->app) == 0);
+    assert(!sys::exists($b->vendored('leaf')));
+    assert(!sys::exists($b->vendored('twig')));
+    assert(!scratch::read($b->vendored('.epm-local.json'))->contains('leaf'));
+    assert($b->locked() == $lock);
+
+    scratch::gone($b->root);
+}
+
+test a_checkout_can_require_another_checkout_nobody_published
+{
+    Bench $b = Bench('local-chain');
+    string $fresh = sys::join($b->root, 'fresh');
+    scratch::path_module($fresh, 'fresh', '0.1.0', '');
+    scratch::path_module($b->checkout, 'lib', '1.1.0', "#[requires: \"fresh\" \{ version: \"^0.1\" }]\n");
+    $b->project("{$b->local()}#[epm::local: \{ name: \"fresh\", path: \"../fresh\" }]\n");
+
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('lib')));
+    assert(sys::is_link($b->vendored('fresh')));
+    assert(!$b->locked()->contains('fresh'));
+
+    scratch::gone($b->root);
+}
+
+test a_checkout_that_outgrew_the_lock_is_refused
+{
+    Bench $b = Bench('local-conflict');
+    string $leaf = sys::join($b->root, 'leaf-remote');
+    scratch::git_module($leaf, 'leaf', '1.0.0', '');
+    string $need = "#[requires: \"leaf\" \{ version: \"^1.0\", source: git \"{$leaf}\" }]\n";
+    scratch::path_module($b->checkout, 'lib', '1.1.0', "#[requires: \"leaf\" \{ version: \"^2.0\", source: git \"{$leaf}\" }]\n");
+
+    $b->project("{$need}{$b->local()}");
+    assert(cmd::install_at($b->app) == 1);
+
+    scratch::gone($b->root);
+}
+
+test local_works_for_a_repository_package_and_keeps_its_directories
+{
+    string $root = scratch::dir('local-repo');
+    string $base = scratch::repository($root, 't');
+    string $rev = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    string $tree = scratch::release_archive($root, 'lib-0.1.0', 'acme/lib', '0.1.0', '');
+    string $tgz = scratch::tarball(sys::join($root, 'lib-0.1.0'), sys::join($root, 'lib.tgz'));
+    array<string> $versions = array<string>();
+    $versions[] = scratch::version_json('0.1.0', $rev, $tgz, sys::file_sha256($tgz), '', $tree, '[]', false);
+    scratch::publish($root, 'acme/lib', 'https://example.com/lib', $versions);
+
+    string $checkout = sys::join($root, 'lib');
+    scratch::path_module($checkout, 'lib', '0.2.0', '');
+    string $app = sys::join($root, 'app');
+    string $head = "#[epm::repository: \{ name: \"t\", url: \"{$base}\" }]\n#[epm::repository: \{ name: \"pack\", disabled: true }]\n#[requires: \"acme/lib\" \{ version: \"^0.1\" }]\n";
+
+    scratch::path_module($app, 'app', '0.1.0', $head);
+    assert(cmd::install_at($app) == 0);
+    string $lock = scratch::read(sys::join($app, 'epm.lock.json'));
+
+    // outside the range: a warning, not a refusal
+    scratch::path_module($app, 'app', '0.1.0', "{$head}#[epm::local: \{ name: \"acme/lib\", path: \"../lib\" }]\n");
+    assert(cmd::update_at($app, '') == 0);
+    assert(sys::is_link(sys::join($app, 'vendor/acme/lib')));
+    assert(scratch::read(sys::join($app, 'epm.lock.json')) == $lock);
+
+    scratch::gone($root);
+}
+
+test nothing_is_removed_through_a_linked_directory
+{
+    Bench $b = Bench('local-through');
+    scratch::file($b->checkout, 'drivers/db/module.eco', "#[module: \"db\"]\n#[sources: \"src/*.eco\"]\n");
+    $b->project('');
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::remove_all($b->vendored('lib')));
+    assert(!std::fs::symlink($b->checkout, $b->vendored('lib'))->failed());
+
+    // a lock naming a package below the link, which the new one drops
+    lock::Lock $old = guard lock::load(sys::join($b->app, 'epm.lock.json'));
+    lock::Entry $stale = $old->packages[0];
+    $stale->name = 'lib/drivers/db';
+    $old->packages = array<lock::Entry>();
+    $old->packages[] = $stale;
+    assert(!lock::save(sys::join($b->app, 'epm.lock.json'), $old)->failed());
+
+    scratch::path_module($b->app, 'app', '0.1.0', '');
+    assert(cmd::update_at($b->app, '') == 0);
+    assert(sys::is_file(sys::join($b->checkout, 'drivers/db/module.eco')));
+
+    scratch::gone($b->root);
+}
+
+test an_undeclared_link_is_replaced_and_its_target_kept
+{
+    Bench $b = Bench('local-undeclared');
+    $b->project('');
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::remove_all($b->vendored('lib')));
+    assert(!std::fs::symlink($b->checkout, $b->vendored('lib'))->failed());
+
+    assert(cmd::install_at($b->app) == 0);
+    assert(!sys::is_link($b->vendored('lib')));
+    assert(sys::is_file(sys::join($b->checkout, 'src/edit.eco')));
+
+    scratch::gone($b->root);
+}
+
+test local_entries_that_cannot_be_used_are_refused
+{
+    Bench $b = Bench('local-refused');
+
+    $b->project("{$b->local()}{$b->local()}");
+    assert(cmd::install_at($b->app) == 1);
+
+    // there, and not a module
+    assert(sys::mkdir_p(sys::join($b->root, 'empty')));
+    $b->project("#[epm::local: \{ name: \"lib\", path: \"../empty\" }]\n");
+    assert(cmd::install_at($b->app) == 1);
+
+    // epm deletes what is in vendor/, so a checkout there would be lost
+    $b->project('');
+    assert(cmd::install_at($b->app) == 0);
+    $b->project("#[epm::local: \{ name: \"lib\", path: \"vendor/lib\" }]\n");
+    assert(cmd::install_at($b->app) == 1);
+    assert(sys::is_file(sys::join($b->vendored('lib'), 'module.eco')));
+
+    scratch::gone($b->root);
+}
+
+test a_directory_of_a_larger_package_names_the_larger_one
+{
+    Bench $b = Bench('local-inner');
+    scratch::file($b->remote, 'drivers/db/src/db.eco', "namespace db;\n");
+    scratch::file($b->remote, 'drivers/db/module.eco', "#[module: \"db\"]\n#[sources: \"src/*.eco\"]\n");
+    scratch::commit_all($b->remote, 'db');
+    assert(scratch::git_tag($b->remote, 'v1.1.0')->ok());
+
+    string $inner = "#[requires: \"lib/drivers/db\" \{ version: \"^1.1\", source: git \"{$b->remote}\" }]\n";
+    $b->project("{$inner}#[epm::local: \{ name: \"lib/drivers/db\", path: \"../lib\" }]\n");
+    assert(cmd::install_at($b->app) == 1);
+
+    // the larger one, and its checkout has to hold the directory
+    $b->project("{$inner}{$b->local()}");
+    assert(cmd::install_at($b->app) == 1);
+    scratch::file($b->checkout, 'drivers/db/src/db.eco', "namespace db;\n");
+    scratch::file($b->checkout, 'drivers/db/module.eco', "#[module: \"db\"]\n#[sources: \"src/*.eco\"]\n");
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_file(sys::join($b->vendored('lib'), 'drivers/db/module.eco')));
+
+    scratch::gone($b->root);
+}
+
+test a_version_one_lock_is_upgraded_with_the_releases_hash
+{
+    Bench $b = Bench('local-v1');
+    $b->project('');
+    assert(cmd::install_at($b->app) == 0);
+    string $lock = $b->locked();
+    string $v1 = str::replace($lock, sys::tree_sha256($b->vendored('lib')), sys::tree_sha256_v1($b->vendored('lib')));
+    $v1 = str::replace($v1, '"lockVersion": 3', '"lockVersion": 1');
+    assert($v1 != $lock);
+    scratch::write(sys::join($b->app, 'epm.lock.json'), $v1);
+
+    $b->project($b->local());
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('lib')));
+    assert($b->locked() == $lock);
+
+    scratch::gone($b->root);
+}
+
+/** A git package `$name` under `$root`, with a tag per version, each with its own requirements. */
+function released(const string& $root, const string& $name, const string& $requires) : string
+{
+    string $at = sys::join($root, "{$name}-remote");
+    scratch::git_module($at, $name, '1.0.0', $requires);
+    return $at;
+}
+
+function release_again(const string& $at, const string& $version) : void
+{
+    scratch::file($at, 'src/next.eco', "// {$version}\n");
+    scratch::commit_all($at, $version);
+    assert(scratch::git_tag($at, "v{$version}")->ok());
+}
+
+function wants(const string& $name, const string& $range, const string& $url) : string
+{
+    return "#[requires: \"{$name}\" \{ version: \"{$range}\", source: git \"{$url}\" }]\n";
+}
+
+function lines(const string& $a, const string& $b) : string
+{
+    return "{$a}{$b}";
+}
+
+test a_link_only_a_checkout_asked_for_goes_when_it_is_not_used
+{
+    Bench $b = Bench('local-chain-off');
+    scratch::path_module(sys::join($b->root, 'fresh'), 'fresh', '0.1.0', '');
+    scratch::path_module($b->checkout, 'lib', '1.1.0', "#[requires: \"fresh\" \{ version: \"^0.1\" }]\n");
+    $b->project("{$b->local()}#[epm::local: \{ name: \"fresh\", path: \"../fresh\" }]\n");
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('fresh')));
+    assert(cmd::verify_at($b->app) == 1);
+
+    assert($b->install(local: false) == 0);
+    assert(!sys::is_link($b->vendored('fresh')));
+    assert(!sys::exists($b->vendored('.epm-local.json')));
+    assert(cmd::verify_at($b->app) == 0);
+
+    // the same when the requirement goes, and an unused entry stops nothing
+    assert(cmd::install_at($b->app) == 0);
+    scratch::path_module($b->checkout, 'lib', '1.1.0', '');
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('lib')));
+    assert(!sys::is_link($b->vendored('fresh')));
+    assert(sys::is_file(sys::join($b->root, 'fresh/module.eco')));
+
+    scratch::gone($b->root);
+}
+
+test an_entry_nothing_requires_is_a_warning
+{
+    Bench $b = Bench('local-unused');
+    $b->project("#[epm::local: \{ name: \"nobody\", path: \"../lib\" }]\n");
+    assert(cmd::install_at($b->app) == 0);
+    assert(!sys::is_link($b->vendored('nobody')));
+    assert(cmd::verify_at($b->app) == 0);
+
+    scratch::gone($b->root);
+}
+
+test a_failed_edit_puts_the_lock_back_too
+{
+    Bench $b = Bench('local-restore');
+    string $leaf = released($b->root, 'leaf', '');
+    string $other = released($b->root, 'other', '');
+    $b->project(lines($b->local(), wants('leaf', '^1.0', $leaf)));
+    assert(cmd::install_at($b->app) == 0);
+    string $lock = $b->locked();
+    string $mod = sys::join($b->app, 'module.eco');
+    string $before = scratch::read($mod);
+
+    // the lock solves and is written, and then the checkout cannot be satisfied
+    scratch::path_module($b->checkout, 'lib', '1.1.0', wants('leaf', '^2.0', $leaf));
+    string $edited = str::replace($before, wants('leaf', '^1.0', $leaf), lines(wants('leaf', '^1.0', $leaf), wants('other', '^1.0', $other)));
+    scratch::write($mod, $edited);
+    assert(cmd::update_or_restore($mod, $before, command::CLIContext::plain()) == 1);
+    assert(scratch::read($mod) == $before);
+    assert($b->locked() == $lock);
+
+    scratch::gone($b->root);
+}
+
+test an_extra_goes_while_another_stays
+{
+    Bench $b = Bench('local-prune');
+    string $twig = released($b->root, 'twig', '');
+    string $leaf = released($b->root, 'leaf', wants('twig', '^1.0', $twig));
+    string $other = released($b->root, 'other', '');
+    scratch::path_module($b->checkout, 'lib', '1.1.0', lines(wants('leaf', '^1.0', $leaf), wants('other', '^1.0', $other)));
+    $b->project($b->local());
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_dir($b->vendored('twig')));
+
+    scratch::path_module($b->checkout, 'lib', '1.1.0', wants('other', '^1.0', $other));
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_dir($b->vendored('other')));
+    assert(!sys::exists($b->vendored('leaf')));
+    assert(!sys::exists($b->vendored('twig')));
+
+    scratch::gone($b->root);
+}
+
+test extras_are_solved_again_when_the_lock_moves
+{
+    Bench $b = Bench('local-moved');
+    string $common = released($b->root, 'common', '');
+    release_again($common, '2.0.0');
+    string $leaf = released($b->root, 'leaf', wants('common', '^1.0', $common));
+    scratch::path_module($b->checkout, 'lib', '1.1.0', wants('leaf', '^1.0', $leaf));
+
+    $b->project(lines($b->local(), wants('common', '^1.0', $common)));
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_dir($b->vendored('leaf')));
+
+    // leaf cannot live with common 2
+    $b->project(lines($b->local(), wants('common', '^2.0', $common)));
+    assert(cmd::update_at($b->app, '') == 1);
+
+    scratch::gone($b->root);
+}
+
+test an_extra_is_never_put_inside_a_locked_package
+{
+    Bench $b = Bench('local-nested');
+    string $leaf = released($b->root, 'leaf', '');
+    string $inner = released($b->root, 'inner', '');
+    scratch::path_module($b->checkout, 'lib', '1.1.0', wants('leaf/x', '^1.0', $inner));
+    $b->project(lines($b->local(), wants('leaf', '^1.0', $leaf)));
+    assert(cmd::install_at($b->app) == 1);
+    assert(!sys::exists($b->vendored('leaf/x')));
+
+    scratch::gone($b->root);
+}
+
+test an_extra_wanting_a_locked_name_from_another_remote_is_refused
+{
+    Bench $b = Bench('local-origin');
+    string $common = released($b->root, 'common', '');
+    string $fork = sys::join($b->root, 'fork');
+    scratch::git_module($fork, 'common', '1.0.0', '');
+    string $leaf = released($b->root, 'leaf', wants('common', '^1.0', $fork));
+    scratch::path_module($b->checkout, 'lib', '1.1.0', wants('leaf', '^1.0', $leaf));
+    $b->project(lines($b->local(), wants('common', '^1.0', $common)));
+    assert(cmd::install_at($b->app) == 1);
+    assert(!sys::exists($b->vendored('leaf')));
+
+    scratch::gone($b->root);
+}
+
+test a_checkout_can_require_a_directory_of_another_checkout
+{
+    Bench $b = Bench('local-inside');
+    string $fresh = sys::join($b->root, 'fresh');
+    scratch::path_module($fresh, 'fresh', '0.1.0', '');
+    scratch::path_module(sys::join($fresh, 'drivers/db'), 'db', '0.1.0', '');
+    scratch::path_module($b->checkout, 'lib', '1.1.0', "#[requires: \"fresh/drivers/db\" \{ version: \"^0.1\" }]\n");
+    $b->project("{$b->local()}#[epm::local: \{ name: \"fresh\", path: \"../fresh\" }]\n");
+    assert(cmd::install_at($b->app) == 0);
+    assert(sys::is_link($b->vendored('fresh')));
+    assert(sys::is_file(sys::join($b->vendored('fresh'), 'drivers/db/module.eco')));
+
+    scratch::gone($b->root);
+}

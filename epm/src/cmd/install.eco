@@ -18,7 +18,7 @@ public function install(const App& $app, const command::Parsed& $cli) : int32
         return 1;
     }
 
-    return install_at($start, $ctx, $cli->stated($app->rehash));
+    return install_at($start, $ctx, $cli->stated($app->rehash), local: !$cli->stated($app->no_local));
 }
 
 public function install_at(const string& $start) : int32
@@ -33,6 +33,19 @@ public function install_at(const string& $start, command::CLIContext $ctx) : int
 
 public function install_at(const string& $start, command::CLIContext $ctx, bool $rehash) : int32
 {
+    return install_at($start, $ctx, $rehash, local: true);
+}
+
+/**
+ * `local: false` ignores `#[epm::local:]`: vendor/ holds the locked releases.
+ */
+public function install_at(
+    const string& $start,
+    command::CLIContext $ctx,
+    bool $rehash,
+    local: bool $local
+) : int32
+{
     manifest::Manifest $man = guard project_at($start) else ($e) {
         $ctx->printError($e);
         return 1;
@@ -43,15 +56,20 @@ public function install_at(const string& $start, command::CLIContext $ctx, bool 
         return 1;
     }
 
+    array<manifest::Checkout> $checkouts = guard checkouts_for($man, $local) else ($e) {
+        $ctx->printError($e);
+        return 1;
+    }
+
     if ($need->count() == 0) {
         $ctx->line('nothing to install');
-        return 0;
+        return settle_checkouts($man, $need, lock::Lock(), $checkouts, $ctx);
     }
 
     string $lock_path = lock::path_beside($man->path);
 
     if (!sys::is_file($lock_path)) {
-        return update_at($start, '', $ctx);
+        return update_at($start, '', $ctx, local: $local);
     }
 
     lock::Lock $lock = guard lock::load($lock_path) else ($e) {
@@ -63,7 +81,13 @@ public function install_at(const string& $start, command::CLIContext $ctx, bool 
         return 1;
     }
 
-    return apply_lock($man, $lock, $lock_path, $ctx, $rehash);
+    int32 $code = apply_lock($man, $lock, $lock_path, $ctx, $rehash, $checkouts);
+
+    if ($code != 0) {
+        return $code;
+    }
+
+    return settle_checkouts($man, $need, $lock, $checkouts, $ctx);
 }
 
 public function update(const App& $app, const command::Parsed& $cli) : int32
@@ -80,7 +104,7 @@ public function update(const App& $app, const command::Parsed& $cli) : int32
         return 1;
     }
 
-    return update_at($start, $only, $ctx);
+    return update_at($start, $only, $ctx, local: !$cli->stated($app->no_local));
 }
 
 public function update_at(const string& $start, const string& $only) : int32
@@ -92,6 +116,16 @@ public function update_at(
     const string& $start,
     const string& $only,
     command::CLIContext $ctx
+) : int32
+{
+    return update_at($start, $only, $ctx, local: true);
+}
+
+public function update_at(
+    const string& $start,
+    const string& $only,
+    command::CLIContext $ctx,
+    local: bool $local
 ) : int32
 {
     manifest::Manifest $man = guard project_at($start) else ($e) {
@@ -110,12 +144,18 @@ public function update_at(
         return 1;
     }
 
+    array<manifest::Checkout> $checkouts = guard checkouts_for($man, $local) else ($e) {
+        $ctx->printError($e);
+        return 1;
+    }
+
     if ($need->count() == 0) {
         lock::Lock $empty = lock::Lock();
         int32 $code = finish_lock($man, $old, $empty, $ctx);
 
         if ($code == 0) {
             $ctx->line("wrote {$lock_path}");
+            return settle_checkouts($man, $need, $empty, $checkouts, $ctx);
         }
 
         return $code;
@@ -170,7 +210,14 @@ public function update_at(
 
     int32 $n = $plan->count() as int32;
     $spin->succeed("resolved {$n} packages");
-    return apply_plan($man, $old, $plan, $ctx);
+    lock::Lock $lock = lock::Lock();
+    int32 $code = apply_plan($man, $old, $plan, $ctx, $checkouts, $lock);
+
+    if ($code != 0) {
+        return $code;
+    }
+
+    return settle_checkouts($man, $need, $lock, $checkouts, $ctx);
 }
 
 private function lock_covers(
@@ -211,13 +258,20 @@ private function lock_covers(
 
 private function apply_lock(
     const manifest::Manifest& $man,
-    lock::Lock $lock,
+    lock::Lock& $lock,
     const string& $lock_path,
     command::CLIContext $ctx,
-    bool $rehash
+    bool $rehash,
+    const array<manifest::Checkout>& $checkouts
 ) : int32
 {
     string $vendor = sys::join(sys::dirname($man->path), 'vendor');
+    string $misnamed = inside_another($checkouts, $lock);
+
+    if (!$misnamed->empty()) {
+        $ctx->printError($misnamed);
+        return 1;
+    }
 
     if (!sys::mkdir_p($vendor)) {
         $ctx->printError("cannot create {$vendor}");
@@ -232,11 +286,28 @@ private function apply_lock(
     array<string> $warnings = array<string>();
     int32 $kept = 0;
     int32 $fetched = 0;
+    int32 $linked = 0;
     usize $i = 0;
 
     while ($i < $lock->packages->count()) {
         lock::Entry $e = $lock->packages[$i];
-        string $dest = sys::join($vendor, $e->name);
+        manifest::Checkout? $checkout = manifest::checkout_of($checkouts, $e->name);
+
+        // the link is settle_checkouts's. the release is fetched only when the lock has no hash of it
+        // that the current version can keep
+        if ($checkout != null && !$e->sha256->empty() && !lock::hashes_v1($lock->version)) {
+            $dirty = $dirty || $lock->version < lock::LOCK_VERSION;
+            $linked = $linked + 1;
+            $bar->advance(1, "{$e->name}@{$e->version}");
+            $i = $i + 1;
+            continue;
+        }
+
+        string $dest = guard destination_for($man, $vendor, $e->name, $checkouts, $warnings) else ($err) {
+            $bar->fail();
+            $ctx->printError($err);
+            return 1;
+        }
 
         // a v1 lock of a directory or dangling link cannot be checked. refuse before
         // fetch so an already-vendored copy is not replaced. --rehash fetches the
@@ -245,6 +316,7 @@ private function apply_lock(
             !$rehash
             && !$e->sha256->empty()
             && sys::is_dir($dest)
+            && !sys::is_link($dest)
             && !lock::tree_is_checkable($dest, $lock->version)
         ) {
             $bar->fail();
@@ -308,6 +380,10 @@ private function apply_lock(
             $warnings[] = "{$e->name}@{$e->version}: {$got->warning}";
         }
 
+        if ($checkout != null) {
+            clear_staging($vendor);
+        }
+
         $bar->advance(1, "{$e->name}@{$e->version}");
         $i = $i + 1;
     }
@@ -320,13 +396,22 @@ private function apply_lock(
         }
     }
 
-    $bar->set($total, "{$kept} kept, {$fetched} vendored");
+    $bar->set($total, tally($kept, $fetched, $linked));
     $bar->finish();
     print_warnings($warnings, $ctx);
     return 0;
 }
 
-private function print_warnings(const array<string>& $warnings, command::CLIContext $ctx) : void
+private function tally(int32 $kept, int32 $fetched, int32 $linked) : string
+{
+    if ($linked == 0) {
+        return "{$kept} kept, {$fetched} vendored";
+    }
+
+    return "{$kept} kept, {$fetched} vendored, {$linked} local";
+}
+
+function print_warnings(const array<string>& $warnings, command::CLIContext $ctx) : void
 {
     foreach ($warnings as const &$w) {
         $ctx->line("warning: {$w}");
@@ -337,10 +422,24 @@ private function apply_plan(
     const manifest::Manifest& $man,
     const lock::Lock& $old,
     const array<resolve::Choice>& $plan,
-    command::CLIContext $ctx
+    command::CLIContext $ctx,
+    const array<manifest::Checkout>& $checkouts,
+    lock::Lock& $lock
 ) : int32
 {
     string $vendor = sys::join(sys::dirname($man->path), 'vendor');
+    lock::Lock $planned = lock::Lock();
+
+    foreach ($plan as const &$c) {
+        $planned->packages[] = entry_of($c, $c->rev, '');
+    }
+
+    string $misnamed = inside_another($checkouts, $planned);
+
+    if (!$misnamed->empty()) {
+        $ctx->printError($misnamed);
+        return 1;
+    }
 
     if (!sys::mkdir_p($vendor)) {
         $ctx->printError("cannot create {$vendor}");
@@ -351,28 +450,48 @@ private function apply_plan(
     element::Progress $bar = $ctx->create<element::Progress>();
     $bar->start('vendoring', $total);
 
-    lock::Lock $lock = lock::Lock();
     array<string> $warnings = array<string>();
     int32 $kept = 0;
     int32 $fetched = 0;
+    int32 $linked = 0;
     usize $i = 0;
 
     while ($i < $plan->count()) {
         resolve::Choice $c = $plan[$i];
-        string $dest = sys::join($vendor, $c->name);
-        string $want = $c->rev;
-
-        if ($want->empty()) {
-            $want = $c->tag;
-        }
-
-        string $expect = expected_sha($old, $c->name, $want);
+        string $want = $c->wanted_rev();
         string $ver = $c->version->spelling();
+        string $published = $c->dist?->tree ?? '';
+        string $expect = expected_sha($old, $c->name, $want);
 
         // a repository release names its tree, so a vendor/ already holding it is kept without a lock
-        if ($expect->empty() && $c->dist != null) {
-            manifest::Dist $d = guard $c->dist;
-            $expect = $d->tree;
+        if ($expect->empty()) {
+            $expect = $published;
+        }
+
+        manifest::Checkout? $checkout = manifest::checkout_of($checkouts, $c->name);
+
+        // the lock gets the release it would get without the checkout. fetched only when its hash is
+        // not known already; the link is settle_checkouts's
+        if ($checkout != null) {
+            string $known = $expect;
+
+            if (lock::hashes_v1($old->version)) {
+                $known = $published;
+            }
+
+            if (!$known->empty()) {
+                $lock->packages[] = entry_of($c, $want, $known);
+                $linked = $linked + 1;
+                $bar->advance(1, "{$c->name}@{$ver}");
+                $i = $i + 1;
+                continue;
+            }
+        }
+
+        string $dest = guard destination_for($man, $vendor, $c->name, $checkouts, $warnings) else ($e) {
+            $bar->fail();
+            $ctx->printError($e);
+            return 1;
         }
 
         Placed $got = guard materialize($dest, $c->origin, $want, $expect, $old->version, $c->dist) else ($e) {
@@ -388,24 +507,7 @@ private function apply_plan(
             $fetched = $fetched + 1;
         }
 
-        lock::Entry $entry = lock::Entry(
-            $c->name,
-            $ver,
-            $c->origin,
-            $got->rev,
-            $got->sha256
-        );
-
-        usize $r = 0;
-
-        while ($r < $c->requires->count()) {
-            $entry->requires[] = $c->requires[$r];
-            $r = $r + 1;
-        }
-
-        $entry->paths = $c->paths;
-        $entry->base = $c->base;
-        $entry->dist = $c->dist;
+        lock::Entry $entry = entry_of($c, $got->rev, $got->sha256);
 
         if (!$got->warning->empty()) {
             $warnings[] = "{$c->name}@{$ver}: {$got->warning}";
@@ -415,6 +517,10 @@ private function apply_plan(
 
         if (!$leaves->empty()) {
             return refuse_tree($dest, $leaves, $bar, $ctx);
+        }
+
+        if ($checkout != null) {
+            clear_staging($vendor);
         }
 
         $lock->packages[] = $entry;
@@ -429,10 +535,21 @@ private function apply_plan(
         return 1;
     }
 
-    $bar->set($total, "{$kept} kept, {$fetched} vendored");
+    $bar->set($total, tally($kept, $fetched, $linked));
     $bar->finish();
     print_warnings($warnings, $ctx);
     return 0;
+}
+
+function entry_of(const resolve::Choice& $c, const string& $rev, const string& $sha256) : lock::Entry
+{
+    lock::Entry $entry = lock::Entry($c->name, $c->version->spelling(), $c->origin, $rev, $sha256);
+    $entry->requires = $c->requires;
+    $entry->paths = $c->paths;
+    $entry->base = $c->base;
+    $entry->dist = $c->dist;
+
+    return $entry;
 }
 
 private function expected_sha(
@@ -531,13 +648,7 @@ private function refuse_tree(
 ) : int32
 {
     $bar->fail();
-
-    if (sys::exists($dest) && !sys::remove_all($dest)) {
-        $ctx->printError("{$message}. {$dest} could not be removed and must not be built - delete it by hand");
-        return 1;
-    }
-
-    $ctx->printError($message);
+    $ctx->printError(discard_tree($dest, $message));
     return 1;
 }
 
@@ -557,10 +668,8 @@ private function finish_lock(
         string $name = $old->packages[$i]->name;
 
         if ($lock->find($name) == null && !$lock->held_inside($name)) {
-            string $dest = sys::join($vendor, $name);
-
-            if (sys::exists($dest) && !sys::remove_all($dest)) {
-                $ctx->printError("cannot remove leftover {$dest}");
+            if (!remove_vendored($vendor, $name)) {
+                $ctx->printError("cannot remove leftover vendor/{$name}");
                 return 1;
             }
         }

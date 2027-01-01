@@ -291,6 +291,33 @@ public function load(const string& $path) : result<Lock, string>
 
 public function save(const string& $path, const Lock& $lock) : result<bool, string>
 {
+    return write($path, to_json($lock));
+}
+
+public function write(const string& $path, const json::Value& $root) : result<bool, string>
+{
+    result<usize, io::ioerror> $wrote = std::fs::writefile($path, json::pretty($root));
+
+    if ($wrote->failed()) {
+        return .error("cannot write {$path}");
+    }
+
+    return .ok(true);
+}
+
+public function json_strings(const array<string>& $items) : json::Value
+{
+    json::Value $out = json::arr();
+
+    foreach ($items as const &$item) {
+        $out[] = json::str($item);
+    }
+
+    return $out;
+}
+
+public function to_json(const Lock& $lock) : json::Value
+{
     json::Value $root = json::object();
     $root['lockVersion'] = json::int(LOCK_VERSION);
 
@@ -327,24 +354,10 @@ public function save(const string& $path, const Lock& $lock) : result<bool, stri
             $one['dist'] = $dist;
         }
 
-        json::Value $reqs = json::arr();
-        usize $j = 0;
-
-        while ($j < $e->requires->count()) {
-            $reqs[] = json::str($e->requires[$j]);
-            $j = $j + 1;
-        }
-
-        $one['requires'] = $reqs;
+        $one['requires'] = json_strings($e->requires);
 
         if ($e->paths->count() > 0) {
-            json::Value $inner = json::arr();
-
-            foreach ($e->paths as const &$path) {
-                $inner[] = json::str($path);
-            }
-
-            $one['packages'] = $inner;
+            $one['packages'] = json_strings($e->paths);
         }
 
         $pkgs[] = $one;
@@ -353,13 +366,7 @@ public function save(const string& $path, const Lock& $lock) : result<bool, stri
 
     $root['packages'] = $pkgs;
 
-    result<usize, io::ioerror> $wrote = std::fs::writefile($path, json::pretty($root));
-
-    if ($wrote->failed()) {
-        return .error("cannot write {$path}");
-    }
-
-    return .ok(true);
+    return $root;
 }
 
 private function refusal_of(

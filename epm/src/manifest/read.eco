@@ -103,6 +103,9 @@ public struct Manifest
     // only the root's count; `repositories()` turns them into the list that is asked
     array<Declared> $repositories;
 
+    // `#[epm::local:]` as written. only the root's count; `checkouts()` answers which of them are there
+    array<Local> $locals;
+
     constructor(string $name, string $version, string $path)
     {
         $this->name = $name;
@@ -117,6 +120,7 @@ public struct Manifest
         $this->hook_depends = array<string>();
         $this->members = array<string>();
         $this->repositories = array<Declared>();
+        $this->locals = array<Local>();
     }
 
     const function offers(const string& $target) : bool
@@ -564,6 +568,26 @@ public function reachable_requires(const Manifest& $root) : result<array<Require
     return .ok($out);
 }
 
+/**
+ * What a checkout standing in for a package requires: its library requires, its
+ * public tools' when the project requires it directly, and those of every module
+ * it reaches by path. The cut a `#[depends:]` module gets.
+ */
+public function checkout_requires(const Manifest& $m, tools: bool $tools) : result<array<Requirement>, string>
+{
+    array<Requirement> $out = library_requires($m);
+
+    if ($tools) {
+        append_tools($m, $out);
+    }
+
+    array<string> $seen = array<string>();
+    $seen[] = $m->name;
+    bool $ok = try walk_depends($m, $seen, $out, 1);
+
+    return .ok($out);
+}
+
 // one manifest as the root of its own build. a member is walked with a `seen` of its own:
 // a module another member met as a library is a root here, test requires and all
 function root_requires(const Manifest& $root) : result<array<Requirement>, string>
@@ -733,6 +757,7 @@ public function load(const string& $path) : result<Manifest, string>
     }
 
     take_repositories($root['tools'], $m->repositories);
+    take_locals($root['tools'], $m->locals);
 
     array<json::Value> $hooks = $root['hooks']->asArray() ?? array<json::Value>();
     usize $hi = 0;

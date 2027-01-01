@@ -144,6 +144,32 @@ public struct Choice
         $this->base = $other->base;
         $this->dist = $other->dist;
     }
+
+    /**
+     * What is checked out: the rev, or the tag when the listing gave none.
+     */
+    const function wanted_rev() : string
+    {
+        if ($this->rev->empty()) {
+            return $this->tag;
+        }
+
+        return $this->rev;
+    }
+}
+
+public struct Held
+{
+    string $name;
+    string $version;
+    Origin $origin;
+
+    constructor(string $name, string $version, Origin $origin)
+    {
+        $this->name = $name;
+        $this->version = $version;
+        $this->origin = $origin;
+    }
 }
 
 public struct World
@@ -156,11 +182,15 @@ public struct World
     // `name@version` the lock already holds: a yanked release that is one of these is still a candidate
     array<string> $pins;
 
+    // packages this resolve may not move, and the version each one stays at
+    array<Held> $held;
+
     constructor()
     {
         $this->catalog = array<Package>();
         $this->repositories = array<epm::manifest::Repository>();
         $this->pins = array<string>();
+        $this->held = array<Held>();
     }
 
     constructor(array<epm::manifest::Repository> $repositories)
@@ -168,6 +198,7 @@ public struct World
         $this->catalog = array<Package>();
         $this->repositories = $repositories;
         $this->pins = array<string>();
+        $this->held = array<Held>();
     }
 
     /**
@@ -182,6 +213,30 @@ public struct World
     const function pinned(const string& $name, const Version& $version) : bool
     {
         return epm::manifest::name_seen($this->pins, "{$name}@{$version->spelling()}");
+    }
+
+    /**
+     * Keeps `$name` at `$version` from `$origin`: what the resolve adds has to
+     * live with it. Unlike a requirement it asks for nothing by itself.
+     */
+    function hold(const string& $name, const string& $version, const Origin& $origin) : void
+    {
+        $this->pin($name, $version);
+        $this->held[] = Held($name, $version, $origin);
+    }
+
+    /**
+     * What `$name` is held at, or null when the resolve may pick.
+     */
+    const function held_at(const string& $name) : Held?
+    {
+        foreach ($this->held as const &$h) {
+            if ($h->name == $name) {
+                return $h;
+            }
+        }
+
+        return null;
     }
 
     const function package_of(const string& $name) : Package?
@@ -390,12 +445,18 @@ private function assign_step(
         return false;
     }
 
+    string $held = $world->held_at($name)?->version ?? '';
     usize $v = 0;
     bool $in_range = false;
     bool $readable = false;
 
     while ($v < $world->catalog[$pkg]->releases->count()) {
         if (!satisfies($world->catalog[$pkg]->releases[$v]->version, $range)) {
+            $v = $v + 1;
+            continue;
+        }
+
+        if (!$held->empty() && $world->catalog[$pkg]->releases[$v]->version->spelling() != $held) {
             $v = $v + 1;
             continue;
         }
@@ -501,6 +562,10 @@ private function assign_step(
 
     if (!$in_range) {
         $err = "no version of '{$name}' satisfies {$pending[$head]->who}'s range {$pending[$head]->req->version}";
+
+        if (!$held->empty()) {
+            $err = "{$pending[$head]->who} wants '{$name}' {$pending[$head]->req->version}, and epm.lock.json holds it at {$held} - run `epm update {$name}`";
+        }
     }
     else if (!$readable) {
         string $detail = $err;

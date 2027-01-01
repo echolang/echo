@@ -669,21 +669,6 @@ function add_dir_symlink(const string& $tree, const string& $outside, const stri
     assert(sys::run($ln)->ok());
 }
 
-function git_add_commit(const string& $dir, const string& $message) : void
-{
-    array<string> $add = array<string>();
-    $add[] = 'add';
-    $add[] = '-A';
-    assert(scratch::git($dir, $add)->ok());
-
-    array<string> $commit = array<string>();
-    $commit[] = 'commit';
-    $commit[] = '--no-gpg-sign';
-    $commit[] = '-m';
-    $commit[] = $message;
-    assert(scratch::git($dir, $commit)->ok());
-}
-
 test install_asks_for_rehash_when_a_v1_vendor_has_a_dir_link
 {
     string $app = scratch::dir('cmd-v1-link-install');
@@ -784,7 +769,7 @@ test install_fetches_a_v1_lock_whose_tree_has_a_dir_link
     scratch::git_module($pkg, 'lib', '1.0.0', '');
     scratch::file($pkg, 'data/keep.txt', 'B');
     add_dir_symlink($pkg, sys::join($pkg, 'data'), 'link');
-    git_add_commit($pkg, 'link');
+    scratch::commit_all($pkg, 'link');
     string $rev = scratch::rev_parse($pkg, 'HEAD');
 
     string $app = scratch::dir('cmd-v1-fetch-link-app');
@@ -818,7 +803,7 @@ test install_rehash_migrates_a_v1_vendor_with_a_dir_link
     scratch::git_module($pkg, 'lib', '1.0.0', '');
     scratch::file($pkg, 'data/keep.txt', 'B');
     add_dir_symlink($pkg, sys::join($pkg, 'data'), 'link');
-    git_add_commit($pkg, 'link');
+    scratch::commit_all($pkg, 'link');
     string $rev = scratch::rev_parse($pkg, 'HEAD');
 
     string $app = scratch::dir('cmd-v1-rehash-app');

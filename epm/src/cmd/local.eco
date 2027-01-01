@@ -1,0 +1,737 @@
+/**
+ * Checkouts in vendor/. A package with an `#[epm::local:]` entry is a link to
+ * that directory. epm makes and removes the link and never writes, hashes or
+ * deletes anything behind it.
+ *
+ * epm.lock.json does not know about any of this: it holds the published release,
+ * as it would on a machine without the checkout. What only a checkout requires
+ * is solved around the lock. That, and every link epm made, is recorded in
+ * vendor/.epm-local.json.
+ */
+
+namespace epm::cmd;
+
+use command;
+use epm::lock;
+use epm::manifest;
+use epm::resolve;
+use epm::sys;
+use epm::util;
+
+private const STATE_FILE = '.epm-local.json';
+
+/**
+ * The checkouts this run uses: none when `$local` is false.
+ */
+function checkouts_for(const manifest::Manifest& $man, bool $local) : result<array<manifest::Checkout>, string>
+{
+    if (!$local) {
+        return .ok(array<manifest::Checkout>());
+    }
+
+    return manifest::checkouts($man);
+}
+
+/**
+ * An entry for a directory of a larger package: the checkout is the larger one's.
+ */
+function inside_another(const array<manifest::Checkout>& $checkouts, const lock::Lock& $lock) : string
+{
+    foreach ($checkouts as const &$c) {
+        foreach ($lock->packages as const &$e) {
+            string $path = manifest::inner_path($e->name, $c->name);
+
+            if (!$path->empty() && manifest::name_seen($e->paths, $path)) {
+                return "#[epm::local:] '{$c->name}' is a directory of '{$e->name}' - name '{$e->name}' and the path of its checkout";
+            }
+        }
+    }
+
+    return '';
+}
+
+/**
+ * What the checkouts add up to: every one that is used, and what they require
+ * that the lock does not install.
+ */
+struct Around
+{
+    array<manifest::Checkout> $used;
+    array<manifest::Requirement> $missing;
+    array<string> $warnings;
+
+    // directories of larger packages whose requirements are already in
+    array<string> $inner;
+
+    constructor()
+    {
+        $this->used = array<manifest::Checkout>();
+        $this->missing = array<manifest::Requirement>();
+        $this->warnings = array<string>();
+        $this->inner = array<string>();
+    }
+
+    const function uses(const string& $name) : bool
+    {
+        return manifest::checkout_of($this->used, $name) != null;
+    }
+}
+
+/**
+ * The last step of an install: links what only checkouts require, installs the
+ * rest of it beside the lock, and drops what an earlier run added and nothing
+ * needs any more.
+ */
+function settle_checkouts(
+    const manifest::Manifest& $man,
+    const array<manifest::Requirement>& $need,
+    const lock::Lock& $lock,
+    const array<manifest::Checkout>& $checkouts,
+    command::CLIContext $ctx
+) : int32
+{
+    string $vendor = sys::join(sys::dirname($man->path), 'vendor');
+
+    guard settle($man, $need, $lock, $checkouts, $vendor, $ctx) else ($e) {
+        $ctx->printError($e);
+        return 1;
+    }
+
+    return 0;
+}
+
+private function settle(
+    const manifest::Manifest& $man,
+    const array<manifest::Requirement>& $need,
+    const lock::Lock& $lock,
+    const array<manifest::Checkout>& $checkouts,
+    const string& $vendor,
+    command::CLIContext $ctx
+) : result<bool, string>
+{
+    string $file = sys::join($vendor, STATE_FILE);
+    array<string> $held = held_by($lock);
+    State $before = State::load($file);
+    lock::Lock $extras = lock::Lock();
+    lock::Lock $known = lock::Lock();
+
+    // what the last run added is good as long as the lock it was solved around has not moved
+    if (same_names($before->held, $held)) {
+        $known = $before->extras;
+    }
+
+    array<string> $next = array<string>();
+
+    foreach ($checkouts as const &$c) {
+        if ($lock->find($c->name) != null) {
+            $next[] = $c->name;
+        }
+    }
+
+    Around $around = Around();
+
+    // a package the solve brings in may have a checkout of its own, which then requires things too
+    while (true) {
+        try look_around($need, $lock, $checkouts, $next, $vendor, $around);
+        Reached $reached = reach($known, $lock, $checkouts, $around->missing);
+
+        if (!$reached->complete) {
+            lock::Lock $solved = try solve_extras($man, $lock, $around->missing);
+            $known = $solved;
+            $reached = reach($known, $lock, $checkouts, $around->missing);
+        }
+
+        if (!$reached->complete) {
+            return .error("'{$reached->lost}' is required by a local checkout, and nothing it resolves to holds it");
+        }
+
+        $extras = $reached->extras;
+        $next = array<string>();
+
+        foreach ($reached->checkouts as const &$name) {
+            if (!$around->uses($name)) {
+                $next[] = $name;
+            }
+        }
+
+        if ($next->count() == 0) {
+            break;
+        }
+    }
+
+    // not an error: what requires it may be a checkout only another machine has
+    foreach ($checkouts as const &$c) {
+        if (!$around->uses($c->name)) {
+            $around->warnings[] = "#[epm::local:] '{$c->name}' is not used: nothing here requires it";
+        }
+    }
+
+    string $nested = nested_refusal($lock, $extras, $around);
+
+    if (!$nested->empty()) {
+        return .error($nested);
+    }
+
+    // recorded before anything is made, so a run that stops halfway is still cleaned up by the next one
+    State $pending = State($extras, $before->links, $held);
+
+    foreach ($before->extras->packages as const &$old) {
+        if ($extras->find($old->name) == null) {
+            $pending->extras->packages[] = $old;
+        }
+    }
+
+    foreach ($around->used as const &$c) {
+        if (!manifest::name_seen($pending->links, $c->name)) {
+            $pending->links[] = $c->name;
+        }
+    }
+
+    try $pending->save($file);
+    try remove_stale($vendor, $lock, $before, $extras, $around);
+    try install_extras($vendor, $extras, $around);
+
+    State $now = State($extras, array<string>(), $held);
+
+    foreach ($around->used as const &$c) {
+        $now->links[] = $c->name;
+        $ctx->line("{$c->name} -> {$c->written} (local)");
+    }
+
+    try $now->save($file);
+    print_warnings($around->warnings, $ctx);
+    return .ok(true);
+}
+
+/**
+ * vendor/.epm-local.json: a lock of the extras, with the links epm made and the
+ * packages the extras were solved around.
+ */
+struct State
+{
+    lock::Lock $extras;
+    array<string> $links;
+    array<string> $held;
+
+    constructor(lock::Lock $extras, array<string> $links, array<string> $held)
+    {
+        $this->extras = $extras;
+        $this->links = $links;
+        $this->held = $held;
+    }
+
+    /**
+     * An unreadable one is an empty one: everything in it can be solved again.
+     */
+    static function load(const string& $file) : State
+    {
+        State $out = State(lock::load($file)->or(lock::Lock()), array<string>(), array<string>());
+        string $text = std::fs::readfile($file)->or('');
+
+        if ($text->empty()) {
+            return $out;
+        }
+
+        json::Value $root = guard json::parse($text) else {
+            return $out;
+        }
+
+        // a link's name becomes a path below vendor/
+        foreach (manifest::strings_of($root['links']) as const &$name) {
+            if (manifest::usable_name($name)) {
+                $out->links[] = $name;
+            }
+        }
+
+        $out->held = manifest::strings_of($root['held']);
+        return $out;
+    }
+
+    /**
+     * The recorded links that are still links. One that is not was replaced by
+     * the release.
+     */
+    const function live_links(const string& $vendor) : array<string>
+    {
+        array<string> $out = array<string>();
+
+        foreach ($this->links as const &$name) {
+            if (sys::is_link(sys::join($vendor, $name))) {
+                $out[] = $name;
+            }
+        }
+
+        return $out;
+    }
+
+    const function save(const string& $file) : result<bool, string>
+    {
+        if ($this->extras->packages->count() == 0 && $this->links->count() == 0) {
+            if (!sys::remove_all($file)) {
+                return .error("cannot remove {$file}");
+            }
+
+            return .ok(true);
+        }
+
+        json::Value $root = lock::to_json($this->extras);
+        $root['links'] = lock::json_strings($this->links);
+        $root['held'] = lock::json_strings($this->held);
+
+        return lock::write($file, $root);
+    }
+}
+
+/**
+ * The links an earlier run made that are still links: vendor/ is not the lock's
+ * while there is one.
+ */
+function linked_names(const string& $vendor) : array<string>
+{
+    return State::load(sys::join($vendor, STATE_FILE))->live_links($vendor);
+}
+
+// every locked package as the extras see it: another version or source is another solve
+private function held_by(const lock::Lock& $lock) : array<string>
+{
+    array<string> $out = array<string>();
+
+    foreach ($lock->packages as const &$e) {
+        $out[] = "{$e->name}@{$e->version} {$e->origin->spelling()} {$e->rev}";
+    }
+
+    return $out;
+}
+
+private function same_names(const array<string>& $a, const array<string>& $b) : bool
+{
+    if ($a->count() != $b->count()) {
+        return false;
+    }
+
+    foreach ($a as const &$name) {
+        if (!manifest::name_seen($b, $name)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Adds the checkouts `$names`, and every checkout they require in turn, to `$out`.
+ */
+private function look_around(
+    const array<manifest::Requirement>& $need,
+    const lock::Lock& $lock,
+    const array<manifest::Checkout>& $checkouts,
+    const array<string>& $names,
+    const string& $vendor,
+    Around& $out
+) : result<bool, string>
+{
+    array<string> $queue = $names;
+    usize $i = 0;
+
+    while ($i < $queue->count()) {
+        string $name = $queue[$i];
+        $i = $i + 1;
+
+        if ($out->uses($name)) {
+            continue;
+        }
+
+        manifest::Checkout $checkout = guard manifest::checkout_of($checkouts, $name) else {
+            continue;
+        }
+
+        manifest::Manifest $m = try manifest::load($checkout->module());
+        $out->used[] = $checkout;
+        bool $direct = false;
+
+        foreach ($need as const &$n) {
+            if ($n->name == $name) {
+                $direct = true;
+
+                // used all the same: the next release is what is being written
+                if (!util::in_range($m->version, $n->version)) {
+                    $out->warnings[] = "the checkout of '{$name}' is version '{$m->version}', and this project requires {$n->version}";
+                }
+            }
+        }
+
+        array<manifest::Requirement> $wants = try manifest::checkout_requires($m, tools: $direct);
+
+        // the packages inside this one that the lock says are in use
+        lock::Entry? $entry = $lock->find($name);
+
+        if ($entry != null) {
+            lock::Entry $locked = guard $entry;
+
+            foreach ($locked->paths as const &$path) {
+                string $mod = sys::join(sys::join($checkout->directory, $path), 'module.eco');
+
+                if (!sys::is_file($mod)) {
+                    return .error("'{$name}/{$path}' is required, and the checkout at {$checkout->written} has no module.eco there");
+                }
+
+                array<manifest::Requirement> $theirs = try inner_requires($mod);
+                $wants->extend($theirs);
+            }
+        }
+
+        usize $w = 0;
+
+        while ($w < $wants->count()) {
+            manifest::Requirement $req = $wants[$w];
+            $w = $w + 1;
+
+            if (manifest::checkout_of($checkouts, $req->name) != null) {
+                $queue[] = $req->name;
+                continue;
+            }
+
+            // a directory of another checkout brings that checkout in
+            string $around_it = checkout_holding($checkouts, $req->name);
+
+            if (!$around_it->empty()) {
+                $queue[] = $around_it;
+            }
+
+            bool $locked = try fits_lock($lock, $req, $name);
+
+            if ($locked) {
+                continue;
+            }
+
+            // a directory of a package that is already in vendor/, which the lock had no reason to name
+            string $mod = module_inside($lock, $checkouts, $around_it, $req, $vendor);
+
+            if (!$mod->empty()) {
+                if (!manifest::name_seen($out->inner, $req->name)) {
+                    $out->inner[] = $req->name;
+                    array<manifest::Requirement> $theirs = try inner_requires($mod);
+                    $wants->extend($theirs);
+                }
+
+                continue;
+            }
+
+            $out->missing[] = $req;
+        }
+    }
+
+    return .ok(true);
+}
+
+// what a directory of a larger package requires
+private function inner_requires(const string& $mod) : result<array<manifest::Requirement>, string>
+{
+    manifest::Manifest $m = try manifest::load($mod);
+    return manifest::checkout_requires($m, tools: false);
+}
+
+// whether the lock installs it, or why it cannot be the one the lock installs
+private function fits_lock(
+    const lock::Lock& $lock,
+    const manifest::Requirement& $req,
+    const string& $who
+) : result<bool, string>
+{
+    lock::Entry $have = guard $lock->holding($req->name, $req->origin) else {
+        lock::Entry $other = guard $lock->find($req->name) else {
+            return .ok(false);
+        }
+
+        return .error("the checkout of '{$who}' requires '{$req->name}' from {$req->origin->spelling()}, and epm.lock.json has it from {$other->origin->spelling()}");
+    }
+
+    if (!util::in_range($have->version, $req->version)) {
+        return .error("the checkout of '{$who}' requires '{$req->name}' {$req->version}, and epm.lock.json holds {$have->version} - run `epm update {$have->name}`");
+    }
+
+    return .ok(true);
+}
+
+private function checkout_holding(const array<manifest::Checkout>& $checkouts, const string& $name) : string
+{
+    foreach ($checkouts as const &$c) {
+        string $path = manifest::inner_path($c->name, $name);
+
+        if (!$path->empty() && sys::is_file(sys::join(sys::join($c->directory, $path), 'module.eco'))) {
+            return $c->name;
+        }
+    }
+
+    return '';
+}
+
+private function module_inside(
+    const lock::Lock& $lock,
+    const array<manifest::Checkout>& $checkouts,
+    const string& $holder,
+    const manifest::Requirement& $req,
+    const string& $vendor
+) : string
+{
+    if (!$holder->empty()) {
+        manifest::Checkout $c = guard manifest::checkout_of($checkouts, $holder);
+        return sys::join(sys::join($c->directory, manifest::inner_path($holder, $req->name)), 'module.eco');
+    }
+
+    foreach ($lock->packages as const &$e) {
+        string $path = manifest::inner_path($e->name, $req->name);
+
+        if ($path->empty() || !$req->origin->admits($e->origin)) {
+            continue;
+        }
+
+        // a linked one was asked above: what is still in vendor/ is not what will be built
+        if (manifest::checkout_of($checkouts, $e->name) != null) {
+            continue;
+        }
+
+        string $mod = sys::join(sys::join(sys::join($vendor, $e->name), $path), 'module.eco');
+
+        if (sys::is_file($mod)) {
+            return $mod;
+        }
+    }
+
+    return '';
+}
+
+/**
+ * The part of a set of extras that is needed, and the checkouts it asks for.
+ * Not `complete` when something needed is not in it; `$lost` is its name.
+ */
+private struct Reached
+{
+    lock::Lock $extras;
+    array<string> $checkouts;
+    bool $complete;
+    string $lost;
+
+    constructor()
+    {
+        $this->extras = lock::Lock();
+        $this->checkouts = array<string>();
+        $this->complete = false;
+        $this->lost = '';
+    }
+}
+
+/**
+ * Follows `$missing` through what each extra requires. A checkout ends the walk:
+ * it requires what its own module.eco says, not what its release did.
+ */
+private function reach(
+    const lock::Lock& $extras,
+    const lock::Lock& $lock,
+    const array<manifest::Checkout>& $checkouts,
+    const array<manifest::Requirement>& $missing
+) : Reached
+{
+    Reached $out = Reached();
+    array<string> $queue = array<string>();
+
+    foreach ($missing as const &$req) {
+        lock::Entry $have = guard $extras->holding($req->name, $req->origin) else {
+            $out->lost = $req->name;
+            return $out;
+        }
+
+        if (!util::in_range($have->version, $req->version)) {
+            $out->lost = $req->name;
+            return $out;
+        }
+
+        $queue[] = $have->name;
+    }
+
+    usize $i = 0;
+
+    while ($i < $queue->count()) {
+        string $name = $queue[$i];
+        $i = $i + 1;
+
+        if (manifest::checkout_of($checkouts, $name) != null) {
+            $out->checkouts[] = $name;
+            continue;
+        }
+
+        if ($lock->find($name) != null || $out->extras->find($name) != null) {
+            continue;
+        }
+
+        lock::Entry $e = guard $extras->find($name) else {
+            $out->lost = $name;
+            return $out;
+        }
+
+        $out->extras->packages[] = $e;
+        $queue->extend($e->requires);
+    }
+
+    $out->complete = true;
+    return $out;
+}
+
+/**
+ * Two packages whose directories nest. The solver refuses it among its own
+ * picks; here the locked packages and the links were not among them.
+ */
+private function nested_refusal(
+    const lock::Lock& $lock,
+    const lock::Lock& $extras,
+    const Around& $around
+) : string
+{
+    array<string> $added = array<string>();
+
+    foreach ($extras->packages as const &$e) {
+        $added[] = $e->name;
+    }
+
+    foreach ($around->used as const &$c) {
+        $added[] = $c->name;
+    }
+
+    array<string> $all = $added;
+
+    foreach ($lock->packages as const &$e) {
+        $all[] = $e->name;
+    }
+
+    foreach ($added as const &$a) {
+        foreach ($all as const &$b) {
+            string $outer = $a;
+            string $inner = $b;
+
+            if (manifest::inner_path($outer, $inner)->empty()) {
+                $outer = $b;
+                $inner = $a;
+            }
+
+            if (!manifest::inner_path($outer, $inner)->empty()) {
+                return "'{$inner}' and '{$outer}' cannot both be in vendor/: vendor/{$inner} sits inside vendor/{$outer}, and a local checkout brought in one of them";
+            }
+        }
+    }
+
+    return '';
+}
+
+private function solve_extras(
+    const manifest::Manifest& $man,
+    const lock::Lock& $lock,
+    const array<manifest::Requirement>& $missing
+) : result<lock::Lock, string>
+{
+    array<manifest::Repository> $repos = try manifest::repositories($man);
+    resolve::World $world = resolve::World($repos);
+
+    foreach ($lock->packages as const &$e) {
+        $world->hold($e->name, $e->version, $e->origin);
+    }
+
+    bool $filled = try resolve::fill_world($missing, $world);
+    array<resolve::Choice> $plan = guard resolve::solve($missing, $world) else ($e) {
+        return .error("what the local checkouts require cannot be added to epm.lock.json's packages: {$e}");
+    }
+
+    lock::Lock $out = lock::Lock();
+
+    // reach() drops what the lock installs already
+    foreach ($plan as const &$c) {
+        // no hash yet: installing it fills it in
+        $out->packages[] = entry_of($c, $c->wanted_rev(), '');
+    }
+
+    return .ok($out);
+}
+
+/**
+ * Takes out what an earlier run put in vendor/ and this one has no use for.
+ */
+private function remove_stale(
+    const string& $vendor,
+    const lock::Lock& $lock,
+    const State& $before,
+    const lock::Lock& $extras,
+    const Around& $around
+) : result<bool, string>
+{
+    array<string> $names = array<string>();
+
+    foreach ($before->extras->packages as const &$old) {
+        $names[] = $old->name;
+    }
+
+    $names->extend($before->live_links($vendor));
+
+    foreach ($names as const &$name) {
+        if (
+            $lock->find($name) == null
+            && !$lock->held_inside($name)
+            && $extras->find($name) == null
+            && !$extras->held_inside($name)
+            && !$around->uses($name)
+            && !remove_vendored($vendor, $name)
+        ) {
+            return .error("cannot remove leftover vendor/{$name}");
+        }
+    }
+
+    return .ok(true);
+}
+
+private function install_extras(
+    const string& $vendor,
+    lock::Lock& $extras,
+    const Around& $around
+) : result<bool, string>
+{
+    foreach ($around->used as const &$c) {
+        string $refused = link_checkout($vendor, $c, $around->used);
+
+        if (!$refused->empty()) {
+            return .error($refused);
+        }
+    }
+
+    usize $i = 0;
+
+    while ($i < $extras->packages->count()) {
+        lock::Entry $e = $extras->packages[$i];
+        string $refused = clear_way($vendor, $e->name, $around->used);
+
+        if (!$refused->empty()) {
+            return .error($refused);
+        }
+
+        string $dest = sys::join($vendor, $e->name);
+        string $expect = $e->sha256;
+
+        if ($expect->empty()) {
+            $expect = $e->dist?->tree ?? '';
+        }
+
+        Placed $got = try materialize($dest, $e->origin, $e->rev, $expect, lock::LOCK_VERSION, $e->dist);
+        string $bad = manifest::leaving_checkout($dest, $e->name, $e->paths);
+
+        if ($bad->empty() && !$expect->empty() && $got->sha256 != $expect) {
+            $bad = "{$e->name}@{$e->version} hashes to {$got->sha256}, and {$expect} was expected";
+        }
+
+        if (!$bad->empty()) {
+            return .error(discard_tree($dest, $bad));
+        }
+
+        $extras->packages[$i]->rev = $got->rev;
+        $extras->packages[$i]->sha256 = $got->sha256;
+        $i = $i + 1;
+    }
+
+    return .ok(true);
+}

@@ -27,6 +27,7 @@ public struct App
     command::Arg $range;
     command::Flag $yes;
     command::Flag $rehash;
+    command::Flag $no_local;
 
     constructor()
     {
@@ -55,7 +56,7 @@ public struct App
         command::Subcommand $install = $cmd->command(
             'install',
             'apply epm.lock.json to vendor/',
-            'Apply the lock file to vendor/. A first install with no lock file does an update.\nAfter this, echoc build needs no flags: vendor/ is on disk and the compiler finds it.\n--rehash fetches each locked rev and rewrites hashes; it does not re-resolve versions.'
+            'Apply the lock file to vendor/. A first install with no lock file does an update.\nAfter this, echoc build needs no flags: vendor/ is on disk and the compiler finds it.\nA package with an #[epm::local:] entry whose path exists is linked to that checkout instead of installed; the lock does not change.\n--rehash fetches each locked rev and rewrites hashes; it does not re-resolve versions.'
         );
 
         command::Subcommand $add = $cmd->command(
@@ -231,6 +232,18 @@ public struct App
             'Fetch each locked rev and rewrite epm.lock.json hashes. Versions stay put.\nA version 1 lock of a tree with a directory or dangling symbolic link cannot be checked; this migrates it. `epm update` re-resolves and may pick a newer release.'
         );
 
+        command::Flag $no_local = $cmd->flag(
+            'no-local',
+            '',
+            'install the locked release of every package'
+        );
+        $cmd->accept($no_local, $install);
+        $cmd->accept($no_local, $update);
+        $cmd->describe(
+            $no_local,
+            'Ignore the #[epm::local:] entries of this project, so vendor/ holds the releases epm.lock.json names and no link to a checkout. For a release build:\n  epm install --no-local\nThe next install without it links the checkouts again.'
+        );
+
         $this->cmd = $cmd;
         $this->init = $init;
         $this->install = $install;
@@ -247,6 +260,7 @@ public struct App
         $this->range = $range;
         $this->yes = $yes;
         $this->rehash = $rehash;
+        $this->no_local = $no_local;
     }
 }
 

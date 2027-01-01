@@ -36,6 +36,18 @@ public function ensure_listed(
     World& $world
 ) : result<bool, string>
 {
+    Held? $held = $world->held_at($req->name);
+
+    if ($held != null) {
+        Held $locked = guard $held;
+
+        if (!$req->origin->admits($locked->origin)) {
+            return .error(
+                "'{$req->name}' is required from {$req->origin->spelling()}, and epm.lock.json has it from {$locked->origin->spelling()} - two remotes of one name cannot coexist"
+            );
+        }
+    }
+
     Package $have = guard $world->package_of($req->name) else {
         return list_into($req, $world);
     }

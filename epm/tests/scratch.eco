@@ -115,6 +115,17 @@ public function git_module(
     $init[] = 'init';
     assert(git($dir, $init)->ok());
 
+    commit_all($dir, 't');
+
+    array<string> $tag = array<string>();
+    $tag[] = 'tag';
+    $tag[] = "v{$version}";
+    assert(git($dir, $tag)->ok());
+}
+
+/** Commits everything in `$dir`. */
+public function commit_all(const string& $dir, const string& $message) : void
+{
     array<string> $add = array<string>();
     $add[] = 'add';
     $add[] = '-A';
@@ -124,13 +135,8 @@ public function git_module(
     $commit[] = 'commit';
     $commit[] = '--no-gpg-sign';
     $commit[] = '-m';
-    $commit[] = 't';
+    $commit[] = $message;
     assert(git($dir, $commit)->ok());
-
-    array<string> $tag = array<string>();
-    $tag[] = 'tag';
-    $tag[] = "v{$version}";
-    assert(git($dir, $tag)->ok());
 }
 
 public function git_tag(const string& $dir, const string& $tag) : sys::Run

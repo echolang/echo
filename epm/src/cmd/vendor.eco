@@ -1,0 +1,205 @@
+/**
+ * What epm does to vendor/, one package at a time. Nothing here writes or
+ * deletes behind a link: that is somebody's checkout.
+ */
+
+namespace epm::cmd;
+
+use epm::manifest;
+use epm::sys;
+
+private const STAGING_DIR = '.epm-published';
+
+/**
+ * Where a package's release goes: vendor/`$name`, or the staging directory when
+ * vendor/ holds its checkout and the release is only fetched to be hashed.
+ */
+function destination_for(
+    const manifest::Manifest& $man,
+    const string& $vendor,
+    const string& $name,
+    const array<manifest::Checkout>& $checkouts,
+    array<string>& $warnings
+) : result<string, string>
+{
+    if (manifest::checkout_of($checkouts, $name) != null) {
+        clear_staging($vendor);
+        return .ok(staging_of($vendor, $name));
+    }
+
+    string $refused = clear_way($vendor, $name, $checkouts);
+
+    if (!$refused->empty()) {
+        return .error($refused);
+    }
+
+    string $dest = sys::join($vendor, $name);
+    string $note = replaced_link_note($man, $dest, $name);
+
+    if (!$note->empty()) {
+        $warnings[] = $note;
+    }
+
+    return .ok($dest);
+}
+
+/**
+ * Removes a tree that is refused, and answers what to say about it.
+ */
+function discard_tree(const string& $dest, const string& $message) : string
+{
+    if (!sys::remove_all($dest)) {
+        return "{$message}. {$dest} could not be removed and must not be built - delete it by hand";
+    }
+
+    return $message;
+}
+
+/**
+ * Where the published release of a linked package is put while it is hashed.
+ */
+private function staging_of(const string& $vendor, const string& $name) : string
+{
+    return sys::join(sys::join($vendor, STAGING_DIR), $name);
+}
+
+function clear_staging(const string& $vendor) : void
+{
+    // what is left of it is never read: the next run clears it first
+    sys::remove_all(sys::join($vendor, STAGING_DIR));
+}
+
+/**
+ * The first directory between vendor/ and vendor/`$name` that is a link, or ''.
+ * Everything below one is somebody's checkout.
+ */
+private function link_above(const string& $vendor, const string& $name) : string
+{
+    usize $i = 0;
+
+    while ($i < $name->size()) {
+        if ($name->byte($i) == 47) {
+            string $up = sys::join($vendor, $name->sub(0, $i));
+
+            if (sys::is_link($up)) {
+                return $up;
+            }
+        }
+
+        $i = $i + 1;
+    }
+
+    return '';
+}
+
+/**
+ * Makes vendor/`$name` a place epm may write: a link above it is removed, unless
+ * it is one this run put there. Answers the refusal, or ''.
+ */
+function clear_way(
+    const string& $vendor,
+    const string& $name,
+    const array<manifest::Checkout>& $checkouts
+) : string
+{
+    string $up = link_above($vendor, $name);
+
+    while (!$up->empty()) {
+        foreach ($checkouts as const &$c) {
+            if (sys::join($vendor, $c->name) == $up) {
+                return "'{$name}' cannot be vendored: vendor/{$c->name} is the checkout at {$c->written}, and epm does not write into it";
+            }
+        }
+
+        if (!sys::remove_all($up)) {
+            return "cannot remove the link {$up}";
+        }
+
+        $up = link_above($vendor, $name);
+    }
+
+    return '';
+}
+
+/**
+ * Removes vendor/`$name`, a dangling link included. Below a linked directory there
+ * is nothing of epm's to remove.
+ */
+function remove_vendored(const string& $vendor, const string& $name) : bool
+{
+    if (!link_above($vendor, $name)->empty()) {
+        return true;
+    }
+
+    return sys::remove_all(sys::join($vendor, $name));
+}
+
+/**
+ * vendor/`$name` as a link to the checkout. Answers the refusal, or ''.
+ */
+function link_checkout(
+    const string& $vendor,
+    const manifest::Checkout& $checkout,
+    const array<manifest::Checkout>& $checkouts
+) : string
+{
+    string $refused = clear_way($vendor, $checkout->name, $checkouts);
+
+    if (!$refused->empty()) {
+        return $refused;
+    }
+
+    string $dest = sys::join($vendor, $checkout->name);
+
+    if (sys::is_link($dest) && sys::link_target($dest) == $checkout->directory) {
+        return '';
+    }
+
+    string $parent = sys::dirname($dest);
+
+    if (!sys::mkdir_p($parent)) {
+        return "cannot create {$parent}";
+    }
+
+    // made beside it first, so a link that cannot be made leaves the old tree
+    string $base = sys::basename($dest);
+    string $tmp = sys::join($parent, ".epm-{$base}.tmp");
+
+    if (!sys::remove_all($tmp)) {
+        return "cannot remove {$tmp}";
+    }
+
+    guard std::fs::symlink($checkout->directory, $tmp) else ($e) {
+        return "cannot link vendor/{$checkout->name} to {$checkout->written}: {$e} - `epm install --no-local` installs the release instead";
+    }
+
+    if (!sys::remove_all($dest) || !sys::rename($tmp, $dest)) {
+        sys::remove_all($tmp);
+        return "cannot replace {$dest} with a link to {$checkout->written}";
+    }
+
+    return '';
+}
+
+/**
+ * What a run says about links it replaces that no entry asked for.
+ */
+private function replaced_link_note(
+    const manifest::Manifest& $man,
+    const string& $dest,
+    const string& $name
+) : string
+{
+    if (!sys::is_link($dest)) {
+        return '';
+    }
+
+    foreach ($man->locals as const &$l) {
+        if ($l->name == $name) {
+            return '';
+        }
+    }
+
+    string $target = sys::link_target($dest);
+    return "vendor/{$name} was a link to {$target} and is now the locked release. An #[epm::local:] entry keeps a checkout";
+}

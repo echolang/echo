@@ -34,3 +34,23 @@ public function dirname(const std::fs::path& $path) : string
 {
     return $path->dirname()->string();
 }
+
+/**
+ * `$path` absolute and with every link followed, or '' when it is not there.
+ */
+public function real(const string& $path) : string
+{
+    std::fs::path $found = guard std::fs::realpath($path) else {
+        return '';
+    }
+
+    return $found->string();
+}
+
+/**
+ * Whether `$path` is inside `$dir`. Lexical, so both come from `real`.
+ */
+public function is_below(const std::fs::path& $path, const std::fs::path& $dir) : bool
+{
+    return $path->relative($dir) != null;
+}
