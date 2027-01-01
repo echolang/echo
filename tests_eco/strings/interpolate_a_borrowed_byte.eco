@@ -1,0 +1,44 @@
+// a borrowed `uint8` in a hole is a number. it was read as a C string, past the byte to the next NUL
+
+enum packet
+{
+    case byte(uint8 $b);
+    case none;
+}
+
+function copied(uint8 $b) : string { return "{$b}"; }
+function borrowed(const uint8& $b) : string { return "{$b}"; }
+function borrowed_mutable(uint8& $b) : string { return "{$b}"; }
+function padded(const uint8& $b) : string { return "[{$b:>5}]"; }
+function shown<T>(const T& $v) : string { return "{$v}"; }
+
+uint8 $x = 65;
+
+echo copied(65);
+echo borrowed(65);
+echo borrowed_mutable($x);
+echo padded(65);
+echo shown($x);
+
+array<uint8> $bytes = [65, 66, 67];
+
+foreach ($bytes as $e) {
+    echo "{$e}";
+}
+
+foreach ($bytes as const &$e) {
+    echo "{$e}";
+}
+
+$p = packet::byte(65);
+
+echo match ($p) {
+    .byte($b) => "{$b}",
+    .none => 'none',
+};
+
+// a real pointer is still a C string
+string $gate = 'Chulak';
+ptr<const uint8> $raw = $gate->cstr();
+echo str::from($raw);
+echo "{$raw}";

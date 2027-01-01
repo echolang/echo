@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace AST
@@ -52,6 +53,9 @@ namespace AST
     {
         std::string what;
         const Node *at = nullptr;
+
+        // the storage that ends is a value nobody named
+        bool of_temporary = false;
     };
 
     // **which storage may this value name, and is it still read after a write to it.**
@@ -124,6 +128,12 @@ namespace AST
         // was lent names only what outlives the call. what a program, not a law, may not do
         std::optional<BorrowConflict> lifetime_conflict_in(const FunctionDeclNode &decl);
 
+        // **the same, only where nothing about it is in doubt**: the storage is a local's or a temporary's own, it
+        // ends where a teardown is planted, and what names it was seen to. a move, a buffer that may grow and an
+        // answer no body explains say nothing. what a compile is refused for (`Issue::DanglingView`)
+        std::optional<BorrowConflict> dangling_view_in(const FunctionDeclNode &decl);
+        std::optional<BorrowConflict> dangling_view_in(const NodeReferenceList &statements);
+
         // may two arguments of this function be one storage, as their types go, and a law of it tell: it
         // writes through one while the other, or the caller afterwards, reads what was there
         bool tells_arguments_apart(const FunctionDeclNode &decl);
@@ -172,14 +182,20 @@ namespace AST
         // what a callee's answer names, as paths into its borrow parameters, or none where it cannot say
         typedef std::unordered_map<const FunctionDeclNode *, std::optional<Names>> Summaries;
 
-        LiveBorrows(Questions questions, std::shared_ptr<Summaries> summaries) :
-            _ask(std::move(questions)), _summaries(std::move(summaries)) {};
+        LiveBorrows(Questions questions, std::shared_ptr<Summaries> summaries, bool clear) :
+            _ask(std::move(questions)), _lifetimes(clear), _clear(clear)
+        {
+            (clear ? _clear_summaries : _summaries) = std::move(summaries);
+        };
 
         // an operand evaluated for a call or an operator that has not finished, and where it waits
         struct Pending
         {
             Names names;
             std::string where;
+
+            // the expression whose value waits, where that is what a report is about
+            const Node *at = nullptr;
         };
 
         std::optional<BorrowConflict> walk(
@@ -201,6 +217,23 @@ namespace AST
 
         Value eval(ExprNode *expr, State &state, const Live &after);
         Value eval_call(FunctionCallExprNode &call, State &state, const Live &after);
+
+        // what a call's answer is seen to name, or nothing
+        Value clear_answer(const FunctionDeclNode *decl, const std::vector<Value> &args, const ValueType &returned, State &state);
+
+        // does a place reach storage its root does not own: behind a handle, an address or a view
+        bool leaves_its_root(ExprNode *place) const;
+
+        // does more than one field of it name something
+        bool holds_several_names(const ValueType &type) const;
+
+        // a local's or a temporary's own storage, whose end nobody else's handle puts off
+        bool ends_with_its_local(const AccessPath &path) const;
+
+        void check_clear_end(const Names &written, State &state, const Live &live, size_t pending, const Node *at);
+
+        // nothing names what was moved out of `gone` any more: it lives on somewhere else
+        static void forget(const Names &gone, State &state);
 
         // the storage a place names, through what a pointer local addresses
         Names place_paths(ExprNode *place, State &state);
@@ -243,7 +276,10 @@ namespace AST
         // what a call answers, through its callee's summary, or none
         std::optional<Names> summary_of(const FunctionDeclNode &callee);
 
-        [[noreturn]] void conflict(std::string what, const Node *at);
+        [[noreturn]] void conflict(std::string what, const Node *at, bool of_temporary = false);
+
+        // a body it cannot read: a conflict, unless only clear ones are asked for
+        [[noreturn]] void unread(std::string what, const Node *at);
 
         Questions _ask;
 
@@ -261,12 +297,25 @@ namespace AST
         std::vector<Pending> _pending;
 
         std::shared_ptr<Summaries> _summaries;
+        std::shared_ptr<Summaries> _clear_summaries = std::make_shared<Summaries>();
 
         // while a summary is read: what each return hands back, and whether every one could be followed
         Names *_returned = nullptr;
 
         // reading for a program's lifetimes rather than for a law
         bool _lifetimes = false;
+
+        // and only for what is certain, which `_lifetimes` is set beside
+        bool _clear = false;
+
+        // the statement being read, whose value nobody takes
+        const Node *_discarded = nullptr;
+
+        // where each parameter was last given something to hold
+        std::unordered_map<const VarDeclNode *, const Node *> _stored;
+
+        // temporaries holding a string literal, whose bytes are the program's
+        std::unordered_set<const VarDeclNode *> _literals;
     };
 };
 

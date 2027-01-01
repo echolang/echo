@@ -496,16 +496,8 @@ Proof::term_id_t AST::LawTranslator::left_out(AST::FunctionCallExprNode &step, A
     return read;
 }
 
-Proof::term_id_t AST::LawTranslator::with_temporaries(
-    AST::TemporaryBindExprNode &bind,
-    AST::LawTranslator::Bindings &env,
-    const std::function<Proof::term_id_t()> &body
-)
+void AST::LawTranslator::seat_temporaries(AST::TemporaryBindExprNode &bind, AST::LawTranslator::Bindings &env)
 {
-    // what each name held, to tell what binding them worked out
-    const Bindings before = env;
-    const size_t own = _reading.own.size();
-
     for (const VarDeclNode *temporary : bind.temporaries) {
         if (temporary->init_expr == nullptr) {
             refuse("a temporary with no value", &bind);
@@ -528,6 +520,19 @@ Proof::term_id_t AST::LawTranslator::with_temporaries(
         // the appends are in what the temporary holds after them
         static_cast<void>(effect(*changes, env));
     }
+}
+
+Proof::term_id_t AST::LawTranslator::with_temporaries(
+    AST::TemporaryBindExprNode &bind,
+    AST::LawTranslator::Bindings &env,
+    const std::function<Proof::term_id_t()> &body
+)
+{
+    // what each name held, to tell what binding them worked out
+    const Bindings before = env;
+    const size_t own = _reading.own.size();
+
+    seat_temporaries(bind, env);
 
     // a temporary was evaluated whether or not the body reads it
     const term_id_t read = owing_values(changed_bindings(before, env), body);

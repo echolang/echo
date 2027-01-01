@@ -1668,7 +1668,8 @@ TEST_CASE("a borrow whose storage outlives its reads answers what the compiled p
 }
 
 // the same shapes where the storage ends or changes under a later read: the program prints what it
-// wrote, so none of them may be read as what the borrow named when it was made
+// wrote, so none of them may be read as what the borrow named when it was made. a storage that certainly ended
+// is no program at all, and the prover has to refuse the others on its own
 TEST_CASE("a borrow whose storage ends or changes before its read is never proven", "[proof][differential]")
 {
     std::string rows = k_borrow_shapes;
@@ -1699,7 +1700,11 @@ TEST_CASE("a borrow whose storage ends or changes before its read is never prove
         "    function set2(string& $a, const string& $b) : void\n    {\n        if ($b->count() > 1000) {\n            return;\n        }\n\n"
         "        $this->n = $b->count() as int32;\n        $a->push(120);\n        $this->text = $b;\n    }\n\n"
         "    const function n() : int32\n    {\n        return $this->n;\n    }\n}\n\n";
+    // a temporary's view, and one of a local a `break` or a `continue` ended
+    const auto is_refused = [](size_t row) { return row >= 1 && row <= 3; };
+    std::string refused_rows = rows;
     size_t count = 0;
+    size_t refused = 0;
 
     for (const char *body : bodies) {
         std::string text = body;
@@ -1708,7 +1713,30 @@ TEST_CASE("a borrow whose storage ends or changes before its read is never prove
             text.replace(at, 4, deep_of("$s->view()"));
         }
 
-        rows += fmt::format("function row_{}() : int32\n{{\n{}}}\n\n", count++, text);
+        std::string &into = is_refused(count) ? refused_rows : rows;
+        into += fmt::format("function row_{}() : int32\n{{\n{}}}\n\n", count, text);
+        refused += is_refused(count) ? 1 : 0;
+        count++;
+    }
+
+    {
+        EchoTests::ScopedProject project("proof", "borrows_ended");
+
+        {
+            std::ofstream source(project.root() / "rows.eco");
+            source << refused_rows;
+        }
+
+        const EchoTests::ProcessResult ran = project.echoc("run rows.eco");
+        size_t found = 0;
+
+        for (size_t at = ran.output.find("DanglingView"); at != std::string::npos; at = ran.output.find("DanglingView", at + 1)) {
+            found++;
+        }
+
+        INFO(ran.output.substr(0, 6000));
+        CHECK(ran.exit_code != 0);
+        CHECK(found == refused);
     }
 
     EchoTests::ScopedProject project("proof", "borrows_stale");
@@ -1720,6 +1748,10 @@ TEST_CASE("a borrow whose storage ends or changes before its read is never prove
         std::ofstream laws(project.root() / "laws.eco");
 
         for (size_t row = 0; row < count; row++) {
+            if (is_refused(row)) {
+                continue;
+            }
+
             laws << fmt::format("law row_{0}_agrees() => row_{0}() == row_{0}();\n", row);
         }
     }
@@ -1730,6 +1762,10 @@ TEST_CASE("a borrow whose storage ends or changes before its read is never prove
     REQUIRE(proven.exit_code != 0);
 
     for (size_t row = 0; row < count; row++) {
+        if (is_refused(row)) {
+            continue;
+        }
+
         INFO(row);
         REQUIRE(proven.output.find(fmt::format("unprovable  main/laws.eco::row_{}_agrees\n", row)) != std::string::npos);
     }

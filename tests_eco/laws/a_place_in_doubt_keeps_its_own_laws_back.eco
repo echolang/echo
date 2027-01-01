@@ -1,5 +1,5 @@
-// the window is worked out ahead of code of the program's. whether that moves what it names is not known, so no law
-// reads such a body. the others are proven, and the compiler goes on
+// a window written out is looked up once what stands beside it ran, and a law does not read `sub`. the laws of
+// such a body are kept back, the others are proven, and the compiler goes on
 struct Bag { public array<int32> $l; }
 
 function next(int32 $n) : int32 { return $n + 1; }

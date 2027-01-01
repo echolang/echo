@@ -8,6 +8,7 @@
 #include "AST/IfStatementNode.h"
 #include "AST/MatchExprNode.h"
 #include "AST/ScopeNode.h"
+#include "AST/TemporaryBindExprNode.h"
 #include "AST/VarDeclNode.h"
 
 #include <fmt/core.h>
@@ -328,11 +329,37 @@ void Compiler::LawChecker::close(
     };
 }
 
+AST::Node *Compiler::LawChecker::step_under_temporaries(
+    AST::Node *step,
+    LawTranslator::Bindings &env,
+    Run &run,
+    std::vector<AST::DefinednessCondition> &conditions
+)
+{
+    while (step->get_node_type() == AST::NodeType::n_expr_temp_bind) {
+        auto &bind = static_cast<AST::TemporaryBindExprNode &>(*step);
+
+        if (!_translator.bind_step_temporaries(bind, env)) {
+            report_refusal(run.name, run.name_token);
+            return nullptr;
+        }
+
+        for (AST::DefinednessCondition &condition : _translator.take_conditions()) {
+            conditions.push_back(std::move(condition));
+        }
+
+        step = bind.body;
+    }
+
+    return step;
+}
+
 bool Compiler::LawChecker::apply(
     AST::FunctionCallExprNode &call,
     Proof::Context &context,
     LawTranslator::Bindings &env,
     Run &run,
+    std::vector<AST::DefinednessCondition> conditions,
     std::vector<term_id_t> &arguments,
     const Compiler::KernelHint *node
 )
@@ -376,7 +403,6 @@ bool Compiler::LawChecker::apply(
     }
 
     Proof::Substitution replace;
-    std::vector<AST::DefinednessCondition> conditions;
 
     for (size_t i = 0; i < call.arguments.size() && i < terms->parameters.size(); i++) {
         const std::optional<term_id_t> argument = term(call.arguments[i], env, run, conditions);
@@ -461,6 +487,11 @@ bool Compiler::LawChecker::walk(
         AST::Node *node = list[index].node();
         const Continuation after { &list, index + 1, rest };
         std::vector<AST::DefinednessCondition> conditions;
+        node = step_under_temporaries(node, env, run, conditions);
+
+        if (node == nullptr) {
+            return false;
+        }
 
         switch (node->get_node_type()) {
             case AST::NodeType::n_vardecl: {
@@ -671,7 +702,7 @@ bool Compiler::LawChecker::walk(
                 if (call.decl != nullptr && call.decl->is_law()) {
                     std::vector<term_id_t> arguments;
 
-                    if (!apply(call, context, env, run, arguments, out)) {
+                    if (!apply(call, context, env, run, std::move(conditions), arguments, out)) {
                         return false;
                     }
 

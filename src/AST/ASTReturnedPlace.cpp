@@ -400,8 +400,8 @@ namespace
             return true;
         }
 
-        if (fn.element_answer.has_value()) {
-            return *fn.element_answer;
+        if (const std::optional<bool> kept = fn.element_answer.get(); kept.has_value()) {
+            return *kept;
         }
 
         // an image's next version may answer something else, and its program is not built again
@@ -424,7 +424,7 @@ namespace
 
         // one asked on the way round a cycle was answered for that round alone
         if (answer || asking.empty()) {
-            fn.element_answer = answer;
+            fn.element_answer.keep(answer);
         }
 
         return answer;

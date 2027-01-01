@@ -1,0 +1,25 @@
+expect: fail
+--- OUT --->
+[error] DanglingView  a_view_left_in_what_was_lent.eco:14:18
+
+  Dangling borrow: '$this' is left borrowing from '$t', which ends with the function.
+
+  13 |         string $t = 'abc';
+  14 |         $this->v = $t->view();
+     :                  ^
+  15 |     }
+
+  help: copy what the borrow names, or declare the value where it outlives the borrow
+
+[error] DanglingView  a_view_left_in_what_was_lent.eco:21:11
+
+  Dangling borrow: '$h' is left borrowing from '$t', which ends with the function.
+
+  20 |     string $t = 'abc';
+  21 |     $h->v = $t->view();
+     :           ^
+  22 | }
+
+  help: copy what the borrow names, or declare the value where it outlives the borrow
+
+2 errors, nothing was compiled.

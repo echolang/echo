@@ -1590,6 +1590,22 @@ ISSUE_MESSAGE_FNC(ViewOutlivesStorage)
     return fmt::format("A value may outlive the storage it names: {}.", what);
 }
 
+ISSUE_MESSAGE_FNC(DanglingView)
+{
+    return fmt::format("Dangling borrow: {}.", what);
+}
+
+std::vector<AST::IssueNote> AST::Issue::DanglingView::notes() const
+{
+    if (is_temporary) {
+        return { IssueNote { NoteKind::t_help,
+            "keep the value in a variable that lives as long as the borrow, or copy what the borrow names" } };
+    }
+
+    return { IssueNote { NoteKind::t_help,
+        "copy what the borrow names, or declare the value where it outlives the borrow" } };
+}
+
 ISSUE_MESSAGE_FNC(DeprecatedUse)
 {
     if (replacement.empty()) {

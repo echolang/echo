@@ -801,7 +801,6 @@ Node *FunctionDeclNode::clone(CloneContext &cc) const
     // live_calls_pending would hide the body's calls from bind
     c->region_state = RegionState::t_open;
     c->body_concrete = false;
-    c->element_answer = std::nullopt;
     c->body_dormant = false;
     c->live_calls_pending = true;
     c->operators_quiet = false;

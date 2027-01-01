@@ -1,0 +1,45 @@
+// the object is held for the call and its array is not, so an element, or a window over it, is looked up once
+// everything beside it ran
+class Bag { public array<string> $l; }
+struct Kept { static Bag $b = Bag(['one, long enough for the heap', 'two, long enough for the heap']); }
+
+function find() : Bag { return Kept::$b; }
+
+function refill() : int32
+{
+    Kept::$b->l = ['ONE, long enough for the heap', 'TWO, long enough for the heap'];
+    return 1;
+}
+
+function give(mv Bag $b) : int32
+{
+    $b->l = ['ONE, long enough for the heap', 'TWO, long enough for the heap'];
+    return 1;
+}
+
+function reset() : void { Kept::$b->l = ['one, long enough for the heap', 'two, long enough for the heap']; }
+function lent(const string& $s, int32 $n) : void { echo $s; }
+function window(slice<string> $s, int32 $n) : void { echo $s[1]; }
+
+lent(find()->l->sub()[1], refill());
+reset();
+window(find()->l->sub(), refill());
+reset();
+
+$k = Kept::$b;
+lent($k->l->sub()[1], refill());
+reset();
+
+$x = Kept::$b;
+lent($x->l[0], give(mv $x));
+reset();
+
+$z = Kept::$b;
+window($z->l->sub(), give(mv $z));
+
+// a value taken out is one, whatever is done to the container after
+array<string::view> $views = ['a', 'b'];
+function shorter(array<string::view>& $v) : int32 { $v->clear(); return 2; }
+function said(string::view $s, int32 $n) : void { echo "{$s} {$n}"; }
+said($views->pop(), 1);
+said($views->get(0), shorter($views));

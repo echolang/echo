@@ -20,6 +20,7 @@
 #include "Compiler/PhaseTimings.h"
 #include "Compiler/ProgressReporter.h"
 #include "Compiler/SettledPath.h"
+#include "Compiler/ViewLifetimes.h"
 
 #include <fmt/core.h>
 
@@ -478,6 +479,12 @@ void Compiler::run_semantic_pipeline(
         Compiler::ScopedPhase phase("types");
         Compiler::ProgressReporter::instance().tick("types");
         AST::TypeChecker(bundle, options).run();
+    }
+
+    if (!bundle.collector.has_critical_issues()) {
+        Compiler::ScopedPhase phase("borrows");
+        Compiler::ProgressReporter::instance().tick("borrows");
+        Compiler::check_dangling_views(bundle);
     }
 
     if (!bundle.collector.has_critical_issues()) {

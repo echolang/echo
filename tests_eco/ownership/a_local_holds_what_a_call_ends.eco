@@ -1,0 +1,31 @@
+// a call does not hold what it runs in. a local the program takes the handle into does
+class Door
+{
+    public Hall $hall;
+    public string $name;
+
+    function remove() : string
+    {
+        $this->hall->door = null;
+        return "removed {$this->name}";
+    }
+}
+
+class Hall { public Door? $door = null; }
+struct Once { public function<string(Once&)> $run; }
+
+$text = 'a name long enough to sit on the heap, so that a free shows';
+$hall = Hall();
+$hall->door = Door($hall, "{$text} 1");
+$door = $hall->door;
+echo $door?->remove() ?? 'no door';
+echo $hall->door == null;
+
+$who = "{$text} 2";
+Once $once = Once(function(Once& $self) : string {
+    $self->run = function(Once& $again) : string { return 'done already'; };
+    return "hello {$who}";
+});
+$run = $once->run;
+echo $run($once);
+echo $once->run($once);

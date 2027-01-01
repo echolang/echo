@@ -1,0 +1,47 @@
+expect: fail
+--- OUT --->
+[error] DanglingView  a_view_of_a_local_returned.eco:16:5
+
+  Dangling borrow: the value returned borrows from '$t', which ends with the function.
+
+  15 |     string $t = 'abc';
+  16 |     return $t->view();
+     :     ^^^^^^
+  17 | }
+
+  help: copy what the borrow names, or declare the value where it outlives the borrow
+
+[error] DanglingView  a_view_of_a_local_returned.eco:22:5
+
+  Dangling borrow: the value returned borrows from '$a', which ends with the function.
+
+  21 |     array<int32> $a = [1, 2, 3];
+  22 |     return $a->sub(1, 2);
+     :     ^^^^^^
+  23 | }
+
+  help: copy what the borrow names, or declare the value where it outlives the borrow
+
+[error] DanglingView  a_view_of_a_local_returned.eco:28:5
+
+  Dangling borrow: the value returned borrows from '$n', which ends with the function.
+
+  27 |     $n = Name('abc');
+  28 |     return $n->shown();
+     :     ^^^^^^
+  29 | }
+
+  help: copy what the borrow names, or declare the value where it outlives the borrow
+
+[error] DanglingView  a_view_of_a_local_returned.eco:36:5
+
+  Dangling borrow: the value returned borrows from '$t', which ends with the function.
+
+  35 |     $out->push($t->view());
+  36 |     return $out;
+     :     ^^^^^^
+  37 | }
+
+  help: copy what the borrow names, or declare the value where it outlives the borrow
+
+4 errors, nothing was compiled.

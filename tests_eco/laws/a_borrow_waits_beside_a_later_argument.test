@@ -3,49 +3,39 @@ expect: fail
 
 --- OUT --->
 unprovable  main/a_borrow_waits_beside_a_later_argument.eco::lent_first::one
-unprovable  main/a_borrow_waits_beside_a_later_argument.eco::viewed_first::a
-unprovable  main/a_borrow_waits_beside_a_later_argument.eco::receiver_first::a
+refuted  main/a_borrow_waits_beside_a_later_argument.eco::viewed_first::a
+refuted  main/a_borrow_waits_beside_a_later_argument.eco::receiver_first::a
 0 laws proven, 3 not proven
-[error] LawReachesUnprovable  a_borrow_waits_beside_a_later_argument.eco:20:5
+[error] LawReachesUnprovable  a_borrow_waits_beside_a_later_argument.eco:21:5
 
   The law 'lent_first::one' cannot be checked: it reaches a write to '$n' while an argument of 'first2' waiting for the call names its storage, which a law would read as what it named before in 'lent_first'.
 
-  19 | 
-  20 | law lent_first::one() => lent_first() == 1;
+  20 | 
+  21 | law lent_first::one() => lent_first() == 1;
      :     ^^^^^^^^^^
-  21 | 
+  22 | 
 
-  16 |     int32 $n = 1;
-  17 |     return first2($n, bump($n));
+  17 |     int32 $n = 1;
+  18 |     return first2($n, bump($n));
      :                       ---- reached here
-  18 | }
+  19 | }
 
-[error] LawReachesUnprovable  a_borrow_waits_beside_a_later_argument.eco:42:5
+[error] LawRefuted  a_borrow_waits_beside_a_later_argument.eco:43:5
 
-  The law 'viewed_first::a' cannot be checked: it reaches a write to '$s' while an argument of 'first' waiting for the call names its storage, which a law would read as what it named before in 'viewed_first'.
+  The law 'viewed_first::a' is false.
 
-  41 | 
-  42 | law viewed_first::a() => viewed_first() == 97;
+  42 | 
+  43 | law viewed_first::a() => viewed_first() == 97;
      :     ^^^^^^^^^^^^
-  43 | 
+  44 | 
 
-  38 |     $s->push(98);
-  39 |     return first($s->view(), mutate($s));
-     :                              ------ reached here
-  40 | }
+[error] LawRefuted  a_borrow_waits_beside_a_later_argument.eco:53:5
 
-[error] LawReachesUnprovable  a_borrow_waits_beside_a_later_argument.eco:52:5
+  The law 'receiver_first::a' is false.
 
-  The law 'receiver_first::a' cannot be checked: it reaches a write to '$s' while an argument of 'byte' waiting for the call names its storage, which a law would read as what it named before in 'receiver_first'.
-
-  51 | 
-  52 | law receiver_first::a() => receiver_first() == 97;
+  52 | 
+  53 | law receiver_first::a() => receiver_first() == 97;
      :     ^^^^^^^^^^^^^^
-  53 | 
-
-  48 |     $s->push(98);
-  49 |     return $s->view()->byte(mutate($s) as usize);
-     :                             ------ reached here
-  50 | }
+  54 | 
 
 3 errors, nothing was compiled.

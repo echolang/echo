@@ -1,0 +1,11 @@
+flags: --track-allocations
+env: MallocScribble=1 MallocPreScribble=1
+
+--- OUT --->
+TWO, long enough for the heap
+TWO, long enough for the heap
+TWO, long enough for the heap
+ONE, long enough for the heap
+TWO, long enough for the heap
+b 1
+a 2

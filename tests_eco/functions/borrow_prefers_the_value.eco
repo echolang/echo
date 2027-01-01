@@ -1,0 +1,49 @@
+// a borrow reads as its value, so `f(T)` beats `f(ptr<const T>)` for one. `:$` and `&` ask for the address
+
+function which(ptr<const int32> $p) : string { return 'pointer'; }
+function which(int32 $v) : string { return 'value'; }
+
+function kept(ptr<const int32> $p) : string { return 'pointer'; }
+function kept(const int32& $v) : string { return 'borrow'; }
+
+function only(ptr<const int32> $p) : string { return 'pointer'; }
+
+function same(const int32& $b) : const int32& { return $b; }
+
+function through_const(const int32& $b) : void
+{
+    echo 'const borrow';
+    echo which($b);
+    echo 'call answering one';
+    echo which(same($b));
+    echo 'peeled';
+    echo which($b:$);
+    echo 'beside a borrow';
+    echo kept($b);
+    echo 'pointer alone';
+    echo only($b);
+}
+
+function through_mutable(int32& $b) : void
+{
+    echo 'mutable borrow';
+    echo which($b);
+    echo 'peeled';
+    echo which($b:$);
+    echo 'beside a borrow';
+    echo kept($b);
+}
+
+int32 $x = 5;
+through_const($x);
+through_mutable($x);
+
+echo 'place';
+
+echo which($x);
+echo 'address';
+echo which(&$x);
+
+ptr<int32> $p = &$x;
+echo 'pointer';
+echo which($p);

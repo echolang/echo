@@ -1,0 +1,29 @@
+// what the caller lent keeps a view of a local that ends when the function returns
+struct Holder
+{
+    public string::view $v;
+}
+
+class Kept
+{
+    public string::view $v = 'x';
+
+    function keep() : void
+    {
+        string $t = 'abc';
+        $this->v = $t->view();
+    }
+}
+
+function stash(Holder& $h) : void
+{
+    string $t = 'abc';
+    $h->v = $t->view();
+}
+
+Holder $h = Holder('x');
+stash($h);
+
+$k = Kept();
+$k->keep();
+echo $h->v->size + $k->v->size;

@@ -1,0 +1,35 @@
+// a view is worked out after the argument beside it, which then has a local of its own. the law is applied to what
+// that local holds
+function seen(string::view $v) : usize { return $v->size; }
+function end(const string& $s) : usize { return $s->size(); }
+function share(usize $n, const string& $s) : usize { return 10 / $n; }
+
+law seen::each(string::view $v, usize $i) => seen($v) == $v->size;
+law seen::below(string::view $v, usize $i) where $i < 10 => seen($v) == $v->size;
+
+law seen::written(string $s) => seen($s->view()) == $s->size()
+{
+    seen::each($s->view(), end($s));
+}
+
+law seen::converted(string $s) => seen($s) == $s->size()
+{
+    seen::each($s, end($s));
+}
+
+law seen::in_a_branch(string $s) => seen($s->view()) == $s->size()
+{
+    if (end($s) < 10) {
+        seen::below($s->view(), end($s));
+    }
+}
+
+law seen::literal(string $s) => seen('ab') == 2
+{
+    seen::each('ab', end($s));
+}
+
+law seen::divided(string $s, usize $n) where $n > 0 => seen($s->view()) == $s->size()
+{
+    seen::each($s->view(), share($n, $s));
+}

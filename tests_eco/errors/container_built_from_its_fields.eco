@@ -14,3 +14,7 @@ unsafe {
     string::view $short = string::view($v->bytes, 2);
     echo $short->size;
 }
+
+// a length with no address is still taken on trust
+string::view $far = string::view(null, 5);
+echo $far->size;

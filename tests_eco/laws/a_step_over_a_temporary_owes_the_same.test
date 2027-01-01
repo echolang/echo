@@ -1,0 +1,55 @@
+mode: prove
+expect: fail
+
+--- OUT --->
+proven  main/a_step_over_a_temporary_owes_the_same.eco::seen::each
+proven  main/a_step_over_a_temporary_owes_the_same.eco::seen::below
+unproven  main/a_step_over_a_temporary_owes_the_same.eco::seen::no_premise
+unproven  main/a_step_over_a_temporary_owes_the_same.eco::end::divided
+unproven  main/a_step_over_a_temporary_owes_the_same.eco::seen::one
+unproven  main/a_step_over_a_temporary_owes_the_same.eco::seen::other
+2 laws proven, 4 not proven
+[error] CircularLawApplication  a_step_over_a_temporary_owes_the_same.eco:28:11
+
+  The proof of 'seen::other' applies 'seen::one', whose own proof rests on 'seen::other'.
+
+  27 |     string $s = 'ab';
+  28 |     seen::one($s, $s);
+     :           ^^^
+  29 | }
+
+[error] LawBlockedBy  a_step_over_a_temporary_owes_the_same.eco:22:11
+
+  The proof of 'seen::one' applies 'seen::other', which is not proven.
+
+  21 | {
+  22 |     seen::other($s->view(), end($t));
+     :           ^^^^^
+  23 | }
+
+[error] LawPremiseNotShown  a_step_over_a_temporary_owes_the_same.eco:12:11
+
+  'seen::below' is applied here, and its premise (count<sequence<uint8>>($s) < 10) is not known to hold.
+
+  11 | {
+  12 |     seen::below($s->view(), end($s));
+     :           ^^^^^
+  13 | }
+
+[error] LawOperationNotShownDefined  a_step_over_a_temporary_owes_the_same.eco:15:5
+
+  The law 'end::divided' reaches a division by zero in 'share', and nothing shows that it cannot happen.
+
+  14 | 
+  15 | law end::divided(string $s, usize $n) => end($s) == $s->size()
+     :     ^^^
+  16 | {
+
+  4 | function end(const string& $s) : usize { return $s->size(); }
+  5 | function share(usize $n, const string& $s) : usize { return 10 / $n; }
+    :                                                                - reached here
+  6 | 
+
+  help: a `where` that rules it out shows it, or a proof that splits on it
+
+4 errors, nothing was compiled.

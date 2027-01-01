@@ -1,0 +1,28 @@
+// no address and no length is the empty view, so building one by hand needs no `unsafe`
+struct Row
+{
+    public string::view $packet;
+    public slice<int32> $cells;
+
+    constructor()
+    {
+        $this->packet = string::view(null, 0);
+        $this->cells = slice<int32>(null, 0);
+    }
+}
+
+function none() : string::view
+{
+    return string::view(null, 0);
+}
+
+Row $row = Row();
+echo $row->packet->empty();
+echo $row->cells->count();
+echo none() == '';
+
+foreach ($row->cells as $cell) {
+    echo $cell;
+}
+
+echo "[{$row->packet}]";

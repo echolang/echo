@@ -267,7 +267,8 @@ namespace AST
             const ArgumentFit fit = argument_fit(only->result_type(), only, target);
             if (fit == ArgumentFit::t_exact
                 || fit == ArgumentFit::t_widening
-                || fit == ArgumentFit::t_read_through) {
+                || fit == ArgumentFit::t_read_through
+                || fit == ArgumentFit::t_borrow_to_pointer) {
                 return result;
             }
         }

@@ -455,11 +455,21 @@ public:
 
     void close(const Proof::Context &context, Run &run, const TokenReference &branch, const Compiler::KernelHint *node);
 
+    // a step without the temporaries the ownership pass made it over, each bound in `env`. null where one cannot be read
+    AST::Node *step_under_temporaries(
+        AST::Node *step,
+        AST::LawTranslator::Bindings &env,
+        Run &run,
+        std::vector<AST::DefinednessCondition> &conditions
+    );
+
+    // `conditions` is what keeps the temporaries the step was made over defined
     bool apply(
         AST::FunctionCallExprNode &call,
         Proof::Context &context,
         AST::LawTranslator::Bindings &env,
         Run &run,
+        std::vector<AST::DefinednessCondition> conditions,
         std::vector<Proof::term_id_t> &arguments,
         const Compiler::KernelHint *node
     );

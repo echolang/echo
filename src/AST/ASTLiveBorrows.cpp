@@ -46,6 +46,56 @@ namespace
         AST::BorrowConflict conflict;
     };
 
+    // thrown where a body cannot be read and only certain answers count
+    struct Unread {};
+
+    bool is_temporary(const AST::VarDeclNode &decl)
+    {
+        return decl.name_full().rfind("$__", 0) == 0;
+    }
+
+    // whose storage it is, for somebody reading a report
+    std::string ended_name(const AST::VarDeclNode &decl)
+    {
+        return is_temporary(decl) ? std::string("a temporary value") : fmt::format("'{}'", decl.name_full());
+    }
+
+    // the expression under what only reads through it
+    const AST::Node *read_through(AST::Node &node)
+    {
+        if (!AST::make_ref(&node).is_expression_node()) {
+            return &node;
+        }
+
+        AST::ExprNode *expr = AST::strip_implicit_casts(static_cast<AST::ExprNode *>(&node));
+
+        while (expr != nullptr && expr->get_node_type() == AST::NodeType::n_expr_deref) {
+            expr = AST::strip_implicit_casts(static_cast<AST::DerefExprNode &>(*expr).operand);
+        }
+
+        return expr;
+    }
+
+    // do these fields, one inside the other, stay in the value they begin in
+    bool stays_inside(AST::ValueType type, const std::vector<std::string> &fields)
+    {
+        for (const std::string &field : fields) {
+            if (!type.is_struct() || type.get_complex_type() == nullptr) {
+                return false;
+            }
+
+            const auto *property = type.get_complex_type()->find_property(field);
+
+            if (property == nullptr) {
+                return false;
+            }
+
+            type = type.get_complex_type()->get_property_type(property->index);
+        }
+
+        return true;
+    }
+
     bool same_path(const AST::AccessPath &a, const AST::AccessPath &b)
     {
         return a.root == b.root && a.projections == b.projections;
@@ -187,9 +237,18 @@ namespace
     }
 };
 
-void AST::LiveBorrows::conflict(std::string what, const AST::Node *at)
+void AST::LiveBorrows::conflict(std::string what, const AST::Node *at, bool of_temporary)
 {
-    throw Found { BorrowConflict { std::move(what), at } };
+    throw Found { BorrowConflict { std::move(what), at, of_temporary } };
+}
+
+void AST::LiveBorrows::unread(std::string what, const AST::Node *at)
+{
+    if (_clear) {
+        throw Unread {};
+    }
+
+    conflict(std::move(what), at);
 }
 
 std::string AST::LiveBorrows::held_write(AST::ExprNode &held)
@@ -237,6 +296,9 @@ std::optional<AST::BorrowConflict> AST::LiveBorrows::walk(
     _parameters.clear();
     _aliases.clear();
     _exit.clear();
+    _literals.clear();
+    _stored.clear();
+    _discarded = nullptr;
 
     // a borrow parameter is the root of the storage it lends, and the caller reads it again
     for (const VarDeclNode *arg : params) {
@@ -253,7 +315,7 @@ std::optional<AST::BorrowConflict> AST::LiveBorrows::walk(
         _locals.read(body, _exit);
 
         if (_locals.unsettled() != nullptr) {
-            conflict("a loop whose reads do not settle", _locals.unsettled());
+            unread("a loop whose reads do not settle", _locals.unsettled());
         }
 
         // what a parameter holds may name its own storage; anything else it names is outside the body
@@ -317,6 +379,11 @@ std::optional<AST::BorrowConflict> AST::LiveBorrows::walk(
         _locals.clear();
         _pending.clear();
         return found.conflict;
+    }
+    catch (Unread &) {
+        _locals.clear();
+        _pending.clear();
+        return std::nullopt;
     }
 
     _locals.clear();
@@ -430,6 +497,13 @@ void AST::LiveBorrows::statement(AST::Node &node, State &state, Exits *loop)
                 add_all(*_returned, value.names);
             }
 
+            // reported at the `return`, ahead of the teardown that ends it
+            if (_clear) {
+                check_leaving(&value, state, &node);
+                state.reachable = false;
+                return;
+            }
+
             // the unwind ends what the frame owns, with the value it returns waiting for the caller
             _pending.push_back(Pending { value.names, "the value it returns" });
 
@@ -495,7 +569,13 @@ void AST::LiveBorrows::statement(AST::Node &node, State &state, Exits *loop)
                 _pending.pop_back();
             }
 
-            const Names written = place_paths(assignment.target, state);
+            // what is stored behind a handle is still what the handle holds
+            const VarDeclNode *behind = _clear && leaves_its_root(assignment.target)
+                ? AST::place_root_of(assignment.target)
+                : nullptr;
+            const Names written = behind != nullptr
+                ? Names { AccessPath { const_cast<VarDeclNode *>(behind), {} } }
+                : place_paths(assignment.target, state);
             check_write(written, state, live, 0, &node, false, assignment.target != nullptr && may_give_back(assignment.target->result_type()));
 
             // a value of a type that names nothing leaves no name where it is stored
@@ -503,6 +583,13 @@ void AST::LiveBorrows::statement(AST::Node &node, State &state, Exits *loop)
 
             if (replaced != nullptr) {
                 state.holds[replaced] = names ? arriving.names : Names {};
+                return;
+            }
+
+            // one name per root is kept, so a field written again names only what it was given last
+            if (_clear && names && written.size() == 1 && written.front().root != nullptr) {
+                state.holds[written.front().root] = arriving.names;
+                _stored[written.front().root] = &node;
                 return;
             }
 
@@ -576,7 +663,7 @@ void AST::LiveBorrows::statement(AST::Node &node, State &state, Exits *loop)
                 head = std::move(next);
             }
 
-            conflict("a loop whose borrows do not settle", &node);
+            unread("a loop whose borrows do not settle", &node);
         }
 
         case NodeType::n_guard: {
@@ -610,6 +697,7 @@ void AST::LiveBorrows::statement(AST::Node &node, State &state, Exits *loop)
 
         default:
             if (AST::make_ref(&node).is_expression_node()) {
+                _discarded = read_through(node);
                 eval(static_cast<ExprNode *>(&node), state, _locals.after(&node));
             }
 
@@ -681,6 +769,10 @@ AST::LiveBorrows::Names AST::LiveBorrows::place_paths(AST::ExprNode *place, Stat
         return {};
     }
 
+    if (_clear && leaves_its_root(place)) {
+        return {};
+    }
+
     // through an address a value holds: what that value may name
     if (ExprNode *held = AST::held_address_in(place)) {
         Names named = contents(place_paths(held, state), state);
@@ -718,6 +810,14 @@ void AST::LiveBorrows::check_write(const Names &written, State &state, const Liv
 {
     // a value's lifetime is broken only where its storage ends or may be given back
     if (written.empty() || (_lifetimes && !ends && !gives_back)) {
+        return;
+    }
+
+    if (_clear) {
+        if (ends) {
+            check_clear_end(written, state, live, pending, at);
+        }
+
         return;
     }
 
@@ -785,6 +885,15 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval(AST::ExprNode *expr, State &state
 
             Value read_value { {}, borrows ? names_of(decl, state) : Names {} };
             check_handed_over(expr, state, after);
+
+            // a value moved whole takes what it names of itself along
+            if (_clear && expr->hands_over) {
+                read_value.names.erase(
+                    std::remove_if(read_value.names.begin(), read_value.names.end(), [&](const AccessPath &path) { return path.root == &decl; }),
+                    read_value.names.end()
+                );
+            }
+
             return read_value;
         }
 
@@ -825,6 +934,12 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval(AST::ExprNode *expr, State &state
             auto *base_expr = static_cast<ExprNode *>(base.node());
             const Value whole = eval(base_expr, state, after);
 
+            // which of its fields holds which name is not kept
+            if (_clear && holds_several_names(base_expr->result_type())) {
+                check_handed_over(expr, state, after);
+                return {};
+            }
+
             // a field of what an address points at holds what is stored there
             Value field = answer(base_expr->result_type().is_pointer() ? contents(whole.addr, state) : whole.names);
             check_handed_over(expr, state, after);
@@ -837,6 +952,12 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval(AST::ExprNode *expr, State &state
             // the element operator answers where the element is; read as a value, it is what is held there
             if (index.element_call != nullptr) {
                 const Value element = eval_call(*index.element_call, state, after);
+
+                // which of its elements holds which name is not kept
+                if (_clear && !type.is_pointer()) {
+                    return {};
+                }
+
                 return type.is_pointer() ? element : answer(contents(element.addr, state));
             }
 
@@ -925,12 +1046,19 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval(AST::ExprNode *expr, State &state
 
         case NodeType::n_expr_temp_bind: {
             auto &bind = static_cast<TemporaryBindExprNode &>(*expr);
+            const bool is_discarded = std::exchange(_discarded, nullptr) == expr;
 
             for (size_t i = 0; i < bind.temporaries.size(); i++) {
                 VarDeclNode *temporary = bind.temporaries[i];
 
                 if (temporary == nullptr) {
                     continue;
+                }
+
+                ExprNode *written = AST::strip_implicit_casts(temporary->init_expr);
+
+                if (written != nullptr && written->get_node_type() == NodeType::n_literal_string) {
+                    _literals.insert(temporary);
                 }
 
                 Live while_temporary = after;
@@ -966,7 +1094,7 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval(AST::ExprNode *expr, State &state
             const Value made = eval(bind.body, state, after);
 
             // the temporaries end once the value is made, which waits for whatever reads it
-            _pending.push_back(Pending { made.names, "the value it makes" });
+            _pending.push_back(Pending { _clear && is_discarded ? Names {} : made.names, "the value it makes", bind.body });
 
             for (const NodeReference &drop : bind.teardown) {
                 if (drop.has() && drop.is_expression_node()) {
@@ -1039,7 +1167,7 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval(AST::ExprNode *expr, State &state
     }
 
     // no operand is a statement
-    conflict("a statement where a value is read", expr);
+    unread("a statement where a value is read", expr);
 }
 
 AST::LiveBorrows::Value AST::LiveBorrows::eval_call(AST::FunctionCallExprNode &call, State &state, const Live &after)
@@ -1092,7 +1220,7 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval_call(AST::FunctionCallExprNode &c
             }
 
             const bool gives_back = lent.reallocates || lent_gives_back(*decl->args[i], lent);
-            const bool counts = !_lifetimes || lent.ends || gives_back;
+            const bool counts = !_clear && (!_lifetimes || lent.ends || gives_back);
 
             Names held = contents(args[i].addr, state);
 
@@ -1146,8 +1274,39 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval_call(AST::FunctionCallExprNode &c
             check_write(ended, state, after, below, &call, true);
         }
 
+        // the container's own operation keeps what it is handed; what another body left there is not known
+        for (size_t i = 0; _clear && i < args.size() && i < decl->args.size(); i++) {
+            if (written[i].empty() || _ask.writes(*decl, i).ends) {
+                continue;
+            }
+
+            Names arriving;
+
+            for (size_t j = 0; j < args.size() && _ask.stores_values(*decl); j++) {
+                const bool lent = j < decl->args.size() && decl->args[j] != nullptr && decl->args[j]->type().is_pointer();
+
+                if (j != i) {
+                    add_all(arriving, lent ? contents(args[j].addr, state) : args[j].names);
+                }
+            }
+
+            for (const AccessPath &path : args[i].addr) {
+                if (path.root == nullptr) {
+                    continue;
+                }
+
+                if (arriving.empty()) {
+                    state.holds[path.root].clear();
+                }
+                else {
+                    add_all(state.holds[path.root], arriving);
+                    _stored[path.root] = &call;
+                }
+            }
+        }
+
         // a container or struct written through now names what it was handed beside it
-        for (size_t i = 0; i < args.size() && i < decl->args.size(); i++) {
+        for (size_t i = 0; !_clear && i < args.size() && i < decl->args.size(); i++) {
             if (written[i].empty() || decl->args[i] == nullptr || !_ask.borrows(decl->args[i]->type().pointee())) {
                 continue;
             }
@@ -1178,6 +1337,10 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval_call(AST::FunctionCallExprNode &c
 
     if (!_ask.borrows(returned)) {
         return {};
+    }
+
+    if (_clear) {
+        return clear_answer(decl, args, returned, state);
     }
 
     // an address of the receiver, or of one of its fields, where the body says only that. a `ptr<T>` it
@@ -1294,12 +1457,21 @@ AST::LiveBorrows::Value AST::LiveBorrows::eval_call(AST::FunctionCallExprNode &c
 void AST::LiveBorrows::check_handed_over(AST::ExprNode *expr, State &state, const Live &after)
 {
     if (expr != nullptr && expr->hands_over) {
+        if (_clear) {
+            forget(place_paths(expr, state), state);
+            return;
+        }
+
         check_write(place_paths(expr, state), state, after, _pending.size(), expr, true);
     }
 }
 
 bool AST::LiveBorrows::outlives_call(const AST::AccessPath &path) const
 {
+    if (_clear) {
+        return !ends_with_its_local(path);
+    }
+
     return path.root == nullptr || LiveLocals::contains(_parameters, path.root);
 }
 
@@ -1308,7 +1480,24 @@ void AST::LiveBorrows::check_leaving(const Value *returned, State &state, const 
     if (returned != nullptr) {
         for (const AccessPath &path : returned->names) {
             if (!outlives_call(path)) {
-                conflict(fmt::format("a value naming {}, which ends when it returns, handed back", written_name(path)), at);
+                if (_clear) {
+                    conflict(
+                        fmt::format(
+                            "the value returned borrows from {}, which ends with the function",
+                            ended_name(*path.root)
+                        ),
+                        at,
+                        is_temporary(*path.root)
+                    );
+                }
+
+                conflict(
+                    fmt::format(
+                        "a value naming {}, which ends when it returns, handed back",
+                        written_name(path)
+                    ),
+                    at
+                );
             }
         }
     }
@@ -1322,6 +1511,16 @@ void AST::LiveBorrows::check_leaving(const Value *returned, State &state, const 
 
         for (const AccessPath &path : contents(addressed->second, state)) {
             if (!outlives_call(path)) {
+                if (_clear) {
+                    const std::string left = fmt::format(
+                        "'{}' is left borrowing from {}, which ends with the function",
+                        param->name_full(), ended_name(*path.root)
+                    );
+
+                    const auto stored = _stored.find(param);
+                    conflict(left, stored != _stored.end() ? stored->second : at, is_temporary(*path.root));
+                }
+
                 const std::string what = fmt::format(
                     "'{}' handed back holding a name of {}, which ends when it returns",
                     param->name_full(), written_name(path)
@@ -1420,7 +1619,7 @@ void AST::LiveBorrows::named_leaves(const AST::AccessPath &path, const AST::Valu
 {
     Entered entered;
 
-    if (into.size() > k_most_leaves || !owns_a_buffer(type, entered)) {
+    if (into.size() > k_most_leaves || (_clear && type.is_class()) || !owns_a_buffer(type, entered)) {
         return;
     }
 
@@ -1553,14 +1752,16 @@ void AST::LiveBorrows::paths_of_type(const AST::AccessPath &at, const AST::Value
 
 std::optional<AST::LiveBorrows::Names> AST::LiveBorrows::summary_of(const AST::FunctionDeclNode &callee)
 {
-    if (const auto known = _summaries->find(&callee); known != _summaries->end()) {
+    const std::shared_ptr<Summaries> summaries = _clear ? _clear_summaries : _summaries;
+
+    if (const auto known = summaries->find(&callee); known != summaries->end()) {
         return known->second;
     }
 
     // a call back into it while it is read answers what it is handed
-    (*_summaries)[&callee] = std::nullopt;
+    (*summaries)[&callee] = std::nullopt;
 
-    LiveBorrows inner(_ask, _summaries);
+    LiveBorrows inner(_ask, summaries, _clear);
     Names returned;
     inner._returned = &returned;
 
@@ -1580,8 +1781,265 @@ std::optional<AST::LiveBorrows::Names> AST::LiveBorrows::summary_of(const AST::F
         }
     }
 
-    (*_summaries)[&callee] = summary;
+    (*summaries)[&callee] = summary;
     return summary;
+}
+
+// ------------------------------------------------------------------------------------------
+// only what is certain
+
+bool AST::LiveBorrows::holds_several_names(const AST::ValueType &type) const
+{
+    const ValueType held = AST::value_type_of(type);
+    const ComplexType *complex = held.has_complex_type() ? held.get_complex_type() : nullptr;
+    size_t borrowing = 0;
+
+    for (size_t i = 0; complex != nullptr && i < complex->property_count(); i++) {
+        borrowing += _ask.borrows(complex->get_property_type(i)) ? 1 : 0;
+    }
+
+    return borrowing > 1;
+}
+
+std::optional<AST::BorrowConflict> AST::LiveBorrows::dangling_view_in(const AST::FunctionDeclNode &decl)
+{
+    _lifetimes = _clear = true;
+    std::optional<BorrowConflict> found = conflict_in(decl);
+    _lifetimes = _clear = false;
+    return found;
+}
+
+std::optional<AST::BorrowConflict> AST::LiveBorrows::dangling_view_in(const AST::NodeReferenceList &statements)
+{
+    _lifetimes = _clear = true;
+    std::optional<BorrowConflict> found = walk(statements, {}, nullptr, nullptr, {});
+    _lifetimes = _clear = false;
+    return found;
+}
+
+bool AST::LiveBorrows::leaves_its_root(AST::ExprNode *place) const
+{
+    while (place != nullptr) {
+        place = AST::strip_implicit_casts(place);
+
+        switch (place->get_node_type()) {
+            case NodeType::n_varref:
+                return false;
+
+            case NodeType::n_expr_peel:
+                place = static_cast<PointerValueNode &>(*place).operand;
+                break;
+
+            case NodeType::n_expr_addrof:
+                place = static_cast<AddrOfExprNode &>(*place).operand;
+                break;
+
+            // a pointer local is followed to what it addresses; an address held anywhere else is not
+            case NodeType::n_expr_deref: {
+                place = AST::strip_implicit_casts(static_cast<DerefExprNode &>(*place).operand);
+                return place == nullptr || place->get_node_type() != NodeType::n_varref;
+            }
+
+            case NodeType::n_member_access: {
+                place = static_cast<MemberAccessNode &>(*place).base_expr();
+
+                if (place == nullptr || !AST::value_type_of(place->result_type()).is_struct()) {
+                    return true;
+                }
+
+                break;
+            }
+
+            case NodeType::n_expr_index: {
+                auto &index = static_cast<IndexExprNode &>(*place);
+
+                // only a container's own bracket answers its own storage
+                if (index.element_call != nullptr
+                    && (index.element_call->decl == nullptr
+                        || index.element_call->arguments.empty()
+                        || !AST::hands_out_element(*index.element_call->decl))) {
+                    return true;
+                }
+
+                place = index.element_call != nullptr ? index.element_call->arguments[0] : index.base;
+
+                if (place == nullptr) {
+                    return true;
+                }
+
+                const ValueType base = AST::value_type_of(place->result_type());
+
+                if (!base.is_inline_array() && _ask.container(base) != ContainerKind::t_owns) {
+                    return true;
+                }
+
+                break;
+            }
+
+            default:
+                return true;
+        }
+    }
+
+    return true;
+}
+
+bool AST::LiveBorrows::ends_with_its_local(const AST::AccessPath &path) const
+{
+    return path.root != nullptr && !is_pointer_decl(*path.root) && _literals.find(path.root) == _literals.end();
+}
+
+void AST::LiveBorrows::forget(const Names &gone, State &state)
+{
+    const auto is_gone = [&](const AccessPath &path) {
+        return std::any_of(gone.begin(), gone.end(), [&](const AccessPath &moved) { return moved.root != nullptr && overlaps(moved, path); });
+    };
+
+    for (auto *known : { &state.points, &state.holds }) {
+        for (auto &[decl, names] : *known) {
+            names.erase(std::remove_if(names.begin(), names.end(), is_gone), names.end());
+        }
+    }
+}
+
+void AST::LiveBorrows::check_clear_end(const Names &written, State &state, const Live &live, size_t pending, const AST::Node *at)
+{
+    const auto ended_in = [&](const Names &names) -> const VarDeclNode * {
+        for (const AccessPath &gone : written) {
+            for (const AccessPath &named : names) {
+                if (ends_with_its_local(gone) && gone.root == named.root && AST::path_overlap(gone, named) == Overlap::t_overlap) {
+                    return gone.root;
+                }
+            }
+        }
+
+        return nullptr;
+    };
+
+    for (size_t i = 0; i < pending && i < _pending.size(); i++) {
+        if (const VarDeclNode *ended = ended_in(_pending[i].names)) {
+            conflict(
+                fmt::format(
+                    "this value borrows from {}, which ends before it is used",
+                    ended_name(*ended)
+                ),
+                _pending[i].at != nullptr ? _pending[i].at : at,
+                is_temporary(*ended)
+            );
+        }
+    }
+
+    for (const VarDeclNode *holder : live) {
+        // a container or a struct may be emptied before what it holds is read
+        const bool is_borrow = is_pointer_decl(*holder);
+
+        if (!is_borrow && (!holder->has_type() || _ask.container(holder->type()) != ContainerKind::t_views)) {
+            continue;
+        }
+
+        const auto &known = is_borrow ? state.points : state.holds;
+        const auto names = known.find(holder);
+
+        if (const VarDeclNode *ended = names != known.end() ? ended_in(names->second) : nullptr) {
+            const std::string what = is_temporary(*holder)
+                ? fmt::format(
+                    "a value read later borrows from {}, which has ended by then",
+                    ended_name(*ended)
+                )
+                : fmt::format(
+                    "'{}' borrows from {}, and is read after that ended",
+                    holder->name_full(),
+                    ended_name(*ended)
+                );
+
+            conflict(what, at, is_temporary(*ended));
+        }
+    }
+}
+
+AST::LiveBorrows::Value AST::LiveBorrows::clear_answer(
+    const AST::FunctionDeclNode *decl,
+    const std::vector<Value> &args,
+    const AST::ValueType &returned,
+    State &state
+)
+{
+    if (decl == nullptr || args.empty() || decl->args.empty() || decl->args[0] == nullptr) {
+        return {};
+    }
+
+    const bool is_lent = is_pointer_decl(*decl->args[0]);
+    const ValueType first = is_lent ? decl->args[0]->type().pointee() : decl->args[0]->type();
+
+    if (returned.is_pointer()) {
+        Names addressed;
+
+        if (returned.is_nullable() || !is_lent || first.is_class()) {
+            return {};
+        }
+
+        if (AST::hands_out_element(*decl) && _ask.container(first) == ContainerKind::t_owns) {
+            addressed = args[0].addr;
+        }
+        else if (decl->has_receiver()) {
+            const BorrowResult result = AST::borrow_result_of(const_cast<FunctionDeclNode *>(decl));
+
+            if (result.kind == BorrowResultKind::t_none || !stays_inside(first, result.path)) {
+                return {};
+            }
+
+            for (AccessPath base : args[0].addr) {
+                for (const std::string &field : result.path) {
+                    base.projections.push_back(Projection::of_field(field));
+                }
+
+                add(addressed, std::move(base));
+            }
+        }
+
+        Names named = addressed;
+        add_all(named, contents(addressed, state));
+        return Value { std::move(addressed), std::move(named) };
+    }
+
+    Names named;
+
+    // what the body itself was seen to hand back
+    if (_ask.summarizes && _ask.summarizes(*decl)) {
+        for (const AccessPath &path : summary_of(*decl).value_or(Names {})) {
+            const auto param = std::find(decl->args.begin(), decl->args.end(), path.root);
+            const size_t index = static_cast<size_t>(param - decl->args.begin());
+
+            // through a handle it is the object's, whose end is not this local's
+            if (index >= args.size() || param == decl->args.end() || (*param)->type().pointee().is_class()) {
+                continue;
+            }
+
+            for (AccessPath base : args[index].addr) {
+                base.projections.insert(base.projections.end(), path.projections.begin(), path.projections.end());
+                add(named, std::move(base));
+            }
+        }
+
+        return Value { {}, std::move(named) };
+    }
+
+    // a container's own window, over the block it owns or over what the window it was asked of names
+    if (!is_lent || !decl->has_receiver() || _ask.container(returned) != ContainerKind::t_views) {
+        return {};
+    }
+
+    if (_ask.container(first) == ContainerKind::t_views) {
+        return Value { {}, contents(args[0].addr, state) };
+    }
+
+    if (_ask.container(first) == ContainerKind::t_owns) {
+        for (const AccessPath &base : args[0].addr) {
+            named_leaves(base, first, named);
+        }
+    }
+
+    return Value { {}, std::move(named) };
 }
 
 bool AST::LiveBorrows::tells_arguments_apart(const AST::FunctionDeclNode &decl)

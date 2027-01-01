@@ -2061,6 +2061,24 @@ void TypeChecker::check_plain_arguments(FunctionCallExprNode &node)
     }
 }
 
+namespace
+{
+    // no address and no length: the empty container, with nothing in it to take on trust
+    bool builds_nothing(const FunctionCallExprNode &node)
+    {
+        return !node.arguments.empty() && std::ranges::all_of(node.arguments, [](ExprNode *argument) {
+            const ExprNode *written = strip_implicit_casts(argument);
+
+            if (written != nullptr && written->get_node_type() == NodeType::n_null) {
+                return true;
+            }
+
+            const ConstFoldResult value = const_fold(argument);
+            return value.is_folded() && value.type.is_integer_type() && value.bits == 0;
+        });
+    }
+}
+
 // the field-wise constructor of a modelled container takes a length and an address on trust, which is a
 // write of both: what `check_container_field_write` refuses one field at a time
 void TypeChecker::check_container_construction(FunctionCallExprNode &node)
@@ -2079,7 +2097,7 @@ void TypeChecker::check_container_construction(FunctionCallExprNode &node)
 
     const ContainerModels &models = _models;
 
-    if (models.model_of(built.get_complex_type()) != ContainerModel::t_none) {
+    if (models.model_of(built.get_complex_type()) != ContainerModel::t_none && !builds_nothing(node)) {
         _collector.collect_issue<Issue::ContainerBuiltFromFields>(code_ref_for(node.token_function_name), built.get_type_desciption());
     }
 }

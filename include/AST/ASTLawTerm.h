@@ -188,6 +188,10 @@ namespace AST
         std::optional<Proof::term_id_t> term_of(ExprNode *expr, Bindings &env);
         std::vector<DefinednessCondition> take_conditions() { return std::move(_loose); }
 
+        // the temporaries a step of a proof body was made over, in the order they run, for its body to read from
+        // `env`. false where one cannot be read, and `refusal()` says why
+        bool bind_step_temporaries(TemporaryBindExprNode &bind, Bindings &env);
+
         const LawRefusal &refusal() const { return _refusal.value(); }
 
         // each partial function of a fixed array's model, and what keeps a call of it defined, over its
@@ -572,6 +576,12 @@ namespace AST
 
         // a condition the program leaves out, or some build of it does: read, and refused where it writes
         [[nodiscard]] Proof::term_id_t left_out(FunctionCallExprNode &step, Bindings &env);
+
+        // `read` outside of any function, its conditions in `take_conditions()`. false where it was refused
+        bool read_loose(ExprNode &expr, const std::function<void()> &read);
+
+        // what `bind` binds and fills, in the order it runs
+        void seat_temporaries(TemporaryBindExprNode &bind, Bindings &env);
 
         // the temporaries of `bind` bound while `body` is read, and those names alone gone after it
         [[nodiscard]] Proof::term_id_t with_temporaries(

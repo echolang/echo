@@ -50,10 +50,20 @@ TEST_CASE("argument_fit ranks conversions best to worst", "[fnmatch]")
 {
     REQUIRE( AST::argument_fit(t_int32, nullptr, t_int32) == ArgumentFit::t_exact );
 
-    // a borrow widens to a nullable pointer over the same pointee
+    // a borrow converts to a nullable pointer over the same pointee, below every reading of its value
     const ValueType borrow = ValueType::make_pointer(t_int32, false);
     const ValueType nullable = ValueType::make_pointer(t_int32, true);
-    REQUIRE( AST::argument_fit(borrow, nullptr, nullable) == ArgumentFit::t_widening );
+    const ValueType const_borrow = ValueType::make_pointer(ValueType::make_const(t_int32), false);
+    const ValueType const_nullable = ValueType::make_pointer(ValueType::make_const(t_int32), true);
+    REQUIRE( AST::argument_fit(borrow, nullptr, nullable) == ArgumentFit::t_borrow_to_pointer );
+    REQUIRE( AST::argument_fit(borrow, nullptr, const_nullable) == ArgumentFit::t_borrow_to_pointer );
+    REQUIRE( ArgumentFit::t_read_through < ArgumentFit::t_borrow_to_pointer );
+    REQUIRE( ArgumentFit::t_declared_conversion < ArgumentFit::t_borrow_to_pointer );
+    REQUIRE( ArgumentFit::t_borrow_to_pointer < ArgumentFit::t_undetermined );
+
+    // adding const alone keeps the promise, so both of these stay a widening
+    REQUIRE( AST::argument_fit(borrow, nullptr, const_borrow) == ArgumentFit::t_widening );
+    REQUIRE( AST::argument_fit(nullable, nullptr, const_nullable) == ArgumentFit::t_widening );
 
     // a wider type of the same family keeps the value and stays a promotion
     REQUIRE( AST::argument_fit(t_int32, nullptr, t_int64) == ArgumentFit::t_promotion );

@@ -1,0 +1,29 @@
+// a local the compiler made for an argument hides nothing: the premise is about what it holds, and so is what keeps
+// it defined
+function seen(string::view $v) : usize { return $v->size; }
+function end(const string& $s) : usize { return $s->size(); }
+function share(usize $n, const string& $s) : usize { return 10 / $n; }
+
+law seen::each(string::view $v, usize $i) => seen($v) == $v->size;
+law seen::below(string::view $v, usize $i) where $i < 10 => seen($v) == $v->size;
+
+law seen::no_premise(string $s) => seen($s->view()) == $s->size()
+{
+    seen::below($s->view(), end($s));
+}
+
+law end::divided(string $s, usize $n) => end($s) == $s->size()
+{
+    seen::each($s->view(), share($n, $s));
+}
+
+law seen::one(string $s, string $t) => seen($s->view()) == $s->size()
+{
+    seen::other($s->view(), end($t));
+}
+
+law seen::other(string::view $v, usize $n) => seen($v) == $v->size
+{
+    string $s = 'ab';
+    seen::one($s, $s);
+}

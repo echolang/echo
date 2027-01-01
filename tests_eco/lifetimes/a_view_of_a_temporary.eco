@@ -1,0 +1,8 @@
+// the value a call made ends with its statement, a file's own statements included
+function mk() : string
+{
+    return 'abc';
+}
+
+string::view $v = mk()->view();
+echo $v->size;

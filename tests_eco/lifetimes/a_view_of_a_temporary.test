@@ -1,0 +1,14 @@
+expect: fail
+--- OUT --->
+[error] DanglingView  a_view_of_a_temporary.eco:7:25
+
+  Dangling borrow: this value borrows from a temporary value, which ends before it is used.
+
+  6 | 
+  7 | string::view $v = mk()->view();
+    :                         ^^^^
+  8 | echo $v->size;
+
+  help: keep the value in a variable that lives as long as the borrow, or copy what the borrow names
+
+1 error, nothing was compiled.

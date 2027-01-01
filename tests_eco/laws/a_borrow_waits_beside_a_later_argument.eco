@@ -1,5 +1,6 @@
 // an argument already evaluated waits for its call: a later argument that writes the storage it names is
-// refused, as the callee reads it after the write while a law would read it as it was
+// refused, as the callee reads it after the write while a law would read it as it was. a view is worked out after
+// that write, so the last two are read as they run, and are false
 function bump(int32& $x) : int32
 {
     $x = 5;

@@ -1,0 +1,107 @@
+// none of these outlives what it names: a view of a literal, of what a caller lent, of a local used
+// before it ends, of text that moved on to another owner, or one a lookup answers from somewhere else
+struct Bag
+{
+    public string $text;
+    public array<string> $items;
+
+    const function shown() : string::view
+    {
+        return $this->text->view();
+    }
+
+    function add(string $item) : Bag&
+    {
+        $this->items->push($item);
+        return $this;
+    }
+}
+
+class Node
+{
+    public string $name = 'node';
+
+    const function shown() : string::view
+    {
+        return $this->name->view();
+    }
+}
+
+struct Pair
+{
+    public string $own;
+    public string::view $beside;
+}
+
+function make() : Bag
+{
+    array<string> $none;
+    return Bag('made', $none);
+}
+
+function lookup(string $key) : string::view
+{
+    return std::env::var($key, 'none');
+}
+
+function first(const Bag& $b) : string::view
+{
+    return $b->shown();
+}
+
+function named(Node $n) : string::view
+{
+    return $n->shown();
+}
+
+function chosen(const array<string>& $a, usize $i) : string::view
+{
+    return $a[$i]->view();
+}
+
+function pair() : Pair
+{
+    Pair $p = Pair('own', 'x');
+    return $p;
+}
+
+string::view $v = 'hi';
+echo "{$v}\n";
+
+// a chain over a temporary, whose answer nobody keeps
+make()->add('x')->add('y');
+$shown = make()->shown()->size;
+echo "{$shown}\n";
+$found = lookup('ECHO_NO_SUCH_NAME');
+echo "{$found}\n";
+
+// what a round leaves behind is replaced or emptied before it is read
+array<string::view> $parts;
+
+for (int32 $i = 0; $i < 2; $i++) {
+    string $line = 'a,b';
+    $parts->clear();
+    $parts->push($line->view());
+    $v = $line->view();
+    echo "{$parts[0]} {$v}\n";
+    $v = 'done';
+}
+
+echo "{$v}\n";
+
+$bag = make();
+$node = Node();
+array<string> $list = ['q', 'r'];
+$a = first($bag);
+$b = named($node);
+$c = chosen($list, 1);
+$d = pair()->own;
+echo "{$a} {$b} {$c} {$d}\n";
+
+string $moved = 'text long enough to be in a block of its own';
+$window = $moved->view();
+
+{
+    string $kept = mv $moved;
+    echo $window->byte(0) == $kept->byte(0);
+}

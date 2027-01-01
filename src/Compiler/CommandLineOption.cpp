@@ -421,7 +421,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "Drop 'assert' and the runtime checks the compiler emits for you:\n"
             "  echoc run --release bench.eco\n"
             "'build' does this already, so the interesting use is the one above: measuring something "
-            "through the JIT without the checks in the way.",
+            "without the checks in the way.",
             {}, nullptr
         },
         {
@@ -482,8 +482,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "Despite the name this is not --debug with a shorter spelling. That pair decides which "
             "checks your program carries, this decides what the object tells a debugger, and a build "
             "with no assertions that you can still step through is exactly the build you tend to want a "
-            "debugger for. 'run' takes the flag and then tells you it cannot honour it: the JIT writes "
-            "no object for a debugger to open.",
+            "debugger for. Use it with 'build', which puts the program where you can open it.",
             {}, nullptr
         },
         {
@@ -633,7 +632,7 @@ const std::vector<Compiler::CommandLineOption> &Compiler::command_line_options()
             "is a real cross on every host (`wasm32-unknown-wasip1`, needs a WASI SDK or "
             "`WASI_SDK_PATH`). 'wasi' is refused on 'run' and 'test': those would pick wasi "
             "constants and then execute them on the host. 'echoc run --target-os ios' still "
-            "only picks '#[if:]' arms and JITs for this machine. 'echoc build --target-os linux' "
+            "only picks '#[if:]' arms and builds for this machine. 'echoc build --target-os linux' "
             "off Linux, or for another arch, is a real cross too and needs '--sysroot'.\n"
             "'clean' takes it too, because a manifest may hide its '#[depends:]' behind a condition: "
             "without the same flag, the graph 'clean' walks is not the graph your build produced.\n"
@@ -1376,10 +1375,9 @@ const std::vector<Compiler::SubcommandInfo> &Compiler::subcommand_table()
     static const std::vector<SubcommandInfo> table = {
         {
             Subcommand::t_run, "run", accepts::run,
-            "compile and run through the JIT",
-            "Compile your program and run it right here in this process, through the JIT. No object "
-            "files, no linker, nothing written beside your sources, which makes this the quickest way to "
-            "try something out:\n"
+            "compile a program and run it",
+            "Compile your program, link it and run it, without leaving a binary for you to clean up. Modules "
+            "that did not change are reused, which makes this the quickest way to try something out:\n"
             "  echoc run app.eco\n"
             "Everything after a bare '--' belongs to your program rather than to echoc:\n"
             "  echoc run app.eco -- --verbose input.txt\n"
@@ -1448,9 +1446,9 @@ const std::vector<Compiler::SubcommandInfo> &Compiler::subcommand_table()
             "  echoc test\n"
             "  echoc test --filter group:parsing\n"
             "  echoc test math.eco\n"
-            "Like 'run' it goes through the JIT, so it needs no linker and writes nothing beside your "
-            "sources. Assertions are on unless you say --release - and a test run without them asserts "
-            "nothing at all, which is worth knowing before you ask for one.\n"
+            "Like 'run' it links a program and leaves you no binary. Assertions are on unless you say "
+            "--release - and a test run without them asserts nothing at all, which is worth knowing before "
+            "you ask for one.\n"
             "A 'test' block is compiled only by this command. Every other invocation drops one before it "
             "is ever parsed, so tests cost a normal build nothing and cannot end up in a binary.\n"
             "Only the modules you pointed at are searched. A library you depend on keeps its own tests, "
@@ -1470,7 +1468,7 @@ const std::vector<Compiler::SubcommandInfo> &Compiler::subcommand_table()
         },
         {
             Subcommand::t_prove, "prove", accepts::prove,
-            "check this project's laws",
+            "check this project's laws (experimental)",
             "Prove the 'law' declarations of the modules this invocation points at:\n"
             "  echoc prove\n"
             "  echoc prove math.eco\n"
@@ -1478,6 +1476,8 @@ const std::vector<Compiler::SubcommandInfo> &Compiler::subcommand_table()
             "reads the functions a law mentions and shows the claim from what they do, without running "
             "anything. A law that is false is reported with the values that break it.\n"
             "It writes no program. 'echoc test --prove' checks the same laws, then runs the tests.\n"
+            "Laws are experimental: what is proven holds, but the syntax may still change, and a large "
+            "project can take minutes.\n"
             "Only the modules you pointed at are checked, as with 'test'.",
             true,
             nullptr,

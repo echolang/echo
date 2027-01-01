@@ -2178,6 +2178,19 @@ std::optional<AST::LawTranslator::Bounded> AST::LawTranslator::bounded(
 
 std::optional<Proof::term_id_t> AST::LawTranslator::term_of(AST::ExprNode *expr, AST::LawTranslator::Bindings &env)
 {
+    std::optional<term_id_t> term;
+    const bool is_read = read_loose(*expr, [&]() { term = value(expr, env); });
+
+    return is_read ? term : std::nullopt;
+}
+
+bool AST::LawTranslator::bind_step_temporaries(AST::TemporaryBindExprNode &bind, AST::LawTranslator::Bindings &env)
+{
+    return read_loose(bind, [&]() { seat_temporaries(bind, env); });
+}
+
+bool AST::LawTranslator::read_loose(AST::ExprNode &expr, const std::function<void()> &read)
+{
     _refusal.reset();
     _reading = {};
     _frames.clear();
@@ -2187,13 +2200,13 @@ std::optional<Proof::term_id_t> AST::LawTranslator::term_of(AST::ExprNode *expr,
     _sink = &_loose;
 
     try {
-        if (const std::optional<BorrowConflict> conflict = _borrows.live_borrows(BorrowReader::t_law).conflict_in(*expr)) {
+        if (const std::optional<BorrowConflict> conflict = _borrows.live_borrows(BorrowReader::t_law).conflict_in(expr)) {
             refuse(conflict->what, conflict->at);
         }
 
-        const term_id_t read = value(expr, env);
+        read();
         _sink = nullptr;
-        return read;
+        return true;
     }
     catch (Refused &refused) {
         _refusal.emplace(refused.refusal);
@@ -2201,6 +2214,6 @@ std::optional<Proof::term_id_t> AST::LawTranslator::term_of(AST::ExprNode *expr,
         _established.clear();
         _path.clear();
         _sink = nullptr;
-        return std::nullopt;
+        return false;
     }
 }

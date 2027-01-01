@@ -1,0 +1,39 @@
+// the local ends with the function, so nothing may name it afterwards: its text, a window over its
+// elements, a view its own method answers, or a list holding one
+struct Name
+{
+    public string $text;
+
+    const function shown() : string::view
+    {
+        return $this->text->view();
+    }
+}
+
+function text() : string::view
+{
+    string $t = 'abc';
+    return $t->view();
+}
+
+function part() : slice<int32>
+{
+    array<int32> $a = [1, 2, 3];
+    return $a->sub(1, 2);
+}
+
+function shown() : string::view
+{
+    $n = Name('abc');
+    return $n->shown();
+}
+
+function parts() : array<string::view>
+{
+    string $t = 'abc';
+    array<string::view> $out;
+    $out->push($t->view());
+    return $out;
+}
+
+echo text()->size + part()->count() + shown()->size + parts()->count();

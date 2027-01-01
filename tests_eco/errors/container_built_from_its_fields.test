@@ -23,4 +23,15 @@ expect: fail
 
   help: make it with the container's own operations, or build it inside an 'unsafe' block
 
-2 errors, nothing was compiled.
+[error] ContainerBuiltFromFields  container_built_from_its_fields.eco:19:29
+
+  a 'string::view' is built here from its fields, whose length and storage its own code keeps consistent: built from outside the standard library, it is 'unsafe'.
+
+  18 | // a length with no address is still taken on trust
+  19 | string::view $far = string::view(null, 5);
+     :                             ^^^^
+  20 | echo $far->size;
+
+  help: make it with the container's own operations, or build it inside an 'unsafe' block
+
+3 errors, nothing was compiled.

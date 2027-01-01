@@ -13,7 +13,9 @@
 #include "AST/VarDeclNode.h"
 #include "AST/AttributeNode.h"
 
+#include <atomic>
 #include <cassert>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -490,8 +492,34 @@ namespace AST
         // never read on its own: AST::hands_out_element is the question
         bool is_marked_element = false;
 
-        // what AST::hands_out_element read off the settled body, kept because codegen asks per access
-        mutable std::optional<bool> element_answer;
+        // what AST::hands_out_element read off the settled body, or none yet. read from several threads at a time
+        // (`Compiler::check_dangling_views`), which can only ever write the same answer. no copy takes it along
+        struct ElementAnswer
+        {
+            ElementAnswer() {};
+            ElementAnswer(const ElementAnswer &) {};
+            ElementAnswer &operator=(const ElementAnswer &) {
+                _kept.store(k_none, std::memory_order_relaxed);
+                return *this;
+            }
+
+            std::optional<bool> get() const {
+                const uint8_t kept = _kept.load(std::memory_order_relaxed);
+                return kept == k_none ? std::nullopt : std::optional<bool>(kept == k_yes);
+            }
+
+            void keep(bool answer) { _kept.store(answer ? k_yes : k_no, std::memory_order_relaxed); }
+
+        private:
+            static constexpr uint8_t k_none = 0;
+            static constexpr uint8_t k_no = 1;
+            static constexpr uint8_t k_yes = 2;
+
+            std::atomic<uint8_t> _kept = k_none;
+        };
+
+        // kept because codegen asks per access
+        mutable ElementAnswer element_answer;
 
         // `law function`: written for laws, never emitted. only a law, a proof, another one or a `law::` step calls it
         bool is_specification = false;

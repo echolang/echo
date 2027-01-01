@@ -4,6 +4,7 @@
 #include "AST/ASTBorrowFlow.h"
 #include "AST/ASTConstness.h"
 #include "AST/ASTControlFlow.h"
+#include "AST/ASTMemberLookup.h"
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTQuietOperand.h"
@@ -20,9 +21,36 @@
 #include "AST/VarRefNode.h"
 #include "Compiler/CompilerException.h"
 
+#include <algorithm>
+
 namespace
 {
     using namespace AST;
+
+    // a method of the library's that hands out a window and only looks its receiver up: it is const, or stands beside
+    // one that is. a `T` it answers is somebody's value and no window
+    bool is_window_of_receiver(const FunctionDeclNode &decl)
+    {
+        const FunctionDeclNode &written = *decl.template_or_self();
+
+        if (!RunningCode::is_supplied(decl) || !decl.has_receiver() || written.return_type == nullptr
+            || written.get_return_type().is_pointer() || written.get_return_type().is_type_param()) {
+            return false;
+        }
+
+        if (receiver_is_const(decl)) {
+            return true;
+        }
+
+        const ValueType receiver = target_type_of(decl.args[0]->type());
+        const std::vector<FunctionDeclNode *> beside = receiver.has_complex_type()
+            ? find_member_functions(receiver.get_complex_type(), decl.func_name())
+            : std::vector<FunctionDeclNode *> {};
+
+        return std::any_of(beside.begin(), beside.end(), [&](const FunctionDeclNode *other) {
+            return other->args.size() == decl.args.size() && receiver_is_const(*other);
+        });
+    }
 
     // what a call says: a part of what it is lent, a view of it, a borrow, or a value
     OperandNode call_node(FunctionCallExprNode &call)
@@ -34,7 +62,8 @@ namespace
                 return {OperandShape::t_element, first};
             }
 
-            if (call.is_conversion && !named_types(call.result_type()).empty()) {
+            // a window written out, `$l->sub()`, names what it was asked of as a converted one does
+            if ((call.is_conversion || is_window_of_receiver(*call.decl)) && !named_types(call.result_type()).empty()) {
                 return {OperandShape::t_view, first};
             }
         }

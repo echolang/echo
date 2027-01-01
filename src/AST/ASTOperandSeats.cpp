@@ -1385,7 +1385,7 @@ void OperandSeats::order_by_running(std::vector<SeatedOperand> &operands)
         const Keeping &keeping = operand.keeping;
 
         operand.turn.is_place = operand.edge.get() != nullptr && !operand.turn.stays && !operand.is_callee
-            && !keeping.copied && !keeping.slotted && keeping.held.empty() && is_place_to_look_up(operand);
+            && !keeping.copied && !keeping.slotted && is_place_to_look_up(operand);
         has_place = has_place || operand.turn.is_place || operand.is_written;
 
         // a view of a variable's own text is as good where it was written, unless the text is another by then

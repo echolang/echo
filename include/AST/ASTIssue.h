@@ -693,6 +693,9 @@ namespace AST
         // under `ECO_VIEW_LIFETIMES`, by Compiler::check_view_lifetimes
         MAKE_ISSUE_DEF1(ViewOutlivesStorage, IssueSeverity::Warning, const std::string, what);
 
+        // the same where it is certain: a borrow of a local or a temporary, used after that ended
+        MAKE_ISSUE_DEF2(DanglingView, IssueSeverity::Error, const std::string, what, bool, is_temporary, std::vector<IssueNote> notes() const override;);
+
         // -- M9 manifest -------------------------------------------------------------------------
 
         MAKE_ISSUE_DEF1(UnknownManifestAttribute, IssueSeverity::Error, const std::string, _message);

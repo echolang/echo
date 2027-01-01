@@ -9,6 +9,7 @@
 
 namespace AST
 {
+    class Bundle;
     class ComplexType;
     class CoreTypes;
     class FunctionDeclNode;
@@ -82,6 +83,10 @@ namespace AST
     {
     public:
         ContainerModels(const CoreTypes &core, TypeRegistry &types) : _core(&core), _types(&types) {};
+
+        // what every modelled type of the program answers, found now. that reads the type registry, which only one
+        // thread may: a copy made after this asks it nothing
+        void settle(const Bundle &bundle) const;
 
         // an instantiation answers through its template
         ContainerModel model_of(const ComplexType *type) const;

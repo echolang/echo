@@ -166,7 +166,8 @@ def regenerate(path: Path, eco: Path, write: bool) -> bool:
                 + environment
                 + shlex.quote(str(binary))
                 + (" " + arguments if arguments else ""))
-        elif is_build:
+        # a refused one has no program, and what it is judged by is the refusal
+        elif is_build and settings.get("expect") != "fail":
             output = ""
 
     # exactly one, mirroring EchoTests::strip_trailing_newline - the harness forgives one and compares
@@ -199,6 +200,7 @@ def main() -> int:
 
     # pinned exactly as tests/test_main.cpp pins it, so a case that prints a map's order matches the suite
     os.environ.setdefault("ECHO_HASH_SEED", "0")
+    os.environ["ECO_LAW_STORE"] = "off"
     os.environ.setdefault("ECO_STORAGE_AUDIT", "strict")
 
     if not ECHOC.exists():

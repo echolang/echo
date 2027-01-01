@@ -1,0 +1,19 @@
+flags: --track-allocations
+env: MallocScribble=1 MallocPreScribble=1
+
+--- OUT --->
+hi
+
+4
+
+none
+
+a,b a,b
+
+a,b a,b
+
+done
+
+made node r own
+
+1

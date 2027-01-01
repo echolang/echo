@@ -1,0 +1,8 @@
+flags: --track-allocations
+env: MallocScribble=1 MallocPreScribble=1
+
+--- OUT --->
+removed a name long enough to sit on the heap, so that a free shows 1
+1
+hello a name long enough to sit on the heap, so that a free shows 2
+done already

@@ -1,8 +1,10 @@
 #include "AST/ASTLawModel.h"
 
+#include "AST/ASTBundle.h"
 #include "AST/ASTConformance.h"
 #include "AST/ASTCopy.h"
 #include "AST/ASTCoreTypes.h"
+#include "AST/ASTModule.h"
 #include "AST/ASTOperatorSemantics.h"
 #include "AST/ASTPlaceExpr.h"
 #include "AST/ASTValueType.h"
@@ -213,6 +215,17 @@ namespace
         return nullptr;
     }
 };
+
+void AST::ContainerModels::settle(const AST::Bundle &bundle) const
+{
+    for (const auto &module : bundle.modules) {
+        for (const TypeDeclNode *type : module->nodes.of_type<TypeDeclNode>()) {
+            if (model_of(&type->complex_type()) != ContainerModel::t_none) {
+                static_cast<void>(answered_slots(type->complex_type()));
+            }
+        }
+    }
+}
 
 AST::ContainerModel AST::ContainerModels::model_of(const AST::ComplexType *type) const
 {

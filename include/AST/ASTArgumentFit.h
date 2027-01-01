@@ -25,8 +25,8 @@ namespace AST
         // the declared types are identical
         t_exact,
 
-        // convertible without losing anything the type system tracks: a `T&` handed to a
-        // `ptr<T>`, a `int32&` handed to a `const int32&`
+        // convertible without losing anything the type system tracks: a `int32&` handed to a
+        // `const int32&`, a `ptr<T>` handed to a `ptr<const T>`
         t_widening,
 
         // the parameter is a borrow and the argument is a place, so its address is taken
@@ -97,7 +97,7 @@ namespace AST
         // something a type declared about itself
         //
         // deliberately **not** folded into is_implicitly_convertible, which would rank it t_widening
-        // and make erasing a static type look as free as `T&` -> `ptr<T>`
+        // and make erasing a static type look as free as `T&` -> `const T&`
         t_interface_widening,
 
         // the argument's own type declared how to convert itself, `#[implicit]`. **below every
@@ -111,6 +111,11 @@ namespace AST
         // the fit after that wrapping. the re-ask feeds AST::fit_is_borrow and nothing else, so which
         // way it moves the rank decides nothing; the matcher has already chosen the candidate by then
         t_declared_conversion,
+
+        // a `T&` handed to a `ptr<T>`: the address as it is. **below every reading of the value**: a
+        // borrow picks the overload its value would, and a value never fits a `ptr<T>`. `$b:$` and
+        // `&$x` ask for the address
+        t_borrow_to_pointer,
 
         // the argument's type says nothing yet: a string literal, a `null` at a `T?` or a bare `T`,
         // a member of an incomplete struct, a mixed-operand binary, or a still-open type parameter.
@@ -252,6 +257,13 @@ namespace AST
         return from.is_pointer() && from.is_nullable()
             && parameter_auto_borrows(to)
             && borrow_type_matches(from.pointee(), to);
+    }
+
+    // **is this a borrow giving up its non-null promise?** the type half of t_borrow_to_pointer.
+    // is_implicitly_convertible has already said the pointees agree
+    inline bool borrow_widens_to_pointer(const ValueType &from, const ValueType &to)
+    {
+        return from.is_pointer() && !from.is_nullable() && to.is_pointer() && to.is_nullable();
     }
 
     // `AddrOf(Deref(arg))` - the wrap t_borrow_through scores. one helper so CallResolver and
@@ -538,7 +550,9 @@ namespace AST
         // **const on a weak is this arm**: `is_implicitly_convertible` drops top-level const,
         // then equality, so `const weak<T>` at `weak<T>` is a widening
         if (is_implicitly_convertible(from, to)) {
-            return ArgumentFit::t_widening;
+            return borrow_widens_to_pointer(from, to)
+                ? ArgumentFit::t_borrow_to_pointer
+                : ArgumentFit::t_widening;
         }
 
         // a borrow parameter takes the address of any place - which parameters those are is
@@ -591,10 +605,13 @@ namespace AST
             return ArgumentFit::t_borrow_through;
         }
 
+        // a borrow converts as the value it names. non-null only, the declared conversions' line
+        const ValueType value = implicit_conversion_peels_borrow(from, expr) ? value_type_of(from) : from;
+
         // whatever is left between two primitives is a conversion TypeLowering::coerce_value
         // knows how to emit. a pointer, struct or class on either side has no such table
-        if (from.is_primitive() && to.is_primitive() && !from.is_void() && !to.is_void()) {
-            return is_value_preserving_promotion(from, to)
+        if (value.is_primitive() && to.is_primitive() && !value.is_void() && !to.is_void()) {
+            return is_value_preserving_promotion(value, to)
                 ? ArgumentFit::t_promotion
                 : ArgumentFit::t_conversion;
         }
@@ -606,8 +623,8 @@ namespace AST
         // **a class only.** a struct's conformance is a compile-time contract - it has no runtime type
         // for a dispatch to read - so a struct argument answers t_none here and the type checker
         // reports it against the destination, which is where the reason belongs
-        if (to.is_interface() && from.is_class() && conforms_to(from, to)
-            && (!from.is_nullable() || to.is_nullable())) {
+        if (to.is_interface() && value.is_class() && conforms_to(value, to)
+            && (!value.is_nullable() || to.is_nullable())) {
             return ArgumentFit::t_interface_widening;
         }
 

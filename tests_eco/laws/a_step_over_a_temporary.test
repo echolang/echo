@@ -1,0 +1,11 @@
+mode: prove
+
+--- OUT --->
+proven  main/a_step_over_a_temporary.eco::seen::each
+proven  main/a_step_over_a_temporary.eco::seen::below
+proven  main/a_step_over_a_temporary.eco::seen::written
+proven  main/a_step_over_a_temporary.eco::seen::converted
+proven  main/a_step_over_a_temporary.eco::seen::in_a_branch
+proven  main/a_step_over_a_temporary.eco::seen::literal
+proven  main/a_step_over_a_temporary.eco::seen::divided
+7 laws proven

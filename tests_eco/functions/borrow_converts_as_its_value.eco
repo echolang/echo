@@ -1,0 +1,72 @@
+// a borrow picks the overload its value would, conversions included. `f(ptr<const T>)` is the last resort
+
+interface Shape
+{
+    const function name() : string;
+}
+
+class Circle : Shape
+{
+    int32 $radius;
+
+    public const function name() : string { return 'circle'; }
+}
+
+function wide(int64 $v) : string { return "int64 {$v}"; }
+function wide(ptr<const int32> $p) : string { return 'pointer'; }
+
+function real(float64 $v) : string { return "float64 {$v}"; }
+function real(ptr<const int32> $p) : string { return 'pointer'; }
+
+function maybe(int64? $v) : string { return 'int64?'; }
+function maybe(ptr<const int32> $p) : string { return 'pointer'; }
+
+function view(string::view $v) : string { return 'view'; }
+function view(ptr<const string> $p) : string { return 'pointer'; }
+
+function shape(Shape $s) : string { return $s->name(); }
+function shape(ptr<const Circle> $p) : string { return 'pointer'; }
+
+// no pointer in the set: this was refused for a borrow
+function other(int64 $v) : string { return "int64 {$v}"; }
+function other(string $v) : string { return 'string'; }
+
+// the exact read still beats the wider one
+function near(int32 $v) : string { return 'int32'; }
+function near(int64 $v) : string { return 'int64'; }
+
+function ints(const int32& $b) : void
+{
+    echo wide($b);
+    echo real($b);
+    echo maybe($b);
+    echo other($b);
+    echo near($b);
+    echo wide($b:$);
+}
+
+function strings(const string& $b) : void { echo view($b); }
+function shapes(Circle& $b) : void { echo shape($b); }
+
+int32 $x = 5;
+echo wide($x);
+echo real($x);
+echo maybe($x);
+echo other($x);
+echo near($x);
+echo wide(&$x);
+
+echo 'borrowed';
+ints($x);
+
+string $s = 'chevron';
+echo view($s);
+strings($s);
+
+$c = Circle(3);
+echo shape($c);
+shapes($c);
+
+foreach ([-7, 9] as $e) {
+    echo wide($e);
+}

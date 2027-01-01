@@ -1,0 +1,27 @@
+// a block and a `break` end what they declare
+function block() : usize
+{
+    string::view $v = 'x';
+
+    {
+        array<string> $names = ['a', 'b'];
+        $v = $names[0]->view();
+    }
+
+    return $v->size;
+}
+
+function broke() : usize
+{
+    string::view $v = 'x';
+
+    while (true) {
+        string $t = 'abc';
+        $v = $t->view();
+        break;
+    }
+
+    return $v->size;
+}
+
+echo block() + broke();

@@ -1,0 +1,25 @@
+expect: fail
+--- OUT --->
+[error] DanglingView  a_view_past_its_block.eco:7:23
+
+  Dangling borrow: '$v' borrows from '$names', and is read after that ended.
+
+  6 |     {
+  7 |         array<string> $names = ['a', 'b'];
+    :                       ^^^^^^^
+  8 |         $v = $names[0]->view();
+
+  help: copy what the borrow names, or declare the value where it outlives the borrow
+
+[error] DanglingView  a_view_past_its_block.eco:19:16
+
+  Dangling borrow: '$v' borrows from '$t', and is read after that ended.
+
+  18 |     while (true) {
+  19 |         string $t = 'abc';
+     :                ^^^^^^^
+  20 |         $v = $t->view();
+
+  help: copy what the borrow names, or declare the value where it outlives the borrow
+
+2 errors, nothing was compiled.
