@@ -264,6 +264,103 @@ TEST_CASE("a scoped dependency is absent from a build that did not open it", "[m
     REQUIRE(built.output.find("mocklib") == std::string::npos);
 }
 
+// a scope's dependency brings its own with it, and both belong to that scope: `deeplib` is named by no scope,
+// only by a module one names
+TEST_CASE("what a scoped dependency depends on is absent from a build that did not open it", "[manifest_scopes]")
+{
+    ScopedProject project("scoped_dependency_deep");
+
+    write_file(project.root() / "deeplib/module.eco",
+        "#[module: \"deeplib\"]\n"
+        "#[sources: \"src/*.eco\"]\n");
+
+    write_file(project.root() / "deeplib/src/deep.eco",
+        "public function deep_value() : int32\n"
+        "{\n"
+        "    return 42;\n"
+        "}\n");
+
+    write_file(project.root() / "mocklib/module.eco",
+        "#[module: \"mocklib\"]\n"
+        "#[sources: \"src/*.eco\"]\n"
+        "#[depends: \"../deeplib\"]\n");
+
+    write_file(project.root() / "mocklib/src/mock.eco",
+        "public function mock_value() : int32\n"
+        "{\n"
+        "    return deep_value();\n"
+        "}\n");
+
+    write_file(project.root() / "app/src/api.eco",
+        "function real_value() : int32\n"
+        "{\n"
+        "    return 42;\n"
+        "}\n");
+
+    SECTION("a test scope")
+    {
+        write_file(project.root() / "app/module.eco",
+            "#[module: \"app\"]\n"
+            "#[sources: \"src/*.eco\"]\n"
+            "#[target: test] {\n"
+            "    #[sources: \"tests/*.eco\"]\n"
+            "    #[depends: \"../mocklib\"]\n"
+            "}\n");
+
+        write_file(project.root() / "app/tests/api_test.eco",
+            "test the_mock_agrees\n"
+            "{\n"
+            "    assert(real_value() == mock_value());\n"
+            "}\n");
+
+        const ProcessResult ran = project.echoc("test --explain cache", project.root() / "app");
+        INFO(ran.output);
+
+        REQUIRE(ran.exit_code == 0);
+        REQUIRE(ran.output.find("the_mock_agrees") != std::string::npos);
+        REQUIRE(ran.output.find("deeplib") != std::string::npos);
+
+        const ProcessResult built = project.echoc("build --explain cache -o prog", project.root() / "app");
+        INFO(built.output);
+
+        REQUIRE(built.exit_code == 0);
+        REQUIRE(built.output.find("mocklib") == std::string::npos);
+        REQUIRE(built.output.find("deeplib") == std::string::npos);
+    }
+
+    SECTION("another program's scope")
+    {
+        write_file(project.root() / "app/module.eco",
+            "#[module: \"app\"]\n"
+            "#[sources: \"src/*.eco\"]\n"
+            "#[target: exe { name: \"app\", entry: \"src/main.eco\" }]\n"
+            "#[target: exe { name: \"editor\", entry: \"tool/editor.eco\" }] {\n"
+            "    #[sources: \"tool/editor.eco\"]\n"
+            "    #[depends: \"../mocklib\"]\n"
+            "}\n");
+
+        write_file(project.root() / "app/src/main.eco", "echo(real_value());\n");
+        write_file(project.root() / "app/tool/editor.eco",
+            "int32 $x = mock_value();\n"
+            "echo(\"EDITOR {$x}\");\n");
+
+        const ProcessResult app = project.echoc("build --target app --explain cache", project.root() / "app");
+        INFO(app.output);
+
+        REQUIRE(app.exit_code == 0);
+        REQUIRE(app.output.find("mocklib") == std::string::npos);
+        REQUIRE(app.output.find("deeplib") == std::string::npos);
+
+        const ProcessResult editor = project.echoc("build --target editor", project.root() / "app");
+        INFO(editor.output);
+        REQUIRE(editor.exit_code == 0);
+
+        const ProcessResult ran = EchoTests::run_binary(project.root() / "app/ecobuild/editor");
+        INFO(ran.output);
+        REQUIRE(ran.output.find("EDITOR 42") != std::string::npos);
+    }
+}
+
 // **which modules a program compiles is a closure, not one step.** A module a scope names may be needed by
 // another module a scope names: here `mocklib` is reached only through `testkit`, which is itself only
 // reached through `app`'s test scope - and a second manifest naming `mocklib` from a scope of its own is

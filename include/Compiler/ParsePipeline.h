@@ -177,9 +177,10 @@ namespace Compiler
         const std::vector<std::filesystem::path> &roots
     );
 
-    // modules this program compiles, in resolve order. a scope-only dependency is absent otherwise.
-    // driver and language server both ask; the server opens every root scope.
-    // a root is never conditional: a dependency's unopened test scope can resolve to the same
+    // modules this program compiles, in resolve order: what the roots and the compiler's own modules reach
+    // through file scope and the open scopes. a module only an unopened scope or a hook reaches is absent,
+    // at any depth. driver and language server both ask; the server opens every root scope.
+    // a root is always in: a dependency's unopened test scope can resolve to the same
     // path (epm run of a tool sitting at vendor/<name>), and that path must not drop the program
     std::vector<const Parser::ModuleManifest *> program_manifests(
         const std::vector<Parser::ModuleManifest> &manifests,

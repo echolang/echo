@@ -171,6 +171,33 @@ TEST_CASE("a hook writes what the build then compiles", "[hooks]")
     }
 }
 
+TEST_CASE("what a hook's tool depends on is never part of the program", "[hooks]")
+{
+    ScopedProject project("tool_dependency_of_a_dependency");
+
+    write_generator(project.root() / "restgen");
+    write_file(project.root() / "restgen/src/more.eco", "namespace restgen;\npublic function deep() : int32 { return genlib::answer(); }\n");
+    write_file(project.root() / "restgen/module.eco",
+        "#[module: \"restgen\"]\n"
+        "#[sources: \"src/*.eco\"]\n"
+        "#[depends: \"../genlib\"]\n"
+        "#[target: exe { name: \"gen\", entry: \"cli/main.eco\", public: true }] {\n"
+        "    #[sources: \"cli/*.eco\"]\n"
+        "}\n");
+
+    write_file(project.root() / "genlib/module.eco", "#[module: \"genlib\"]\n#[sources: \"src/*.eco\"]\n");
+    write_file(project.root() / "genlib/src/lib.eco", "namespace genlib;\npublic function answer() : int32 { return 42; }\n");
+
+    write_app(project.root() / "app", " {\n    #[depends: \"../restgen\"]\n}");
+
+    const ProcessResult explained = project.echoc("build -o out --explain cache", project.root() / "app");
+    INFO(explained.output);
+
+    REQUIRE(explained.exit_code == 0);
+    REQUIRE(EchoTests::line_starting_with(explained.output, "restgen").empty());
+    REQUIRE(EchoTests::line_starting_with(explained.output, "genlib").empty());
+}
+
 TEST_CASE("a hook's output is never the program's stdout", "[hooks]")
 {
     ScopedProject project("not_on_stdout");

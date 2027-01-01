@@ -812,11 +812,9 @@ Parser::ActiveTargets Compiler::workspace_analysis_targets(
     return active;
 }
 
-// modules this program is made of, dependency-first. a scoped `#[depends:]` is compiled only when
-// that scope is open. seed is roots plus every module no target's scope declares, then close over
-// what opened scopes name. a root is never conditional: a dependency's unopened test
-// `#[requires:]` can resolve to the same path as the program when that program is the package
-// sitting at vendor/<name>
+// modules this program is made of, dependency-first: the roots and the compiler's own, closed over what each
+// depends on through file scope and the scopes this program opened. never seeded from a module nobody was
+// asked about: a scope's dependency brings its own, and those belong to the scope just as much
 namespace
 {
     std::vector<const Parser::ModuleManifest *> compiled_of(
@@ -828,35 +826,12 @@ namespace
         std::set<std::filesystem::path> reached;
 
         for (const Parser::ModuleManifest *manifest : manifests) {
-            for (const Parser::ModuleTarget &target : manifest->targets) {
-                reached.insert(target.depends.begin(), target.depends.end());
-            }
-
-            // a hook's dependencies are its tool's. seeded as conditional, never activated: loaded, not compiled
-            for (const Parser::ModuleHook &hook : manifest->hooks) {
-                reached.insert(hook.depends.begin(), hook.depends.end());
-            }
-        }
-
-        std::vector<const Parser::ModuleManifest *> out;
-
-        // `reached` holds the conditional ones until here, where it becomes its complement plus whatever the
-        // walk adds - which is the set this function is actually computing.
-        //
-        // no fast path for "nothing is conditional", deliberately: an empty `conditional` makes the
-        // complement the whole list and the walk can only add what is already in it, so the general path
-        // already answers that case with the same set in the same order - and a second path a reader has to
-        // prove equivalent is the one that eventually stops being
-        std::set<std::filesystem::path> conditional;
-        conditional.swap(reached);
-
-        for (const Parser::ModuleManifest *manifest : manifests) {
-            if (Compiler::manifest_is_a_root(*manifest, roots)
-                || conditional.find(manifest->path) == conditional.end()) {
+            if (Compiler::manifest_is_a_root(*manifest, roots) || Compiler::is_compiler_supplied_module(*manifest)) {
                 reached.insert(manifest->path);
             }
         }
 
+        // `manifests` is dependency-first, so backwards every dependent is asked before what it depends on
         std::vector<std::filesystem::path> depends;
 
         for (auto manifest = manifests.rbegin();
@@ -869,6 +844,8 @@ namespace
             Parser::append_active_depends(**manifest, active, depends);
             reached.insert(depends.begin(), depends.end());
         }
+
+        std::vector<const Parser::ModuleManifest *> out;
 
         for (const Parser::ModuleManifest *manifest : manifests) {
             if (reached.find(manifest->path) != reached.end()) {
